@@ -65,7 +65,6 @@
   <!-- Achievement Badges -->
   <view class="card achievements-card">
     <view class="section-title-row">
-      <text class="section-icon">成就</text>
       <text class="section-title">成就徽章</text>
       <text class="achievement-count">{{achievements.length}}/17</text>
     </view>
@@ -76,11 +75,9 @@
           <view class="badge-item {{inner.unlocked ? 'badge-unlocked' : 'badge-locked'}}" wx:for="{{item.items}}" wx:for-item="inner" wx:key="id">
             <view class="badge-icon-wrap">
               <text class="badge-icon">{{inner.icon}}</text>
-              <view class="badge-check" wx:if="{{inner.unlocked}}">✓</view>
             </view>
             <text class="badge-name">{{inner.name}}</text>
-            <text class="badge-desc">{{inner.desc}}</text>
-            <text class="badge-date" wx:if="{{inner.unlocked && inner.unlocked_at_display}}">{{inner.unlocked_at_display}}</text>
+            <text class="badge-status">{{inner.unlocked ? (inner.unlocked_at_display || '已解锁') : '未解锁'}}</text>
           </view>
         </view>
       </view>

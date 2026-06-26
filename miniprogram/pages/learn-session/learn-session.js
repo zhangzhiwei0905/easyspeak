@@ -352,6 +352,10 @@ Page({
     this._playItemAudio(this.data.currentItem)
   },
 
+  onPlayStage4Audio: function () {
+    this._playItemAudio(this.data.stage4Item)
+  },
+
   onExposureNext: function () {
     if (!this.data.canProceed) return
     var nextIndex = this.data.currentIndex + 1

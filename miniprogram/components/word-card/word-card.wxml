@@ -21,15 +21,19 @@
 
   <!-- 展开状态：音标 + 发音 + 例句 -->
   <view class="word-row__detail" wx:if="{{expanded}}">
-    <view class="word-row__phonetic-row" wx:if="{{phonetic}}">
-      <text class="word-row__phonetic">{{phonetic}}</text>
-      <view class="word-row__accent-btns">
-        <text class="word-row__accent-btn {{isPlaying && playingType === 'us' ? 'word-row__accent-btn--active' : ''}}" catchtap="onPlayUS">美式</text>
-        <text class="word-row__accent-sep">·</text>
-        <text class="word-row__accent-btn {{isPlaying && playingType === 'uk' ? 'word-row__accent-btn--active' : ''}}" catchtap="onPlayUK">英式</text>
+    <view class="word-row__phonetic-row">
+      <text class="word-row__phonetic" wx:if="{{phonetic}}">{{phonetic}}</text>
+      <view class="word-row__accent-toggle {{isPlaying ? 'word-row__accent-toggle--playing' : ''}}" catchtap="onToggleAccent">
+        <view class="speaker-icon">
+          <view class="speaker-icon__body"></view>
+          <view class="speaker-icon__wave speaker-icon__wave--1"></view>
+          <view class="speaker-icon__wave speaker-icon__wave--2"></view>
+          <view class="speaker-icon__wave speaker-icon__wave--3"></view>
+        </view>
+        <text class="word-row__accent-label">{{accentLabel}}</text>
       </view>
     </view>
-    <view class="word-row__divider"></view>
+    <view class="word-row__divider" wx:if="{{example || usageNote || (displayContextMeanings && displayContextMeanings.length)}}"></view>
     <view class="word-row__example-block" wx:if="{{example}}">
       <text class="word-row__example-label">例句</text>
       <text class="word-row__example">{{example}}</text>

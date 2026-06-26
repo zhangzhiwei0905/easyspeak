@@ -235,7 +235,7 @@
           <text class="mastery__answer-text" wx:if="{{learnType === 'phrase'}}">"{{stage4Item.phrase}}"</text>
           <text class="mastery__answer-text" wx:if="{{learnType === 'word'}}">{{stage4Item.word}}</text>
           <text class="mastery__answer-phonetic" wx:if="{{learnType === 'word' && stage4Item.phonetic}}">{{stage4Item.phonetic}}</text>
-          <view class="mastery__answer-audio" bindtap="onPlayAudio">
+          <view class="mastery__answer-audio" bindtap="onPlayStage4Audio">
             <text>听发音</text>
           </view>
         </view>

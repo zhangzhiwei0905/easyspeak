@@ -13,17 +13,18 @@ Component({
     expanded: false,
     displayContextMeanings: [],
     isPlaying: false,
-    playingType: '' // 'us' | 'uk' | ''
+    accent: 'us',     // current accent: 'us' | 'uk'
+    accentLabel: '美'  // short label shown next to the speaker
   },
 
   lifetimes: {
     attached() {
       this._audioCtx = wx.createInnerAudioContext()
       this._audioCtx.onEnded(() => {
-        this.setData({ isPlaying: false, playingType: '' })
+        this.setData({ isPlaying: false })
       })
       this._audioCtx.onError(() => {
-        this.setData({ isPlaying: false, playingType: '' })
+        this.setData({ isPlaying: false })
         wx.showToast({ title: '发音加载失败', icon: 'none', duration: 1500 })
       })
     },
@@ -48,18 +49,29 @@ Component({
       // Stop audio when collapsing
       if (!next && this._audioCtx) {
         this._audioCtx.stop()
-        this.setData({ isPlaying: false, playingType: '' })
+        this.setData({ isPlaying: false })
       }
       this.triggerEvent('toggle', { expanded: next })
     },
 
     onPlayUS(e) {
-      this._playAudio('us')
+      // Collapsed-row quick play: uses the current accent, defaults to US.
+      this._playAudio(this.data.accent)
       if (e) e.stopPropagation && e.stopPropagation()
     },
 
-    onPlayUK(e) {
-      this._playAudio('uk')
+    // Single control on the expanded phonetic row.
+    // Tap: play current accent. Tap again while the SAME accent is playing:
+    // switch to the other accent and play it. One control, no duplicate buttons.
+    onToggleAccent(e) {
+      const accent = this.data.accent
+      if (this.data.isPlaying && this.data.accent === accent) {
+        const next = accent === 'us' ? 'uk' : 'us'
+        this.setData({ accent: next, accentLabel: next === 'us' ? '美' : '英' })
+        this._playAudio(next)
+      } else {
+        this._playAudio(accent)
+      }
       if (e) e.stopPropagation && e.stopPropagation()
     },
 
@@ -67,15 +79,13 @@ Component({
       const word = (this.properties.word || '').trim()
       if (!word) return
 
-      // If already playing same type, replay
-      // If playing different type, switch
       const t = type === 'uk' ? 1 : 2
       const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=${t}`
 
       if (this._audioCtx) {
         this._audioCtx.src = url
         this._audioCtx.play()
-        this.setData({ isPlaying: true, playingType: type })
+        this.setData({ isPlaying: true })
         // Haptic feedback
         wx.vibrateShort && wx.vibrateShort({ type: 'light' })
       }

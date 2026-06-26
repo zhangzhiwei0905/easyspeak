@@ -215,31 +215,42 @@
 
 /* Start Review Button */
 .review-action {
-  padding: 32rpx 24rpx;
+  padding: 24rpx 24rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.review-status {
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  letter-spacing: 0.5rpx;
 }
 
 .review-btn {
   width: 100%;
-  height: 100rpx;
-  border-radius: 50rpx;
+  height: 96rpx;
+  border-radius: var(--radius-round);
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: nowrap;
-  gap: 12rpx;
   border: none;
   font-size: 32rpx;
   font-weight: 600;
-  letter-spacing: 1rpx;
+  letter-spacing: 2rpx;
   box-sizing: border-box;
-  white-space: nowrap;
-  overflow: hidden;
 }
 
 .review-btn--active {
-  background: var(--color-primary-gradient);
+  background: var(--color-primary);
   color: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.15);
+}
+
+.review-btn--active:active {
+  opacity: 0.88;
+  transform: scale(0.985);
 }
 
 .review-btn--disabled {
@@ -263,21 +274,8 @@
   text-align: center;
 }
 
-.review-btn__icon {
-  font-size: 36rpx;
-  flex-shrink: 0;
-}
-
 .review-btn__text {
   flex-shrink: 0;
-}
-
-.review-btn__count {
-  font-size: 24rpx;
-  font-weight: 400;
-  opacity: 0.85;
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 
 /* Loading State */

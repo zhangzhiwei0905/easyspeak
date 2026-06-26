@@ -15,15 +15,15 @@
     "pages/settings/settings"
   ],
   "window": {
-    "navigationBarBackgroundColor": "#F5F5F7",
+    "navigationBarBackgroundColor": "#F5F4F1",
     "navigationBarTitleText": "EasySpeak",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#F5F5F7",
+    "backgroundColor": "#F5F4F1",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
-    "color": "#86868B",
-    "selectedColor": "#007AFF",
+    "color": "#9A9A98",
+    "selectedColor": "#F4502E",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [

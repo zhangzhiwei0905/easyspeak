@@ -39,9 +39,9 @@ function buildDisplayStats(stats) {
     weeklyDone: weeklyDone,
     weeklyGoal: weeklyGoal,
     weeklyPercent: weeklyPercent,
-    weeklyRing: 'conic-gradient(#ffb21c ' + weeklyPercent + '%, #edf1f8 ' + weeklyPercent + '%)',
+    weeklyRing: 'conic-gradient(#F4502E ' + weeklyPercent + '%, #E8E6E1 ' + weeklyPercent + '%)',
     accuracy: accuracy,
-    accuracyRing: 'conic-gradient(#2f73ff ' + accuracy + '%, #edf1f8 ' + accuracy + '%)',
+    accuracyRing: 'conic-gradient(#F4502E ' + accuracy + '%, #E8E6E1 ' + accuracy + '%)',
     wrongStatus: wrongCount > 0 ? '待复盘' : '已清空'
   }
 }

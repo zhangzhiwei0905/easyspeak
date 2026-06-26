@@ -58,8 +58,7 @@
 /* Stats Card */
 .stats-card {
   overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 251, 255, 0.98) 100%);
+  background: var(--color-card);
 }
 
 .section-title-row {
@@ -195,7 +194,7 @@
   width: 15rpx;
   height: 15rpx;
   border-radius: 11rpx 11rpx 4rpx 11rpx;
-  background: #86efac;
+  background: var(--color-primary);
   transform: rotate(32deg);
 }
 
@@ -208,18 +207,18 @@
 }
 
 .stat-mini__icon--phrase {
-  background: #4f7cff;
+  background: var(--color-primary);
   box-shadow: inset 6rpx 0 0 rgba(255, 255, 255, 0.28);
 }
 
 .stat-mini__icon--word {
   border-radius: 999rpx 999rpx 8rpx 8rpx;
-  background: #f59e0b;
+  background: var(--color-primary);
 }
 
 .stat-mini__icon--quiz {
   border-radius: 999rpx;
-  border: 6rpx solid #4f46e5;
+  border: 6rpx solid var(--color-primary);
   box-sizing: border-box;
   background: transparent;
 }
@@ -227,8 +226,8 @@
 .stat-mini__icon--accuracy {
   width: 30rpx;
   height: 18rpx;
-  border-left: 6rpx solid #10b981;
-  border-bottom: 6rpx solid #10b981;
+  border-left: 6rpx solid var(--color-success);
+  border-bottom: 6rpx solid var(--color-success);
   border-radius: 2rpx;
   transform: rotate(-45deg) translate(2rpx, -2rpx);
   background: transparent;
@@ -254,19 +253,19 @@
 }
 
 .stat-mini-phrase {
-  background: linear-gradient(180deg, rgba(239, 246, 255, 0.8), rgba(255, 255, 255, 0));
+  background: var(--color-bg);
 }
 
 .stat-mini-word {
-  background: linear-gradient(180deg, rgba(255, 251, 235, 0.92), rgba(255, 255, 255, 0));
+  background: var(--color-bg);
 }
 
 .stat-mini-quiz {
-  background: linear-gradient(180deg, rgba(238, 242, 255, 0.86), rgba(255, 255, 255, 0));
+  background: var(--color-bg);
 }
 
 .stat-mini-accuracy {
-  background: linear-gradient(180deg, rgba(236, 253, 245, 0.88), rgba(255, 255, 255, 0));
+  background: var(--color-bg);
 }
 
 .stat-value-row {
@@ -362,8 +361,8 @@
 }
 
 .badge-unlocked .badge-icon-wrap {
-  background: linear-gradient(135deg, rgba(0, 122, 255, 0.15), rgba(88, 86, 214, 0.15));
-  box-shadow: 0 4rpx 12rpx rgba(0, 122, 255, 0.2);
+  background: rgba(244, 80, 46, 0.1);
+  box-shadow: 0 4rpx 12rpx rgba(244, 80, 46, 0.16);
 }
 
 .badge-locked .badge-icon-wrap {

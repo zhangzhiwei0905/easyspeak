@@ -587,27 +587,25 @@
 }
 
 .push-card__btn--phrase {
-  background: linear-gradient(135deg, #FF6B6B 0%, #FF8E53 100%);
+  background: var(--color-primary);
   color: #ffffff;
   font-weight: 700;
   font-size: 30rpx;
-  box-shadow: 0 6rpx 20rpx rgba(255, 107, 107, 0.35);
 }
 
 .push-card__btn--phrase:active {
-  box-shadow: 0 2rpx 8rpx rgba(255, 107, 107, 0.25);
+  opacity: 0.85;
 }
 
 .push-card__btn--word {
-  background: linear-gradient(135deg, #4ECDC4 0%, #44B09E 100%);
+  background: var(--color-primary);
   color: #ffffff;
   font-weight: 700;
   font-size: 30rpx;
-  box-shadow: 0 6rpx 20rpx rgba(78, 205, 196, 0.35);
 }
 
 .push-card__btn--word:active {
-  box-shadow: 0 2rpx 8rpx rgba(78, 205, 196, 0.25);
+  opacity: 0.85;
 }
 
 .push-card__btn-detail {

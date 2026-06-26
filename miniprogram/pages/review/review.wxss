@@ -27,7 +27,7 @@
 }
 
 .review-header--completed {
-  background: linear-gradient(135deg, var(--color-success) 0%, var(--color-success) 100%);
+  background: var(--color-success);
 }
 
 .review-header__glow {
@@ -633,7 +633,7 @@
 /* Mastery button subtle color hints */
 .mastery-btn--0 { border-left: 6rpx solid var(--color-error); }
 .mastery-btn--1 { border-left: 6rpx solid var(--color-warning); }
-.mastery-btn--2 { border-left: 6rpx solid #ffd93d; }
+.mastery-btn--2 { border-left: 6rpx solid var(--color-warning); }
 .mastery-btn--3 { border-left: 6rpx solid var(--color-success); }
 .mastery-btn--4 { border-left: 6rpx solid var(--color-primary); }
 
@@ -808,19 +808,19 @@
 }
 
 .summary-btn--again {
-  background: var(--color-primary-gradient);
+  background: var(--color-primary);
   color: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(0, 122, 255, 0.25);
+  box-shadow: 0 8rpx 24rpx rgba(244, 80, 46, 0.25);
 }
 
 .summary-btn--again:active {
-  box-shadow: 0 2rpx 8rpx rgba(0, 122, 255, 0.2);
+  box-shadow: 0 2rpx 8rpx rgba(244, 80, 46, 0.2);
 }
 
 .summary-btn--quiz {
-  background: linear-gradient(135deg, var(--color-warning) 0%, var(--color-error) 100%);
+  background: var(--color-primary);
   color: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(255, 148, 77, 0.28);
+  box-shadow: 0 8rpx 24rpx rgba(244, 80, 46, 0.28);
 }
 
 .summary-btn--quiz:active {

@@ -268,95 +268,58 @@
   <!-- ========== Report ========== -->
   <block wx:if="{{phase === 'report' && report}}">
     <view class="report animate-fade-in">
-      <view class="report__header">
-        
-        <text class="report__title">学习完成！</text>
-        <text class="report__subtitle">{{themeZh}} · {{learnType === 'phrase' ? '短语' : '单词'}}</text>
+      <view class="report__top">
+        <text class="report__ctx">{{themeZh}} · {{learnType === 'phrase' ? '短语' : '单词'}}</text>
+        <text class="report__title">练完啦</text>
       </view>
 
-      <!-- Stats card -->
-      <view class="report__card">
-        <text class="report__card-title">学习报告</text>
-        <view class="report__stat-grid">
-          <view class="report__stat">
-            <text class="report__stat-icon">⏱️</text>
-            <text class="report__stat-label">学习用时</text>
-            <text class="report__stat-value">{{report.durationDisplay}}</text>
+      <view class="report__hero">
+        <view class="report__ring" style="background: conic-gradient(var(--color-primary) {{report.firstPassRate}}%, var(--color-border) 0);">
+          <view class="report__ring-inner">
+            <text class="report__ring-num">{{report.firstPassRate}}<text class="report__ring-pct">%</text></text>
+            <text class="report__ring-label">一次通过</text>
           </view>
-          <view class="report__stat">
-            
-            <text class="report__stat-label">学习项目</text>
-            <text class="report__stat-value">{{report.totalItems}} 项</text>
-          </view>
-          <view class="report__stat">
-            
-            <text class="report__stat-label">一次通过率</text>
-            <text class="report__stat-value">{{report.firstPassRate}}%</text>
-          </view>
-          <view class="report__stat">
-            
-            <text class="report__stat-label">最终通过率</text>
-            <text class="report__stat-value">{{report.finalPassRate}}%</text>
-          </view>
+        </view>
+        <view class="report__hero-aside">
+          <text class="report__hero-main">{{report.totalItems}} 项里 {{report.firstPassCorrect}} 项一遍就过</text>
+          <text class="report__hero-sub">手感不错，明天继续</text>
         </view>
       </view>
 
-      <!-- Mastery distribution -->
-      <view class="report__card">
-        <text class="report__card-title">掌握度分布</text>
-        <view class="report__dist">
-          <view class="report__dist-row">
-            <text class="report__dist-emoji">●</text>
-            <text class="report__dist-label">牢记</text>
-            <view class="report__dist-bar-wrap">
-              <view class="report__dist-bar report__dist-bar--solid"
-                    style="width: {{report.totalItems > 0 ? (report.distribution.solid / report.totalItems) * 100 : 0}}%"></view>
-            </view>
-            <text class="report__dist-count">{{report.distribution.solid}}</text>
-          </view>
-          <view class="report__dist-row">
-            <text class="report__dist-emoji">●</text>
-            <text class="report__dist-label">记住了</text>
-            <view class="report__dist-bar-wrap">
-              <view class="report__dist-bar report__dist-bar--remembered"
-                    style="width: {{report.totalItems > 0 ? (report.distribution.remembered / report.totalItems) * 100 : 0}}%"></view>
-            </view>
-            <text class="report__dist-count">{{report.distribution.remembered}}</text>
-          </view>
-          <view class="report__dist-row">
-            <text class="report__dist-emoji">○</text>
-            <text class="report__dist-label">模糊</text>
-            <view class="report__dist-bar-wrap">
-              <view class="report__dist-bar report__dist-bar--fuzzy"
-                    style="width: {{report.totalItems > 0 ? (report.distribution.fuzzy / report.totalItems) * 100 : 0}}%"></view>
-            </view>
-            <text class="report__dist-count">{{report.distribution.fuzzy}}</text>
-          </view>
-          <view class="report__dist-row">
-            <text class="report__dist-emoji">○</text>
-            <text class="report__dist-label">忘了</text>
-            <view class="report__dist-bar-wrap">
-              <view class="report__dist-bar report__dist-bar--forgot"
-                    style="width: {{report.totalItems > 0 ? (report.distribution.forgot / report.totalItems) * 100 : 0}}%"></view>
-            </view>
-            <text class="report__dist-count">{{report.distribution.forgot}}</text>
-          </view>
+      <view class="report__stats">
+        <view class="report__stat">
+          <text class="report__stat-label">用时</text>
+          <text class="report__stat-value">{{report.durationDisplay}}</text>
+        </view>
+        <view class="report__stat-sep"></view>
+        <view class="report__stat">
+          <text class="report__stat-label">项目</text>
+          <text class="report__stat-value">{{report.totalItems}}</text>
         </view>
       </view>
 
-      <!-- Streak -->
+      <view class="report__mastery">
+        <text class="report__mastery-title">掌握度</text>
+        <view class="report__bar">
+          <view class="report__bar-seg report__bar-seg--solid" style="width: {{report.totalItems > 0 ? report.distribution.solid / report.totalItems * 100 : 0}}%"></view>
+          <view class="report__bar-seg report__bar-seg--remembered" style="width: {{report.totalItems > 0 ? report.distribution.remembered / report.totalItems * 100 : 0}}%"></view>
+          <view class="report__bar-seg report__bar-seg--review" style="width: {{report.totalItems > 0 ? (report.distribution.forgot + report.distribution.fuzzy) / report.totalItems * 100 : 0}}%"></view>
+        </view>
+        <view class="report__legend">
+          <text class="report__legend-item"><text class="report__dot report__dot--solid"></text>牢记 {{report.distribution.solid}}</text>
+          <text class="report__legend-item"><text class="report__dot report__dot--remembered"></text>记住 {{report.distribution.remembered}}</text>
+          <text class="report__legend-item"><text class="report__dot report__dot--review"></text>待复习 {{report.distribution.forgot + report.distribution.fuzzy}}</text>
+        </view>
+      </view>
+
       <view class="report__streak" wx:if="{{report.studyStreak}}">
-        <text class="report__streak-text">连续学习 {{report.studyStreak}} 天</text>
+        <text class="report__streak-num">{{report.studyStreak}}</text>
+        <text class="report__streak-label">天连续打卡</text>
       </view>
 
-      <!-- Actions -->
       <view class="report__actions">
-        <view class="btn btn-share" bindtap="onShareResult">
-          <text class="btn__text">分享成绩</text>
-        </view>
-        <view class="btn btn-primary" bindtap="onBackToHome">
-          <text class="btn__text">返回首页</text>
-        </view>
+        <view class="btn btn-outline report__btn" bindtap="onShareResult"><text>分享</text></view>
+        <view class="btn btn-primary report__btn report__btn--main" bindtap="onBackToHome"><text>返回首页</text></view>
       </view>
     </view>
   </block>

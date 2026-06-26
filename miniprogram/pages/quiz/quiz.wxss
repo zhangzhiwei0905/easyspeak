@@ -908,9 +908,9 @@
 
 .category-popup__chip--selected {
   color: var(--color-primary);
-  background: rgba(0, 122, 255, 0.08);
-  border-color: rgba(0, 122, 255, 0.42);
-  box-shadow: 0 10rpx 22rpx rgba(0, 122, 255, 0.12);
+  background: rgba(244, 80, 46, 0.08);
+  border-color: rgba(244, 80, 46, 0.42);
+  box-shadow: 0 10rpx 22rpx rgba(244, 80, 46, 0.12);
 }
 
 .category-popup__chip-check {
@@ -982,7 +982,7 @@
 .category-popup__btn--primary {
   color: #ffffff;
   background: var(--color-primary-gradient);
-  box-shadow: 0 16rpx 28rpx rgba(0, 122, 255, 0.18);
+  box-shadow: 0 16rpx 28rpx rgba(244, 80, 46, 0.18);
 }
 
 @media (max-width: 360px) {

@@ -19,7 +19,7 @@
 
 .phrase-detail-page .skeleton__line {
   height: 28rpx;
-  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background: linear-gradient(90deg, var(--color-border) 25%, var(--color-border-strong) 50%, var(--color-border) 75%);
   background-size: 400% 100%;
   border-radius: 8rpx;
   margin-bottom: 20rpx;
@@ -80,7 +80,7 @@
   left: 0;
   right: 0;
   height: 6rpx;
-  background: linear-gradient(90deg, var(--color-primary) 0%, var(--color-primary-dark) 50%, var(--color-warning) 100%);
+  background: var(--color-primary);
 }
 
 .phrase-hero-card__meta {
@@ -93,7 +93,7 @@
 .phrase-hero-card__theme {
   font-size: var(--font-size-caption);
   color: var(--color-primary);
-  background: rgba(0, 122, 255, 0.1);
+  background: rgba(244, 80, 46, 0.1);
   padding: 4rpx 16rpx;
   border-radius: var(--radius-round);
   font-weight: 500;
@@ -204,7 +204,7 @@
   font-size: 20rpx;
   font-weight: 700;
   color: var(--color-primary);
-  background: rgba(0, 122, 255, 0.1);
+  background: rgba(244, 80, 46, 0.1);
   padding: 2rpx 12rpx;
   border-radius: 6rpx;
   letter-spacing: 1rpx;
@@ -322,7 +322,7 @@
 }
 
 .share-btn:active {
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
   transform: scale(0.98);
 }
 

@@ -186,7 +186,7 @@
           <progress-bar
             current="{{phraseProgress.current}}"
             total="{{phraseProgress.total}}"
-            color="#007AFF"
+            color="#F4502E"
             height="20">
           </progress-bar>
         </view>
@@ -197,7 +197,7 @@
           <progress-bar
             current="{{wordProgress.current}}"
             total="{{wordProgress.total}}"
-            color="#007AFF"
+            color="#F4502E"
             height="20">
           </progress-bar>
         </view>

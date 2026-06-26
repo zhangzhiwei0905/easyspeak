@@ -208,20 +208,20 @@
   align-items: center;
   padding: 6rpx 18rpx;
   border-radius: var(--radius-round);
-  background: rgba(0, 122, 255, 0.1);
+  background: rgba(244, 80, 46, 0.1);
   color: var(--color-primary);
   font-size: var(--font-size-small);
   font-weight: 500;
 }
 
 .quiz-play__type-badge--listen {
-  background: rgba(250, 173, 20, 0.12);
-  color: #d48806;
+  background: rgba(244, 80, 46, 0.1);
+  color: var(--color-primary);
 }
 
 .quiz-play__type-badge--reorder {
-  background: rgba(114, 46, 209, 0.1);
-  color: #722ed1;
+  background: rgba(244, 80, 46, 0.1);
+  color: var(--color-primary);
 }
 
 .quiz-play__question {
@@ -255,8 +255,8 @@
 }
 
 .quiz-play__option--selected {
-  border-color: rgba(0, 122, 255, 0.35);
-  background: rgba(0, 122, 255, 0.06);
+  border-color: rgba(244, 80, 46, 0.35);
+  background: rgba(244, 80, 46, 0.06);
 }
 
 .quiz-play__option--correct {
@@ -322,7 +322,7 @@
 }
 
 .quiz-play__sentence {
-  background: rgba(0, 122, 255, 0.04);
+  background: rgba(244, 80, 46, 0.04);
   border-radius: 16rpx;
   padding: 24rpx;
   margin-bottom: 32rpx;
@@ -408,8 +408,8 @@
   margin-top: 18rpx;
   padding: 18rpx 20rpx;
   border-radius: var(--radius-md);
-  background: rgba(0, 122, 255, 0.04);
-  border: 2rpx solid rgba(0, 122, 255, 0.12);
+  background: rgba(244, 80, 46, 0.04);
+  border: 2rpx solid rgba(244, 80, 46, 0.12);
 }
 
 .quiz-play__meaning-label {
@@ -458,7 +458,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 24rpx rgba(0, 122, 255, 0.3);
+  box-shadow: 0 8rpx 24rpx rgba(244, 80, 46, 0.3);
   margin-bottom: 16rpx;
   transition: transform 0.15s ease;
 }
@@ -494,7 +494,7 @@
   flex-wrap: wrap;
   gap: 12rpx;
   min-height: 120rpx;
-  background: rgba(0, 122, 255, 0.04);
+  background: rgba(244, 80, 46, 0.04);
   border-radius: 16rpx;
   padding: 24rpx;
   margin-bottom: 20rpx;
@@ -552,7 +552,7 @@
   text-align: center;
   padding: 16rpx;
   border-radius: var(--radius-md);
-  background: rgba(0, 122, 255, 0.06);
+  background: rgba(244, 80, 46, 0.06);
   font-size: var(--font-size-caption);
   color: var(--color-primary);
   font-weight: 500;
@@ -562,7 +562,7 @@
   margin-top: 16rpx;
   padding: 20rpx;
   border-radius: var(--radius-md);
-  background: rgba(0, 122, 255, 0.04);
+  background: rgba(244, 80, 46, 0.04);
   border-left: 6rpx solid var(--color-primary);
   font-size: var(--font-size-caption);
   color: var(--color-text-secondary);

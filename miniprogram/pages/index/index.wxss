@@ -440,7 +440,7 @@
 }
 
 .calendar-day--selected {
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
 }
 
 .date-picker__time-slot {

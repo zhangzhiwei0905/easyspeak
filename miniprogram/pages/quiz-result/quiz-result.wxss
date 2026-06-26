@@ -361,7 +361,7 @@
   align-items: center;
   padding: 4rpx 16rpx;
   border-radius: 999rpx;
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
   color: var(--color-primary);
   font-size: 22rpx;
   font-weight: 600;
@@ -510,7 +510,7 @@
   text-align: center;
   padding: 12rpx;
   border-radius: var(--radius-sm);
-  background: rgba(0, 122, 255, 0.06);
+  background: rgba(244, 80, 46, 0.06);
   font-size: var(--font-size-caption);
   color: var(--color-primary);
   font-weight: 500;
@@ -518,7 +518,7 @@
 }
 
 .review-item__detail-toggle:active {
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(244, 80, 46, 0.12);
   transform: scale(0.98);
 }
 
@@ -526,7 +526,7 @@
   margin-top: 12rpx;
   padding: 16rpx;
   border-radius: var(--radius-sm);
-  background: rgba(0, 122, 255, 0.04);
+  background: rgba(244, 80, 46, 0.04);
   border-left: 6rpx solid var(--color-primary);
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);

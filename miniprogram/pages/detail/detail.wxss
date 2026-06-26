@@ -255,7 +255,7 @@
 
 .tab-bar__item--active {
   background: var(--color-primary-gradient);
-  box-shadow: 0 4rpx 12rpx rgba(0, 122, 255, 0.3);
+  box-shadow: 0 4rpx 12rpx rgba(244, 80, 46, 0.3);
 }
 
 .tab-bar__text {
@@ -376,7 +376,7 @@
 }
 
 .word-item__accent:active {
-  background: rgba(0, 122, 255, 0.06);
+  background: rgba(244, 80, 46, 0.06);
 }
 
 .word-item__accent-icon {

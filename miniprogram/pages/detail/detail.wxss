@@ -113,7 +113,7 @@
 }
 
 .detail-header--evening {
-  background: linear-gradient(135deg, var(--color-text-primary) 0%, var(--color-primary-dark) 100%);
+  background: var(--color-text-primary);
 }
 
 .detail-header__top {
@@ -514,18 +514,18 @@
 }
 
 .learn-entry-btn--phrase {
-  background: var(--color-primary-gradient);
-  box-shadow: 0 8rpx 20rpx rgba(0, 122, 255, 0.3);
+  background: var(--color-primary);
+  box-shadow: 0 8rpx 20rpx rgba(244, 80, 46, 0.3);
 }
 
 .learn-entry-btn--word {
-  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary) 100%);
-  box-shadow: 0 8rpx 20rpx rgba(79, 172, 254, 0.3);
+  background: var(--color-primary);
+  box-shadow: 0 8rpx 20rpx rgba(244, 80, 46, 0.3);
 }
 
 .learn-entry-btn--done {
-  background: linear-gradient(135deg, var(--color-success) 0%, var(--color-success) 100%) !important;
-  box-shadow: 0 8rpx 20rpx rgba(82, 196, 26, 0.25) !important;
+  background: var(--color-success) !important;
+  box-shadow: 0 8rpx 20rpx rgba(52, 199, 89, 0.25) !important;
 }
 
 .learn-entry-btn__icon {

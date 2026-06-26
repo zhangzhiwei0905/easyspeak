@@ -134,7 +134,7 @@
 .phrase-hero-card__source {
   display: inline-flex;
   align-items: center;
-  background: rgba(232, 89, 12, 0.08);
+  background: rgba(244, 80, 46, 0.08);
   padding: 8rpx 20rpx;
   border-radius: var(--radius-round);
   margin-top: var(--spacing-sm);
@@ -231,7 +231,7 @@
 
 .example-card__tag--cn {
   color: var(--color-accent);
-  background: rgba(232, 89, 12, 0.1);
+  background: rgba(244, 80, 46, 0.1);
   flex-shrink: 0;
   margin-top: 2rpx;
 }

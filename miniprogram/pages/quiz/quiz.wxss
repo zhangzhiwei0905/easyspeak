@@ -524,7 +524,7 @@
   height: 38rpx;
   border-radius: 8rpx;
   background: #ffffff;
-  box-shadow: 0 8rpx 16rpx rgba(255, 132, 30, 0.16);
+  box-shadow: 0 8rpx 16rpx rgba(244, 80, 46, 0.16);
 }
 
 .quiz-card__bolt::before {
@@ -550,7 +550,7 @@
   height: 23rpx;
   border-radius: 8rpx;
   background: #ffffff;
-  box-shadow: 0 4rpx 10rpx rgba(37, 94, 196, 0.12);
+  box-shadow: 0 4rpx 10rpx rgba(244, 80, 46, 0.12);
 }
 
 .quiz-card__loop {

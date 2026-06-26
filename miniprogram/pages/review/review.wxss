@@ -824,7 +824,7 @@
 }
 
 .summary-btn--quiz:active {
-  box-shadow: 0 2rpx 8rpx rgba(255, 148, 77, 0.18);
+  box-shadow: 0 2rpx 8rpx rgba(244, 80, 46, 0.18);
 }
 
 .summary-btn--back {

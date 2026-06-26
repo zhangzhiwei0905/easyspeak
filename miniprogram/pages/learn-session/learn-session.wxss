@@ -477,12 +477,12 @@
 
 .quiz__option--correct {
   border-color: var(--color-success) !important;
-  background: rgba(63, 185, 80, 0.12) !important;
+  background: rgba(52, 199, 89, 0.12) !important;
 }
 
 .quiz__option--wrong {
   border-color: var(--color-error) !important;
-  background: rgba(248, 81, 73, 0.12) !important;
+  background: rgba(255, 59, 48, 0.12) !important;
 }
 
 .quiz__option-key {
@@ -548,13 +548,13 @@
 }
 
 .quiz__feedback-banner--correct {
-  background: rgba(63, 185, 80, 0.12);
-  border: 1rpx solid rgba(63, 185, 80, 0.3);
+  background: rgba(52, 199, 89, 0.12);
+  border: 1rpx solid rgba(52, 199, 89, 0.3);
 }
 
 .quiz__feedback-banner--wrong {
-  background: rgba(248, 81, 73, 0.12);
-  border: 1rpx solid rgba(248, 81, 73, 0.3);
+  background: rgba(255, 59, 48, 0.12);
+  border: 1rpx solid rgba(255, 59, 48, 0.3);
 }
 
 .quiz__feedback-emoji {
@@ -654,15 +654,15 @@
 }
 
 .mastery__ws-slot--correct {
-  background: rgba(63, 185, 80, 0.15) !important;
-  border: 2rpx solid rgba(63, 185, 80, 0.5) !important;
+  background: rgba(52, 199, 89, 0.15) !important;
+  border: 2rpx solid rgba(52, 199, 89, 0.5) !important;
   border-style: solid !important;
   color: var(--color-success);
 }
 
 .mastery__ws-slot--wrong {
-  background: rgba(248, 81, 73, 0.12) !important;
-  border: 2rpx solid rgba(248, 81, 73, 0.4) !important;
+  background: rgba(255, 59, 48, 0.12) !important;
+  border: 2rpx solid rgba(255, 59, 48, 0.4) !important;
   border-style: solid !important;
   color: var(--color-error);
 }
@@ -791,18 +791,18 @@
 }
 
 .mastery__btn--forgot {
-  background: rgba(248, 81, 73, 0.1);
-  border-color: rgba(248, 81, 73, 0.3);
+  background: rgba(255, 59, 48, 0.1);
+  border-color: rgba(255, 59, 48, 0.3);
 }
 
 .mastery__btn--fuzzy {
-  background: rgba(210, 153, 34, 0.1);
-  border-color: rgba(210, 153, 34, 0.3);
+  background: rgba(255, 159, 10, 0.1);
+  border-color: rgba(255, 159, 10, 0.3);
 }
 
 .mastery__btn--remembered {
-  background: rgba(63, 185, 80, 0.1);
-  border-color: rgba(63, 185, 80, 0.3);
+  background: rgba(52, 199, 89, 0.1);
+  border-color: rgba(52, 199, 89, 0.3);
 }
 
 .mastery__btn--solid {

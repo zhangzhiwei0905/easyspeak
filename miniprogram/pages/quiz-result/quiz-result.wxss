@@ -410,12 +410,12 @@
 }
 
 .review-item__option--correct {
-  background: rgba(82, 196, 26, 0.08);
+  background: rgba(52, 199, 89, 0.08);
   color: var(--color-success);
 }
 
 .review-item__option--wrong-user {
-  background: rgba(255, 77, 79, 0.08);
+  background: rgba(255, 59, 48, 0.08);
   color: var(--color-error);
   text-decoration: line-through;
 }

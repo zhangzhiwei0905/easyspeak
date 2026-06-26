@@ -48,7 +48,7 @@
   display: inline-block;
   font-size: 20rpx;
   color: var(--color-primary);
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
   padding: 4rpx 14rpx;
   border-radius: 8rpx;
   font-style: italic;
@@ -69,7 +69,7 @@
 }
 
 .word-row__speaker:active {
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
 }
 
 /* ── CSS Speaker Icon ── */
@@ -293,7 +293,7 @@
   background: var(--color-bg);
   padding: 20rpx 24rpx;
   border-radius: 12rpx;
-  border-left: 4rpx solid rgba(0, 122, 255, 0.4);
+  border-left: 4rpx solid rgba(244, 80, 46, 0.4);
 }
 
 .word-row__context {

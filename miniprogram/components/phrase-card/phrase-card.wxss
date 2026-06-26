@@ -29,52 +29,51 @@
   background: var(--color-primary-gradient);
 }
 
-/* Evening: dark theme */
+/* Evening: light card (was dark "terminal" — flattened to light) */
 .phrase-card--evening .phrase-card__border {
-  background: linear-gradient(180deg, var(--color-text-primary) 0%, var(--color-primary-dark) 100%);
+  background: var(--color-text-primary);
 }
 
 .phrase-card--evening {
-  background: #161b22;
-  box-shadow: 0 2rpx 16rpx rgba(0, 0, 0, 0.3);
+  background: var(--color-card);
 }
 
 .phrase-card--evening .phrase-card__phrase {
-  color: #e6edf3;
+  color: var(--color-text-primary);
 }
 
 .phrase-card--evening .phrase-card__meaning {
-  color: #c9d1d9;
+  color: var(--color-text-primary);
 }
 
 .phrase-card--evening .phrase-card__explanation {
-  color: #8b949e;
+  color: var(--color-text-hint);
 }
 
 .phrase-card--evening .phrase-card__example-en {
-  color: #c9d1d9;
+  color: var(--color-text-primary);
 }
 
 .phrase-card--evening .phrase-card__example-cn {
-  color: #8b949e;
+  color: var(--color-text-hint);
 }
 
 .phrase-card--evening .phrase-card__divider {
-  background: rgba(88, 166, 255, 0.2);
+  background: var(--color-border);
 }
 
 .phrase-card--evening .phrase-card__source-tag {
-  background: rgba(88, 166, 255, 0.15);
-  color: #58a6ff;
+  background: rgba(244, 80, 46, 0.1);
+  color: var(--color-primary);
 }
 
 .phrase-card--evening .phrase-card__example-num {
-  background: rgba(88, 166, 255, 0.2);
-  color: #58a6ff;
+  background: rgba(244, 80, 46, 0.1);
+  color: var(--color-primary);
 }
 
 .phrase-card--evening .phrase-card__source-text {
-  color: #8b949e;
+  color: var(--color-text-hint);
 }
 
 /* Content area */
@@ -155,7 +154,7 @@
   display: inline-block;
   font-size: 22rpx;
   color: var(--color-primary);
-  background: rgba(0, 122, 255, 0.1);
+  background: rgba(244, 80, 46, 0.1);
   padding: 6rpx 16rpx;
   border-radius: 8rpx;
   line-height: 1.4;
@@ -180,7 +179,7 @@
 
 .phrase-card__divider {
   height: 1rpx;
-  background: rgba(0, 122, 255, 0.15);
+  background: var(--color-border);
   margin-bottom: 20rpx;
 }
 
@@ -215,7 +214,7 @@
   width: 40rpx;
   height: 40rpx;
   border-radius: 50%;
-  background: rgba(0, 122, 255, 0.1);
+  background: rgba(244, 80, 46, 0.1);
   color: var(--color-primary);
   font-size: 22rpx;
   font-weight: 600;
@@ -252,7 +251,7 @@
   align-items: center;
   margin-top: 20rpx;
   padding-top: 16rpx;
-  border-top: 1rpx dashed rgba(0, 122, 255, 0.2);
+  border-top: 1rpx dashed var(--color-border);
 }
 
 .phrase-card__source-icon {

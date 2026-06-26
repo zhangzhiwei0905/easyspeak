@@ -108,7 +108,7 @@
 
 /* Today highlight */
 .calendar__day--today {
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
   border: 2rpx solid var(--color-primary);
   border-radius: 12rpx;
 }
@@ -125,7 +125,7 @@
 }
 
 .calendar__day--unlearned {
-  background: rgba(0, 122, 255, 0.06);
+  background: rgba(244, 80, 46, 0.06);
 }
 
 .calendar__day-dot {
@@ -206,7 +206,7 @@
 }
 
 .calendar__day--today.calendar__day--unlearned {
-  background: rgba(0, 122, 255, 0.06);
+  background: rgba(244, 80, 46, 0.06);
   border-color: var(--color-primary);
 }
 

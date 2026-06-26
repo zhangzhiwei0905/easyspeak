@@ -7,17 +7,18 @@
    CSS Variables
    ======================================== */
 page {
-  /* Light theme */
-  --color-primary: #007AFF;
-  --color-primary-dark: #0056CC;
-  --color-primary-gradient: linear-gradient(135deg, #007AFF 0%, #0056CC 100%);
-  --color-bg: #F5F5F7;
+  /* Light theme — coral minimal: warm-white + near-black + single coral accent */
+  --color-primary: #F4502E;
+  --color-primary-dark: #D83C1C;
+  --color-primary-gradient: #F4502E; /* flattened: name kept for backward-compat references */
+  --color-bg: #F5F4F1;
   --color-card: #ffffff;
-  --color-accent: #007AFF;
-  --color-text-primary: #1D1D1F;
-  --color-text-secondary: #86868B;
-  --color-text-hint: #AEAEB2;
-  --color-border: #D2D2D7;
+  --color-accent: #F4502E;
+  --color-text-primary: #1A1A1A;
+  --color-text-secondary: #6A6A68;
+  --color-text-hint: #9A9A98;
+  --color-border: #E8E6E1;
+  --color-border-strong: #D6D4CE;
   --color-success: #34C759;
   --color-warning: #FF9F0A;
   --color-error: #FF3B30;
@@ -40,6 +41,9 @@ page {
   --font-size-heading: 56rpx;
   --font-size-display: 68rpx;
 
+  /* Monospace for numeric content (duration, streaks, counts, percentages, phonetics) */
+  --font-mono: 'SF Mono', ui-monospace, 'Menlo', 'Roboto Mono', monospace;
+
   /* Letter spacing */
   --tracking-tight: -0.5rpx;
   --tracking-normal: 0;
@@ -60,10 +64,10 @@ page {
   --radius-card: 16rpx;
   --radius-round: 999rpx;
 
-  /* Shadows — minimal, Apple-style with depth */
-  --shadow-card: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
-  --shadow-card-hover: 0 4rpx 20rpx rgba(0, 0, 0, 0.1);
-  --shadow-float: 0 8rpx 32rpx rgba(0, 0, 0, 0.1);
+  /* Shadows — hairline system: cards use borders; shadows reserved for true floats */
+  --shadow-card: 0 1rpx 2rpx rgba(0, 0, 0, 0.03);
+  --shadow-card-hover: 0 2rpx 8rpx rgba(0, 0, 0, 0.06);
+  --shadow-float: 0 6rpx 24rpx rgba(0, 0, 0, 0.08);
 
   /* Base styles */
   font-size: var(--font-size-body);
@@ -175,14 +179,13 @@ page.dark {
 .card {
   background: var(--color-card);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
+  border: 1rpx solid var(--color-border);
   padding: var(--spacing-card);
   margin-bottom: var(--spacing-lg);
-  transition: box-shadow 0.25s ease, transform 0.2s ease;
+  transition: transform 0.2s ease;
 }
 
 .card:active {
-  box-shadow: var(--shadow-card-hover);
   transform: scale(0.985);
 }
 
@@ -194,7 +197,7 @@ page.dark {
 }
 
 .card-gradient {
-  background: var(--color-primary-gradient);
+  background: var(--color-primary);
   border-radius: var(--radius-card);
   padding: var(--spacing-card);
   margin-bottom: var(--spacing-lg);
@@ -365,7 +368,7 @@ page.dark {
 }
 
 .btn-primary {
-  background: var(--color-primary-gradient);
+  background: var(--color-primary);
   color: #ffffff;
 }
 
@@ -376,8 +379,8 @@ page.dark {
 
 .btn-outline {
   background: transparent;
-  border: 2rpx solid var(--color-primary);
-  color: var(--color-primary);
+  border: 2rpx solid var(--color-border-strong);
+  color: var(--color-text-primary);
 }
 
 .btn-block {
@@ -409,7 +412,7 @@ page.dark {
   padding: 4rpx 16rpx;
   border-radius: var(--radius-round);
   font-size: var(--font-size-small);
-  background: rgba(0, 122, 255, 0.08);
+  background: rgba(244, 80, 46, 0.08);
   color: var(--color-primary);
 }
 
@@ -440,7 +443,7 @@ page.dark {
 
 .progress-bar-fill {
   height: 100%;
-  background: var(--color-primary-gradient);
+  background: var(--color-primary);
   border-radius: var(--radius-round);
   transition: width 0.3s ease;
 }

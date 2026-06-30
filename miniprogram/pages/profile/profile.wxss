@@ -19,7 +19,7 @@
   height: 128rpx;
   border-radius: 50%;
   border: 4rpx solid var(--color-primary);
-  box-shadow: 0 4rpx 20rpx rgba(244, 80, 46, 0.3);
+  box-shadow: 0 6rpx 16rpx -6rpx rgba(244, 80, 46, 0.4);
 }
 
 .avatar-badge {
@@ -119,7 +119,7 @@
   color: #ffffff;
   overflow: hidden;
   background: var(--color-primary-gradient);
-  box-shadow: 0 12rpx 28rpx rgba(244, 80, 46, 0.2);
+  box-shadow: 0 12rpx 28rpx -10rpx rgba(244, 80, 46, 0.32);
 }
 
 .stat-hero__main {

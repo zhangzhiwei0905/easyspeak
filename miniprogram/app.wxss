@@ -10,7 +10,10 @@ page {
   /* Light theme — coral minimal: warm-white + near-black + single coral accent */
   --color-primary: #F4502E;
   --color-primary-dark: #D83C1C;
-  --color-primary-gradient: #F4502E; /* flattened: name kept for backward-compat references */
+  /* Single-hue coral sheen — subtle top-left highlight to deep coral.
+     Reads as lit/crafted on hero blocks and as a gentle diagonal on thin fills.
+     Stays monochromatic on purpose (no second hue = no AI-gradient tell). */
+  --color-primary-gradient: linear-gradient(135deg, #FF6244 0%, #F4502E 55%, #E5441F 100%);
   --color-bg: #F5F4F1;
   --color-card: #ffffff;
   --color-accent: #F4502E;
@@ -89,7 +92,7 @@ page {
 page.dark {
   --color-primary: #0A84FF;
   --color-primary-dark: #409CFF;
-  --color-primary-gradient: linear-gradient(135deg, #0A84FF 0%, #409CFF 100%);
+  --color-primary-gradient: linear-gradient(135deg, #3D9BFF 0%, #0A84FF 55%, #0066CC 100%);
   --color-bg: #000000;
   --color-card: #1C1C1E;
   --color-accent: #0A84FF;

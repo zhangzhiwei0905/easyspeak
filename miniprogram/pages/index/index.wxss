@@ -485,7 +485,7 @@
 
 /* ---------- Push Card — coral hero with a single-hue lit sheen ---------- */
 .push-card {
-  background: radial-gradient(135% 120% at 0% 0%, #FF6B47 0%, #F4502E 52%, #E5441F 100%);
+  background: var(--color-primary-gradient);
   border-radius: var(--radius-card);
   padding: var(--spacing-lg);
   margin-bottom: var(--spacing-lg);
@@ -863,7 +863,7 @@ page.dark .review-card__btn-arrow {
 }
 
 page.dark .push-card {
-  background: radial-gradient(135% 120% at 0% 0%, #3D9BFF 0%, #0A84FF 55%, #0066CC 100%);
+  background: var(--color-primary-gradient);
 }
 
 page.dark .push-card__action {

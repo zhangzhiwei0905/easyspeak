@@ -5,7 +5,7 @@
   <view class="search-area">
     <view class="search-bar {{(searchActive || searchKeyword) ? 'search-bar--active' : ''}}">
       <view class="search-bar__inner">
-        <text class="search-bar__icon">🔍</text>
+        <view class="search-bar__icon"></view>
         <input class="search-bar__input"
                placeholder="搜索短语/单词/主题..."
                placeholder-class="search-bar__placeholder"
@@ -172,7 +172,7 @@
             data-id="{{content.id}}"
             bindtap="onContentTap">
         <view class="content-card__header">
-          <text class="content-card__icon">📖</text>
+          <view class="content-card__accent"></view>
           <view class="content-card__theme">
             <text class="content-card__theme-zh">{{content.themeZh}}</text>
             <text class="content-card__theme-en">{{content.themeEn}}</text>
@@ -184,12 +184,12 @@
         </view>
         <view class="content-card__footer">
           <view class="content-card__stats">
-            <text class="content-card__stat">📝 {{content.phraseCount}}个短语</text>
+            <text class="content-card__stat">{{content.phraseCount}}个短语</text>
             <text class="content-card__stat-divider">·</text>
             <text class="content-card__stat">{{content.wordCount}}个单词</text>
           </view>
           <view class="content-card__mastery" wx:if="{{content.studied}}">
-            <text class="content-card__mastery-icon">✅</text>
+            <view class="content-card__mastery-icon"></view>
             <text class="content-card__mastery-text">已学</text>
           </view>
         </view>

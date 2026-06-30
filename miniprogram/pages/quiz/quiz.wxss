@@ -584,24 +584,26 @@
   background: var(--color-primary);
 }
 
+/* White bars on the coral tile — were coral-on-coral (invisible, read as a blank square) */
 .quiz-card__bar {
   width: 20rpx;
   border-radius: 8rpx 8rpx 4rpx 4rpx;
-  background: var(--color-primary);
+  background: #ffffff;
 }
 
 .quiz-card__bar--one {
   height: 42rpx;
-  opacity: 0.72;
+  opacity: 0.55;
 }
 
 .quiz-card__bar--two {
   height: 62rpx;
+  opacity: 0.78;
 }
 
 .quiz-card__bar--three {
   height: 84rpx;
-  background: var(--color-primary);
+  background: #ffffff;
 }
 
 .quiz-card__main {

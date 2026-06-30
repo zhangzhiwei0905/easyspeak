@@ -44,10 +44,38 @@
   color: var(--color-primary);
 }
 
+/* CSS magnifier — replaces the 🔍 emoji (cheap, renders inconsistently) */
 .search-bar__icon {
-  font-size: 28rpx;
+  width: 26rpx;
+  height: 26rpx;
+  border: 3rpx solid var(--color-text-hint);
+  border-radius: 50%;
+  box-sizing: border-box;
   margin-right: var(--spacing-sm);
   flex-shrink: 0;
+  position: relative;
+  transition: border-color 0.25s ease;
+}
+
+.search-bar__icon::after {
+  content: '';
+  position: absolute;
+  right: -7rpx;
+  bottom: -3rpx;
+  width: 12rpx;
+  height: 3rpx;
+  border-radius: 2rpx;
+  background: var(--color-text-hint);
+  transform: rotate(45deg);
+  transition: background 0.25s ease;
+}
+
+.search-bar--active .search-bar__icon {
+  border-color: var(--color-primary);
+}
+
+.search-bar--active .search-bar__icon::after {
+  background: var(--color-primary);
 }
 
 .search-bar__input {
@@ -336,9 +364,14 @@
   margin-bottom: var(--spacing-sm);
 }
 
-.content-card__icon {
-  font-size: 44rpx;
-  margin-right: var(--spacing-sm);
+/* Slim coral accent — replaces the 📖 emoji, ties into the section-bar motif */
+.content-card__accent {
+  width: 6rpx;
+  align-self: stretch;
+  min-height: 52rpx;
+  border-radius: 999rpx;
+  background: var(--color-primary);
+  margin-right: var(--spacing-md);
   flex-shrink: 0;
 }
 
@@ -424,7 +457,12 @@
   gap: 6rpx;
 }
 
-.content-card__mastery-icon { font-size: 24rpx; }
+.content-card__mastery-icon {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--color-success);
+}
 
 .content-card__mastery-text {
   font-size: var(--font-size-small);

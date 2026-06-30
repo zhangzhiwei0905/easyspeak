@@ -483,12 +483,13 @@
   color: var(--color-text-hint);
 }
 
-/* ---------- Push Card — Light blue tint for hero ---------- */
+/* ---------- Push Card — coral hero with a single-hue lit sheen ---------- */
 .push-card {
-  background: var(--color-primary-gradient);
+  background: radial-gradient(135% 120% at 0% 0%, #FF6B47 0%, #F4502E 52%, #E5441F 100%);
   border-radius: var(--radius-card);
   padding: var(--spacing-lg);
   margin-bottom: var(--spacing-lg);
+  box-shadow: var(--shadow-float);
 }
 
 .push-card__header {
@@ -586,26 +587,20 @@
   transform: scale(0.95);
 }
 
-.push-card__btn--phrase {
-  background: var(--color-primary);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 30rpx;
-}
-
-.push-card__btn--phrase:active {
-  opacity: 0.85;
-}
-
+/* Inverted on the coral hero: white fill + coral ink reads clean and high-contrast
+   (the old coral-on-coral fill was nearly invisible against the card). */
+.push-card__btn--phrase,
 .push-card__btn--word {
-  background: var(--color-primary);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--color-primary);
   font-weight: 700;
   font-size: 30rpx;
+  box-shadow: 0 10rpx 24rpx -10rpx rgba(40, 16, 8, 0.35);
 }
 
+.push-card__btn--phrase:active,
 .push-card__btn--word:active {
-  opacity: 0.85;
+  background: #FFF1ED;
 }
 
 .push-card__btn-detail {
@@ -868,7 +863,7 @@ page.dark .review-card__btn-arrow {
 }
 
 page.dark .push-card {
-  background: linear-gradient(135deg, #0A84FF 0%, #5E5CE6 100%);
+  background: radial-gradient(135% 120% at 0% 0%, #3D9BFF 0%, #0A84FF 55%, #0066CC 100%);
 }
 
 page.dark .push-card__action {
@@ -880,14 +875,16 @@ page.dark .push-card__btn-arrow {
   color: #ffffff;
 }
 
-page.dark .push-card__btn--phrase {
-  background: linear-gradient(135deg, #FF6B6B 0%, #FF8E53 100%);
-  box-shadow: 0 6rpx 20rpx rgba(255, 107, 107, 0.2);
+page.dark .push-card__btn--phrase,
+page.dark .push-card__btn--word {
+  background: #ffffff;
+  color: var(--color-primary);
+  box-shadow: 0 10rpx 24rpx -10rpx rgba(0, 0, 0, 0.5);
 }
 
-page.dark .push-card__btn--word {
-  background: linear-gradient(135deg, #4ECDC4 0%, #44B09E 100%);
-  box-shadow: 0 6rpx 20rpx rgba(78, 205, 196, 0.2);
+page.dark .push-card__btn--phrase:active,
+page.dark .push-card__btn--word:active {
+  background: rgba(255, 255, 255, 0.88);
 }
 
 page.dark .tomorrow-tip {

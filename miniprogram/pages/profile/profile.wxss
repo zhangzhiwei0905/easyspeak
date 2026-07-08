@@ -19,7 +19,7 @@
   height: 128rpx;
   border-radius: 50%;
   border: 4rpx solid var(--color-primary);
-  box-shadow: 0 6rpx 16rpx -6rpx rgba(244, 80, 46, 0.4);
+  box-shadow: 0 6rpx 16rpx -6rpx rgba(181, 98, 59, 0.4);
 }
 
 .avatar-badge {
@@ -34,7 +34,7 @@
   align-items: center;
   justify-content: center;
   font-size: 20rpx;
-  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2rpx 8rpx rgba(61, 56, 51, 0.1);
 }
 
 .user-info {
@@ -80,7 +80,7 @@
   justify-content: center;
   gap: 5rpx;
   border-radius: 12rpx;
-  background: rgba(244, 80, 46, 0.06);
+  background: rgba(181, 98, 59, 0.06);
 }
 
 .section-icon-stats__bar {
@@ -115,11 +115,11 @@
   align-items: center;
   padding: 22rpx 28rpx;
   box-sizing: border-box;
-  border-radius: 24rpx;
+  border-radius: var(--radius-card);
   color: #ffffff;
   overflow: hidden;
   background: var(--color-primary-gradient);
-  box-shadow: 0 12rpx 28rpx -10rpx rgba(244, 80, 46, 0.32);
+  box-shadow: 0 12rpx 28rpx -10rpx rgba(181, 98, 59, 0.32);
 }
 
 .stat-hero__main {
@@ -133,7 +133,7 @@
   display: flex;
   align-items: stretch;
   margin-top: 16rpx;
-  border-radius: 22rpx;
+  border-radius: var(--radius-card);
   overflow: hidden;
   background: var(--color-card);
   box-shadow: var(--shadow-card);
@@ -164,7 +164,7 @@
 .stat-icon {
   width: 58rpx;
   height: 58rpx;
-  border-radius: 18rpx;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -361,8 +361,8 @@
 }
 
 .badge-unlocked .badge-icon-wrap {
-  background: rgba(244, 80, 46, 0.1);
-  box-shadow: 0 4rpx 12rpx rgba(244, 80, 46, 0.16);
+  background: rgba(181, 98, 59, 0.1);
+  box-shadow: 0 4rpx 12rpx rgba(181, 98, 59, 0.16);
 }
 
 .badge-locked .badge-icon-wrap {

@@ -1,6 +1,6 @@
 {
   "navigationBarTitleText": "短语详情",
-  "navigationBarBackgroundColor": "#F5F5F7",
+  "navigationBarBackgroundColor": "#EFE8DC",
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": false,
   "usingComponents": {}

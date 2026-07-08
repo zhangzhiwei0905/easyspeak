@@ -132,7 +132,7 @@
     <progress-bar
       current="{{currentIndex + 1}}"
       total="{{totalQuestionCount}}"
-      color="#F4502E"
+      color="#B5623B"
       height="{{12}}"
     />
   </view>

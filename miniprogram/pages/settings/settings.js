@@ -51,13 +51,16 @@ Page({
   applyDarkMode(enabled) {
     if (enabled) {
       wx.setNavigationBarColor({
+        // frontColor only accepts the literal strings '#ffffff'/'#000000'
+        // per the WeChat API (it toggles nav bar text/icon tone, not a
+        // real color) — backgroundColor uses the natural-organic dark palette.
         frontColor: '#ffffff',
-        backgroundColor: '#000000'
+        backgroundColor: '#2A211C'
       })
     } else {
       wx.setNavigationBarColor({
         frontColor: '#000000',
-        backgroundColor: '#F5F5F7'
+        backgroundColor: '#EFE8DC'
       })
     }
   },

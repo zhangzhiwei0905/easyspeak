@@ -85,7 +85,7 @@
   align-items: center;
   justify-content: center;
   height: 80rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
   transition: background 0.2s;
 }
 
@@ -108,9 +108,9 @@
 
 /* Today highlight */
 .calendar__day--today {
-  background: rgba(244, 80, 46, 0.08);
+  background: rgba(181, 98, 59, 0.08);
   border: 2rpx solid var(--color-primary);
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
 }
 
 .calendar__day--today .calendar__day-num {
@@ -125,7 +125,7 @@
 }
 
 .calendar__day--unlearned {
-  background: rgba(244, 80, 46, 0.06);
+  background: rgba(181, 98, 59, 0.06);
 }
 
 .calendar__day-dot {
@@ -150,7 +150,7 @@
 
 /* Excellent: green solid fill */
 .calendar__day--excellent {
-  background: rgba(52, 199, 89, 0.12);
+  background: rgba(107, 128, 104, 0.12);
 }
 
 .calendar__day--excellent .calendar__day-num {
@@ -179,7 +179,7 @@
 }
 
 .calendar__day--reviewed {
-  background: rgba(255, 59, 48, 0.06);
+  background: rgba(162, 62, 46, 0.06);
 }
 
 .calendar__day-dot--yellow {
@@ -188,7 +188,7 @@
 
 /* Today + studied combined */
 .calendar__day--today.calendar__day--studied {
-  background: rgba(52, 199, 89, 0.08);
+  background: rgba(107, 128, 104, 0.08);
   border-color: var(--color-success);
 }
 
@@ -197,7 +197,7 @@
 }
 
 .calendar__day--today.calendar__day--excellent {
-  background: rgba(52, 199, 89, 0.12);
+  background: rgba(107, 128, 104, 0.12);
   border-color: var(--color-success);
 }
 
@@ -206,7 +206,7 @@
 }
 
 .calendar__day--today.calendar__day--unlearned {
-  background: rgba(244, 80, 46, 0.06);
+  background: rgba(181, 98, 59, 0.06);
   border-color: var(--color-primary);
 }
 
@@ -215,7 +215,7 @@
 }
 
 .calendar__day--today.calendar__day--poor {
-  background: rgba(255, 159, 10, 0.08);
+  background: rgba(181, 139, 62, 0.08);
   border-color: var(--color-warning);
 }
 

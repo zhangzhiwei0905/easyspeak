@@ -156,14 +156,6 @@
         <text class="quiz-stats-panel__value">{{stats.accuracy}}%</text>
         <text class="quiz-stats-panel__label">正确率</text>
       </view>
-      <view class="quiz-stats-panel__item">
-        <text class="quiz-stats-panel__value">{{stats.current_streak}}</text>
-        <text class="quiz-stats-panel__label">当前连胜</text>
-      </view>
-      <view class="quiz-stats-panel__item">
-        <text class="quiz-stats-panel__value">{{stats.max_streak}}</text>
-        <text class="quiz-stats-panel__label">最高连胜</text>
-      </view>
     </view>
   </block>
 

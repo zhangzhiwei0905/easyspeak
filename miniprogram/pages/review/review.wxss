@@ -70,7 +70,7 @@
 .review-header__icon-wrap {
   width: 72rpx;
   height: 72rpx;
-  border-radius: 24rpx;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.18);
   display: flex;
   align-items: center;
@@ -138,9 +138,9 @@
 .review-section {
   margin: 24rpx 24rpx 0;
   background: var(--color-card);
-  border-radius: 20rpx;
+  border-radius: var(--radius-card);
   padding: 28rpx;
-  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.04);
+  box-shadow: 0 4rpx 16rpx rgba(61, 56, 51, 0.04);
 }
 
 .review-section__title {
@@ -168,7 +168,7 @@
   display: flex;
   align-items: center;
   padding: 20rpx 24rpx;
-  border-radius: 16rpx;
+  border-radius: var(--radius-md);
   background: var(--color-card);
 }
 
@@ -313,7 +313,7 @@
 .session-header {
   background: var(--color-card);
   padding: 24rpx 32rpx 20rpx;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+  box-shadow: 0 2rpx 12rpx rgba(61, 56, 51, 0.04);
 }
 
 .session-header__top {
@@ -395,7 +395,7 @@
   height: 100%;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  border-radius: 20rpx;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
@@ -405,7 +405,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 12rpx 32rpx rgba(0, 0, 0, 0.15);
+  box-shadow: 0 12rpx 32rpx rgba(61, 56, 51, 0.15);
 }
 
 .flip-card__front-content {
@@ -420,7 +420,7 @@
   align-items: center;
   padding: 6rpx 20rpx;
   background: rgba(255, 255, 255, 0.2);
-  border-radius: 20rpx;
+  border-radius: var(--radius-round);
   font-size: 22rpx;
   color: rgba(255, 255, 255, 0.9);
   margin-bottom: 20rpx;
@@ -455,7 +455,7 @@
 .flip-card__face--back {
   background: var(--color-card);
   transform: rotateY(180deg);
-  box-shadow: 0 12rpx 32rpx rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12rpx 32rpx rgba(61, 56, 51, 0.08);
 }
 
 .flip-card__back-scroll {
@@ -487,9 +487,9 @@
   display: inline-block;
   font-size: 22rpx;
   color: var(--color-primary);
-  background: rgba(244, 80, 46, 0.1);
+  background: rgba(181, 98, 59, 0.1);
   padding: 4rpx 14rpx;
-  border-radius: 8rpx;
+  border-radius: var(--radius-round);
   font-style: italic;
   flex-shrink: 0;
 }
@@ -548,7 +548,7 @@
   font-style: italic;
   background: var(--color-bg);
   padding: 16rpx 20rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-md);
   border-left: 4rpx solid var(--color-primary);
 }
 
@@ -606,15 +606,15 @@
   align-items: center;
   justify-content: center;
   padding: 22rpx 24rpx;
-  border-radius: 16rpx;
+  border-radius: var(--radius-md);
   background: var(--color-card);
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2rpx 12rpx rgba(61, 56, 51, 0.06);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .mastery-btn:active {
   transform: scale(0.97);
-  box-shadow: 0 1rpx 6rpx rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1rpx 6rpx rgba(61, 56, 51, 0.1);
 }
 
 .mastery-btn__emoji {
@@ -659,9 +659,9 @@
 .summary-card {
   width: 100%;
   background: var(--color-card);
-  border-radius: 24rpx;
+  border-radius: var(--radius-card);
   padding: 48rpx 32rpx;
-  box-shadow: 0 8rpx 32rpx rgba(0, 0, 0, 0.06);
+  box-shadow: 0 8rpx 32rpx rgba(61, 56, 51, 0.06);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -808,21 +808,21 @@
 .summary-btn--again {
   background: var(--color-primary);
   color: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(244, 80, 46, 0.25);
+  box-shadow: 0 8rpx 24rpx rgba(181, 98, 59, 0.25);
 }
 
 .summary-btn--again:active {
-  box-shadow: 0 2rpx 8rpx rgba(244, 80, 46, 0.2);
+  box-shadow: 0 2rpx 8rpx rgba(181, 98, 59, 0.2);
 }
 
 .summary-btn--quiz {
   background: var(--color-primary);
   color: #ffffff;
-  box-shadow: 0 8rpx 24rpx rgba(244, 80, 46, 0.28);
+  box-shadow: 0 8rpx 24rpx rgba(181, 98, 59, 0.28);
 }
 
 .summary-btn--quiz:active {
-  box-shadow: 0 2rpx 8rpx rgba(244, 80, 46, 0.18);
+  box-shadow: 0 2rpx 8rpx rgba(181, 98, 59, 0.18);
 }
 
 .summary-btn--back {
@@ -854,7 +854,7 @@
 }
 
 .day-detail-mask--show {
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(61, 56, 51, 0.4);
   pointer-events: auto;
 }
 
@@ -864,7 +864,7 @@
   right: 0;
   bottom: 0;
   background: var(--color-card);
-  border-radius: 32rpx 32rpx 0 0;
+  border-radius: 48rpx 48rpx 0 0;
   padding: 40rpx 32rpx;
   padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
   transform: translateY(100%);
@@ -915,8 +915,8 @@
 }
 
 .day-detail__section--review {
-  background: rgba(244, 80, 46, 0.04);
-  border-radius: 20rpx;
+  background: rgba(181, 98, 59, 0.04);
+  border-radius: var(--radius-md);
   padding: 24rpx;
   border-top: 0;
   margin-bottom: 20rpx;
@@ -1008,7 +1008,7 @@
   align-items: center;
   justify-content: space-between;
   background: var(--color-card);
-  border-radius: 12rpx;
+  border-radius: var(--radius-sm);
   padding: 14rpx 16rpx;
 }
 
@@ -1038,8 +1038,8 @@
   margin: 32rpx 24rpx;
   padding: 36rpx 28rpx;
   background: var(--color-card);
-  border-radius: 28rpx;
-  box-shadow: 0 8rpx 28rpx rgba(0, 0, 0, 0.06);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8rpx 28rpx rgba(61, 56, 51, 0.06);
 }
 
 .review-quiz-card__meta {
@@ -1055,14 +1055,14 @@
   align-items: center;
   padding: 10rpx 18rpx;
   border-radius: 999rpx;
-  background: rgba(244, 80, 46, 0.12);
+  background: rgba(181, 98, 59, 0.12);
   color: var(--color-primary);
   font-size: 24rpx;
   font-weight: 600;
 }
 
 .review-quiz-card__badge--word {
-  background: rgba(52, 199, 89, 0.12);
+  background: rgba(107, 128, 104, 0.12);
   color: var(--color-success);
 }
 
@@ -1098,31 +1098,31 @@
   align-items: center;
   gap: 18rpx;
   padding: 24rpx;
-  border-radius: 20rpx;
+  border-radius: var(--radius-md);
   border: 2rpx solid var(--color-border);
   background: var(--color-card);
 }
 
 .review-option--selected {
   border-color: var(--color-primary);
-  background: rgba(244, 80, 46, 0.08);
+  background: rgba(181, 98, 59, 0.08);
 }
 
 .review-option--correct {
   border-color: var(--color-success);
-  background: rgba(52, 199, 89, 0.1);
+  background: rgba(107, 128, 104, 0.1);
 }
 
 .review-option--wrong {
   border-color: var(--color-error);
-  background: rgba(255, 59, 48, 0.08);
+  background: rgba(162, 62, 46, 0.08);
 }
 
 .review-option__key {
   width: 48rpx;
   height: 48rpx;
   border-radius: 50%;
-  background: rgba(244, 80, 46, 0.06);
+  background: rgba(181, 98, 59, 0.06);
   color: var(--color-primary);
   display: flex;
   align-items: center;
@@ -1141,19 +1141,19 @@
 .review-feedback {
   margin-top: 24rpx;
   padding: 20rpx 24rpx;
-  border-radius: 18rpx;
+  border-radius: var(--radius-md);
   font-size: 28rpx;
   line-height: 1.45;
 }
 
 .review-feedback--correct {
   color: var(--color-success);
-  background: rgba(52, 199, 89, 0.1);
+  background: rgba(107, 128, 104, 0.1);
 }
 
 .review-feedback--wrong {
   color: var(--color-error);
-  background: rgba(255, 159, 10, 0.1);
+  background: rgba(181, 139, 62, 0.1);
 }
 
 .review-next-btn {
@@ -1187,7 +1187,7 @@
   gap: 16rpx;
   min-height: 88rpx;
   padding: 24rpx;
-  border-radius: 22rpx;
+  border-radius: var(--radius-md);
   background: var(--color-bg);
   margin-bottom: 28rpx;
 }
@@ -1200,7 +1200,7 @@
   min-width: 100rpx;
   height: 72rpx;
   padding: 0 18rpx;
-  border-radius: 16rpx;
+  border-radius: var(--radius-sm);
   background: var(--color-card);
   border: 2rpx dashed var(--color-border);
   display: flex;
@@ -1221,13 +1221,13 @@
 .review-slot--correct {
   border-style: solid;
   border-color: var(--color-success);
-  background: rgba(52, 199, 89, 0.1);
+  background: rgba(107, 128, 104, 0.1);
 }
 
 .review-slot--wrong {
   border-style: solid;
   border-color: var(--color-error);
-  background: rgba(255, 59, 48, 0.08);
+  background: rgba(162, 62, 46, 0.08);
 }
 
 .review-keyboard {
@@ -1241,10 +1241,10 @@
 .review-key {
   padding: 18rpx 24rpx;
   min-width: 72rpx;
-  border-radius: 18rpx;
+  border-radius: var(--radius-sm);
   background: var(--color-card);
   border: 2rpx solid var(--color-border);
-  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.05);
+  box-shadow: 0 4rpx 12rpx rgba(61, 56, 51, 0.05);
   text-align: center;
   font-size: 30rpx;
   font-weight: 700;

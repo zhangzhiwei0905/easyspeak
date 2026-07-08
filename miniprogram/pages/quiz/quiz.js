@@ -39,9 +39,9 @@ function buildDisplayStats(stats) {
     weeklyDone: weeklyDone,
     weeklyGoal: weeklyGoal,
     weeklyPercent: weeklyPercent,
-    weeklyRing: 'conic-gradient(#F4502E ' + weeklyPercent + '%, #E8E6E1 ' + weeklyPercent + '%)',
+    weeklyRing: 'conic-gradient(#B5623B ' + weeklyPercent + '%, #E7E1D6 ' + weeklyPercent + '%)',
     accuracy: accuracy,
-    accuracyRing: 'conic-gradient(#F4502E ' + accuracy + '%, #E8E6E1 ' + accuracy + '%)',
+    accuracyRing: 'conic-gradient(#B5623B ' + accuracy + '%, #E7E1D6 ' + accuracy + '%)',
     wrongStatus: wrongCount > 0 ? '待复盘' : '已清空'
   }
 }
@@ -52,8 +52,6 @@ Page({
     stats: {
       total_answered: 0,
       accuracy: 0,
-      current_streak: 0,
-      max_streak: 0,
       wrong_count: 0
     },
     wrongCount: 0,
@@ -108,8 +106,6 @@ Page({
           stats: {
             total_answered: stats.total_answered || 0,
             accuracy: stats.accuracy || 0,
-            current_streak: stats.current_streak || 0,
-            max_streak: stats.max_streak || 0,
             streak_days: stats.streak_days || 0,
             weekly_answered: stats.weekly_answered || 0,
             weekly_goal: stats.weekly_goal || 50,

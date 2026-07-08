@@ -46,7 +46,7 @@
         <progress-bar
           current="{{currentIndex + (submitted ? 1 : 0)}}"
           total="{{totalQuestions}}"
-          color="#F4502E"
+          color="#B5623B"
           height="12">
         </progress-bar>
       </view>

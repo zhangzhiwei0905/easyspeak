@@ -10,7 +10,7 @@ Component({
     },
     color: {
       type: String,
-      value: '#F4502E'
+      value: '#B5623B'
     },
     height: {
       type: Number,

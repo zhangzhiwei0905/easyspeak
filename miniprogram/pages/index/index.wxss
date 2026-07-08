@@ -323,7 +323,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(61, 56, 51, 0.3);
   z-index: 900;
   opacity: 0;
   animation: fadeIn 0.3s forwards;
@@ -335,12 +335,12 @@
   left: 0;
   right: 0;
   background: var(--color-card);
-  border-radius: 40rpx 40rpx 0 0;
+  border-radius: 48rpx 48rpx 0 0;
   z-index: 1000;
   padding: var(--spacing-lg) var(--spacing-md) env(safe-area-inset-bottom);
   transform: translateY(100%);
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 -4rpx 30rpx rgba(0, 0, 0, 0.06);
+  box-shadow: 0 -4rpx 30rpx rgba(61, 56, 51, 0.06);
 }
 
 .calendar-popup--show {
@@ -397,7 +397,7 @@
   justify-content: flex-start;
   padding-top: 10rpx;
   margin-bottom: var(--spacing-sm);
-  border-radius: 16rpx;
+  border-radius: var(--radius-sm);
   box-sizing: border-box;
 }
 
@@ -440,7 +440,7 @@
 }
 
 .calendar-day--selected {
-  background: rgba(244, 80, 46, 0.08);
+  background: rgba(181, 98, 59, 0.08);
 }
 
 .date-picker__time-slot {
@@ -595,12 +595,12 @@
   color: var(--color-primary);
   font-weight: 700;
   font-size: 30rpx;
-  box-shadow: 0 10rpx 24rpx -10rpx rgba(40, 16, 8, 0.35);
+  box-shadow: 0 10rpx 24rpx -10rpx rgba(61, 56, 51, 0.35);
 }
 
 .push-card__btn--phrase:active,
 .push-card__btn--word:active {
-  background: #FFF1ED;
+  background: #F3E6D8;
 }
 
 .push-card__btn-detail {
@@ -828,7 +828,7 @@
 page.dark .skeleton__line,
 page.dark .skeleton__bar,
 page.dark .skeleton__rect {
-  background: linear-gradient(90deg, #2C2C2E 25%, #3A3A3C 50%, #2C2C2E 75%);
+  background: linear-gradient(90deg, #3A2E26 25%, #4A3D33 50%, #3A2E26 75%);
   background-size: 400% 100%;
 }
 
@@ -879,7 +879,7 @@ page.dark .push-card__btn--phrase,
 page.dark .push-card__btn--word {
   background: #ffffff;
   color: var(--color-primary);
-  box-shadow: 0 10rpx 24rpx -10rpx rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10rpx 24rpx -10rpx rgba(61, 56, 51, 0.5);
 }
 
 page.dark .push-card__btn--phrase:active,
@@ -892,9 +892,9 @@ page.dark .tomorrow-tip {
 }
 
 page.dark .calendar-day__theme {
-  background: #2C2C2E;
+  background: #3A2E26;
 }
 
 page.dark .calendar-day--selected {
-  background: rgba(10, 132, 255, 0.12);
+  background: rgba(217, 136, 96, 0.12);
 }

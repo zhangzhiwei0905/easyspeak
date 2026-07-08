@@ -1,6 +1,6 @@
 {
   "navigationBarTitleText": "单词列表",
-  "navigationBarBackgroundColor": "#F5F5F7",
+  "navigationBarBackgroundColor": "#EFE8DC",
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": false,
   "usingComponents": {}

@@ -93,7 +93,7 @@
 .phrase-hero-card__theme {
   font-size: var(--font-size-caption);
   color: var(--color-primary);
-  background: rgba(244, 80, 46, 0.1);
+  background: rgba(181, 98, 59, 0.1);
   padding: 4rpx 16rpx;
   border-radius: var(--radius-round);
   font-weight: 500;
@@ -134,7 +134,7 @@
 .phrase-hero-card__source {
   display: inline-flex;
   align-items: center;
-  background: rgba(244, 80, 46, 0.08);
+  background: rgba(181, 98, 59, 0.08);
   padding: 8rpx 20rpx;
   border-radius: var(--radius-round);
   margin-top: var(--spacing-sm);
@@ -204,9 +204,9 @@
   font-size: 20rpx;
   font-weight: 700;
   color: var(--color-primary);
-  background: rgba(244, 80, 46, 0.1);
+  background: rgba(181, 98, 59, 0.1);
   padding: 2rpx 12rpx;
-  border-radius: 6rpx;
+  border-radius: var(--radius-round);
   letter-spacing: 1rpx;
 }
 
@@ -231,7 +231,7 @@
 
 .example-card__tag--cn {
   color: var(--color-accent);
-  background: rgba(244, 80, 46, 0.1);
+  background: rgba(181, 98, 59, 0.1);
   flex-shrink: 0;
   margin-top: 2rpx;
 }
@@ -322,7 +322,7 @@
 }
 
 .share-btn:active {
-  background: rgba(244, 80, 46, 0.08);
+  background: rgba(181, 98, 59, 0.08);
   transform: scale(0.98);
 }
 

@@ -255,7 +255,7 @@
 
 .tab-bar__item--active {
   background: var(--color-primary-gradient);
-  box-shadow: 0 4rpx 12rpx rgba(244, 80, 46, 0.3);
+  box-shadow: 0 4rpx 12rpx rgba(181, 98, 59, 0.3);
 }
 
 .tab-bar__text {
@@ -290,9 +290,9 @@
   align-items: center;
   padding: 20rpx 28rpx;
   background: var(--color-card);
-  border-radius: 12rpx;
+  border-radius: var(--radius-md);
   margin-bottom: 20rpx;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2rpx 12rpx rgba(61, 56, 51, 0.06);
 }
 
 .word-list-link:active {
@@ -325,9 +325,9 @@
 
 .word-item {
   background: var(--color-card);
-  border-radius: 16rpx;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2rpx 12rpx rgba(61, 56, 51, 0.06);
 }
 
 .word-item__header {
@@ -371,12 +371,12 @@
   align-items: center;
   gap: 4rpx;
   padding: 4rpx 10rpx;
-  border-radius: 8rpx;
+  border-radius: var(--radius-round);
   background: var(--color-bg);
 }
 
 .word-item__accent:active {
-  background: rgba(244, 80, 46, 0.06);
+  background: rgba(181, 98, 59, 0.06);
 }
 
 .word-item__accent-icon {
@@ -447,7 +447,7 @@
   font-style: italic;
   background: var(--color-bg);
   padding: 16rpx 20rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-md);
   border-left: 4rpx solid var(--color-primary);
 }
 
@@ -483,7 +483,7 @@
   bottom: 0;
   background: var(--color-card);
   padding: 20rpx var(--spacing-page);
-  box-shadow: 0 -4rpx 16rpx rgba(0, 0, 0, 0.08);
+  box-shadow: 0 -4rpx 16rpx rgba(61, 56, 51, 0.08);
   z-index: 100;
 }
 
@@ -515,17 +515,17 @@
 
 .learn-entry-btn--phrase {
   background: var(--color-primary);
-  box-shadow: 0 8rpx 20rpx rgba(244, 80, 46, 0.3);
+  box-shadow: 0 8rpx 20rpx rgba(181, 98, 59, 0.3);
 }
 
 .learn-entry-btn--word {
   background: var(--color-primary);
-  box-shadow: 0 8rpx 20rpx rgba(244, 80, 46, 0.3);
+  box-shadow: 0 8rpx 20rpx rgba(181, 98, 59, 0.3);
 }
 
 .learn-entry-btn--done {
   background: var(--color-success) !important;
-  box-shadow: 0 8rpx 20rpx rgba(52, 199, 89, 0.25) !important;
+  box-shadow: 0 8rpx 20rpx rgba(107, 128, 104, 0.25) !important;
 }
 
 .learn-entry-btn__icon {

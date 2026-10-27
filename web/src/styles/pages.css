@@ -63,24 +63,6 @@
   color: var(--color-on-primary);
   font-weight: 500;
 }
-@media (prefers-color-scheme: dark) {
-  .push-card {
-    background: var(--color-card);
-    border: 1px solid var(--color-border);
-    color: var(--color-text-primary);
-  }
-  .push-card::after {
-    background: var(--tint-primary);
-  }
-  .push-card__btn {
-    background: var(--color-primary);
-    color: #2a211c;
-  }
-  .push-card__btn--ghost {
-    border-color: var(--color-border-strong);
-    color: var(--color-text-primary);
-  }
-}
 .push-card__more {
   margin-top: 12px;
   font-size: 12.5px;
@@ -88,11 +70,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-@media (prefers-color-scheme: dark) {
-  .push-card__more {
-    color: var(--color-primary);
-  }
 }
 
 .tomorrow-strip {

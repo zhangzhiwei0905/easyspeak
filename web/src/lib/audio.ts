@@ -69,25 +69,14 @@ export function cleanTtsText(text: string): string {
   return t
 }
 
-/** 播放单词/短语发音；accent: 1 英式 / 2 美式 */
+/** 播放单词/短语发音；accent: 1 英式 / 2 美式
+ * 走后端 /tts 代理（同源 + 服务器端换源兜底 + SW 可缓存） */
 export function speak(text: string, accent: Accent = 2): HTMLAudioElement {
   const el = getTtsEl()
   el.pause()
   const t = cleanTtsText(text)
   if (!t) return el
-
-  const youdao = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(t)}&type=${accent}`
-  const baidu = `https://fanyi.baidu.com/gettts?lan=en&text=${encodeURIComponent(t)}&spd=2&source=web`
-
-  // 兜底：换源后用同一元素重试（新元素在异步回调里会被 iOS 拦截）
-  let triedFallback = false
-  el.onerror = () => {
-    if (triedFallback) return
-    triedFallback = true
-    el.src = baidu
-    el.play().catch(() => {})
-  }
-  el.src = youdao
+  el.src = `/api/v1/tts?text=${encodeURIComponent(t)}&type=${accent}`
   el.play().catch(() => {})
   return el
 }

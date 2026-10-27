@@ -45,7 +45,16 @@ export default defineConfig({
             },
           },
           {
-            // TTS 语音缓存（跨域）
+            // TTS 语音：经后端代理的同源音频，长期缓存
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/tts'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'tts-cache',
+              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             urlPattern: /dict\.youdao\.com\/dictvoice/,
             handler: 'CacheFirst',
             options: {

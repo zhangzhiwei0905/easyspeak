@@ -288,18 +288,6 @@
   position: relative;
   padding: 8px 6px 2px;
 }
-.page-hero::after {
-  /* 有机风格的右上光斑，与环境光呼应 */
-  content: '';
-  position: absolute;
-  right: -30px;
-  top: -28px;
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
-  background: var(--tint-primary);
-  z-index: -1;
-}
 .page-hero__eyebrow {
   display: flex;
   align-items: center;

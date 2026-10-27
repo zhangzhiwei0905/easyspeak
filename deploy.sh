@@ -16,8 +16,8 @@ BACKEND=0
 # 目录同步：本地 tar 打包 → 远端清空（保留 .env / .well-known）→ 解包
 push_dir() { # push_dir <本地目录/> <远端目录> [tar --exclude ...]
   local src="$1" dst="$2"; shift 2
-  tar czf - -C "$src" "$@" | ssh "$SERVER" \
-    "mkdir -p '$dst' && find '$dst' -mindepth 1 ! -name '.env' ! -name '.well-known' -exec rm -rf {} + 2>/dev/null || true; tar xzf - -C '$dst'"
+  COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$src" "$@" . | ssh "$SERVER" \
+    "mkdir -p '$dst' && find '$dst' -mindepth 1 ! -name '.env' ! -name '.well-known' -exec rm -rf {} + 2>/dev/null; tar xzf - -C '$dst'"
 }
 
 echo "▶ [1/3] 本地构建 web"

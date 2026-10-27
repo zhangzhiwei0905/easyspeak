@@ -95,7 +95,13 @@ def _make_quiz(question: str, correct_text: str, distractors: list[str], hint: O
         distractors = [item for item in distractors if _contains_cjk(item)]
         fallback_pool = CHINESE_DISTRACTOR_FALLBACKS
     else:
-        fallback_pool = ["(无)", "(暂无)", "(无可用)"]
+        # 占位符改为自然英文短句：兜底也不露出「(无可用)」这种一眼假的选项
+        fallback_pool = [
+            "Sounds like a plan.",
+            "Maybe some other time.",
+            "That works for me.",
+            "Not a big deal.",
+        ]
 
     distractors = distractors[:3]
     while len(distractors) < 3:

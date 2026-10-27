@@ -9,11 +9,7 @@ body {
   padding: 0;
 }
 body {
-  /* 全站统一的环境光：右上角一抹暖色，让所有页面共享同一「家族印记」 */
-  background:
-    radial-gradient(130% 55% at 88% -6%, var(--tint-primary), transparent 58%),
-    var(--color-bg);
-  background-attachment: fixed;
+  background: var(--color-bg);
   color: var(--color-text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', sans-serif;
@@ -21,6 +17,18 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
+}
+/* 全站统一的环境光：右上角一抹暖色。
+   注意：不能用 background-attachment: fixed —— iOS Safari 支持有缺陷，
+   会把渐变拉成整页高度并平铺；用固定定位伪元素替代。 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(120% 50% at 85% -5%, var(--tint-primary), transparent 55%)
+    no-repeat;
 }
 #root {
   min-height: 100dvh;

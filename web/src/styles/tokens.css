@@ -57,7 +57,7 @@
     --color-primary: #d98860;
     --color-primary-dark: #b5623b;
     --color-bg: #2a211c;
-    --color-card: #362b24;
+    --color-card: #382c25;
     --color-accent: #d98860;
     --color-text-primary: #f0e8df;
     --color-text-secondary: #c9beb0;
@@ -69,12 +69,12 @@
     --color-error: #b85847;
     --color-on-primary: #2a211c;
 
-    --tint-primary: rgba(217, 136, 96, 0.14);
-    --tint-success: rgba(127, 150, 120, 0.15);
-    --tint-warning: rgba(201, 162, 92, 0.15);
+    --tint-primary: rgba(217, 136, 96, 0.1);
+    --tint-success: rgba(127, 150, 120, 0.14);
+    --tint-warning: rgba(201, 162, 92, 0.14);
     --tint-error: rgba(184, 88, 71, 0.14);
 
     --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.28);
-    --shadow-cta: 0 4px 12px rgba(217, 136, 96, 0.22);
+    --shadow-cta: 0 4px 12px rgba(217, 136, 96, 0.2);
   }
 }

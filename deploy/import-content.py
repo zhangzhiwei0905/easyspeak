@@ -32,7 +32,7 @@ def W(word, phonetic, pos, meaning, example, usage, ctx, ctx_meaning):
 CONTENT = [
     # ================= 10-27 酒店入住 =================
     {
-        "date": "2026-10-27", "theme_zh": "酒店入住", "theme_en": "Hotel Check-in",
+        "date": "2026-10-30", "theme_zh": "酒店入住", "theme_en": "Hotel Check-in",
         "category": "travel", "category_zh": "旅行出行",
         "introduction": "从预订报到、房型升级到报修寄存，酒店场景十个高频表达一次打通。",
         "practice_tips": "前台对话三要素：预订名、日期、房型。开口前先把这三样串成一句话。",
@@ -275,7 +275,7 @@ CONTENT = [
     },
     # ================= 10-30 咖啡馆与寒暄 =================
     {
-        "date": "2026-10-30", "theme_zh": "咖啡馆与寒暄", "theme_en": "Coffee & Small Talk",
+        "date": "2026-10-27", "theme_zh": "咖啡馆与寒暄", "theme_en": "Coffee & Small Talk",
         "category": "life", "category_zh": "生活场景",
         "introduction": "《老友记》中央公园咖啡馆养出的四句国民台词，配上点单与寒暄的全套表达。",
         "practice_tips": "Chandler 的强调句式重音在 BE：Could I BE any more...? 语调上扬才够味。",

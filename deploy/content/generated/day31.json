@@ -1,0 +1,413 @@
+{
+ "date": "2026-11-26",
+ "theme_zh": "咖啡馆与寒暄",
+ "theme_en": "Coffee & Small Talk",
+ "category": "life",
+ "category_zh": "生活场景",
+ "introduction": "第二轮咖啡馆主题：从店员视角的问法到拼桌搭讪，把寒暄聊出深度。",
+ "practice_tips": "和陌生人开场先用环境找话题（咖啡/天气/排队），再过渡到 What do you do?",
+ "phrases": [
+  {
+   "phrase": "I need coffee in an IV.",
+   "meaning": "我需要咖啡直接挂静脉。",
+   "explanation": "《吉尔莫女孩》Lorelai 的标志性咖啡瘾台词，夸张表达「没咖啡活不了」。",
+   "examples": [
+    {
+     "en": "Monday morning — I need coffee in an IV.",
+     "cn": "周一早上，咖啡得直接挂静脉。"
+    }
+   ],
+   "source": "《吉尔莫女孩》·Lorelai"
+  },
+  {
+   "phrase": "These pretzels are making me thirsty.",
+   "meaning": "这些椒盐卷饼让我好渴。",
+   "explanation": "《宋飞正传》Kramer 的无厘头名句，日常吐槽零食/怪事的万能梗。",
+   "examples": [
+    {
+     "en": "These pretzels are making me thirsty!",
+     "cn": "这饼吃得我太渴了！"
+    }
+   ],
+   "source": "《宋飞正传》·Kramer"
+  },
+  {
+   "phrase": "Cool cool cool cool, no idea what's going on.",
+   "meaning": "好好好……完全不知道发生了啥。",
+   "explanation": "《神烦警探》Jake 紧张时的连珠炮口头禅，自嘲没跟上话题的场面话。",
+   "examples": [
+    {
+     "en": "Cool cool cool cool — no idea what's going on.",
+     "cn": "好好好好——我完全没听懂。"
+    }
+   ],
+   "source": "《神烦警探》·Jake"
+  },
+  {
+   "phrase": "What can I get started for you?",
+   "meaning": "给您来点什么？",
+   "explanation": "店员视角的标准问法（美式连锁高频），听到就知道该点单了。",
+   "examples": [
+    {
+     "en": "Hi, what can I get started for you today?",
+     "cn": "您好，今天想喝点什么？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Do you have Wi-Fi? What's the password?",
+   "meaning": "有 Wi-Fi 吗？密码多少？",
+   "explanation": "咖啡馆落座第一问；很多店密码就印在小票上 (on the receipt)。",
+   "examples": [
+    {
+     "en": "Do you have Wi-Fi? — Password's on the receipt.",
+     "cn": "有 Wi-Fi 吗？——密码在小票上。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Mind if I grab this seat?",
+   "meaning": "这个位子我能坐吗？",
+   "explanation": "Mind if I... 是最礼貌的请求句式，拼桌、拿椅子通用。",
+   "examples": [
+    {
+     "en": "Mind if I grab this seat? It's packed in here.",
+     "cn": "这空位我能坐吗？店里太满了。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Any pastries left from this morning?",
+   "meaning": "早上那批烘焙还有剩的吗？",
+   "explanation": "问存货的地道说法；晚去问 new batch (新一批) 什么时候出。",
+   "examples": [
+    {
+     "en": "Any pastries left from this morning?",
+     "cn": "早上做的点心还有吗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "What do you do, if you don't mind me asking?",
+   "meaning": "方便问下你是做什么工作的吗？",
+   "explanation": "if you don't mind me asking 给对方留退路，small talk 进阶必备。",
+   "examples": [
+    {
+     "en": "So what do you do, if you don't mind me asking?",
+     "cn": "话说，方便问下你是做什么的？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "How did you two meet?",
+   "meaning": "你们俩怎么认识的？",
+   "explanation": "最安全的社交话题：问别人之间的关系而非隐私，故事自然展开。",
+   "examples": [
+    {
+     "en": "How did you two meet? — College roommates.",
+     "cn": "你俩怎么认识的？——大学室友。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "I should get going — my coffee's wearing off.",
+   "meaning": "我得走了——咖啡劲儿快过了。",
+   "explanation": "咖啡劲 wearing off (消退) 作告别理由，幽默又体面。",
+   "examples": [
+    {
+     "en": "I should get going — my coffee's wearing off.",
+     "cn": "先撤了，咖啡劲儿过了要犯困。"
+    }
+   ],
+   "source": "场景编写"
+  }
+ ],
+ "words": [
+  {
+   "word": "brew",
+   "phonetic": "/bruː/",
+   "part_of_speech": "v./n.",
+   "meaning": "冲泡；一壶（咖啡）",
+   "example": "Let me brew a fresh pot.",
+   "usage_note": "brew 既是动作也是成品：a strong brew。",
+   "context_meanings": [
+    {
+     "context": "店内",
+     "meaning": "现冲的一杯"
+    }
+   ]
+  },
+  {
+   "word": "roast",
+   "phonetic": "/roʊst/",
+   "part_of_speech": "n./v.",
+   "meaning": "烘焙度；烘焙",
+   "example": "I'll try the dark roast today.",
+   "usage_note": "light/medium/dark roast 三档烘焙度。",
+   "context_meanings": [
+    {
+     "context": "点单",
+     "meaning": "烘焙度"
+    }
+   ]
+  },
+  {
+   "word": "single origin",
+   "phonetic": "/ˌsɪŋɡl ˈɔːrɪdʒɪn/",
+   "part_of_speech": "n./adj.",
+   "meaning": "单一产地（豆）",
+   "example": "Their single origin Ethiopian is fruity.",
+   "usage_note": "与 blend（拼配）相对。",
+   "context_meanings": [
+    {
+     "context": "咖啡豆",
+     "meaning": "单品豆"
+    }
+   ]
+  },
+  {
+   "word": "pour-over",
+   "phonetic": "/ˈpɔːroʊvər/",
+   "part_of_speech": "n.",
+   "meaning": "手冲咖啡",
+   "example": "A pour-over takes five minutes.",
+   "usage_note": "手冲等待时间长，点单前有心理准备。",
+   "context_meanings": [
+    {
+     "context": "冲煮方式",
+     "meaning": "手冲"
+    }
+   ]
+  },
+  {
+   "word": "cold brew",
+   "phonetic": "/koʊld bruː/",
+   "part_of_speech": "n.",
+   "meaning": "冷萃咖啡",
+   "example": "Cold brew is smoother and stronger.",
+   "usage_note": "冷萃≠冰美式：冷萃更顺滑咖啡因更高。",
+   "context_meanings": [
+    {
+     "context": "点单",
+     "meaning": "冷萃"
+    }
+   ]
+  },
+  {
+   "word": "matcha",
+   "phonetic": "/ˈmætʃə/",
+   "part_of_speech": "n.",
+   "meaning": "抹茶",
+   "example": "A matcha latte, less sweet, please.",
+   "usage_note": "日语借词，咖啡馆常备。",
+   "context_meanings": [
+    {
+     "context": "点单",
+     "meaning": "抹茶拿铁"
+    }
+   ]
+  },
+  {
+   "word": "pastry",
+   "phonetic": "/ˈpeɪstri/",
+   "part_of_speech": "n.",
+   "meaning": "烘焙点心",
+   "example": "The pastry case is half empty.",
+   "usage_note": "统称可颂/丹麦酥等，柜台叫 pastry case。",
+   "context_meanings": [
+    {
+     "context": "柜台",
+     "meaning": "酥点"
+    }
+   ]
+  },
+  {
+   "word": "latte art",
+   "phonetic": "/ˈlɑːteɪ ɑːrt/",
+   "part_of_speech": "n.",
+   "meaning": "拉花",
+   "example": "Nice latte art — a swan!",
+   "usage_note": "拉花好坏常被当吧台手艺的标尺。",
+   "context_meanings": [
+    {
+     "context": "出品",
+     "meaning": "拿铁拉花"
+    }
+   ]
+  },
+  {
+   "word": "foam",
+   "phonetic": "/foʊm/",
+   "part_of_speech": "n.",
+   "meaning": "奶泡",
+   "example": "Extra foam, please.",
+   "usage_note": "点单定制：no foam / extra foam。",
+   "context_meanings": [
+    {
+     "context": "奶咖",
+     "meaning": "奶泡"
+    }
+   ]
+  },
+  {
+   "word": "thermos",
+   "phonetic": "/ˈθɜːrməs/",
+   "part_of_speech": "n.",
+   "meaning": "保温杯",
+   "example": "Bring a thermos and get a discount.",
+   "usage_note": "自带杯折扣：bring your own cup。",
+   "context_meanings": [
+    {
+     "context": "环保",
+     "meaning": "自带杯"
+    }
+   ]
+  },
+  {
+   "word": "patron",
+   "phonetic": "/ˈpeɪtrən/",
+   "part_of_speech": "n.",
+   "meaning": "老主顾，常客",
+   "example": "Regular patrons get first dibs.",
+   "usage_note": "比 regular 正式的说法。",
+   "context_meanings": [
+    {
+     "context": "熟客",
+     "meaning": "常客"
+    }
+   ]
+  },
+  {
+   "word": "rapport",
+   "phonetic": "/ræˈpɔːr/",
+   "part_of_speech": "n.",
+   "meaning": "融洽，默契",
+   "example": "They built rapport over coffee.",
+   "usage_note": "build rapport with sb 社交破冰目标。",
+   "context_meanings": [
+    {
+     "context": "社交",
+     "meaning": "建立融洽"
+    }
+   ]
+  },
+  {
+   "word": "icebreaker",
+   "phonetic": "/ˈaɪsbreɪkər/",
+   "part_of_speech": "n.",
+   "meaning": "破冰话题",
+   "example": "The weather is the classic icebreaker.",
+   "usage_note": "开场白救星，比 small talk 更进一步。",
+   "context_meanings": [
+    {
+     "context": "社交",
+     "meaning": "开场话题"
+    }
+   ]
+  },
+  {
+   "word": "overlap",
+   "phonetic": "/ˈoʊvərlæp/",
+   "part_of_speech": "n./v.",
+   "meaning": "共同点，重叠",
+   "example": "Find some overlap — hobbies, hometowns.",
+   "usage_note": "找共同点是聊下去的燃料。",
+   "context_meanings": [
+    {
+     "context": "找话题",
+     "meaning": "交集"
+    }
+   ]
+  },
+  {
+   "word": "networking",
+   "phonetic": "/ˈnetwɜːrkɪŋ/",
+   "part_of_speech": "n.",
+   "meaning": "社交拓圈，人脉经营",
+   "example": "Coffee shops are for networking too.",
+   "usage_note": "职业社交场景高频。",
+   "context_meanings": [
+    {
+     "context": "职场社交",
+     "meaning": "拓展人脉"
+    }
+   ]
+  },
+  {
+   "word": "mutual",
+   "phonetic": "/ˈmjuːtʃuəl/",
+   "part_of_speech": "adj.",
+   "meaning": "共同的",
+   "example": "We have a mutual friend.",
+   "usage_note": "a mutual friend 共同好友，搭讪安全牌。",
+   "context_meanings": [
+    {
+     "context": "关系",
+     "meaning": "共同的"
+    }
+   ]
+  },
+  {
+   "word": "introvert",
+   "phonetic": "/ˈɪntrəvɜːrt/",
+   "part_of_speech": "n.",
+   "meaning": "内向的人",
+   "example": "Introverts recharge alone.",
+   "usage_note": "与 extrovert 成对。",
+   "context_meanings": [
+    {
+     "context": "性格",
+     "meaning": "内向者"
+    }
+   ]
+  },
+  {
+   "word": "extrovert",
+   "phonetic": "/ˈekstrəvɜːrt/",
+   "part_of_speech": "n.",
+   "meaning": "外向的人",
+   "example": "Extroverts love coffee-shop chats.",
+   "usage_note": "聊天启动器型人格。",
+   "context_meanings": [
+    {
+     "context": "性格",
+     "meaning": "外向者"
+    }
+   ]
+  },
+  {
+   "word": "approachable",
+   "phonetic": "/əˈproʊtʃəbl/",
+   "part_of_speech": "adj.",
+   "meaning": "平易近人的",
+   "example": "The barista is super approachable.",
+   "usage_note": "看起来好搭话＝值得上前。",
+   "context_meanings": [
+    {
+     "context": "第一印象",
+     "meaning": "好相处"
+    }
+   ]
+  },
+  {
+   "word": "banter",
+   "phonetic": "/ˈbæntər/",
+   "part_of_speech": "n./v.",
+   "meaning": "（善意的）打趣",
+   "example": "Friendly banter with the regulars.",
+   "usage_note": "善意玩笑，与 mocking（嘲讽）一线之隔。",
+   "context_meanings": [
+    {
+     "context": "熟人间",
+     "meaning": "玩笑调侃"
+    }
+   ]
+  }
+ ]
+}

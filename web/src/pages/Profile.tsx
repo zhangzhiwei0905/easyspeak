@@ -40,7 +40,9 @@ export default function Profile() {
 
       {s && (
         <div className="card">
-          <div className="section-title" style={{ fontSize: 14.5 }}>学习统计</div>
+          <div className="section-title section-title--plain" style={{ fontSize: 14.5 }}>
+            学习统计
+          </div>
           <div className="stat-hero">
             <span className="stat-hero__icon">
               <Flame size={21} />
@@ -83,7 +85,7 @@ export default function Profile() {
       {achievements.data && (
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <div className="section-title" style={{ fontSize: 14.5 }}>
+            <div className="section-title section-title--plain" style={{ fontSize: 14.5 }}>
               <Award size={16} /> 成就徽章
             </div>
             <span className="hint mono" style={{ fontSize: 12 }}>

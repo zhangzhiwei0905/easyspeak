@@ -75,7 +75,7 @@ export default function SearchPage() {
       </form>
 
       {!result && !searching && history.length > 0 && (
-        <div className="card" style={{ borderRadius: 'var(--r-md)' }}>
+        <div className="card card--md">
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <span style={{ fontSize: 14, fontWeight: 600 }}>搜索历史</span>
             <button

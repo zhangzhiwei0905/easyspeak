@@ -56,7 +56,7 @@ export default function Detail() {
       </div>
 
       {data.practice_tips && (
-        <div className="card" style={{ borderRadius: 'var(--r-md)' }}>
+        <div className="card card--md">
           <div className="word-row__label">练习建议</div>
           <div style={{ fontSize: 'var(--fs-caption)', lineHeight: 1.6 }}>{data.practice_tips}</div>
         </div>

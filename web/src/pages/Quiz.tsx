@@ -28,10 +28,10 @@ export default function Quiz() {
 
   return (
     <div className="page">
-      <div className="quiz-hero">
-        <div className="quiz-hero__eyebrow">QUIZ CENTER</div>
-        <div className="quiz-hero__title">测验中心</div>
-        <div className="quiz-hero__desc">用统一的练习节奏，检验今天的学习成果</div>
+      <div className="page-hero">
+        <div className="page-hero__eyebrow">Quiz Center</div>
+        <div className="page-hero__title">测验中心</div>
+        <div className="page-hero__desc">用统一的练习节奏，检验今天的学习成果</div>
       </div>
 
       {stats.loading && <LoadingDots />}

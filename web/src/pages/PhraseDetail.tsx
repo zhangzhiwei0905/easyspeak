@@ -28,7 +28,7 @@ export default function PhraseDetail() {
       </div>
 
       {phrase.explanation && (
-        <div className="card" style={{ borderRadius: 'var(--r-md)' }}>
+        <div className="card card--md">
           <div className="word-row__label">讲解</div>
           <div style={{ fontSize: 'var(--fs-caption)', lineHeight: 1.6 }}>{phrase.explanation}</div>
         </div>
@@ -38,7 +38,7 @@ export default function PhraseDetail() {
         <>
           <div className="section-title">例句</div>
           {phrase.examples.map((ex, i) => (
-            <div className="card" key={i} style={{ borderRadius: 'var(--r-md)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="card card--md" key={i} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <div className="grow serif" style={{ fontSize: 15, lineHeight: 1.5 }}>{ex.en}</div>
                 <SpeakButton text={ex.en} size={14} />

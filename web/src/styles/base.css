@@ -9,7 +9,11 @@ body {
   padding: 0;
 }
 body {
-  background: var(--color-bg);
+  /* 全站统一的环境光：右上角一抹暖色，让所有页面共享同一「家族印记」 */
+  background:
+    radial-gradient(130% 55% at 88% -6%, var(--tint-primary), transparent 58%),
+    var(--color-bg);
+  background-attachment: fixed;
   color: var(--color-text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', sans-serif;
@@ -40,6 +44,49 @@ a {
   text-decoration: none;
 }
 
+/* ===== 交互状态（全站统一） ===== */
+html {
+  scroll-behavior: smooth;
+}
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .btn:hover {
+    transform: translateY(-1px);
+  }
+  .btn-primary:hover {
+    box-shadow: 0 6px 18px rgba(181, 98, 59, 0.26);
+  }
+  .chip:hover,
+  .lib-card:hover,
+  .quiz-card:hover,
+  .setting-row:hover,
+  .search-result-item:hover,
+  .phrase-card:hover,
+  .word-row:hover {
+    border-color: var(--color-border-strong);
+  }
+}
+.chip,
+.lib-card,
+.quiz-card,
+.setting-row,
+.search-result-item,
+.phrase-card,
+.word-row {
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+.chip:active,
+.lib-card:active,
+.quiz-card:active,
+.setting-row:active,
+.search-result-item:active,
+.phrase-card:active {
+  transform: scale(0.985);
+}
+
 /* ===== 页面骨架 ===== */
 .page {
   min-height: 100dvh;
@@ -55,12 +102,16 @@ a {
   padding-bottom: calc(var(--sab) + 24px);
 }
 
-/* ===== 卡片 ===== */
+/* ===== 卡片 =====
+   两级圆角体系：特性卡 24（--r-card），条目卡 20（--r-md） */
 .card {
   background: var(--color-card);
   border: 1px solid var(--color-border);
   border-radius: var(--r-card);
   padding: var(--sp-lg);
+}
+.card--md {
+  border-radius: var(--r-md);
 }
 
 /* ===== 按钮 ===== */
@@ -161,6 +212,7 @@ a {
   display: flex;
   align-items: center;
   gap: 8px;
+  text-wrap: balance;
 }
 .section-title::before {
   content: '';
@@ -169,6 +221,10 @@ a {
   border-radius: 50%;
   background: var(--color-primary);
   flex: none;
+}
+/* 卡片内部的次级标题：无圆点标记 */
+.section-title--plain::before {
+  display: none;
 }
 
 /* ===== 顶栏 ===== */
@@ -205,10 +261,21 @@ a {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 64px var(--sp-lg);
+  padding: 56px var(--sp-lg);
   color: var(--color-text-secondary);
   gap: var(--sp-sm);
   text-align: center;
+}
+.empty-state__mark {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
 }
 .empty-state__title {
   font-size: var(--fs-title);
@@ -267,6 +334,10 @@ a {
 }
 .mono {
   font-family: var(--font-mono);
+}
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 .serif {
   font-family: var(--font-serif);

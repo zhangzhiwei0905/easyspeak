@@ -240,14 +240,12 @@ export default function Review() {
     const done = !!ov && ov.due_count === 0 && !overview.loading && !overview.error
     return (
       <div className="page">
-        <div className="hero-card">
-          <span className="hero-card__blob1" />
-          <span className="hero-card__blob2" />
-          <div className="hero-card__tag">Spaced Repetition</div>
-          <div className="hero-card__title">
+        <div className="page-hero">
+          <div className="page-hero__eyebrow">Spaced Repetition</div>
+          <div className="page-hero__title">
             {overview.loading ? '智能复习' : done ? '今天的记忆状态很好' : '该给记忆充充电了'}
           </div>
-          <div className="hero-card__sub">
+          <div className="page-hero__desc">
             {overview.loading
               ? '正在同步你的复习计划…'
               : ov && ov.today_review_count > 0
@@ -255,7 +253,7 @@ export default function Review() {
                 : '当日复习内容已完成，明天再来巩固'}
           </div>
           {ov && (
-            <div className="hero-card__status">
+            <div className="page-hero__status">
               今日复习 <b>{ov.today_review_count}</b> 项
             </div>
           )}
@@ -356,7 +354,7 @@ export default function Review() {
               </div>
               {dayDetail.reviewed > 0 && (
                 <>
-                  <div className="section-title" style={{ marginTop: 8 }}>当日复习</div>
+                  <div className="section-title section-title--plain" style={{ marginTop: 8, fontSize: 15 }}>当日复习</div>
                   <div className="row" style={{ gap: 18, flexWrap: 'wrap', fontSize: 13 }}>
                     <span>{dayDetail.reviewed_count} 项复习</span>
                     <span>平均掌握度 {dayDetail.avg_mastery.toFixed(1)}/4</span>
@@ -366,7 +364,7 @@ export default function Review() {
               )}
               {dayDetail.has_content && (
                 <>
-                  <div className="section-title" style={{ marginTop: 14 }}>当日新内容</div>
+                  <div className="section-title section-title--plain" style={{ marginTop: 14, fontSize: 15 }}>当日新内容</div>
                   <div className="row" style={{ gap: 18, flexWrap: 'wrap', fontSize: 13 }}>
                     <span>{dayDetail.theme_zh}</span>
                     <span>{dayDetail.phrase_count} 个短语 · {dayDetail.word_count} 个单词</span>
@@ -393,7 +391,7 @@ export default function Review() {
       <div className="page page-full">
         <div className="navbar">
           <button className="navbar__back" aria-label="退出复习" onClick={() => setMode('overview')}>
-            ✕
+            <X size={17} />
           </button>
           <div className="navbar__title">复习测验</div>
           <div className="navbar__slot" />

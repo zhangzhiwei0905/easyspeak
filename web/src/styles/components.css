@@ -20,7 +20,7 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--color-text-hint);
 }
 .tabbar__item.is-active {
@@ -273,7 +273,7 @@
   color: var(--color-on-primary);
 }
 .cal__theme {
-  font-size: 8.5px;
+  font-size: 10px;
   font-family: var(--font-sans, inherit);
   max-width: 42px;
   overflow: hidden;

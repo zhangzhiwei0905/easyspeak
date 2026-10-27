@@ -16,12 +16,10 @@ export default function SpeakButton({
 
   const play = () => {
     setPlaying(true)
-    const audio = speak(text, accent)
-    const done = () => setPlaying(false)
-    audio.addEventListener('ended', done)
-    audio.addEventListener('error', () => setTimeout(done, 800))
+    speak(text, accent)
     if (timer.current) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(done, 4000)
+    // 共享音频元素，无法精确监听 ended；用固定时长呈现播放态
+    timer.current = window.setTimeout(() => setPlaying(false), 1600)
   }
 
   return (

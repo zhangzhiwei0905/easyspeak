@@ -9,8 +9,8 @@
   --color-card: #faf6f1;
   --color-accent: #b5623b;
   --color-text-primary: #3d3833;
-  --color-text-secondary: #8a8175;
-  --color-text-hint: #a89f8f;
+  --color-text-secondary: #786d60;
+  --color-text-hint: #857a6c;
   --color-border: #e7e1d6;
   --color-border-strong: #d6cdbc;
   --color-success: #6b8068;
@@ -26,7 +26,7 @@
   --font-mono: 'SF Mono', ui-monospace, Menlo, 'Roboto Mono', monospace;
   --font-serif: Georgia, 'Songti SC', serif;
 
-  --fs-xs: 11px;
+  --fs-xs: 12px;
   --fs-caption: 13px;
   --fs-body: 15px;
   --fs-title: 17px;
@@ -61,7 +61,7 @@
     --color-accent: #d98860;
     --color-text-primary: #f0e8df;
     --color-text-secondary: #c9beb0;
-    --color-text-hint: #a08a76;
+    --color-text-hint: #b5a08c;
     --color-border: #4a3d34;
     --color-border-strong: #5a4b3f;
     --color-success: #7f9678;

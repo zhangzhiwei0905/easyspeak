@@ -55,6 +55,8 @@ a {
 /* ===== 交互状态（全站统一） ===== */
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 :focus-visible {
   outline: 2px solid var(--color-primary);
@@ -190,7 +192,7 @@ html {
   height: 18px;
   padding: 0 5px;
   border-radius: var(--r-round);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   font-family: var(--font-mono);
   background: var(--color-error);

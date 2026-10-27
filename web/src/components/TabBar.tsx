@@ -13,12 +13,17 @@ export default function TabBar() {
   return (
     <nav className="tabbar">
       {TABS.map(({ to, label, icon: Icon }) => (
-        <NavLink key={to} to={to} end={to === '/'}>
+        <NavLink
+          key={to}
+          to={to}
+          end={to === '/'}
+          className={({ isActive }) => `tabbar__item${isActive ? ' is-active' : ''}`}
+        >
           {({ isActive }) => (
-            <span className={`tabbar__item${isActive ? ' is-active' : ''}`}>
+            <>
               <Icon size={22} strokeWidth={isActive ? 2.2 : 1.8} />
               {label}
-            </span>
+            </>
           )}
         </NavLink>
       ))}

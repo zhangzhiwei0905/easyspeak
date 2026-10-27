@@ -1,0 +1,608 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
+import { api } from '../lib/api'
+import { useApi } from '../hooks/useApi'
+import type { ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
+import { shuffle, todayStr } from '../lib/format'
+import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
+import { LoadingDots, ErrorState } from '../components/States'
+import { toast } from '../components/Toast'
+
+type Mode = 'overview' | 'session' | 'summary'
+
+interface QueueEntry {
+  item: ReviewItem
+  quiz: QuizQuestion
+}
+
+interface ItemStat {
+  done: number
+  correct: number
+  total: number
+}
+
+const WEEK = ['日', '一', '二', '三', '四', '五', '六']
+
+/** 依正确率映射掌握度（对齐 review.js） */
+function masteryFromAccuracy(acc: number): number {
+  if (acc >= 1.0) return 4
+  if (acc >= 0.7) return 3
+  if (acc >= 0.4) return 2
+  if (acc > 0) return 1
+  return 0
+}
+
+export default function Review() {
+  const navigate = useNavigate()
+  const [mode, setMode] = useState<Mode>('overview')
+
+  /* 会话/总结模式为全屏页，隐藏 tab 栏 */
+  useEffect(() => {
+    document.body.classList.toggle('no-tabbar', mode !== 'overview')
+    return () => document.body.classList.remove('no-tabbar')
+  }, [mode])
+
+  /* ===== 总览 ===== */
+  const now = new Date()
+  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 })
+  const [dayDetail, setDayDetail] = useState<CalendarDayDetail | null>(null)
+
+  const overview = useApi<ReviewOverview>(
+    () => api.get<ReviewOverview>(`/review/overview?year=${ym.y}&month=${ym.m}`),
+    [ym],
+  )
+
+  /* ===== 会话 ===== */
+  const [entries, setEntries] = useState<QueueEntry[]>([])
+  const [entryIdx, setEntryIdx] = useState(0)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [submitted, setSubmitted] = useState(false)
+  const [reorderWords, setReorderWords] = useState<string[]>([])
+  const [tilePool, setTilePool] = useState<{ text: string; used: boolean }[]>([])
+  const [itemStats, setItemStats] = useState<Record<number, ItemStat>>({})
+  const [ratings, setRatings] = useState<{ text: string; mastery: number }[]>([])
+  const [submitting, setSubmitting] = useState(false)
+  const [sessionErr, setSessionErr] = useState<string | null>(null)
+  const [loadingSession, setLoadingSession] = useState(false)
+
+  const startReview = async () => {
+    setLoadingSession(true)
+    setSessionErr(null)
+    try {
+      const due = await api.get<{ items: ReviewItem[] }>('/review/due')
+      const withQuiz = due.items.filter((it) => it.review_quizzes.length > 0)
+      if (withQuiz.length === 0) {
+        toast('当前没有需要复习的内容')
+        setLoadingSession(false)
+        return
+      }
+      // 展平成逐题队列 → 整体洗牌 → 相邻同项尽量错开
+      let queue: QueueEntry[] = withQuiz.flatMap((item) =>
+        item.review_quizzes.map((quiz) => ({ item, quiz })),
+      )
+      queue = shuffle(queue)
+      for (let i = 1; i < queue.length; i++) {
+        if (queue[i].item.id === queue[i - 1].item.id) {
+          const j = queue.findIndex(
+            (q, k) => k > i && q.item.id !== queue[i].item.id,
+          )
+          if (j > -1) {
+            ;[queue[i], queue[j]] = [queue[j], queue[i]]
+          }
+        }
+      }
+      const stats: Record<number, ItemStat> = {}
+      withQuiz.forEach((it) => {
+        stats[it.id] = { done: 0, correct: 0, total: it.review_quizzes.length }
+      })
+      setEntries(queue)
+      setEntryIdx(0)
+      setItemStats(stats)
+      setRatings([])
+      setSelectedKey(null)
+      setSubmitted(false)
+      setMode('session')
+    } catch (e) {
+      setSessionErr(e instanceof Error ? e.message : '加载失败')
+    } finally {
+      setLoadingSession(false)
+    }
+  }
+
+  const current = entries[entryIdx]
+  const quiz = current?.quiz
+
+  // 交互题的槽位状态（reorder / word_select）
+  const answerText = useMemo(() => {
+    if (!quiz) return ''
+    return quiz.accepted_answers[0] || ''
+  }, [quiz])
+
+  const setupReorder = useMemo(() => {
+    if (!quiz || (quiz.interaction_type !== 'reorder' && quiz.interaction_type !== 'word_select'))
+      return false
+    return answerText.length > 0
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quiz?.question_id, entryIdx])
+
+  // 当前题就绪时初始化词块
+  const [readyQuizId, setReadyQuizId] = useState<number | null>(null)
+  if (
+    quiz &&
+    setupReorder &&
+    readyQuizId !== quiz.question_id &&
+    !submitted
+  ) {
+    setReadyQuizId(quiz.question_id)
+    setReorderWords([])
+    setTilePool(
+      shuffle(
+        quiz.options.length > 0
+          ? quiz.options.map((o) => o.text)
+          : answerText.split(' '),
+      ).map((text) => ({ text, used: false })),
+    )
+  }
+  if (quiz && !setupReorder && readyQuizId !== quiz.question_id && !submitted) {
+    setReadyQuizId(quiz.question_id)
+  }
+
+  const currentAnswerWords = answerText.split(' ')
+  const slotsFilled = reorderWords.length === currentAnswerWords.length
+  const reorderCorrect =
+    slotsFilled &&
+    reorderWords.join(' ').toLowerCase().replace(/\s+/g, ' ').trim() ===
+      answerText.toLowerCase().replace(/\s+/g, ' ').trim()
+
+  /* 提交当前题并推进 */
+  const advance = async () => {
+    if (!current || submitting) return
+    const itemId = current.item.id
+    const stat = itemStats[itemId]
+    const isCorrect = submitted && quizTypeCorrect()
+
+    const nextStats = { ...itemStats }
+    nextStats[itemId] = {
+      ...stat,
+      done: stat.done + 1,
+      correct: stat.correct + (isCorrect ? 1 : 0),
+    }
+    setItemStats(nextStats)
+    setSelectedKey(null)
+    setSubmitted(false)
+    setReorderWords([])
+
+    // 该项全部答完 → 提交掌握度
+    if (nextStats[itemId].done >= nextStats[itemId].total) {
+      const acc = nextStats[itemId].correct / nextStats[itemId].total
+      const mastery = masteryFromAccuracy(acc)
+      setSubmitting(true)
+      try {
+        await api.post('/review/complete', {
+          item_type: current.item.item_type,
+          item_id: itemId,
+          mastery,
+        })
+        setRatings((r) => [...r, { text: current.item.text, mastery }])
+      } catch {
+        toast('提交失败，请重试')
+        setSubmitting(false)
+        return
+      }
+      setSubmitting(false)
+    }
+
+    if (entryIdx + 1 < entries.length) {
+      setEntryIdx(entryIdx + 1)
+    } else {
+      setMode('summary')
+    }
+  }
+
+  const quizTypeCorrect = (): boolean => {
+    if (!quiz) return false
+    if (quiz.interaction_type === 'choice' || quiz.interaction_type === 'listening_choice') {
+      const sel = quiz.options.find((o) => o.key === selectedKey)
+      return !!sel?.is_answer
+    }
+    return reorderCorrect
+  }
+
+  const tapTile = (i: number) => {
+    if (tilePool[i].used || submitted) return
+    const nextWords = [...reorderWords, tilePool[i].text]
+    setReorderWords(nextWords)
+    setTilePool(tilePool.map((t, j) => (j === i ? { ...t, used: true } : t)))
+    if (nextWords.length === currentAnswerWords.length) {
+      const ok =
+        nextWords.join(' ').toLowerCase().replace(/\s+/g, ' ').trim() ===
+        answerText.toLowerCase().replace(/\s+/g, ' ').trim()
+      window.setTimeout(() => {
+        setSubmitted(true)
+        if (ok) sfxCorrect()
+        else sfxWrong()
+      }, 250)
+    }
+  }
+
+  const tapSlotWord = (i: number) => {
+    if (submitted) return
+    const word = reorderWords[i]
+    const nextWords = reorderWords.filter((_, j) => j !== i)
+    setReorderWords(nextWords)
+    setTilePool(tilePool.map((t) => (!t.used && t.text === word ? { ...t, used: false } : t)))
+  }
+
+  /* ===== 渲染：总览 ===== */
+  if (mode === 'overview') {
+    const ov = overview.data
+    const done = !!ov && ov.due_count === 0 && !overview.loading && !overview.error
+    return (
+      <div className="page">
+        <div className="hero-card">
+          <span className="hero-card__blob1" />
+          <span className="hero-card__blob2" />
+          <div className="hero-card__tag">Spaced Repetition</div>
+          <div className="hero-card__title">
+            {overview.loading ? '智能复习' : done ? '今天的记忆状态很好' : '该给记忆充充电了'}
+          </div>
+          <div className="hero-card__sub">
+            {overview.loading
+              ? '正在同步你的复习计划…'
+              : ov && ov.today_review_count > 0
+                ? `今天共有 ${ov.today_review_count} 项要复习`
+                : '当日复习内容已完成，明天再来巩固'}
+          </div>
+          {ov && (
+            <div className="hero-card__status">
+              今日复习 <b>{ov.today_review_count}</b> 项
+            </div>
+          )}
+        </div>
+
+        {overview.loading && <LoadingDots />}
+        {overview.error && overview.error !== '__AUTH__' && (
+          <ErrorState message={overview.error} onRetry={overview.refresh} />
+        )}
+
+        {ov && (
+          <>
+            <div className="section-title">记忆曲线概览</div>
+            <div className="card" style={{ padding: '5px 15px' }}>
+              {[
+                { label: '即将遗忘', hint: '1天内到期', n: ov.memory_summary.forgetting_count, color: 'var(--color-error)' },
+                { label: '巩固中', hint: '3天内到期', n: ov.memory_summary.consolidating_count, color: 'var(--color-warning)' },
+                { label: '已掌握', hint: '3天后复习', n: ov.memory_summary.mastered_count, color: 'var(--color-success)' },
+                { label: '新内容', hint: '从未复习', n: ov.memory_summary.new_count, color: 'var(--color-text-hint)' },
+              ].map((r) => (
+                <div className="mem-row" key={r.label}>
+                  <span className="mem-row__dot" style={{ background: r.color }} />
+                  <span className="mem-row__label">{r.label}</span>
+                  <span className="mem-row__hint">{r.hint}</span>
+                  <span className="mem-row__count" style={{ color: r.color }}>{r.n}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="section-title">复习日历</div>
+            <div className="card review-cal">
+              <div className="cal__head">
+                <span className="cal__title">
+                  {ym.y}年{ym.m}月
+                </span>
+                <span className="cal__navs">
+                  <button
+                    aria-label="上个月"
+                    onClick={() =>
+                      setYm((p) => (p.m === 1 ? { y: p.y - 1, m: 12 } : { ...p, m: p.m - 1 }))
+                    }
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <button
+                    aria-label="下个月"
+                    onClick={() =>
+                      setYm((p) => (p.m === 12 ? { y: p.y + 1, m: 1 } : { ...p, m: p.m + 1 }))
+                    }
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                </span>
+              </div>
+              <div className="cal__week">
+                {WEEK.map((w) => (
+                  <span key={w}>{w}</span>
+                ))}
+              </div>
+              <div className="cal__grid">
+                {buildCalendar(ov.calendar_dates, ym).map((cell, i) =>
+                  cell === null ? (
+                    <span key={`e${i}`} className="cal__day is-off" />
+                  ) : (
+                    <button
+                      key={cell.detail.date}
+                      className={`cal__day review-cal__day${cell.isToday ? ' is-today' : ''}${
+                        cell.detail.reviewed > 0 ? ' is-studied' : ''
+                      }`}
+                      onClick={() => (cell.detail.has_content || cell.detail.reviewed ? setDayDetail(cell.detail) : null)}
+                    >
+                      {Number(cell.detail.date.slice(8, 10))}
+                      {cell.detail.reviewed > 0 && <i className="cal__dot" />}
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+
+            <div className="hint" style={{ textAlign: 'center', fontSize: 11.5 }}>
+              {ov.due_count > 0 ? `${ov.due_count} 项待复习` : '当日复习内容已完成'}
+            </div>
+            {(ov.due_count > 0 || overview.loading) && (
+              <button className="btn btn-primary btn-block btn-lg" onClick={startReview} disabled={overview.loading || loadingSession}>
+                {loadingSession ? '准备中…' : '开始复习'}
+              </button>
+            )}
+            {sessionErr && <div className="hint" style={{ textAlign: 'center', color: 'var(--color-error)' }}>{sessionErr}</div>}
+          </>
+        )}
+
+        {dayDetail && (
+          <div className="sheet-mask" onClick={() => setDayDetail(null)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="cal__head">
+                <span className="cal__title">{dayDetail.date}</span>
+                <button className="hint" onClick={() => setDayDetail(null)}>✕</button>
+              </div>
+              {dayDetail.reviewed > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 8 }}>当日复习</div>
+                  <div className="row" style={{ gap: 18, flexWrap: 'wrap', fontSize: 13 }}>
+                    <span>{dayDetail.reviewed_count} 项复习</span>
+                    <span>平均掌握度 {dayDetail.avg_mastery.toFixed(1)}/4</span>
+                    <span>短语 {dayDetail.review_phrase_count} / 单词 {dayDetail.review_word_count}</span>
+                  </div>
+                </>
+              )}
+              {dayDetail.has_content && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>当日新内容</div>
+                  <div className="row" style={{ gap: 18, flexWrap: 'wrap', fontSize: 13 }}>
+                    <span>{dayDetail.theme_zh}</span>
+                    <span>{dayDetail.phrase_count} 个短语 · {dayDetail.word_count} 个单词</span>
+                    {dayDetail.first_pass_rate !== null && <span>一次通过 {Math.round(dayDetail.first_pass_rate)}%</span>}
+                  </div>
+                </>
+              )}
+              {!dayDetail.reviewed && !dayDetail.has_content && (
+                <div className="hint" style={{ textAlign: 'center', padding: 20 }}>该日暂无学习记录</div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  /* ===== 渲染：会话 ===== */
+  if (mode === 'session' && current && quiz) {
+    const isChoice = quiz.interaction_type === 'choice' || quiz.interaction_type === 'listening_choice'
+    const isReorder = !isChoice
+    const correctOption = quiz.options.find((o) => o.is_answer)
+    return (
+      <div className="page page-full">
+        <div className="navbar">
+          <button className="navbar__back" aria-label="退出复习" onClick={() => setMode('overview')}>
+            ✕
+          </button>
+          <div className="navbar__title">复习测验</div>
+          <div className="navbar__slot" />
+        </div>
+
+        <div>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <span className="hint mono" style={{ fontSize: 11 }}>
+              第 {entryIdx + 1} / {entries.length} 题
+            </span>
+            <span className="tag">
+              {current.item.item_type === 'phrase' ? '短语' : '单词'}
+            </span>
+          </div>
+          <div className="track">
+            <div className="fill" style={{ width: `${((entryIdx + 1) / entries.length) * 100}%` }} />
+          </div>
+        </div>
+
+        <div className="quiz-card-main anim-in" key={`${quiz.question_id}-${entryIdx}`}>
+          <span className="type-badge">{current.item.text.slice(0, 26)}</span>
+
+          {quiz.interaction_type === 'listening_choice' && (
+            <div className="audio-area">
+              <button
+                className="audio-btn"
+                aria-label="播放发音"
+                onClick={() => speak(quiz.tts_text || current.item.text)}
+              >
+                <Volume2 size={24} />
+              </button>
+              <span className="audio-label">点击重新播放</span>
+            </div>
+          )}
+
+          <div className="prompt" style={{ textAlign: isReorder ? 'left' : 'center' }}>
+            {quiz.prompt}
+          </div>
+
+          {isChoice && (
+            <div className="opts">
+              {quiz.options.map((opt) => {
+                const isSel = selectedKey === opt.key
+                const isAns = submitted && opt.is_answer
+                const isWrong = submitted && isSel && !opt.is_answer
+                return (
+                  <button
+                    key={opt.key}
+                    className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}`}
+                    disabled={submitted}
+                    onClick={() => setSelectedKey(opt.key)}
+                  >
+                    <span className="opt__key">{opt.key}</span>
+                    <span className="opt__text">{opt.text}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {isReorder && (
+            <>
+              <div className="word-row__label">已选答案（点击可撤回）</div>
+              <div className="slots">
+                {reorderWords.map((w, i) => (
+                  <button
+                    key={i}
+                    className={`slot${submitted ? (reorderCorrect ? ' is-correct' : ' is-wrong') : ''}`}
+                    onClick={() => tapSlotWord(i)}
+                  >
+                    {w}
+                  </button>
+                ))}
+                {reorderWords.length === 0 && (
+                  <span className="hint" style={{ fontSize: 11 }}>按顺序点击下方词块</span>
+                )}
+              </div>
+              <div className="tiles">
+                {tilePool.map((t, i) => (
+                  <button key={i} className="tile" disabled={t.used} onClick={() => tapTile(i)}>
+                    {t.text}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {submitted && (
+            <div className={`feedback ${quizTypeCorrect() ? 'feedback--ok' : 'feedback--bad'}`}>
+              <span className="feedback__ic">
+                {quizTypeCorrect() ? <Check size={14} /> : <X size={14} />}
+              </span>
+              <div>
+                <div className="feedback__text">
+                  {quizTypeCorrect() ? '答对了' : isChoice ? '答错了' : '再看看'}
+                </div>
+                {!quizTypeCorrect() && (
+                  <div className="feedback__sub serif">
+                    {isChoice ? `正确答案：${correctOption?.text ?? ''}` : answerText}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {isChoice && !submitted && (
+            <button
+              className="btn btn-primary btn-block"
+              disabled={!selectedKey}
+              onClick={() => {
+                const sel = quiz.options.find((o) => o.key === selectedKey)
+                const ok = !!sel?.is_answer
+                setSubmitted(true)
+                if (ok) sfxCorrect()
+                else sfxWrong()
+                if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
+              }}
+            >
+              提交答案
+            </button>
+          )}
+          {submitted && (
+            <button className="btn btn-primary btn-block" disabled={submitting} onClick={advance}>
+              {submitting ? '提交中…' : '继续'}
+            </button>
+          )}
+          {isReorder && !submitted && (
+            <button
+              className="btn btn-outline btn-block"
+              disabled={reorderWords.length === 0}
+              onClick={() => {
+                setTilePool((tp) => tp.map((t) => ({ ...t, used: false })))
+                setReorderWords([])
+              }}
+            >
+              重选
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  /* ===== 渲染：总结 ===== */
+  const avg = ratings.length
+    ? ratings.reduce((s, r) => s + r.mastery, 0) / ratings.length
+    : 0
+  const label =
+    avg >= 3.5 ? '太棒了！' : avg >= 2.5 ? '不错哦！' : avg >= 1.5 ? '继续加油' : '需要复习'
+  const distLabels: Record<number, string> = {
+    0: '完全忘了',
+    1: '有点印象',
+    2: '想起来了',
+    3: '比较熟悉',
+    4: '完全掌握',
+  }
+
+  return (
+    <div className="page page-full">
+      <div className="result-hero">
+        <div className="gate__logo" style={{ width: 60, height: 60, fontSize: 26 }}>✓</div>
+        <div className="result-hero__title" style={{ marginTop: 16 }}>复习完成！</div>
+        <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+          平均掌握度 {avg.toFixed(1)} / 4 · {label}
+        </div>
+      </div>
+
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {[4, 3, 2, 1, 0].map((lv) => {
+          const n = ratings.filter((r) => r.mastery === lv).length
+          return (
+            <div className="prog-card__row" key={lv}>
+              <span className="prog-card__label" style={{ width: 62 }}>{distLabels[lv]}</span>
+              <div className="track grow">
+                <div
+                  className="fill"
+                  style={{ width: `${ratings.length ? (n / ratings.length) * 100 : 0}%` }}
+                />
+              </div>
+              <span className="prog-card__val">{n}</span>
+            </div>
+          )
+        })}
+      </div>
+
+      <button className="btn btn-primary btn-block btn-lg" onClick={startReview}>
+        再来一轮
+      </button>
+      <button className="btn btn-ghost btn-block" onClick={() => navigate('/quiz')}>
+        去测一测 <ArrowRight size={15} />
+      </button>
+      <button className="btn btn-outline btn-block" onClick={() => setMode('overview')}>
+        返回
+      </button>
+    </div>
+  )
+}
+
+function buildCalendar(details: CalendarDayDetail[], ym: { y: number; m: number }) {
+  const firstDay = new Date(ym.y, ym.m - 1, 1).getDay()
+  const days = new Date(ym.y, ym.m, 0).getDate()
+  const today = todayStr()
+  const cells: (null | { detail: CalendarDayDetail; isToday: boolean })[] = [
+    ...Array.from({ length: firstDay }, () => null),
+    ...Array.from({ length: days }, (_, i) => {
+      const date = `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`
+      const detail = details.find((d) => d.date === date)
+      return detail ? { detail, isToday: date === today } : null
+    }),
+  ]
+  return cells
+}

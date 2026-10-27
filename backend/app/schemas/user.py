@@ -8,6 +8,10 @@ class WxLoginRequest(BaseModel):
     code: str
 
 
+class WebLoginRequest(BaseModel):
+    access_code: str
+
+
 class WxLoginResponse(BaseModel):
     token: str
     openid: str

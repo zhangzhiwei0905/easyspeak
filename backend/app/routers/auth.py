@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
-from app.schemas.user import WxLoginRequest, WxLoginResponse
+from app.schemas.user import WxLoginRequest, WxLoginResponse, WebLoginRequest
 from app.config import get_settings
 from jose import jwt
 
@@ -75,6 +75,30 @@ async def wx_login(request: WxLoginRequest, db: Session = Depends(get_db)):
                 )
 
     # Create or get user
+    user = db.query(User).filter(User.openid == openid).first()
+    is_new = user is None
+    if is_new:
+        user = User(openid=openid)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    token = create_token(openid)
+    return WxLoginResponse(token=token, openid=openid, is_new_user=is_new)
+
+
+@router.post("/web-login", response_model=WxLoginResponse)
+async def web_login(request: WebLoginRequest, db: Session = Depends(get_db)):
+    """
+    Access-code login for the web/PWA client (personal use).
+    Disabled (404) unless WEB_ACCESS_CODE is configured.
+    """
+    if not settings.WEB_ACCESS_CODE:
+        raise HTTPException(status_code=404, detail="Web login is not enabled")
+    if request.access_code != settings.WEB_ACCESS_CODE:
+        raise HTTPException(status_code=401, detail="访问码不正确")
+
+    openid = settings.WEB_USER_OPENID or "web_owner"
     user = db.query(User).filter(User.openid == openid).first()
     is_new = user is None
     if is_new:

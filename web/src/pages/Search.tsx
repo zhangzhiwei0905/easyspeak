@@ -1,0 +1,172 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Search, X } from 'lucide-react'
+import { api } from '../lib/api'
+import type { SearchResponse } from '../types/api'
+import Navbar from '../components/Navbar'
+import { LoadingDots, EmptyState } from '../components/States'
+
+const HISTORY_KEY = 'easyspeak_search_history'
+
+export default function SearchPage() {
+  const navigate = useNavigate()
+  const [keyword, setKeyword] = useState('')
+  const [history, setHistory] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]')
+    } catch {
+      return []
+    }
+  })
+  const [result, setResult] = useState<SearchResponse | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const doSearch = (kw: string) => {
+    const q = kw.trim()
+    if (!q) return
+    setKeyword(q)
+    setSearching(true)
+    setDone(false)
+    setResult(null)
+    const newHistory = [q, ...history.filter((h) => h !== q)].slice(0, 8)
+    setHistory(newHistory)
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory))
+    api
+      .get<SearchResponse>(`/daily/search?q=${encodeURIComponent(q)}`)
+      .then((r) => {
+        setResult(r)
+        setDone(true)
+      })
+      .catch(() => setDone(true))
+      .finally(() => setSearching(false))
+  }
+
+  useEffect(() => {
+    /* 首次聚焦输入 */
+  }, [])
+
+  const hasResult =
+    done && result && result.themes.length + result.phrases.length + result.words.length > 0
+
+  return (
+    <div className="page page-full">
+      <Navbar title="搜索" />
+
+      <form
+        className="search-bar"
+        onSubmit={(e) => {
+          e.preventDefault()
+          doSearch(keyword)
+        }}
+      >
+        <Search size={16} />
+        <input
+          value={keyword}
+          placeholder="短语 / 单词 / 主题"
+          autoFocus
+          onChange={(e) => setKeyword(e.target.value)}
+        />
+        {keyword && (
+          <button type="button" aria-label="清空" onClick={() => setKeyword('')}>
+            <X size={14} />
+          </button>
+        )}
+      </form>
+
+      {!result && !searching && history.length > 0 && (
+        <div className="card" style={{ borderRadius: 'var(--r-md)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>搜索历史</span>
+            <button
+              className="hint"
+              style={{ fontSize: 11.5 }}
+              onClick={() => {
+                setHistory([])
+                localStorage.removeItem(HISTORY_KEY)
+              }}
+            >
+              清空
+            </button>
+          </div>
+          <div className="search-history-tags">
+            {history.map((h) => (
+              <button key={h} className="chip" onClick={() => doSearch(h)}>
+                {h}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {searching && <LoadingDots />}
+
+      {done && !hasResult && (
+        <EmptyState title="没有找到相关内容" desc={`没有找到 “${keyword}” 相关的内容`} />
+      )}
+
+      {hasResult && result && (
+        <>
+          {result.themes.length > 0 && (
+            <>
+              <div className="section-title">相关主题 · {result.themes.length}</div>
+              {result.themes.map((t) => (
+                <button
+                  key={t.id}
+                  className="search-result-item"
+                  onClick={() => navigate(`/detail/${t.content_id}`)}
+                >
+                  <div className="search-result-item__text">{t.theme_zh}</div>
+                  <div className="search-result-item__meaning serif">{t.theme_en}</div>
+                  <div className="search-result-item__meta">{t.date}</div>
+                </button>
+              ))}
+            </>
+          )}
+          {result.phrases.length > 0 && (
+            <>
+              <div className="section-title">相关短语 · {result.phrases.length}</div>
+              {result.phrases.map((p) => (
+                <button
+                  key={p.id}
+                  className="search-result-item"
+                  onClick={() =>
+                    navigate(`/detail/${p.content_id}`, {
+                      state: { focusPhraseId: p.id },
+                    })
+                  }
+                >
+                  <div className="search-result-item__text serif">{p.phrase}</div>
+                  {p.meaning && <div className="search-result-item__meaning">{p.meaning}</div>}
+                  <div className="search-result-item__meta">
+                    {p.theme} · {p.date}
+                  </div>
+                </button>
+              ))}
+            </>
+          )}
+          {result.words.length > 0 && (
+            <>
+              <div className="section-title">相关单词 · {result.words.length}</div>
+              {result.words.map((w) => (
+                <button
+                  key={w.id}
+                  className="search-result-item"
+                  onClick={() =>
+                    navigate(`/detail/${w.content_id}`, { state: { focusWordId: w.id } })
+                  }
+                >
+                  <div className="search-result-item__text serif">{w.word}</div>
+                  {w.meaning && <div className="search-result-item__meaning">{w.meaning}</div>}
+                  <div className="search-result-item__meta">
+                    {w.theme} · {w.date}
+                  </div>
+                </button>
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

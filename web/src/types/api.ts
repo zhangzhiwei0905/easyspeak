@@ -1,0 +1,339 @@
+/** 后端 /api/v1 schema 对应的前端类型（与 backend/app/schemas 对齐） */
+
+export interface PhraseExample {
+  en: string
+  cn: string
+}
+
+export interface PhraseOut {
+  id: number
+  content_id: number
+  phrase: string
+  meaning: string | null
+  explanation: string
+  examples: PhraseExample[]
+  source: string | null
+  sort_order: number
+}
+
+export interface ContextMeaning {
+  context: string
+  meaning: string
+  example?: string | null
+}
+
+export interface WordOut {
+  id: number
+  content_id: number
+  word: string
+  phonetic: string | null
+  part_of_speech: string | null
+  meaning: string | null
+  example: string | null
+  usage_note: string | null
+  context_meanings: ContextMeaning[]
+  sort_order: number
+}
+
+export interface DailyContent {
+  id: number
+  date: string
+  theme_zh: string
+  theme_en: string
+  introduction: string | null
+  practice_tips: string | null
+  category: string
+  category_zh: string
+  status: string
+  phrases: PhraseOut[]
+  words: WordOut[]
+}
+
+export interface DailyListItem {
+  id: number
+  date: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  phrase_count: number
+  word_count: number
+}
+
+export interface TodayResponse {
+  content: DailyContent | null
+  progress: {
+    phrases_learned: number
+    phrases_total: number
+    words_learned: number
+    words_total: number
+  }
+  review: { due_count: number }
+  tomorrow: {
+    theme_zh: string
+    theme_en: string
+    category_zh: string | null
+  } | null
+}
+
+export interface DailyListResponse {
+  items: DailyListItem[]
+  total: number
+  page: number
+  size: number
+  pages: number
+}
+
+export interface CalendarEntry {
+  date: string
+  theme_zh: string | null
+  has_content: boolean
+}
+
+export interface CategoryItem {
+  key: string
+  label: string
+}
+
+export interface SearchResponse {
+  query: string
+  themes: {
+    id: number
+    content_id: number
+    theme_zh: string
+    theme_en: string
+    date: string
+    category: string
+    category_zh: string | null
+  }[]
+  phrases: {
+    id: number
+    content_id: number
+    phrase: string
+    meaning: string | null
+    theme: string | null
+    date: string
+  }[]
+  words: {
+    id: number
+    content_id: number
+    word: string
+    meaning: string | null
+    theme: string | null
+    date: string
+  }[]
+}
+
+/* ===== Quiz ===== */
+
+export interface QuizOption {
+  key: string
+  text: string
+  is_answer?: boolean
+}
+
+export interface QuizQuestion {
+  question_id: number
+  question_type: string
+  interaction_type: 'choice' | 'word_select' | 'listening_choice' | 'reorder'
+  prompt: string
+  options: QuizOption[]
+  placeholder?: string | null
+  accepted_answers: string[]
+  hint?: string | null
+  item_type?: 'phrase' | 'word' | null
+  tts_text?: string | null
+  explanation?: string | null
+}
+
+export interface QuizGenerateRequest {
+  mode: 'random' | 'theme' | 'wrong_review'
+  question_count?: number
+  content_ids?: number[]
+  question_types?: string[]
+  category?: string[]
+}
+
+export interface QuizResultItem {
+  question_id: number
+  question_type: string
+  prompt: string
+  user_answer: string
+  correct_answer: string
+  correct: boolean
+  hint: string | null
+}
+
+export interface QuizResult {
+  total: number
+  correct: number
+  accuracy: number
+  details: QuizResultItem[]
+}
+
+export interface QuizStats {
+  total_answered: number
+  total_correct: number
+  accuracy: number
+  streak_days: number
+  weekly_answered: number
+  weekly_goal: number
+  weekly_percent: number
+  wrong_count: number
+  by_type: {
+    question_type: string
+    total_answered: number
+    total_correct: number
+    accuracy: number
+  }[]
+}
+
+export interface QuizCategoryItem extends CategoryItem {
+  content_count: number
+  question_count: number
+}
+
+/* ===== Learn ===== */
+
+export interface LearnQuizOption {
+  key: string
+  text: string
+}
+
+export interface LearnQuiz {
+  question: string
+  options: LearnQuizOption[]
+  answer: string
+  hint?: string | null
+}
+
+interface LearnItemBase {
+  id: number
+  type: 'phrase' | 'word'
+  meaning: string
+  stage2_quiz: LearnQuiz
+  stage3_quiz: LearnQuiz
+  stage4_quiz?: { type: string; prompt: string; word_tiles: string[]; correct_phrase: string } | null
+}
+
+export interface LearnPhraseItem extends LearnItemBase {
+  type: 'phrase'
+  phrase: string
+  explanation: string
+  example_en: string | null
+  example_cn: string | null
+  source: string | null
+}
+
+export interface LearnWordItem extends LearnItemBase {
+  type: 'word'
+  word: string
+  phonetic: string | null
+  part_of_speech: string | null
+  example: string | null
+  usage_note: string | null
+  context_meanings: ContextMeaning[]
+}
+
+export type LearnItem = LearnPhraseItem | LearnWordItem
+
+export interface LearnSessionResponse {
+  session_id: string
+  learn_type: 'phrase' | 'word'
+  theme_zh: string
+  theme_en: string
+  items: LearnItem[]
+  total_items: number
+  batch_size: number
+}
+
+export interface LearnReportResponse {
+  study_streak: number
+  total_study_days: number
+  message: string
+}
+
+/* ===== Review ===== */
+
+export interface ReviewItem {
+  id: number
+  item_type: 'phrase' | 'word'
+  text: string
+  phonetic: string | null
+  meaning: string | null
+  explanation: string | null
+  examples: string[]
+  source: string | null
+  part_of_speech: string | null
+  next_review_at: string | null
+  review_quizzes: QuizQuestion[]
+}
+
+export interface CalendarDayDetail {
+  date: string
+  has_content: boolean
+  learned: boolean
+  reviewed: number
+  reviewed_count: number
+  avg_mastery: number
+  review_phrase_count: number
+  review_word_count: number
+  forgot_count: number
+  fuzzy_count: number
+  remembered_count: number
+  solid_count: number
+  first_pass_rate: number | null
+  theme_zh: string | null
+  phrase_count: number
+  word_count: number
+}
+
+export interface ReviewOverview {
+  due_count: number
+  today_review_count: number
+  calendar_dates: CalendarDayDetail[]
+  memory_summary: {
+    forgetting_count: number
+    consolidating_count: number
+    mastered_count: number
+    new_count: number
+  }
+}
+
+export interface ProgressSummary {
+  study_streak: number
+  total_study_days: number
+  total_phrases: number
+  total_words: number
+  mastered_phrases: number
+  mastered_words: number
+  total_quiz: number
+  avg_accuracy: number
+  active_streak_days: number
+  last_active_date: string | null
+  today_activity: {
+    learn_sessions: number
+    review_items: number
+    quiz_answers: number
+  }
+  streak_sources: string[]
+}
+
+/* ===== User ===== */
+
+export interface Achievement {
+  id: string
+  name: string
+  icon: string
+  desc: string
+  category: string
+  category_zh: string
+  unlocked: boolean
+  unlocked_at: string | null
+}
+
+export interface LoginResponse {
+  token: string
+  openid: string
+  is_new_user: boolean
+}

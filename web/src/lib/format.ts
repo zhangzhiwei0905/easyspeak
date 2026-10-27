@@ -1,0 +1,63 @@
+/** 日期与文案格式化 */
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+export function toDateStr(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export function todayStr(): string {
+  return toDateStr(new Date())
+}
+
+export function parseDate(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+export function formatDateCn(s: string): { date: string; weekday: string } {
+  const d = parseDate(s)
+  return {
+    date: `${d.getMonth() + 1}月${d.getDate()}日`,
+    weekday: WEEKDAYS[d.getDay()],
+  }
+}
+
+export function isToday(s: string): boolean {
+  return s === todayStr()
+}
+
+export function durationText(seconds: number): string {
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${m} 分 ${s} 秒`
+}
+
+/** 题型中文标签（与 miniprogram/utils/quiz-type.js 对齐） */
+export function quizTypeMeta(type: string): { label: string; tone: 'default' | 'listen' | 'reorder' } {
+  const mapping: Record<string, { label: string; tone: 'default' | 'listen' | 'reorder' }> = {
+    phrase_meaning_choice: { label: '短语英选中', tone: 'default' },
+    meaning_to_phrase_choice: { label: '短语中选英', tone: 'default' },
+    phrase_reorder: { label: '短语排序', tone: 'reorder' },
+    phrase_fill_input: { label: '短语语境选择', tone: 'default' },
+    phrase_listening_choice: { label: '听音选义', tone: 'listen' },
+    word_meaning_choice: { label: '单词英选中', tone: 'default' },
+    meaning_to_word_choice: { label: '单词中选英', tone: 'default' },
+    word_phonetic_choice: { label: '单词音标', tone: 'default' },
+    word_context_choice: { label: '单词语境选择', tone: 'default' },
+  }
+  return mapping[type] || { label: type || '未知题型', tone: 'default' }
+}
+
+/** 洗牌（Fisher-Yates） */
+export function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}

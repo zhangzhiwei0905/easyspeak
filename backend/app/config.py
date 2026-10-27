@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     WECHAT_APP_ID: str = ""
     WECHAT_APP_SECRET: str = ""
 
+    # Web/PWA access-code login (personal use). Empty WEB_ACCESS_CODE disables the endpoint.
+    WEB_ACCESS_CODE: str = ""
+    WEB_USER_OPENID: str = "web_owner"
+
     # JWT
     JWT_SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"

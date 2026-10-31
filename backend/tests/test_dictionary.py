@@ -103,6 +103,34 @@ class DictApiTest(unittest.TestCase):
             r = self.client.get("/api/v1/dict/lookup", params={"word": "refill"})
         self.assertEqual(r.status_code, 502)
 
+    def test_parse_youdao_ec_shape(self):
+        """真实 jsonapi 形状：释义在 ec.word[0].trs，音标取 usphone。"""
+        sample = {
+            "ec": {
+                "word": [{
+                    "usphone": "bəˈriːstə",
+                    "ukphone": "bəˈrɪstə",
+                    "trs": [
+                        {"tr": [{"l": {"i": ["n. 咖啡师，咖啡吧员"]}}]},
+                        {"tr": [{"l": {"i": ["n. 咖啡吧员"]}}]},
+                    ],
+                }]
+            },
+            "web_trans": {"web-translation": [{"trans": [{"value": "咖啡师"}]}]},
+        }
+        parsed = dictionary._parse_youdao(sample)
+        self.assertEqual(parsed["phonetic"], "/bəˈriːstə/")
+        self.assertEqual(parsed["translation"], ["n. 咖啡师，咖啡吧员", "n. 咖啡吧员"])
+
+    def test_parse_youdao_web_trans_fallback(self):
+        """无 ec 词条时回退 web_trans 短语；都没有则空。"""
+        sample = {"web_trans": {"web-translation": [{"trans": [{"value": "意外发现"}, {"value": "缘分天注定"}]}]}}
+        parsed = dictionary._parse_youdao(sample)
+        self.assertEqual(parsed["translation"], ["意外发现", "缘分天注定"])
+        self.assertIsNone(parsed["phonetic"])
+
+        self.assertEqual(dictionary._parse_youdao({"input": "zzzqqq"})["translation"], [])
+
     def test_dict_favorite_full_cycle(self):
         headers = {"Authorization": f"Bearer {self.token}"}
 

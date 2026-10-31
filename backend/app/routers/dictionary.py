@@ -59,6 +59,35 @@ def normalize_word(raw: str) -> str:
     return raw.strip().lower().replace("’", "'")
 
 
+def _parse_youdao(data: dict) -> dict:
+    """从 jsonapi 响应提取释义：优先 ec（英汉词典），兜底 web_trans 短语翻译。"""
+    lines: list[str] = []
+    phonetic = ""
+
+    ec_entry = ((data.get("ec") or {}).get("word") or [{}])[0]
+    phonetic = ec_entry.get("usphone") or ec_entry.get("ukphone") or ""
+    for trs in ec_entry.get("trs") or []:
+        for tr in trs.get("tr") or []:
+            items = (tr.get("l") or {}).get("i") or []
+            if isinstance(items, str):
+                items = [items]
+            if items and str(items[0]).strip():
+                lines.append(str(items[0]).strip())
+
+    if not lines:
+        web_trans = (data.get("web_trans") or {}).get("web-translation") or []
+        if web_trans:
+            lines = [
+                str(t.get("value")).strip()
+                for t in (web_trans[0].get("trans") or [])
+                if t.get("value")
+            ]
+
+    if phonetic and not phonetic.startswith("/"):
+        phonetic = f"/{phonetic}/"
+    return {"phonetic": phonetic or None, "translation": lines[:8]}
+
+
 async def _fetch_youdao(word: str) -> Optional[dict]:
     """返回 {phonetic, translation[]}；上游网络失败返回 None；正常响应但无释义返回空列表。"""
     try:
@@ -68,20 +97,7 @@ async def _fetch_youdao(word: str) -> Optional[dict]:
         data = r.json()
     except (httpx.HTTPError, ValueError):
         return None
-
-    basic = data.get("basic") or {}
-    lines = [str(s).strip() for s in (basic.get("explains") or []) if str(s).strip()]
-    if not lines:
-        lines = [str(s).strip() for s in (data.get("translation") or []) if str(s).strip()]
-    if not lines:
-        web = data.get("web") or []
-        if web and web[0].get("value"):
-            lines = [str(v).strip() for v in web[0]["value"] if str(v).strip()]
-
-    phonetic = basic.get("us-phonetic") or basic.get("uk-phonetic") or basic.get("phonetic") or ""
-    if phonetic and not phonetic.startswith("/"):
-        phonetic = f"/{phonetic}/"
-    return {"phonetic": phonetic or None, "translation": lines[:8]}
+    return _parse_youdao(data)
 
 
 async def lookup_word_entry(db: Session, word: str) -> DictWord:

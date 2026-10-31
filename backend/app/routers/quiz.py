@@ -37,6 +37,7 @@ from app.utils.phrase_meaning import (
 )
 from app.utils.word_enrichment import parse_context_meanings
 from app.utils.distractors import get_challenging_distractors
+from app.utils.spaced_repetition import today_review_cutoff
 
 logger = logging.getLogger(__name__)
 
@@ -317,6 +318,9 @@ def _build_phrase_fill_input_question(phrase: Phrase, phrase_pool: list[Phrase] 
 
     blanked = re.sub(re.escape(phrase.phrase), "______", example, flags=re.IGNORECASE)
     if blanked == example:
+        return None
+    # 挖空后剩余语境太短（例句≈短语本身），题目没有辨析价值，跳过
+    if len(re.sub(r"[\s_]", "", blanked)) < 8:
         return None
 
     # Build candidate options (correct phrase + 3 distractors)
@@ -615,6 +619,41 @@ def _rebuild_with_distractors(question: QuizQuestion, distractors: list[str], db
     return None
 
 
+def _scoped_pools_for_item(
+    question: QuizQuestion,
+    phrase_pool: list[Phrase],
+    word_pool: list[Word],
+    db: Session,
+) -> tuple[list[Phrase], list[Word]]:
+    """干扰项候选池按主题分池：同一天内容 → 同大主题 → 全库。
+
+    全库随机抽取会让「咖啡词表」混进「医疗语境」，题目一眼假；
+    分池后干扰项与题目主题强相关，辨析才有训练价值。
+    """
+    model = Phrase if question.item_type == "phrase" else Word
+    item = db.query(model).filter(model.id == question.question_id).first()
+    if not item:
+        return phrase_pool, word_pool
+    cid = item.content_id
+    p_same = [p for p in phrase_pool if p.content_id == cid]
+    w_same = [w for w in word_pool if w.content_id == cid]
+    if len(p_same) >= 5 and len(w_same) >= 6:
+        return p_same, w_same
+    row = db.query(DailyContent.category).filter(DailyContent.id == cid).first()
+    if row:
+        cat_ids = {
+            r[0]
+            for r in db.query(DailyContent.id).filter(DailyContent.category == row[0]).all()
+        }
+        seen_p = {p.id for p in p_same}
+        seen_w = {w.id for w in w_same}
+        return (
+            p_same + [p for p in phrase_pool if p.content_id in cat_ids and p.id not in seen_p],
+            w_same + [w for w in word_pool if w.content_id in cat_ids and w.id not in seen_w],
+        )
+    return phrase_pool, word_pool
+
+
 async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phrase], word_pool: list[Word], db: Session) -> list[QuizQuestion]:
     """Enhance selected choice questions with versioned DeepSeek distractor cache."""
     async def enhance_one(index: int, question: QuizQuestion):
@@ -624,6 +663,7 @@ async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phra
         correct = question.accepted_answers[0] if question.accepted_answers else ""
         if not correct:
             return (index, None)
+        scoped_p, scoped_w = _scoped_pools_for_item(question, phrase_pool, word_pool, db)
         context = _quiz_prompt_context(question, db)
         distractors = await get_challenging_distractors(
             db,
@@ -632,11 +672,11 @@ async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phra
             question_type=question.question_type,
             correct=correct,
             target_language=target_language,
-            fallback_pool=_fallback_pool_for_question(question.question_type, phrase_pool, word_pool),
+            fallback_pool=_fallback_pool_for_question(question.question_type, scoped_p, scoped_w),
             prompt=question.prompt,
             **context,
         )
-        rebuilt = _rebuild_with_distractors(question, distractors, db, phrase_pool, word_pool)
+        rebuilt = _rebuild_with_distractors(question, distractors, db, scoped_p, scoped_w)
         return (index, rebuilt)
 
     tasks = [enhance_one(index, question) for index, question in enumerate(questions)]
@@ -782,6 +822,47 @@ def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
         if not record.correct:
             wrong_pairs.append(pair)
     return wrong_pairs
+
+
+def _due_item_keys(openid: str, db: Session, now: datetime) -> set[tuple[str, int]]:
+    """(item_type, item_id) keys currently due per spaced repetition, same cutoff as /review."""
+    cutoff = today_review_cutoff(now)
+    rows = (
+        db.query(UserProgress.phrase_id, UserProgress.word_id)
+        .filter(
+            UserProgress.openid == openid,
+            UserProgress.next_review.isnot(None),
+            UserProgress.next_review <= cutoff,
+        )
+        .all()
+    )
+    return {
+        ("phrase", row.phrase_id) if row.phrase_id else ("word", row.word_id)
+        for row in rows
+        if row.phrase_id or row.word_id
+    }
+
+
+def _due_wrong_pairs(user: User, db: Session, now: datetime) -> list[tuple[int, str]]:
+    """Latest-wrong quiz pairs that are also currently due for spaced-repetition review.
+
+    A quiz mistake alone is not enough to keep resurfacing a question forever:
+    once the item has been reviewed and its next_review pushed past today, it
+    drops out of wrong-review until it becomes due again.
+    """
+    wrong_pairs = _latest_wrong_pairs(user, db)
+    if not wrong_pairs:
+        return []
+
+    due_keys = _due_item_keys(user.openid, db, now)
+    if not due_keys:
+        return []
+
+    return [
+        (question_id, quiz_type)
+        for question_id, quiz_type in wrong_pairs
+        if (_quiz_type_to_item_info(quiz_type)[0], question_id) in due_keys
+    ]
 
 
 def _accuracy_percent(correct: int, total: int) -> float:
@@ -1002,7 +1083,7 @@ async def generate_quiz(
 
     if mode == "wrong_review":
         requested_types = set(question_types)
-        wrong_pairs = _latest_wrong_pairs(user, db)
+        wrong_pairs = _due_wrong_pairs(user, db, datetime.now(timezone.utc))
         for question_id, question_type in wrong_pairs:
             if question_type not in requested_types:
                 continue
@@ -1011,7 +1092,9 @@ async def generate_quiz(
                 questions.append(question)
             if len(questions) >= min(question_count, MAX_WRONG_REVIEW_COUNT):
                 break
-        return questions[: min(question_count, MAX_WRONG_REVIEW_COUNT)]
+        selected_wrong = questions[: min(question_count, MAX_WRONG_REVIEW_COUNT)]
+        selected_wrong = await _enhance_with_ai(selected_wrong, phrase_pool, word_pool, db)
+        return selected_wrong
 
     if mode == "theme" and not request.content_ids and not category_filters:
         raise HTTPException(status_code=422, detail="请选择至少一个类别后再开始主题测验")
@@ -1138,32 +1221,11 @@ async def get_quiz_stats(
     total = len(records)
     correct = len([record for record in records if record.correct])
 
-    current_streak = 0
-    for record in records:
-        if record.correct:
-            current_streak += 1
-        else:
-            break
-
-    max_streak = 0
-    temp_streak = 0
-    for record in reversed(records):
-        if record.correct:
-            temp_streak += 1
-            max_streak = max(max_streak, temp_streak)
-        else:
-            temp_streak = 0
-
     grouped = defaultdict(lambda: {"total": 0, "correct": 0})
-    latest_by_pair = {}
     for record in records:
         grouped[record.quiz_type]["total"] += 1
         if record.correct:
             grouped[record.quiz_type]["correct"] += 1
-
-        pair = (record.question_id, record.quiz_type)
-        if pair not in latest_by_pair:
-            latest_by_pair[pair] = record
 
     by_type = []
     for question_type, stats in grouped.items():
@@ -1176,8 +1238,8 @@ async def get_quiz_stats(
             }
         )
 
-    wrong_count = len([record for record in latest_by_pair.values() if not record.correct])
     now = datetime.now(timezone.utc)
+    wrong_count = len(_due_wrong_pairs(user, db, now))
     week_start, week_end = _weekly_quiz_range(now)
     weekly_answered = len([
         record for record in records
@@ -1189,8 +1251,6 @@ async def get_quiz_stats(
         total_answered=total,
         total_correct=correct,
         accuracy=_accuracy_percent(correct, total),
-        current_streak=current_streak,
-        max_streak=max_streak,
         streak_days=_calculate_quiz_streak_days(records, now),
         weekly_answered=weekly_answered,
         weekly_goal=WEEKLY_QUIZ_GOAL,

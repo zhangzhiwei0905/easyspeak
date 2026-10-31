@@ -34,6 +34,8 @@ export interface WordOut {
   usage_note: string | null
   context_meanings: ContextMeaning[]
   sort_order: number
+  /** 'dict' = 双击查词加入的生词（无内容库词条）；null = 内容库单词 */
+  source?: 'dict' | null
 }
 
 export interface DailyContent {
@@ -338,4 +340,11 @@ export interface LoginResponse {
   token: string
   openid: string
   is_new_user: boolean
+}
+
+export interface DictLookup {
+  word: string
+  phonetic: string | null
+  translation: string[]
+  favorited: boolean
 }

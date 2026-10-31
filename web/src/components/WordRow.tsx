@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react'
 import type { WordOut } from '../types/api'
 import SpeakButton from './SpeakButton'
 import FavoriteStar from './FavoriteStar'
+import DictFavoriteStar from './DictFavoriteStar'
 
 export default function WordRow({
   word,
@@ -19,7 +20,9 @@ export default function WordRow({
       <div className="word-row__main">
         <button className="word-row__en" aria-expanded={expanded} onClick={() => (onTap ? onTap() : setExpanded((v) => !v))}>{word.word}</button>
         {word.part_of_speech && <span className="word-row__pos">{word.part_of_speech}</span>}
-        <FavoriteStar itemType="word" itemId={word.id} size={14} />
+        {word.source === 'dict'
+          ? <DictFavoriteStar word={word.word} size={14} />
+          : <FavoriteStar itemType="word" itemId={word.id} size={14} />}
         <span style={{ marginLeft: 2 }}>
           <SpeakButton text={word.word} size={14} />
         </span>

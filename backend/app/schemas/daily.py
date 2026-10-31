@@ -55,9 +55,12 @@ class WordBase(BaseModel):
     part_of_speech: Optional[str] = None
     meaning: Optional[str] = None
     example: Optional[str] = None
+    example_cn: Optional[str] = None
     usage_note: Optional[str] = None
     context_meanings: list[dict[str, str]] = Field(default_factory=list)
     sort_order: int = 0
+    # "dict" = 双击查词加入的生词（无内容库词条/例句）；None = 内容库单词
+    source: Optional[str] = None
 
 
 class WordOut(WordBase):
@@ -145,6 +148,7 @@ class WordImport(BaseModel):
     part_of_speech: Optional[str] = None
     meaning: Optional[str] = None
     example: Optional[str] = None
+    example_cn: Optional[str] = None
     usage_note: Optional[str] = None
     context_meanings: list[dict[str, str]] = Field(default_factory=list)
 

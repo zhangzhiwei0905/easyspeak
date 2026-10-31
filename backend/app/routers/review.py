@@ -30,7 +30,11 @@ from app.schemas.user import (
     ReviewOverviewResponse,
     TodayActivity,
 )
-from app.utils.spaced_repetition import calculate_next_review_at
+from app.utils.spaced_repetition import (
+    calculate_next_review_at,
+    today_review_cutoff,
+    today_review_range,
+)
 from app.utils.phrase_meaning import get_phrase_short_meaning
 from app.routers.learn import _get_distractors, _make_quiz
 from app.routers import quiz as quiz_router
@@ -157,24 +161,6 @@ def _activity_summary(
         today_activity,
         _latest_activity_sources(latest_date, source_dates),
     )
-
-
-def _today_review_range(now: datetime) -> tuple[datetime, datetime]:
-    """Return the current Shanghai calendar day range in UTC."""
-    shanghai_now = now.astimezone(SHANGHAI_TZ)
-    start = datetime.combine(shanghai_now.date(), time.min, tzinfo=SHANGHAI_TZ)
-    end = start + timedelta(days=1)
-    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
-
-
-def _today_review_cutoff(now: datetime) -> datetime:
-    """Return the end of the current Shanghai day in UTC.
-
-    Review overview/due should be stable within a calendar day: anything that
-    becomes due later today is already included, instead of appearing only when
-    the exact minute arrives.
-    """
-    return _today_review_range(now)[1]
 
 
 def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
@@ -554,7 +540,7 @@ async def get_review_overview(
     start_date = start.date()
     end_date = end.date()
 
-    today_start, today_end = _today_review_range(now)
+    today_start, today_end = today_review_range(now)
     review_cutoff = today_end
     due_progress_rows = (
         db.query(UserProgress.phrase_id, UserProgress.word_id)
@@ -759,7 +745,7 @@ async def get_due_reviews(
 ):
     """Get review items that are currently due."""
     now = datetime.now(timezone.utc)
-    review_cutoff = _today_review_cutoff(now)
+    review_cutoff = today_review_cutoff(now)
     due_records = (
         db.query(UserProgress)
         .filter(

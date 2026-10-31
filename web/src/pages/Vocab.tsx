@@ -3,9 +3,16 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Search, X } from 'lucide-react'
 import type { PhraseOut, WordOut } from '../types/api'
 import { api } from '../lib/api'
-import { ensureFavoritesLoaded, favoritesLoaded, isFavorited, subscribeFavorites } from '../lib/favorites'
+import {
+  ensureFavoritesLoaded,
+  favoritesLoaded,
+  isDictFavorited,
+  isFavorited,
+  subscribeFavorites,
+} from '../lib/favorites'
 import PageHeader from '../components/PageHeader'
 import FavoriteStar from '../components/FavoriteStar'
+import DictFavoriteStar from '../components/DictFavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
@@ -13,12 +20,23 @@ import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 
 interface FavoritePage { items: (PhraseOut | WordOut)[]; pages: number }
 
+/** 查词条目与内容词的数字 id 可能撞号，行键必须区分来源 */
+const rowKeyOf = (item: PhraseOut | WordOut) =>
+  'phrase' in item ? `p${item.id}` : item.source === 'dict' ? `d${item.word}` : `w${item.id}`
+
+const isItemFavorited = (item: PhraseOut | WordOut) =>
+  'phrase' in item
+    ? isFavorited('phrase', item.id)
+    : item.source === 'dict'
+      ? isDictFavorited(item.word)
+      : isFavorited('word', item.id)
+
 export default function Vocab() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const tab = params.get('type') === 'word' ? 'word' : 'phrase'
   const query = params.get('q') ?? ''
-  const selectedId = Number(params.get('item')) || null
+  const selectedKey = params.get('item')
   const [revision, retry] = useReducer((value: number) => value + 1, 0)
   const key = `${tab}:${revision}`
   const [result, setResult] = useState<{ key: string; items: (PhraseOut | WordOut)[]; error: string | null } | null>(null)
@@ -50,13 +68,13 @@ export default function Vocab() {
     return () => { cancelled = true }
   }, [tab, key])
 
-  const collection = items.filter((item) => !favoritesLoaded() || isFavorited(tab, item.id))
+  const collection = items.filter((item) => !favoritesLoaded() || isItemFavorited(item))
   const filtered = collection.filter((item) => {
     const text = 'phrase' in item ? `${item.phrase} ${item.explanation}` : `${item.word} ${item.phonetic ?? ''}`
     return `${text} ${item.meaning ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   })
-  const selected = selectedId === null ? filtered[0] : filtered.find((item) => item.id === selectedId)
-  const detailVisible = selectedId !== null && !!selected
+  const selected = selectedKey === null ? filtered[0] : filtered.find((item) => rowKeyOf(item) === selectedKey)
+  const detailVisible = selectedKey !== null && !!selected
   const updateQuery = (value: string) => {
     const next = new URLSearchParams(params)
     next.set('q', value)
@@ -94,15 +112,18 @@ export default function Vocab() {
             <div className="list-toolbar"><span className="muted">{filtered.length} 条{query ? '匹配结果' : '收藏'}</span></div>
             {filtered.map((item) => {
               const text = 'phrase' in item ? item.phrase : item.word
+              const rowKey = rowKeyOf(item)
               return (
-                <div key={item.id} className={`vocab-list-row${selected?.id === item.id ? ' is-selected' : ''}`}>
-                  <button className="vocab-list-select" aria-label={`查看 ${text}`} aria-current={selected?.id === item.id ? 'true' : undefined}
-                    onClick={() => { const next = new URLSearchParams(params); next.set('item', String(item.id)); setParams(next, { replace: selectedId !== null }) }}>
+                <div key={rowKey} className={`vocab-list-row${selected && rowKeyOf(selected) === rowKey ? ' is-selected' : ''}`}>
+                  <button className="vocab-list-select" aria-label={`查看 ${text}`} aria-current={selected && rowKeyOf(selected) === rowKey ? 'true' : undefined}
+                    onClick={() => { const next = new URLSearchParams(params); next.set('item', rowKey); setParams(next, { replace: selectedKey !== null }) }}>
                     <span className="serif">{text}</span>
                     <span className="muted">{item.meaning}</span>
                   </button>
                   <SpeakButton text={text} />
-                  <FavoriteStar itemType={tab} itemId={item.id} />
+                  {'phrase' in item || item.source !== 'dict'
+                    ? <FavoriteStar itemType={tab} itemId={item.id} />
+                    : <DictFavoriteStar word={item.word} />}
                 </div>
               )
             })}

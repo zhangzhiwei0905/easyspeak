@@ -79,6 +79,7 @@ def _upsert_content(db: Session, data: ContentImport):
             part_of_speech=w.part_of_speech,
             meaning=w.meaning,
             example=w.example,
+            example_cn=w.example_cn,
             usage_note=w.usage_note,
             context_meanings=json.dumps(w.context_meanings, ensure_ascii=False) if w.context_meanings else None,
             sort_order=i,

@@ -7,3 +7,5 @@ from app.models.quiz import QuizRecord
 from app.models.learn_session import LearnSession
 from app.models.review_log import ReviewLog
 from app.models.distractor_cache import DistractorCache
+from app.models.dict_word import DictWord
+from app.models.favorite import Favorite

@@ -55,6 +55,7 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
   }))]
   const savedWords = new Set(favoriteWords.map((word) => word.id))
   const savedPhrases = new Set(phrases.map((phrase) => phrase.id))
+  const savedDictWords = new Set<string>()
   let reportFailures = options.failReport ? 1 : 0
   let reviewFailures = options.failReview ? 1 : 0
   if (options.auth !== false) await page.addInitScript(() => {
@@ -68,10 +69,34 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     calls.push({ path, body })
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
     if (path === '/auth/web-login') return json({ token: 'test-token', openid: 'test-user', is_new_user: false })
-    if (path === '/favorites/ids') return json({ phrases: [...savedPhrases], words: [...savedWords] })
+    if (path === '/dict/lookup') {
+      const w = (url.searchParams.get('word') ?? '').toLowerCase()
+      if (!/^[a-z][a-z'-]*$/.test(w)) return json({ detail: '请选择单个英文单词' }, 422)
+      return json({ word: w, phonetic: '/bəˈriːstə/', translation: ['n. 咖啡师', '（咖啡馆）制作咖啡的人'], favorited: savedDictWords.has(w) })
+    }
+    if (path === '/favorites/ids') return json({ phrases: [...savedPhrases], words: [...savedWords], dict_words: [...savedDictWords] })
+    if (path === '/favorites/dict' && request.method() === 'POST') {
+      savedDictWords.add((url.searchParams.get('word') ?? '').toLowerCase())
+      return json({ ok: true, favorited: true, dict_word_id: 90001 })
+    }
+    if (path.startsWith('/favorites/dict/') && request.method() === 'DELETE') {
+      savedDictWords.delete(decodeURIComponent(path.split('/')[3] ?? '').toLowerCase())
+      return json({ ok: true, favorited: false })
+    }
     if (path === '/favorites' && request.method() === 'GET') {
-      const pool = url.searchParams.get('type') === 'word' ? favoriteWords.filter((word) => savedWords.has(word.id)) : phrases.filter((phrase) => savedPhrases.has(phrase.id))
       const number = Number(url.searchParams.get('page') ?? 1)
+      if (url.searchParams.get('type') === 'word') {
+        const pool = [
+          ...favoriteWords.filter((word) => savedWords.has(word.id)),
+          ...[...savedDictWords].map((word, index) => ({
+            id: 90001 + index, content_id: 0, word, phonetic: '/bəˈriːstə/', part_of_speech: null,
+            meaning: 'n. 咖啡师', example: null, example_cn: null, usage_note: null,
+            context_meanings: [], sort_order: 0, source: 'dict',
+          })),
+        ]
+        return json({ items: pool.slice((number - 1) * 100, number * 100), total: pool.length, page: number, size: 100, pages: Math.ceil(pool.length / 100) })
+      }
+      const pool = phrases.filter((phrase) => savedPhrases.has(phrase.id))
       return json({ items: pool.slice((number - 1) * 100, number * 100), total: pool.length, page: number, size: 100, pages: Math.ceil(pool.length / 100) })
     }
     if (path.startsWith('/favorites/') && request.method() === 'DELETE') {

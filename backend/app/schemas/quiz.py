@@ -62,8 +62,6 @@ class QuizStats(BaseModel):
     total_answered: int = 0
     total_correct: int = 0
     accuracy: float = 0.0
-    current_streak: int = 0
-    max_streak: int = 0
     streak_days: int = 0
     weekly_answered: int = 0
     weekly_goal: int = 50

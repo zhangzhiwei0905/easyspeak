@@ -256,3 +256,31 @@ test('PWA installation icons are actual PNG assets at every required size', asyn
     expect([...((await response.body()).subarray(0, 4))]).toEqual([137, 80, 78, 71])
   }
 })
+
+test('double-click lookup during word learning saves the word to the vocab book', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/learn/1/word')
+
+  // 单词例句可以播放（曝光卡）
+  await expect(page.locator('.learn-card__ex .speak-btn').first()).toBeVisible()
+
+  // 双击单词 → 查词弹层出现释义
+  await page.locator('.learn-card__en').dblclick()
+  const dialog = page.getByRole('dialog', { name: '词典 barista' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('n. 咖啡师')).toBeVisible()
+
+  // 加入生词本，按钮状态即时翻转
+  await dialog.getByRole('button', { name: '加入生词本' }).click()
+  await expect(dialog.getByRole('button', { name: '已在生词本' })).toBeVisible()
+  await dialog.getByRole('button', { name: '关闭词典' }).click()
+  await expect(dialog).toBeHidden()
+
+  // 生词本单词页：内容词 + 查词条目各一行（重名），点查词那行
+  await page.goto('/vocab?type=word')
+  const rows = page.getByRole('button', { name: '查看 barista' })
+  await expect(rows).toHaveCount(2)
+  await rows.last().click()
+  await expect(page.locator('.vocab-detail-pane .word-row__en')).toHaveText('barista')
+  await expect(page.locator('.vocab-detail-pane .fav-star.is-active')).toBeVisible()
+})

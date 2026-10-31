@@ -9,6 +9,7 @@ import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import CountUp from '../components/CountUp'
+import DictPopup from '../components/DictPopup'
 import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import {
@@ -63,6 +64,7 @@ export default function LearnSession() {
   const [saved, setSaved] = useState(false)
   const [draftError, setDraftError] = useState(false)
   const [ringOn, setRingOn] = useState(false)
+  const [dictQuery, setDictQuery] = useState<{ word: string; x: number; y: number } | null>(null)
   const startTime = useRef<number>(Date.now())
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
@@ -173,6 +175,18 @@ export default function LearnSession() {
       cancelAnimationFrame(raf2)
     }
   }, [phase])
+
+  /* ===== 双击查词 ===== */
+  const handleDictDblClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement
+    if (target.closest('button, a, input, .dict-pop')) return
+    const sel = (window.getSelection()?.toString() ?? '').trim()
+    if (!/^[A-Za-z][A-Za-z'’-]{0,31}$/.test(sel)) return
+    setDictQuery({ word: sel.toLowerCase().replace(/’/g, "'"), x: e.clientX, y: e.clientY })
+  }
+  useEffect(() => {
+    setDictQuery(null)
+  }, [phase, exposureIndex, quizIndex, recallIndex])
 
   /* ===== 曝光计时 + 自动发音 ===== */
   const exposureItem = items[exposureIndex]
@@ -451,7 +465,7 @@ export default function LearnSession() {
   )
 
   return (
-    <div className="page page-full learn-session-page">
+    <div className="page page-full learn-session-page" onDoubleClick={handleDictDblClick}>
       {header}
       {resumed && phase !== 'report' && <div className="resume-note" role="status">已恢复上次学习进度 <button className="text-action" onClick={() => setResumed(false)}>知道了</button></div>}
       {draftError && <div className="save-status save-status--error" role="alert">当前浏览器无法保存本地进度，请在离开前完成学习。</div>}
@@ -485,8 +499,10 @@ export default function LearnSession() {
             <div className="learn-card__ex">
               <div className="serif">{exposureItem.example}</div>
               {exposureItem.example_cn && <div className="muted">{exposureItem.example_cn}</div>}
+              <SpeakButton text={exposureItem.example} />
             </div>
           )}
+          <div className="hint dict-hint">双击任意英文单词，随时查词加入生词本</div>
           <div className="focus-actions"><button
             className="btn btn-primary btn-block btn-lg"
             disabled={!exposureReady}
@@ -575,6 +591,13 @@ export default function LearnSession() {
                 {recallItem.type === 'word' && <div className="muted">{recallItem.phonetic} · {recallItem.part_of_speech}</div>}
                 <div className="learn-card__zh">{recallItem.meaning}</div>
                 <SpeakButton text={itemText(recallItem)} size={22} />
+                {recallItem.type === 'word' && recallItem.example && (
+                  <div className="learn-card__ex">
+                    <div className="serif">{recallItem.example}</div>
+                    {recallItem.example_cn && <div className="muted">{recallItem.example_cn}</div>}
+                    <SpeakButton text={recallItem.example} />
+                  </div>
+                )}
                 <div className="focus-actions"><div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
                   <button className="mastery-btn mastery-btn--0" onClick={() => rateMastery(0)}>忘了</button>
                   <button className="mastery-btn mastery-btn--1" onClick={() => rateMastery(1)}>模糊</button>
@@ -719,6 +742,14 @@ export default function LearnSession() {
           confirmText="退出"
           onConfirm={() => navigate('/')}
           onCancel={() => setConfirmExit(false)}
+        />
+      )}
+      {dictQuery && (
+        <DictPopup
+          word={dictQuery.word}
+          x={dictQuery.x}
+          y={dictQuery.y}
+          onClose={() => setDictQuery(null)}
         />
       )}
       {submitting && <div className="save-status hint" role="status">正在保存学习记录…</div>}

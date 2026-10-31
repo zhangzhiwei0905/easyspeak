@@ -210,6 +210,26 @@ async def _build_phrase_items(content: DailyContent, db: Session) -> list[LearnP
     return items
 
 
+# 学习题型 → 同形 quiz 题型。inject_distractors.py 写入 quiz_hard:v1:{题型}:{词条主键}，
+# 学习题的 item_id 同为词条主键、选项语言与正确答案形态一致，可直接复用该高质量缓存；
+# 未映射的题型维持 learn 作用域（不存在的键，照旧走池内候选）。
+LEARN_TO_QUIZ_QUESTION_TYPE = {
+    "learn_phrase_meaning": "phrase_meaning_choice",
+    "learn_phrase_context_meaning": "phrase_meaning_choice",
+    "learn_phrase_context_phrase": "meaning_to_phrase_choice",
+    "learn_phrase_recall": "meaning_to_phrase_choice",
+    "learn_meaning_to_phrase": "meaning_to_phrase_choice",
+    "learn_phrase_fill": "phrase_fill_input",
+    "learn_word_meaning": "word_meaning_choice",
+    "learn_word_usage_meaning": "word_meaning_choice",
+    "learn_word_phonetic": "word_phonetic_choice",
+    "learn_meaning_to_word": "meaning_to_word_choice",
+    "learn_word_fill": "meaning_to_word_choice",
+    "learn_word_pos": "meaning_to_word_choice",
+    "learn_word_context": "word_context_choice",
+}
+
+
 async def _learn_distractors(
     db: Session,
     *,
@@ -224,11 +244,12 @@ async def _learn_distractors(
     part_of_speech: str = "",
     example: str = "",
 ) -> list[str]:
+    quiz_type = LEARN_TO_QUIZ_QUESTION_TYPE.get(question_type)
     return await get_challenging_distractors(
         db,
-        scope="learn",
+        scope="quiz" if quiz_type else "learn",
         item_id=item_id,
-        question_type=question_type,
+        question_type=quiz_type or question_type,
         correct=correct,
         target_language=target_language,
         fallback_pool=fallback_pool,
@@ -247,7 +268,9 @@ async def _phrase_stage2_quiz(p: Phrase, idx: int, meaning: str, all_explanation
     example_en = p.example_1 or p.example_2 or ""
 
     if not meaning:
-        prompt = f'哪个短语最适合这个语境？\n{example_en}' if example_en else '请选择正确的学习短语'
+        # 无短释义时用例句中文翻译做语境，不能用英文原句（会原样暴露答案）
+        example_cn = p.example_1_cn or p.example_2_cn or p.example_3_cn or ""
+        prompt = f'根据中文语境，选择最合适的英文短语：\n{example_cn}' if example_cn else '请选择本次学习的正确短语'
         distractors = await _learn_distractors(
             db, item_id=p.id, question_type="learn_phrase_context_phrase", correct=p.phrase,
             target_language="en", fallback_pool=all_phrase_texts, prompt=prompt,
@@ -282,23 +305,36 @@ async def _phrase_stage2_quiz(p: Phrase, idx: int, meaning: str, all_explanation
     return _make_quiz(prompt, meaning, distractors)
 
 
+def _phrase_example_pair(p: Phrase) -> tuple[str, str]:
+    """取英文例句及其对应的中文翻译（保持序号配对）。"""
+    for i in (1, 2, 3):
+        en = getattr(p, f"example_{i}", None)
+        if en:
+            return en, getattr(p, f"example_{i}_cn", None) or ""
+    return "", ""
+
+
 async def _phrase_stage3_quiz(p: Phrase, idx: int, meaning: str, all_phrase_texts, all_explanations, db: Session) -> LearnQuiz:
-    """Usage stage: fill phrase, choose phrase by context, and whole-expression recall."""
+    """Usage stage: fill phrase (with CN hint), Chinese-context pick, and meaning recall."""
     quiz_type = idx % 3
-    example_en = p.example_1 or p.example_2 or ""
+    example_en, example_cn = _phrase_example_pair(p)
 
     if quiz_type == 0 and example_en and p.phrase.lower() in example_en.lower():
         blanked = re.sub(re.escape(p.phrase), "______", example_en, flags=re.IGNORECASE)
-        prompt = f'选择正确的短语填入空白处：\n{blanked}'
-        distractors = await _learn_distractors(
-            db, item_id=p.id, question_type="learn_phrase_fill", correct=p.phrase,
-            target_language="en", fallback_pool=all_phrase_texts, prompt=prompt,
-            item_text=p.phrase, meaning=meaning, example=example_en,
-        )
-        return _make_quiz(prompt, p.phrase, distractors, hint=meaning)
+        # 挖空后剩余语境太短（例句≈短语本身，如影视台词）题干会消失，跳过
+        if len(re.sub(r"[\s_]", "", blanked)) >= 8:
+            cn_line = f"\n（{example_cn}）" if example_cn else ""
+            prompt = f'选择正确的短语填入空白处：\n{blanked}{cn_line}'
+            distractors = await _learn_distractors(
+                db, item_id=p.id, question_type="learn_phrase_fill", correct=p.phrase,
+                target_language="en", fallback_pool=all_phrase_texts, prompt=prompt,
+                item_text=p.phrase, meaning=meaning, example=example_en,
+            )
+            return _make_quiz(prompt, p.phrase, distractors, hint=meaning)
 
-    if quiz_type == 1 and example_en:
-        prompt = f'哪个短语最适合这个语境？\n{example_en}'
+    if quiz_type == 1 and example_cn:
+        # 例句原文包含答案短语，语境题改用中文翻译描述场景，选项选英文短语
+        prompt = f'根据中文语境，选择最合适的英文短语：\n{example_cn}'
         distractors = await _learn_distractors(
             db, item_id=p.id, question_type="learn_phrase_context_phrase", correct=p.phrase,
             target_language="en", fallback_pool=all_phrase_texts, prompt=prompt,
@@ -345,6 +381,7 @@ async def _build_word_items(content: DailyContent, db: Session) -> list[LearnWor
                 part_of_speech=w.part_of_speech,
                 meaning=w.meaning or "",
                 example=w.example,
+                example_cn=w.example_cn,
                 usage_note=w.usage_note,
                 context_meanings=contexts,
                 stage2_quiz=stage2,
@@ -395,7 +432,8 @@ async def _word_stage3_quiz(w: Word, idx: int, all_meanings, all_word_texts, con
 
     if quiz_type == 0 and w.example and w.word.lower() in w.example.lower():
         blanked = re.sub(re.escape(w.word), "______", w.example, count=1, flags=re.IGNORECASE)
-        prompt = f'选择正确的单词填入空白处：\n{blanked}'
+        cn_line = f"\n（{w.example_cn}）" if w.example_cn else ""
+        prompt = f'选择正确的单词填入空白处：\n{blanked}{cn_line}'
         distractors = await _learn_distractors(
             db, item_id=w.id, question_type="learn_word_fill", correct=w.word,
             target_language="en", fallback_pool=all_word_texts, prompt=prompt,
@@ -415,12 +453,17 @@ async def _word_stage3_quiz(w: Word, idx: int, all_meanings, all_word_texts, con
 
     context = contexts[0] if contexts else None
     if context:
-        prompt = f'在「{context.get("context", "语境")}」中，{w.word} 更接近哪个意思？'
+        # 用具体例句做语境，而不是「在聚会中」这种两字标签
+        context_example = context.get("example") or w.example or ""
+        if context_example:
+            prompt = f'结合例句判断词义：\n{context_example}\n在这句话里，{w.word} 的意思是？'
+        else:
+            prompt = f'{w.word} 的中文意思是？'
         correct = context.get("meaning") or meaning
         distractors = await _learn_distractors(
             db, item_id=w.id, question_type="learn_word_context", correct=correct,
             target_language="zh", fallback_pool=all_meanings, prompt=prompt,
-            item_text=w.word, meaning=meaning, part_of_speech=w.part_of_speech or "", example=context.get("example") or w.example or "",
+            item_text=w.word, meaning=meaning, part_of_speech=w.part_of_speech or "", example=context_example or w.example or "",
         )
         return _make_quiz(prompt, correct, distractors, hint=w.usage_note)
 

@@ -37,11 +37,8 @@ ACHIEVEMENTS = [
 ]
 
 
-def _check_achievements(user: User, db: Session) -> dict[str, bool]:
-    """Evaluate all achievement conditions against current user stats.
-    Returns a dict of {achievement_id: is_unlocked}.
-    """
-    # Gather stats
+def _achievement_metrics(user: User, db: Session) -> dict[str, int]:
+    """当前用户的成就相关统计。"""
     total_learns = db.query(func.count(LearnSession.id)).filter(
         LearnSession.openid == user.openid
     ).scalar() or 0
@@ -69,48 +66,58 @@ def _check_achievements(user: User, db: Session) -> dict[str, bool]:
         QuizRecord.correct == True,
     ).scalar() or 0
 
-    accuracy = (correct_quiz / total_quiz * 100) if total_quiz > 0 else 0
+    accuracy = round(correct_quiz / total_quiz * 100) if total_quiz > 0 else 0
 
-    # Evaluate each achievement
-    results = {}
+    return {
+        "total_learns": total_learns,
+        "streak": streak,
+        "mastered_words": mastered_words,
+        "mastered_phrases": mastered_phrases,
+        "total_quiz": total_quiz,
+        "accuracy": accuracy,
+    }
+
+
+# 每个成就的 (指标名, 目标值, 单位后缀)。quiz_accuracy 额外要求 total_quiz >= 20。
+_ACHIEVEMENT_TARGETS = {
+    "first_learn": ("total_learns", 1, ""),
+    "learn_10": ("total_learns", 10, ""),
+    "learn_30": ("total_learns", 30, ""),
+    "streak_3": ("streak", 3, "天"),
+    "streak_7": ("streak", 7, "天"),
+    "streak_14": ("streak", 14, "天"),
+    "streak_30": ("streak", 30, "天"),
+    "word_10": ("mastered_words", 10, "词"),
+    "word_50": ("mastered_words", 50, "词"),
+    "word_100": ("mastered_words", 100, "词"),
+    "phrase_10": ("mastered_phrases", 10, "条"),
+    "phrase_30": ("mastered_phrases", 30, "条"),
+    "phrase_50": ("mastered_phrases", 50, "条"),
+    "quiz_20": ("total_quiz", 20, "题"),
+    "quiz_100": ("total_quiz", 100, "题"),
+    "quiz_500": ("total_quiz", 500, "题"),
+    "quiz_accuracy": ("accuracy", 80, "%"),
+}
+
+
+def _check_achievements(user: User, db: Session) -> tuple[dict[str, bool], dict[str, dict]]:
+    """Evaluate all achievement conditions against current user stats.
+
+    Returns ({achievement_id: is_unlocked}, {achievement_id: {progress, target, suffix}}).
+    """
+    metrics = _achievement_metrics(user, db)
+    unlocked: dict[str, bool] = {}
+    progress: dict[str, dict] = {}
     for ach in ACHIEVEMENTS:
         aid = ach["id"]
-        if aid == "first_learn":
-            results[aid] = total_learns >= 1
-        elif aid == "learn_10":
-            results[aid] = total_learns >= 10
-        elif aid == "learn_30":
-            results[aid] = total_learns >= 30
-        elif aid == "streak_3":
-            results[aid] = streak >= 3
-        elif aid == "streak_7":
-            results[aid] = streak >= 7
-        elif aid == "streak_14":
-            results[aid] = streak >= 14
-        elif aid == "streak_30":
-            results[aid] = streak >= 30
-        elif aid == "word_10":
-            results[aid] = mastered_words >= 10
-        elif aid == "word_50":
-            results[aid] = mastered_words >= 50
-        elif aid == "word_100":
-            results[aid] = mastered_words >= 100
-        elif aid == "phrase_10":
-            results[aid] = mastered_phrases >= 10
-        elif aid == "phrase_30":
-            results[aid] = mastered_phrases >= 30
-        elif aid == "phrase_50":
-            results[aid] = mastered_phrases >= 50
-        elif aid == "quiz_20":
-            results[aid] = total_quiz >= 20
-        elif aid == "quiz_100":
-            results[aid] = total_quiz >= 100
-        elif aid == "quiz_500":
-            results[aid] = total_quiz >= 500
-        elif aid == "quiz_accuracy":
-            results[aid] = total_quiz >= 20 and accuracy >= 80
-
-    return results
+        metric, target, suffix = _ACHIEVEMENT_TARGETS[aid]
+        value = metrics[metric]
+        progress[aid] = {"progress": min(value, target), "target": target, "suffix": suffix}
+        if aid == "quiz_accuracy":
+            unlocked[aid] = metrics["total_quiz"] >= 20 and metrics["accuracy"] >= 80
+        else:
+            unlocked[aid] = value >= target
+    return unlocked, progress
 
 
 @router.get("/achievements")
@@ -128,7 +135,7 @@ async def get_achievements(
     persisted = {row.achievement_id: row.unlocked_at for row in existing_rows}
 
     # Evaluate current conditions
-    unlocked = _check_achievements(user, db)
+    unlocked, progress = _check_achievements(user, db)
 
     # Persist newly unlocked ones
     new_unlocks = False
@@ -148,6 +155,7 @@ async def get_achievements(
         aid = ach["id"]
         is_unlocked = unlocked.get(aid, False)
         unlocked_at = persisted.get(aid)
+        prog = progress.get(aid, {})
         result.append({
             "id": aid,
             "name": ach["name"],
@@ -157,6 +165,9 @@ async def get_achievements(
             "category_zh": ach["category_zh"],
             "unlocked": is_unlocked,
             "unlocked_at": unlocked_at.isoformat() if unlocked_at else None,
+            "progress": prog.get("progress", 0),
+            "target": prog.get("target", 0),
+            "suffix": prog.get("suffix", ""),
         })
 
     return {"achievements": result}

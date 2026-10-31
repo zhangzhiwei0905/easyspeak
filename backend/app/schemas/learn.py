@@ -17,6 +17,14 @@ class LearnQuiz(BaseModel):
     hint: Optional[str] = None
 
 
+class Stage4Quiz(BaseModel):
+    """第四阶段（延迟回忆）的拼写题：词块或字母块拼出目标。"""
+    type: str  # 'word_select'（短语词块）| 'letter_select'（单词字母）
+    prompt: str
+    word_tiles: list[str]
+    correct_phrase: str
+
+
 class LearnPhraseItem(BaseModel):
     """A phrase item with all data needed for the 4-stage learning flow."""
     id: int
@@ -30,6 +38,7 @@ class LearnPhraseItem(BaseModel):
     # Pre-generated quizzes for stage 2 and 3
     stage2_quiz: LearnQuiz  # comprehension: English → Chinese meaning
     stage3_quiz: LearnQuiz  # practice: fill-in-the-blank
+    stage4_quiz: Optional[Stage4Quiz] = None  # recall: word tiles
 
 
 class LearnWordItem(BaseModel):
@@ -47,6 +56,7 @@ class LearnWordItem(BaseModel):
     # Pre-generated quizzes for stage 2 and 3
     stage2_quiz: LearnQuiz  # comprehension: English → Chinese meaning
     stage3_quiz: LearnQuiz  # practice: meaning → pick word, or fill blank
+    stage4_quiz: Optional[Stage4Quiz] = None  # recall: letter tiles
 
 
 class LearnSessionRequest(BaseModel):
@@ -64,6 +74,7 @@ class LearnSessionResponse(BaseModel):
     items: list[Union[LearnPhraseItem, LearnWordItem]]
     total_items: int
     batch_size: int = 5
+    content_date: Optional[str] = None  # 业务日期；前端据此拦截历史内容的新学习
 
 
 class LearnProgressItem(BaseModel):

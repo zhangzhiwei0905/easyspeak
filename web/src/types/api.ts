@@ -249,6 +249,7 @@ export interface LearnSessionResponse {
   items: LearnItem[]
   total_items: number
   batch_size: number
+  content_date?: string | null
 }
 
 export interface LearnReportResponse {
@@ -334,6 +335,9 @@ export interface Achievement {
   category_zh: string
   unlocked: boolean
   unlocked_at: string | null
+  progress?: number
+  target?: number
+  suffix?: string
 }
 
 export interface LoginResponse {

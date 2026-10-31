@@ -48,7 +48,7 @@ export const review = {
   review_quizzes: [choice],
 }
 
-export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean } = {}) {
+export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean } = {}) {
   const calls: { path: string; body: unknown }[] = []
   const favoriteWords = [...words, ...Array.from({ length: 85 }, (_, index) => ({
     ...words[0], id: index + 17, word: index === 84 ? 'serendipity' : `practice${index + 17}`, meaning: '学习记录',
@@ -126,14 +126,19 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/daily/search') return json({ query: url.searchParams.get('q'), themes: [], phrases: [{ ...phrases[0], theme: content.theme_zh, date: content.date }], words: [] })
     if (path === '/learn/session') {
       const type = body.learn_type
+      const stage4 = options.phraseStage4 && type === 'phrase'
+        ? { type: 'word_select', prompt: '堂食还是带走？', word_tiles: ['maybe', 'really', 'For', 'here', 'or', 'to', 'go?'], correct_phrase: 'For here or to go?' }
+        : undefined
       const item = type === 'word' ? { ...words[0], type } : {
         ...phrases[0], type, example_en: phrases[0].examples[0].en, example_cn: phrases[0].examples[0].cn,
       }
       return json({
         session_id: 'test-session', learn_type: type, theme_zh: content.theme_zh, theme_en: content.theme_en,
         total_items: 1, batch_size: 1,
+        content_date: options.historicalLearn ? '2020-01-01' : undefined,
         items: [{ ...item, stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
-          stage3_quiz: { question: '在咖啡馆工作的专业人员是？', options: choice.options, answer: 'A' } }],
+          stage3_quiz: { question: '在咖啡馆工作的专业人员是？', options: choice.options, answer: 'A' },
+          ...(stage4 ? { stage4_quiz: stage4 } : {}) }],
       })
     }
     if (path === '/learn/progress') return json({ ok: true })
@@ -162,8 +167,8 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       last_active_date: '2026-10-30', today_activity: { learn_sessions: 2, review_items: 12, quiz_answers: 10 }, streak_sources: [],
     })
     if (path === '/user/achievements') return json({ achievements: [
-      { id: 'week', name: '持续一周', icon: '7', desc: '', category_zh: '坚持', unlocked: true },
-      { id: 'words', name: '百词积累', icon: '100', desc: '', category_zh: '积累', unlocked: false },
+      { id: 'week', name: '持续一周', icon: '7', desc: '', category_zh: '坚持', unlocked: true, progress: 7, target: 7, suffix: '天' },
+      { id: 'words', name: '百词积累', icon: '100', desc: '', category_zh: '积累', unlocked: false, progress: 40, target: 100, suffix: '词' },
     ] })
     if (path === '/quiz/stats') return json({ total_answered: 128, total_correct: 105, accuracy: 82, streak_days: 7, weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [] })
     if (path === '/quiz/generate') return json(options.emptyQuiz ? [] : [choice, reorder])

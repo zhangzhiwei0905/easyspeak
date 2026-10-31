@@ -478,3 +478,21 @@
     line-height: 1.6;
   }
 }
+
+/* 成就进度条 */
+.profile-achievement__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 9px;
+}
+.profile-achievement__bar .track {
+  flex: 1;
+  min-width: 60px;
+}
+.profile-achievement__num {
+  font-size: 12px;
+  color: var(--color-text-hint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

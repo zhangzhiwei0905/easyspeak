@@ -43,12 +43,33 @@ function buildDays(year: number, month: number) {
 
 function AchievementItem({ achievement }: { achievement: Achievement }) {
   const Icon = ACHIEVEMENT_ICONS[achievement.category] ?? Award
+  const target = achievement.target ?? 0
+  const progress = achievement.progress ?? 0
+  const suffix = achievement.suffix ?? ''
+  const pct = target > 0 ? Math.min(100, Math.round((progress / target) * 100)) : 0
   return (
     <li className={`profile-achievement${achievement.unlocked ? ' is-unlocked' : ''}`}>
       <span className="profile-achievement__icon"><Icon size={22} aria-hidden /></span>
       <div className="profile-achievement__copy">
         <h3>{achievement.name}</h3>
         <p>{achievement.desc || achievement.category_zh}</p>
+        {target > 0 && (
+          <div
+            className="profile-achievement__bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={target}
+            aria-valuenow={Math.min(progress, target)}
+            aria-label={`${achievement.name} 进度`}
+          >
+            <div className="track">
+              <div className="fill" style={{ width: `${achievement.unlocked ? 100 : pct}%` }} />
+            </div>
+            <span className="profile-achievement__num">
+              {achievement.unlocked ? '已完成' : `${progress}${suffix} / ${target}${suffix}`}
+            </span>
+          </div>
+        )}
       </div>
       <span className="profile-achievement__state">
         {achievement.unlocked ? <Check size={15} aria-hidden /> : <LockKeyhole size={14} aria-hidden />}

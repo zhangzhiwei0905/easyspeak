@@ -4,9 +4,9 @@ import { Check, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
-import { shuffle, durationText } from '../lib/format'
+import { shuffle, durationText, todayCN } from '../lib/format'
 import Navbar from '../components/Navbar'
-import { LoadingDots, ErrorState } from '../components/States'
+import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import CountUp from '../components/CountUp'
 import DictPopup from '../components/DictPopup'
@@ -65,6 +65,7 @@ export default function LearnSession() {
   const [draftError, setDraftError] = useState(false)
   const [ringOn, setRingOn] = useState(false)
   const [dictQuery, setDictQuery] = useState<{ word: string; x: number; y: number } | null>(null)
+  const [historical, setHistorical] = useState(false)
   const startTime = useRef<number>(Date.now())
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
@@ -121,6 +122,11 @@ export default function LearnSession() {
               setResumed(true)
               return
             }
+        }
+        // 新会话（非续学）：历史内容只允许查看详情，当天学当天的，养成打卡习惯
+        if (res.content_date && res.content_date < todayCN()) {
+          setHistorical(true)
+          return
         }
         const as: Record<number, Attempt> = {}
         res.items.forEach((it) => (as[it.id] = newAttempt()))
@@ -286,8 +292,12 @@ export default function LearnSession() {
     setWordSelectDone(false)
     setWordSelectOk(false)
     const st4 = recallItem.stage4_quiz
-    if (recallItem.type === 'phrase' && st4?.word_tiles && st4.word_tiles.length > 0) {
-      setSlots(Array(st4.correct_phrase.split(' ').length).fill(null))
+    if (st4?.word_tiles && st4.word_tiles.length > 0) {
+      // 短语按词块拼写；单词按字母块拼写（letter_select 无空格）
+      const slotsCount = st4.type === 'letter_select'
+        ? st4.correct_phrase.replace(/\s+/g, '').length
+        : st4.correct_phrase.split(' ').length
+      setSlots(Array(slotsCount).fill(null))
       setTiles(shuffle(st4.word_tiles).map((t) => ({ text: t, used: false })))
     } else {
       setSlots([])
@@ -329,8 +339,11 @@ export default function LearnSession() {
 
   const checkWordSelect = (filled: (string | null)[]) => {
     if (!recallItem || !recallItem.stage4_quiz) return
-    const answer = recallItem.stage4_quiz.correct_phrase.split(' ')
-    const ok = filled.every((s, i) => (s ?? '').toLowerCase() === answer[i].toLowerCase())
+    const st4 = recallItem.stage4_quiz
+    const answer = st4.type === 'letter_select'
+      ? [...st4.correct_phrase.replace(/\s+/g, '')]
+      : st4.correct_phrase.split(' ')
+    const ok = filled.every((s, i) => (s ?? '').toLowerCase() === (answer[i] ?? '').toLowerCase())
     setWordSelectDone(true)
     setWordSelectOk(ok)
     if (ok) {
@@ -421,6 +434,21 @@ export default function LearnSession() {
     return (
       <div className="page page-full learn-session-page">
         <LoadingDots />
+      </div>
+    )
+  if (historical)
+    return (
+      <div className="page page-full learn-session-page">
+        <Navbar title="沉浸学习" onBack={() => navigate('/')} />
+        <EmptyState
+          title="历史内容不能重复学习"
+          desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
+          action={
+            <button className="btn btn-primary" onClick={() => navigate('/')}>
+              回今天学习
+            </button>
+          }
+        />
       </div>
     )
 
@@ -614,9 +642,9 @@ export default function LearnSession() {
               </>
             )
           ) : (
-            /* 拼短语 */
+            /* 拼写：短语按词块、单词按字母 */
             <>
-              <div className="learn-stage-tag">拼出这个短语</div>
+              <div className="learn-stage-tag">{recallItem.type === 'word' ? '拼出这个单词' : '拼出这个短语'}</div>
               <div className="learn-card__zh" style={{ fontSize: 18, fontWeight: 600 }}>
                 {recallItem.meaning}
               </div>

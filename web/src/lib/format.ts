@@ -13,6 +13,11 @@ export function todayStr(): string {
   return toDateStr(new Date())
 }
 
+/** 业务时区（Asia/Shanghai）的今天，YYYY-MM-DD；内容日期与它比较判断是否历史内容 */
+export function todayCN(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
 export function parseDate(s: string): Date {
   const [y, m, d] = s.split('-').map(Number)
   return new Date(y, m - 1, d)

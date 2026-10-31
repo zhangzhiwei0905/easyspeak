@@ -284,3 +284,49 @@ test('double-click lookup during word learning saves the word to the vocab book'
   await expect(page.locator('.vocab-detail-pane .word-row__en')).toHaveText('barista')
   await expect(page.locator('.vocab-detail-pane .fav-star.is-active')).toBeVisible()
 })
+
+test('phrase recall stage spells the phrase from word tiles', async ({ page }) => {
+  await mockApp(page, { phraseStage4: true })
+  await page.goto('/learn/1/phrase')
+
+  // 曝光（等 2s 最短阅读时间）→ 进入阶段 2/3 测验
+  await expect(page.locator('.focus-actions button')).toBeEnabled()
+  await page.locator('.focus-actions button').click()
+  for (let stage = 0; stage < 2; stage++) {
+    await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+    await page.locator('.focus-actions button').click()
+    await page.locator('.focus-actions button').click()
+  }
+
+  // 第四阶段：词块拼写
+  await expect(page.getByText('拼出这个短语')).toBeVisible()
+  for (const w of ['For', 'here', 'or', 'to', 'go?']) {
+    await page.locator('.tiles .tile:not([disabled])', { hasText: w }).click()
+  }
+  await page.locator('.focus-actions button').click()
+  await expect(page.getByText('拼写正确')).toBeVisible()
+  await page.locator('.focus-actions button').click()
+  await expect(page.getByRole('button', { name: '去复习' })).toBeVisible()
+})
+
+test('historical content cannot start a new learn session', async ({ page }) => {
+  await mockApp(page, { historicalLearn: true })
+  await page.goto('/learn/1/word')
+  await expect(page.getByText('历史内容不能重复学习')).toBeVisible()
+  await page.getByRole('button', { name: '回今天学习' }).click()
+  await expect(page).toHaveURL(/\/$/)
+})
+
+test('detail page shows view-only notice for historical content and profile shows achievement progress', async ({ page }) => {
+  await mockApp(page)
+  // fixtures 内容日期固定为 2026-10-30，相对真实时钟是历史内容 → 仅可查看
+  await page.goto('/detail/1')
+  await expect(page.getByText('历史内容仅支持查看，每天的内容当天学')).toBeVisible()
+  await expect(page.getByRole('button', { name: '回今天学习' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '学短语' })).toHaveCount(0)
+
+  await page.goto('/profile')
+  await expect(page.locator('.profile-achievement__bar')).toHaveCount(2)
+  await expect(page.getByText('40词 / 100词')).toBeVisible()
+  await expect(page.getByText('已完成')).toBeVisible()
+})

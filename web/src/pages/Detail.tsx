@@ -2,6 +2,7 @@ import { useParams, useNavigate, useSearchParams, useLocation } from 'react-rout
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { DailyContent } from '../types/api'
+import { todayCN } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import Navbar from '../components/Navbar'
 import { themeImage } from '../lib/themeImage'
@@ -43,22 +44,35 @@ export default function Detail() {
         <div className="push-card__stats">
           {data.phrases.length} 个短语 · {data.words.length} 个单词
         </div>
-        <div className="push-card__btns">
-          <button
-            className="push-card__btn"
-            onClick={() => navigate(`/learn/${data.id}/phrase`)}
-            disabled={data.phrases.length === 0}
-          >
-            学短语
-          </button>
-          <button
-            className="push-card__btn push-card__btn--ghost"
-            onClick={() => navigate(`/learn/${data.id}/word`)}
-            disabled={data.words.length === 0}
-          >
-            学单词
-          </button>
-        </div>
+        {data.date && data.date < todayCN() ? (
+          <>
+            <div className="push-card__stats" style={{ color: 'var(--color-text-hint)' }}>
+              历史内容仅支持查看，每天的内容当天学
+            </div>
+            <div className="push-card__btns">
+              <button className="push-card__btn" onClick={() => navigate('/')}>
+                回今天学习
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="push-card__btns">
+            <button
+              className="push-card__btn"
+              onClick={() => navigate(`/learn/${data.id}/phrase`)}
+              disabled={data.phrases.length === 0}
+            >
+              学短语
+            </button>
+            <button
+              className="push-card__btn push-card__btn--ghost"
+              onClick={() => navigate(`/learn/${data.id}/word`)}
+              disabled={data.words.length === 0}
+            >
+              学单词
+            </button>
+          </div>
+        )}
       </section>
 
       {data.practice_tips && (

@@ -29,6 +29,7 @@ from app.schemas.learn import (
     LearnProgressRequest,
     LearnReportRequest,
     LearnReportResponse,
+    Stage4Quiz,
 )
 from app.routers.auth import get_current_user
 from app.utils.phrase_meaning import (
@@ -159,6 +160,7 @@ async def create_learn_session(
         items=items,
         total_items=len(items),
         batch_size=5,
+        content_date=str(content.date),
     )
 
 
@@ -169,6 +171,68 @@ async def create_learn_session(
 def _get_phrase_meaning(p: Phrase) -> str:
     """Get the short phrase meaning used in choices; return empty string when unavailable."""
     return get_phrase_short_meaning(p) or ""
+
+
+# --- Stage 4（延迟回忆）拼写题 ---
+
+PHRASE_TILE_FALLBACKS = ["really", "maybe", "just", "quite", "always", "actually"]
+
+
+def _stage4_phrase_quiz(p: Phrase, meaning: str, content_phrases: list[Phrase]) -> Optional[Stage4Quiz]:
+    """短语词块拼写：目标词 + 从同主题其他短语借 2 个干扰词块。"""
+    words = p.phrase.split()
+    # 词块允许尾标点（"go?"），核心词干需为纯字母
+    if len(words) < 2 or not all(w.strip(".,!?;:'\"").isalpha() for w in words):
+        return None
+    own = {w.lower() for w in words}
+    candidates: list[str] = []
+    for other in content_phrases:
+        if other.id == p.id:
+            continue
+        for w in other.phrase.split():
+            stem = w.strip(".,!?;:'\"")
+            if stem.isalpha() and len(stem) >= 2 and w.lower() not in own:
+                candidates.append(w)
+    random.shuffle(candidates)
+    extras: list[str] = []
+    seen = set(own)
+    for w in candidates + PHRASE_TILE_FALLBACKS:
+        if len(extras) >= 2:
+            break
+        if w.lower() not in seen:
+            extras.append(w)
+            seen.add(w.lower())
+    if len(extras) < 1:
+        return None
+    tiles = words + extras
+    random.shuffle(tiles)
+    return Stage4Quiz(
+        type="word_select",
+        prompt=meaning or p.phrase,
+        word_tiles=tiles,
+        correct_phrase=p.phrase,
+    )
+
+
+LETTER_TILE_POOL = "etaoinsrhldcumfpgwybvk"
+
+
+def _stage4_word_quiz(w: Word, meaning: str) -> Optional[Stage4Quiz]:
+    """单词字母拼写：目标字母 + 2~3 个混淆字母。"""
+    letters = list(w.word.lower())
+    if not (3 <= len(letters) <= 12) or not all(c.isalpha() for c in letters):
+        return None
+    outside = [c for c in LETTER_TILE_POOL if c not in letters]
+    random.shuffle(outside)
+    extras = outside[: min(3, max(2, len(letters) // 3))]
+    tiles = letters + extras
+    random.shuffle(tiles)
+    return Stage4Quiz(
+        type="letter_select",
+        prompt=meaning or w.word,
+        word_tiles=tiles,
+        correct_phrase=w.word.lower(),
+    )
 
 async def _build_phrase_items(content: DailyContent, db: Session) -> list[LearnPhraseItem]:
     """Build phrase learning items with recognition and usage-focused quizzes."""
@@ -203,6 +267,7 @@ async def _build_phrase_items(content: DailyContent, db: Session) -> list[LearnP
                 source=p.source,
                 stage2_quiz=stage2,
                 stage3_quiz=stage3,
+                stage4_quiz=_stage4_phrase_quiz(p, meaning, phrases),
             )
         )
 
@@ -386,6 +451,7 @@ async def _build_word_items(content: DailyContent, db: Session) -> list[LearnWor
                 context_meanings=contexts,
                 stage2_quiz=stage2,
                 stage3_quiz=stage3,
+                stage4_quiz=_stage4_word_quiz(w, w.meaning or ""),
             )
         )
 

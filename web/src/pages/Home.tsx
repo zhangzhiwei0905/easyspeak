@@ -8,7 +8,7 @@ import { formatDateCn, isToday, parseDate, toDateStr } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
-import CalendarSheet from '../components/CalendarSheet'
+
 import { readDraft, readLearningResult } from '../lib/learningPersistence'
 import { themeImage } from '../lib/themeImage'
 
@@ -16,7 +16,6 @@ export default function Home() {
   const navigate = useNavigate()
   const [date, setDate] = useState(() => toDateStr(new Date()))
   const [today] = useState(() => toDateStr(new Date()))
-  const [showCal, setShowCal] = useState(false)
 
   const { data, loading, error, refresh } = useApi<TodayResponse>(
     () =>
@@ -65,10 +64,10 @@ export default function Home() {
           <button className="datebar__nav" aria-label="前一天" onClick={() => shiftDate(-1)}>
             <ChevronLeft size={17} />
           </button>
-          <button className="datebar__date" onClick={() => setShowCal(true)}>
+          <span className="datebar__date" aria-label="当前日期">
             <CalendarDays size={15} />
             {dateCn} {weekday}
-          </button>
+          </span>
           <button
             className="datebar__nav"
             aria-label="后一天"
@@ -223,17 +222,6 @@ export default function Home() {
             )}
           </aside>
         </div>
-      )}
-
-      {showCal && (
-        <CalendarSheet
-          initialDate={date}
-          onSelect={(d) => {
-            setShowCal(false)
-            setDate(d)
-          }}
-          onClose={() => setShowCal(false)}
-        />
       )}
     </div>
   )

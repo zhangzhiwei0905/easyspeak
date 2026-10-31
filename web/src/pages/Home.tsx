@@ -52,6 +52,8 @@ export default function Home() {
   const completed = (p?.phrases_learned ?? 0) + (p?.words_learned ?? 0)
   const hasPendingResult = recentDraft?.result && (!recentDraft.result.progressSaved || !recentDraft.result.reportSaved)
   const primaryLabel = hasPendingResult ? '保存学习结果' : recentDraft ? '继续上次学习' : nextReview ? '开始复习' : allLearned ? '再练一遍' : '开始学习'
+  // 今日打卡完成：主区换成完成卡，不再展示数字进度
+  const todayDone = isTodayView && progressTotal > 0 && completed >= progressTotal && !recentDraft && !hasPendingResult
 
   return (
     <div className="page home-page">
@@ -104,14 +106,31 @@ export default function Home() {
               <div className="push-card__zh">{content.theme_zh}</div>
               <div className="push-card__en">{content.theme_en}</div>
               {content.introduction && <div className="push-card__intro">{content.introduction}</div>}
-              <div className="push-card__stats">
-                {content.phrases.length} 个短语 · {content.words.length} 个单词
-              </div>
-              {isTodayView && p && progressTotal > 0 && <div className="mobile-lesson-progress">
-                <div><span>今日进度</span><span className="num">{completed}/{progressTotal}</span></div>
-                <div className="track"><div className="fill" style={{ width: `${Math.min(100, completed / progressTotal * 100)}%` }} /></div>
-              </div>}
-              {isTodayView && (
+              {!todayDone && (
+                <div className="push-card__stats">
+                  {content.phrases.length} 个短语 · {content.words.length} 个单词
+                </div>
+              )}
+              {isTodayView && p && progressTotal > 0 && !todayDone && (
+                <div className="mobile-lesson-progress">
+                  <div><span>今日进度</span><span className="num">{completed}/{progressTotal}</span></div>
+                  <div className="track"><div className="fill" style={{ width: `${Math.min(100, completed / progressTotal * 100)}%` }} /></div>
+                </div>
+              )}
+              {todayDone && (
+                <div className="daily-done">
+                  <span className="daily-done__check pop-in">
+                    <CircleCheck size={30} strokeWidth={1.8} />
+                  </span>
+                  <div className="daily-done__copy rise" style={{ animationDelay: '0.12s' }}>
+                    <div className="daily-done__title">今日打卡完成</div>
+                    <div className="daily-done__sub">
+                      {data?.tomorrow?.theme_zh ? `保持节奏，明天「${data.tomorrow.theme_zh}」见` : '保持节奏，明天继续'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {isTodayView && !todayDone && (
                 <div className="push-card__btns">
                   <button
                     className="push-card__btn"
@@ -129,10 +148,28 @@ export default function Home() {
                   </button>
                 </div>
               )}
-              <div className="lesson-shortcuts">
-                <button className="text-action" disabled={!content.phrases.length} onClick={() => navigate(`/learn/${content.id}/phrase`)}>学短语 <ArrowRight size={14} /></button>
-                <button className="text-action" disabled={!content.words.length} onClick={() => navigate(`/learn/${content.id}/word`)}>学单词 <ArrowRight size={14} /></button>
-              </div>
+              {todayDone && (
+                <div className="push-card__btns">
+                  {(data?.review.due_count ?? 0) > 0 && (
+                    <button className="push-card__btn" onClick={() => navigate('/practice/review')}>
+                      去复习
+                      <ArrowRight size={15} />
+                    </button>
+                  )}
+                  <button
+                    className="push-card__btn push-card__btn--ghost"
+                    onClick={() => navigate(`/learn/${content.id}/${nextLearnType}`)}
+                  >
+                    再练一遍
+                  </button>
+                  <button
+                    className="push-card__btn push-card__btn--ghost"
+                    onClick={() => navigate(`/detail/${content.id}`)}
+                  >
+                    查看主题
+                  </button>
+                </div>
+              )}
               {!isTodayView && (
                 <button className="push-card__more" onClick={() => navigate(`/detail/${content.id}`)}>
                   查看主题内容 <ArrowRight size={13} />
@@ -179,16 +216,20 @@ export default function Home() {
                   <span className="progress-summary__value">{progressTotal ? Math.min(100, Math.round(completed / progressTotal * 100)) : 0}%</span>
                   <span className="hint">今日完成</span>
                 </div>
-                <div className="rail-progress-row">
-                  <span>短语</span>
-                  <div className="track grow"><div className="fill" style={{ width: `${phraseProgress}%` }} /></div>
-                  <b>{p.phrases_learned}/{p.phrases_total}</b>
-                </div>
-                <div className="rail-progress-row">
-                  <span>单词</span>
-                  <div className="track grow"><div className="fill" style={{ width: `${wordProgress}%` }} /></div>
-                  <b>{p.words_learned}/{p.words_total}</b>
-                </div>
+                {!todayDone && (
+                  <>
+                    <div className="rail-progress-row">
+                      <span>短语</span>
+                      <div className="track grow"><div className="fill" style={{ width: `${phraseProgress}%` }} /></div>
+                      <b>{p.phrases_learned}/{p.phrases_total}</b>
+                    </div>
+                    <div className="rail-progress-row">
+                      <span>单词</span>
+                      <div className="track grow"><div className="fill" style={{ width: `${wordProgress}%` }} /></div>
+                      <b>{p.words_learned}/{p.words_total}</b>
+                    </div>
+                  </>
+                )}
               </section>
             )}
 

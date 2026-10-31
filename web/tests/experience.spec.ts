@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockApp, phrases } from './fixtures'
+import { content, mockApp, phrases } from './fixtures'
 import { submitLearningResult, type SavedLearningResult } from '../src/lib/learningPersistence'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -329,4 +329,31 @@ test('detail page shows view-only notice for historical content and profile show
   await expect(page.locator('.profile-achievement__bar')).toHaveCount(2)
   await expect(page.getByText('40词 / 100词')).toBeVisible()
   await expect(page.getByText('已完成')).toBeVisible()
+})
+
+test('home shows a clean check-in complete state instead of learned counts', async ({ page }) => {
+  await mockApp(page, { todayDone: true })
+  await page.goto('/')
+  await expect(page.getByText('今日打卡完成')).toBeVisible()
+  await expect(page.getByText('保持节奏，明天「城市漫步」见')).toBeVisible()
+  // 数字进度与统计行都不再出现
+  await expect(page.locator('.mobile-lesson-progress')).toHaveCount(0)
+  await expect(page.locator('.push-card__stats')).toHaveCount(0)
+  await expect(page.locator('.rail-progress-row')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '去复习' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '再练一遍' })).toBeVisible()
+  // 学短语/学单词双入口不存在
+  await expect(page.getByRole('button', { name: '学短语', exact: false })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
+})
+
+test('today detail page offers a single start-learning button', async ({ page }) => {
+  await mockApp(page)
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  await page.route('**/api/v1/daily/content/1', (route) =>
+    route.fulfill({ json: { ...content, date: today } }))
+  await page.goto('/detail/1')
+  await expect(page.getByRole('button', { name: '开始学习' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '学短语', exact: false })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
 })

@@ -1,4 +1,5 @@
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import { ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { DailyContent } from '../types/api'
@@ -59,17 +60,11 @@ export default function Detail() {
           <div className="push-card__btns">
             <button
               className="push-card__btn"
-              onClick={() => navigate(`/learn/${data.id}/phrase`)}
-              disabled={data.phrases.length === 0}
+              onClick={() => navigate(`/learn/${data.id}/${data.phrases.length ? 'phrase' : 'word'}`)}
+              disabled={data.phrases.length === 0 && data.words.length === 0}
             >
-              学短语
-            </button>
-            <button
-              className="push-card__btn push-card__btn--ghost"
-              onClick={() => navigate(`/learn/${data.id}/word`)}
-              disabled={data.words.length === 0}
-            >
-              学单词
+              开始学习
+              <ArrowRight size={15} />
             </button>
           </div>
         )}

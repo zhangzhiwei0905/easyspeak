@@ -771,3 +771,36 @@
     margin: 0 auto;
   }
 }
+
+/* ===== 今日打卡完成卡 ===== */
+.daily-done {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 22px;
+  padding: 18px 20px;
+  background: var(--tint-primary);
+  border-radius: 12px;
+}
+.daily-done__check {
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  display: grid;
+  place-items: center;
+}
+.daily-done__title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-primary);
+  line-height: 1.4;
+}
+.daily-done__sub {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-top: 3px;
+  line-height: 1.5;
+}

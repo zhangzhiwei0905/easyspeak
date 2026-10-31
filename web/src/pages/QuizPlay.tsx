@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, X, Timer, Volume2 } from 'lucide-react'
+import { Check, X, Timer, Volume2, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { QuizQuestion, QuizResult } from '../types/api'
 import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
 import { shuffle, quizTypeMeta } from '../lib/format'
 import Navbar from '../components/Navbar'
-import { LoadingDots, ErrorState } from '../components/States'
-import { toast } from '../components/Toast'
+import { LoadingDots, ErrorState, EmptyState } from '../components/States'
+import { Confirm } from '../components/Toast'
+import { toast } from '../lib/toast'
 
 const LIGHTNING_SECONDS = 180
 
@@ -23,10 +24,14 @@ export default function QuizPlay() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [correctCount, setCorrectCount] = useState(0)
+  const [streak, setStreak] = useState(0)
   const [reorderWords, setReorderWords] = useState<string[]>([])
   const [tilePool, setTilePool] = useState<{ text: string; used: boolean }[]>([])
   const [answers, setAnswers] = useState<{ question_id: number; question_type: string; answer: string }[]>([])
   const [remaining, setRemaining] = useState(LIGHTNING_SECONDS)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [confirmExit, setConfirmExit] = useState(false)
   const finished = useRef(false)
 
   const isLightning = modeParam === 'lightning'
@@ -34,6 +39,7 @@ export default function QuizPlay() {
   const title = isWrong ? '错题回顾' : isLightning ? '闪电测验' : '主题测验'
 
   useEffect(() => {
+    let cancelled = false
     const body: Record<string, unknown> = {
       mode: isLightning ? 'random' : isWrong ? 'wrong_review' : 'theme',
       question_count: 10,
@@ -43,15 +49,16 @@ export default function QuizPlay() {
     }
     api
       .post<QuizQuestion[]>('/quiz/generate', body)
-      .then((qs) => setQuestions(qs))
-      .catch((e: unknown) => setLoadErr(e instanceof Error ? e.message : '加载失败'))
+      .then((qs) => { if (!cancelled) setQuestions(qs) })
+      .catch((e: unknown) => { if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败') })
+    return () => { cancelled = true }
   }, [isLightning, isWrong, categoryParam])
 
   const q = questions?.[idx]
   const meta = q ? quizTypeMeta(q.question_type) : null
 
   const answerText = useMemo(() => q?.accepted_answers[0] ?? '', [q])
-  const isReorder = q?.interaction_type === 'reorder'
+  const isReorder = q?.interaction_type === 'reorder' || q?.interaction_type === 'word_select'
   const answerWords = answerText.split(' ').filter(Boolean)
   const reorderDone = reorderWords.length === answerWords.length
   const reorderOk =
@@ -60,8 +67,8 @@ export default function QuizPlay() {
       answerText.toLowerCase().replace(/\s+/g, ' ').trim()
 
   // 题目切换时初始化 reorder 词块
-  const [readyId, setReadyId] = useState<number | null>(null)
-  const qid = q?.question_id ?? null
+  const [readyId, setReadyId] = useState<string | null>(null)
+  const qid = q ? `${idx}:${q.question_type}:${q.question_id}` : null
   if (q && isReorder && readyId !== qid && !submitted) {
     setReadyId(qid)
     setReorderWords([])
@@ -109,13 +116,18 @@ export default function QuizPlay() {
   }
 
   const submit = () => {
-    if (!q) return
+    if (!q || submitted || finished.current || (isReorder ? !reorderDone : !selectedKey)) return
     const ok = isCorrectNow()
     setSubmitted(true)
     if (ok) sfxCorrect()
     else sfxWrong()
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
-    if (ok) setCorrectCount((c) => c + 1)
+    if (ok) {
+      setCorrectCount((c) => c + 1)
+      setStreak((s) => s + 1)
+    } else {
+      setStreak(0)
+    }
     if (q.interaction_type === 'listening_choice' && q.tts_text) {
       // 听力题提交后朗读原文，帮助校音
       speak(q.tts_text)
@@ -126,6 +138,8 @@ export default function QuizPlay() {
   const finish = async () => {
     if (!questions || finished.current) return
     finished.current = true
+    setSaving(true)
+    setSaveError(null)
     try {
       const result = await api.post<QuizResult>('/quiz/submit', { answers })
       navigate('/quiz-result', {
@@ -134,31 +148,42 @@ export default function QuizPlay() {
       })
     } catch (e) {
       finished.current = false
-      toast(e instanceof Error ? e.message : '交卷失败，请重试')
+      setSaveError(e instanceof Error ? e.message : '交卷失败，请重试')
+    } finally {
+      setSaving(false)
     }
   }
 
   const next = () => {
+    if (!questions || saving) return
+    if (idx + 1 >= questions.length) {
+      void finish()
+      return
+    }
     setSelectedKey(null)
     setSubmitted(false)
     setReorderWords([])
     if (questions && idx + 1 < questions.length) {
       setIdx(idx + 1)
-    } else {
-      finish()
     }
   }
 
   if (loadErr)
     return (
-      <div className="page page-full">
+      <div className="page page-full focus-page">
         <Navbar title={title} />
         <ErrorState message={loadErr} onRetry={() => location.reload()} />
       </div>
     )
+  if (questions?.length === 0) return (
+    <div className="page page-full focus-page"><Navbar title={title} onBack={() => navigate('/practice/quiz')} />
+      <EmptyState title={isWrong ? '暂无错题' : '当前没有可用题目'} desc={isWrong ? '所有错题已完成，继续保持。' : '换个主题再试试。'}
+        action={<button className="btn btn-primary" onClick={() => navigate('/practice/quiz')}>返回测验</button>} />
+    </div>
+  )
   if (!questions || !q || !meta)
     return (
-      <div className="page page-full">
+      <div className="page page-full focus-page">
         <LoadingDots />
         <div className="hint" style={{ textAlign: 'center', marginTop: -30 }}>
           正在为你整理合适的练习题…
@@ -171,8 +196,8 @@ export default function QuizPlay() {
   const ss = String(remaining % 60).padStart(2, '0')
 
   return (
-    <div className="page page-full">
-      <Navbar title={title} />
+    <div className="page page-full focus-page">
+      <Navbar title={title} onBack={() => setConfirmExit(true)} />
 
       <div className="qplay-meta">
         <div className="grow">
@@ -181,13 +206,26 @@ export default function QuizPlay() {
               {idx + 1} / {questions.length}
             </span>
             {correctCount > 0 && (
-              <span className="qplay-meta__label" style={{ color: 'var(--color-success)' }}>
+              <span
+                key={correctCount}
+                className="qplay-meta__label pop-in"
+                style={{ color: 'var(--color-success)' }}
+              >
                 ✓ {correctCount}
+              </span>
+            )}
+            {streak >= 2 && (
+              <span key={streak} className="streak-chip pop-in">
+                <Flame size={12} />
+                连对 x{streak}
               </span>
             )}
           </div>
           <div className="track">
-            <div className="fill" style={{ width: `${((idx + (submitted ? 1 : 0)) / questions.length) * 100}%` }} />
+            <div
+              className={`fill${submitted ? ' is-bump' : ''}`}
+              style={{ width: `${((idx + (submitted ? 1 : 0)) / questions.length) * 100}%` }}
+            />
           </div>
         </div>
         {isLightning && (
@@ -198,7 +236,10 @@ export default function QuizPlay() {
         )}
       </div>
 
-      <div className="quiz-card-main anim-in" key={q.question_id}>
+      <div
+        className={`quiz-card-main anim-in${submitted ? (isCorrectNow() ? ' is-ok' : ' is-bad') : ''}`}
+        key={qid}
+      >
         <span
           className={`type-badge${meta.tone === 'listen' ? ' type-badge--listen' : ''}${meta.tone === 'reorder' ? ' type-badge--reorder' : ''}`}
         >
@@ -227,11 +268,12 @@ export default function QuizPlay() {
               const isSel = selectedKey === opt.key
               const isAns = submitted && opt.is_answer
               const isWrong = submitted && isSel && !opt.is_answer
+              const isDim = submitted && !isSel && !opt.is_answer
               return (
                 <button
                   key={opt.key}
-                  className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}`}
-                  disabled={submitted}
+                  className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
+                  disabled={submitted || saving || remaining === 0}
                   onClick={() => setSelectedKey(opt.key)}
                 >
                   <span className="opt__key">{opt.key}</span>
@@ -256,14 +298,15 @@ export default function QuizPlay() {
                   onClick={() => {
                     const nextWords = reorderWords.filter((_, j) => j !== i)
                     setReorderWords(nextWords)
-                    setTilePool(tilePool.map((t) => (!t.used && t.text === w ? { ...t, used: false } : t)))
+                    const tileIndex = tilePool.findIndex((t) => t.used && t.text === w)
+                    setTilePool(tilePool.map((t, index) => index === tileIndex ? { ...t, used: false } : t))
                   }}
                 >
                   {w}
                 </button>
               ))}
               {reorderWords.length === 0 && (
-                <span className="hint" style={{ fontSize: 11 }}>点击下方英文单词完成拼接</span>
+                <span className="hint" style={{ fontSize: 13 }}>选择词块</span>
               )}
             </div>
             <div className="tiles">
@@ -271,27 +314,11 @@ export default function QuizPlay() {
                 <button
                   key={i}
                   className="tile"
-                  disabled={t.used || submitted}
+                  disabled={t.used || submitted || reorderDone || saving || remaining === 0}
                   onClick={() => {
                     const nextWords = [...reorderWords, t.text]
                     setReorderWords(nextWords)
                     setTilePool(tilePool.map((x, j) => (j === i ? { ...x, used: true } : x)))
-                    if (nextWords.length === answerWords.length) {
-                      window.setTimeout(() => {
-                        const ok =
-                          nextWords.join(' ').toLowerCase().replace(/\s+/g, ' ').trim() ===
-                          answerText.toLowerCase().replace(/\s+/g, ' ').trim()
-                        setSubmitted(true)
-                        if (ok) {
-                          sfxCorrect()
-                          setCorrectCount((c) => c + 1)
-                        } else sfxWrong()
-                        setAnswers((a) => [
-                          ...a,
-                          { question_id: q.question_id, question_type: q.question_type, answer: nextWords.join(' ') },
-                        ])
-                      }, 250)
-                    }
                   }}
                 >
                   {t.text}
@@ -322,8 +349,9 @@ export default function QuizPlay() {
                 {isCorrectNow() ? '回答正确' : '回答错误'}
               </div>
               {!isCorrectNow() && (
-                <div className="feedback__sub serif">{answerText}</div>
+                <div className="feedback__sub serif">正确答案：{answerText}</div>
               )}
+              {q.explanation && <div className="feedback__sub">{q.explanation}</div>}
             </div>
           </div>
         )}
@@ -335,20 +363,29 @@ export default function QuizPlay() {
           </div>
         )}
 
-        {!submitted ? (
+        {saveError && <div className="save-status save-status--error" role="alert">交卷失败，答案已保留。{saveError}</div>}
+        <div className="focus-actions">
+        {saveError || remaining === 0 ? <button className="btn btn-primary" disabled={saving} onClick={() => void finish()}>{saving ? '保存中…' : '重试交卷'}</button> : !submitted ? (
           <button
             className="btn btn-primary btn-block btn-lg"
-            disabled={isReorder ? reorderWords.length === 0 : !selectedKey}
+            disabled={isReorder ? !reorderDone : !selectedKey}
             onClick={submit}
           >
             确认答案
           </button>
         ) : (
-          <button className="btn btn-primary btn-block btn-lg" onClick={next}>
-            {idx + 1 < questions.length ? '下一题' : '查看结果'}
+          <button
+            className={`btn btn-primary btn-block btn-lg${saving ? '' : ' btn-wiggle'}`}
+            disabled={saving}
+            onClick={next}
+          >
+            {saving ? '保存中…' : idx + 1 < questions.length ? '下一题' : '查看结果'}
           </button>
         )}
+        </div>
       </div>
+      {confirmExit && <Confirm title="退出本轮测验？" desc="尚未交卷的答案不会保存。" confirmText="退出"
+        onCancel={() => setConfirmExit(false)} onConfirm={() => navigate('/practice/quiz')} />}
     </div>
   )
 }

@@ -23,7 +23,7 @@ export default function WordList() {
       <Navbar title={data ? `${data.theme_zh} · 单词` : '单词列表'} onBack={() => navigate(`/detail/${contentId}`)} />
       {data && data.words.length > 0 ? (
         <>
-          <div className="hint" style={{ textAlign: 'center', fontSize: 12 }}>
+          <div className="hint" style={{ textAlign: 'center', fontSize: 13 }}>
             共 {data.words.length} 个单词 · 点击行展开详情
           </div>
           <div className="word-list-card">

@@ -1,0 +1,258 @@
+import { test, expect } from '@playwright/test'
+import { mockApp, phrases } from './fixtures'
+import { submitLearningResult, type SavedLearningResult } from '../src/lib/learningPersistence'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+
+const screenshots = path.resolve('../design/ux-references/easyspeak-2026-10-30/screenshots')
+test.beforeAll(() => mkdir(screenshots, { recursive: true }).then(() => undefined))
+
+test('learning save retries only the unacknowledged endpoint', async () => {
+  const pending = { progress: {}, report: {}, progressSaved: false, reportSaved: false } as SavedLearningResult
+  const called: string[] = []
+  await expect(submitLearningResult(pending, async (endpoint) => {
+    called.push(endpoint)
+    if (endpoint === '/learn/report') throw new Error('unavailable')
+  }, () => undefined)).rejects.toThrow('unavailable')
+  await submitLearningResult(pending, async (endpoint) => { called.push(endpoint) }, () => undefined)
+  expect(called).toEqual(['/learn/progress', '/learn/report', '/learn/report'])
+  expect(pending.reportSaved).toBe(true)
+})
+
+for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+  test(`responsive shell and pages at ${width}px`, async ({ page }) => {
+    await mockApp(page)
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 })
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    for (const route of ['/', '/library', '/vocab?type=word', '/practice/review', '/practice/quiz', '/profile', '/detail/1']) {
+      await page.goto(route)
+      await expect(page.locator('.skeleton')).toHaveCount(0)
+      await expect(page.locator('.app-main')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy()
+      for (const image of await page.locator('img').all()) {
+        await image.scrollIntoViewIfNeeded()
+        await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy()
+      }
+      await page.evaluate(() => window.scrollTo(0, 0))
+      if (route === '/') {
+        await expect(page.getByRole('button', { name: '开始学习', exact: true })).toBeVisible()
+        await page.screenshot({ path: path.join(screenshots, `today-${width}.png`), fullPage: true, animations: 'disabled' })
+        await page.screenshot({ path: path.join(screenshots, `today-viewport-${width}.png`), animations: 'disabled' })
+        const box = await page.locator('.tabbar').boundingBox()
+        if (width >= 1200) expect(box?.width).toBe(216)
+        else if (width >= 768) expect(box?.width).toBe(72)
+        else expect(box?.width).toBe(width)
+      }
+      if ((width === 390 || width === 1440) && route !== '/') await page.screenshot({
+        path: path.join(screenshots, `${route.split('?')[0].replaceAll('/', '-')}-${width}.png`), animations: 'disabled',
+      })
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test('five tabs navigate and legacy practice addresses remain compatible', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/quiz')
+  await expect(page).toHaveURL(/practice\/quiz/)
+  await expect(page.locator('.tabbar__item.is-active')).toHaveText(/练习/)
+  await page.getByRole('link', { name: '生词本' }).click()
+  await expect(page).toHaveURL(/vocab/)
+  await page.goto('/review')
+  await expect(page).toHaveURL(/practice\/review/)
+})
+
+test('favorites search includes later pages and mobile details support Back', async ({ page }) => {
+  await mockApp(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/vocab?type=word')
+  await expect(page.locator('.list-toolbar')).toContainText('101')
+  await page.getByRole('textbox', { name: '搜索收藏的内容' }).fill('serendipity')
+  await expect(page.getByRole('button', { name: '查看 serendipity' })).toBeVisible()
+  await page.getByRole('button', { name: '查看 serendipity' }).click()
+  await expect(page.locator('.vocab-detail-pane')).toBeVisible()
+  await expect(page.locator('.vocab-detail-pane')).toContainText('serendipity')
+  await page.goBack()
+  await expect(page.locator('.vocab-list-pane')).toBeVisible()
+  await page.getByRole('button', { name: '取消收藏' }).first().click()
+  await expect(page.getByText('没有匹配的收藏')).toBeVisible()
+})
+
+test('word learning resumes and failed reports survive reload without resaving progress', async ({ page }) => {
+  const calls = await mockApp(page, { failReport: true })
+  await page.goto('/learn/1/word')
+  await expect(page.getByText('barista', { exact: true })).toBeVisible()
+  await page.screenshot({ path: path.join(screenshots, 'word-learning-1440.png'), fullPage: true })
+  await expect(page.locator('.focus-actions button')).toBeEnabled()
+  await page.locator('.focus-actions button').click()
+  await page.reload()
+  await expect(page.getByText('已恢复上次学习进度')).toBeVisible()
+  for (let stage = 0; stage < 2; stage++) {
+    await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+    await page.locator('.focus-actions button').click()
+    await page.locator('.focus-actions button').click()
+  }
+  await expect(page.getByRole('button', { name: '揭示答案' })).toBeVisible()
+  await page.getByRole('button', { name: '揭示答案' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: path.join(screenshots, 'word-recall-390.png'), fullPage: true })
+  await page.getByRole('button', { name: '牢固', exact: true }).click()
+  await expect(page.getByText('学习记录保存失败', { exact: false })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('上次学习结果尚未保存完成', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(page.getByText('学习记录已保存', { exact: true })).toBeVisible()
+  expect(calls.filter((call) => call.path === '/learn/progress')).toHaveLength(1)
+  expect(calls.filter((call) => call.path === '/learn/report')).toHaveLength(2)
+  await expect(page.getByRole('button', { name: '去复习', exact: true })).toBeEnabled()
+})
+
+test('review saves once after failure without double-counting and hides navigation', async ({ page }) => {
+  const calls = await mockApp(page, { failReview: true })
+  await page.goto('/practice/review')
+  await page.getByRole('button', { name: '开始复习' }).click()
+  await expect(page.locator('.tabbar')).toBeHidden()
+  await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+  await page.getByRole('button', { name: '提交答案' }).click()
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.getByRole('button', { name: '重试保存' })).toBeVisible()
+  await page.getByRole('button', { name: '重试保存' }).click()
+  await expect(page.getByText('复习完成！')).toBeVisible()
+  const updates = calls.filter((call) => call.path === '/review/complete')
+  expect(updates).toHaveLength(2)
+  expect(updates[0].body).toEqual(updates[1].body)
+})
+
+test('quiz handles repeated content IDs, word retraction and result navigation', async ({ page }) => {
+  const calls = await mockApp(page)
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+  await page.getByRole('button', { name: '确认答案' }).click()
+  await page.getByRole('button', { name: '下一题' }).click()
+  await page.locator('.tiles').getByRole('button', { name: 'For', exact: true }).click()
+  await page.locator('.slots').getByRole('button', { name: 'For', exact: true }).click()
+  await expect(page.locator('.tiles').getByRole('button', { name: 'For', exact: true })).toBeEnabled()
+  for (const word of ['For', 'here', 'or', 'to', 'go?']) await page.locator('.tiles').getByRole('button', { name: word, exact: true }).click()
+  await page.getByRole('button', { name: '确认答案' }).click()
+  await page.getByRole('button', { name: '查看结果' }).click()
+  await expect(page).toHaveURL(/quiz-result/)
+  const submit = calls.find((call) => call.path === '/quiz/submit')
+  expect(submit).toBeDefined()
+  expect((submit!.body as { answers: unknown[] }).answers).toHaveLength(2)
+  await page.getByRole('button', { name: '再来一轮' }).click()
+  await expect(page).toHaveURL(/category=life/)
+})
+
+test('empty quiz shows a useful empty state', async ({ page }) => {
+  await mockApp(page, { emptyQuiz: true })
+  await page.goto('/quiz-play?mode=wrong_review')
+  await expect(page.getByText('暂无错题', { exact: true })).toBeVisible()
+})
+
+test('login, offline status, text zoom and keyboard focus', async ({ page }) => {
+  await mockApp(page, { auth: false })
+  await page.goto('/')
+  await page.getByLabel('访问码').fill('demo-code')
+  await page.getByRole('button', { name: '进入' }).click()
+  await expect(page.getByRole('heading', { name: '今日学习', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.locator('meta[name="viewport"]').getAttribute('content')).not.toContain('user-scalable=no')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.locator('body').evaluate((element) => { element.style.fontSize = '20px' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  // navigator.onLine is driven by the browser context, not by the event alone.
+  await page.context().setOffline(true)
+  await expect(page.getByText('当前离线，已缓存内容可供查看')).toBeVisible()
+  await page.context().setOffline(false)
+})
+
+test('switching favorite types ignores a late response from the previous tab', async ({ page }) => {
+  await mockApp(page)
+  let release: () => void = () => undefined
+  const pendingResponse = new Promise<void>((resolve) => { release = resolve })
+  await page.route(/\/api\/v1\/favorites\?/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('type') !== 'phrase') return route.fallback()
+    await pendingResponse
+    await route.fulfill({ json: { items: phrases, total: phrases.length, pages: 1, page: 1, size: 100 } })
+  })
+  await page.goto('/vocab')
+  await page.getByRole('button', { name: '单词', exact: true }).click()
+  await expect(page.getByRole('button', { name: '查看 barista' })).toBeVisible()
+  release()
+  await expect(page.getByRole('button', { name: '单词', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: '查看 For here or to go?' })).toHaveCount(0)
+})
+
+test('failed favorite changes roll back and audio errors show a retryable message', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/favorites/phrase/*', (route) => route.fulfill({ status: 503, json: { detail: '暂时不可用' } }))
+  await page.route('**/api/v1/tts?*', (route) => route.fulfill({ status: 503, body: '' }))
+  await page.goto('/')
+  const favorite = page.locator('.phrase-card').first().locator('.fav-star')
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true')
+  await favorite.click()
+  await expect(page.getByRole('status')).toContainText('收藏操作失败')
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('.phrase-card').first().locator('.speak-btn').click()
+  await expect(page.getByRole('status')).toContainText(/发音.*(不可用|失败)/)
+})
+
+for (const width of [360, 1440]) {
+  test(`fixed practice controls never cover sortable tiles at ${width}px`, async ({ page }) => {
+    await mockApp(page)
+    await page.setViewportSize({ width, height: width === 360 ? 640 : 900 })
+    await page.goto('/quiz-play?mode=theme')
+    await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+    await page.getByRole('button', { name: '确认答案' }).click()
+    await page.getByRole('button', { name: '下一题' }).click()
+    for (const word of ['For', 'here', 'or', 'to', 'go?']) {
+      const tile = page.locator('.tiles').getByRole('button', { name: word, exact: true })
+      await tile.scrollIntoViewIfNeeded()
+      await tile.click()
+    }
+    await expect(page.getByRole('button', { name: '确认答案' })).toBeEnabled()
+    const footer = await page.locator('.focus-actions').boundingBox()
+    expect(footer).not.toBeNull()
+    expect(Math.round(footer!.y + footer!.height)).toBe(width === 360 ? 640 : 900)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+    await page.screenshot({ path: path.join(screenshots, `quiz-sort-${width}.png`), animations: 'disabled' })
+  })
+}
+
+test('long English content wraps inside the mobile learning viewport', async ({ page }) => {
+  await mockApp(page)
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto('/learn/1/phrase')
+  await expect(page.locator('.learn-card__en')).toBeVisible()
+  await page.locator('.learn-card__en').evaluate((element) => {
+    element.textContent = 'Antidisestablishmentarianism and a longer phrase that needs multiple lines without covering other content.'
+  })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+  const title = await page.locator('.learn-card__en').boundingBox()
+  const translation = await page.locator('.learn-card__zh').boundingBox()
+  expect(title!.y + title!.height).toBeLessThanOrEqual(translation!.y)
+})
+
+test('invalid or expired learning drafts start a fresh session', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_learn_draft:1:word', JSON.stringify({
+    savedAt: Date.now(), startTime: Date.now(), phase: 'quiz', exposureIndex: 0, quizIndex: 0, recallIndex: 0,
+    quizQueue: [null], retryQueue: [], recallOrder: [1], attemptState: {}, masteryResults: {},
+  })))
+  await page.goto('/learn/1/word')
+  await expect(page.getByText('barista', { exact: true })).toBeVisible()
+  await expect(page.locator('.learn-steps .is-current')).toContainText('听与看')
+})
+
+test('PWA installation icons are actual PNG assets at every required size', async ({ request }) => {
+  for (const name of ['icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
+    const response = await request.get(`/icons/${name}`)
+    expect(response.status()).toBe(200)
+    expect(response.headers()['content-type']).toContain('image/png')
+    expect([...((await response.body()).subarray(0, 4))]).toEqual([137, 80, 78, 71])
+  }
+})

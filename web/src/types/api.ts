@@ -30,6 +30,7 @@ export interface WordOut {
   part_of_speech: string | null
   meaning: string | null
   example: string | null
+  example_cn?: string | null
   usage_note: string | null
   context_meanings: ContextMeaning[]
   sort_order: number
@@ -231,6 +232,7 @@ export interface LearnWordItem extends LearnItemBase {
   phonetic: string | null
   part_of_speech: string | null
   example: string | null
+  example_cn?: string | null
   usage_note: string | null
   context_meanings: ContextMeaning[]
 }

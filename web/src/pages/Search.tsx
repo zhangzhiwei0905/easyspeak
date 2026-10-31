@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { SearchResponse } from '../types/api'
 import Navbar from '../components/Navbar'
-import { LoadingDots, EmptyState } from '../components/States'
+import { LoadingDots, EmptyState, ErrorState } from '../components/States'
 
 const HISTORY_KEY = 'easyspeak_search_history'
 
@@ -21,10 +21,14 @@ export default function SearchPage() {
   const [result, setResult] = useState<SearchResponse | null>(null)
   const [searching, setSearching] = useState(false)
   const [done, setDone] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const requestId = useRef(0)
 
   const doSearch = (kw: string) => {
     const q = kw.trim()
     if (!q) return
+    const id = ++requestId.current
+    setError(null)
     setKeyword(q)
     setSearching(true)
     setDone(false)
@@ -35,16 +39,13 @@ export default function SearchPage() {
     api
       .get<SearchResponse>(`/daily/search?q=${encodeURIComponent(q)}`)
       .then((r) => {
+        if (id !== requestId.current) return
         setResult(r)
         setDone(true)
       })
-      .catch(() => setDone(true))
-      .finally(() => setSearching(false))
+      .catch(() => { if (id === requestId.current) setError('搜索失败，请重试') })
+      .finally(() => { if (id === requestId.current) setSearching(false) })
   }
-
-  useEffect(() => {
-    /* 首次聚焦输入 */
-  }, [])
 
   const hasResult =
     done && result && result.themes.length + result.phrases.length + result.words.length > 0
@@ -64,6 +65,7 @@ export default function SearchPage() {
         <input
           value={keyword}
           placeholder="短语 / 单词 / 主题"
+          aria-label="搜索短语、单词或主题"
           autoFocus
           onChange={(e) => setKeyword(e.target.value)}
         />
@@ -80,7 +82,7 @@ export default function SearchPage() {
             <span style={{ fontSize: 14, fontWeight: 600 }}>搜索历史</span>
             <button
               className="hint"
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 13 }}
               onClick={() => {
                 setHistory([])
                 localStorage.removeItem(HISTORY_KEY)
@@ -100,8 +102,9 @@ export default function SearchPage() {
       )}
 
       {searching && <LoadingDots />}
+      {error && <ErrorState message={error} onRetry={() => doSearch(keyword)} />}
 
-      {done && !hasResult && (
+      {done && !error && !hasResult && (
         <EmptyState title="没有找到相关内容" desc={`没有找到 “${keyword}” 相关的内容`} />
       )}
 

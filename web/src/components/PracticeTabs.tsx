@@ -1,0 +1,17 @@
+import { NavLink } from 'react-router-dom'
+import { BookOpenCheck, Zap } from 'lucide-react'
+
+export default function PracticeTabs() {
+  return (
+    <nav className="practice-tabs" aria-label="练习类型">
+      <NavLink to="/practice/review" className={({ isActive }) => isActive ? 'is-active' : ''}>
+        <BookOpenCheck size={16} />
+        <span>间隔复习</span>
+      </NavLink>
+      <NavLink to="/practice/quiz" className={({ isActive }) => isActive ? 'is-active' : ''}>
+        <Zap size={16} />
+        <span>测验练习</span>
+      </NavLink>
+    </nav>
+  )
+}

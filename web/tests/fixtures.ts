@@ -1,0 +1,161 @@
+import type { Page } from '@playwright/test'
+
+export const phrases = [
+  ['For here or to go?', '堂食还是带走？'],
+  ["I'm good.", '我不用了，谢谢。'],
+  ['Could I get a refill?', '可以帮我续杯吗？'],
+  ['Is this seat taken?', '这个座位有人吗？'],
+  ['Keep the change.', '不用找零了。'],
+  ["What's your go-to order?", '你通常点什么？'],
+  ['Can I have the menu?', '能给我看看菜单吗？'],
+  ['Nice talking to you.', '很高兴和你聊天。'],
+].map(([phrase, meaning], index) => ({
+  id: index + 1, content_id: 1, phrase, meaning, explanation: '在咖啡馆点单和寒暄时，用自然的表达回应。',
+  examples: [{ en: `${phrase} To go, please.`, cn: '堂食还是带走？带走，谢谢。' }],
+  source: '场景编写', sort_order: index,
+}))
+export const words = [
+  ['barista', '咖啡师'], ['espresso', '浓缩咖啡'], ['americano', '美式咖啡'], ['decaf', '无咖啡因咖啡'],
+  ['refill', '续杯'], ['caffeine', '咖啡因'], ['blend', '拼配'], ['receipt', '收据'],
+  ['counter', '柜台'], ['regular', '常客'], ['brew', '冲泡'], ['oat', '燕麦'],
+  ['flavor', '风味'], ['froth', '奶泡'], ['takeaway', '外带'], ['hangout', '常去的地方'],
+].map(([word, meaning], index) => ({
+  id: index + 1, content_id: 1, word, meaning, phonetic: index === 0 ? '/bəˈriːstə/' : '/ˈkɒfi/',
+  part_of_speech: 'n.', example: 'The barista remembers my order.', example_cn: '咖啡师记得我点的饮品。',
+  usage_note: '源自意大利语，指专业制作咖啡的人。', context_meanings: [{ context: '咖啡馆', meaning }],
+  sort_order: index,
+}))
+export const content = {
+  id: 1, date: '2026-10-30', theme_zh: '咖啡馆与寒暄', theme_en: 'Coffee & Small Talk', category: 'life',
+  category_zh: '生活场景', introduction: '从一杯咖啡开始，把点单与寒暄说得更自然。',
+  practice_tips: '把今天的表达带进真实对话。', phrases, words, status: 'published',
+}
+export const choice = {
+  question_id: 1, question_type: 'word_meaning_choice', interaction_type: 'choice',
+  prompt: 'barista 是什么意思？',
+  options: [{ key: 'A', text: '咖啡师', is_answer: true }, { key: 'B', text: '服务员', is_answer: false }, { key: 'C', text: '厨师', is_answer: false }, { key: 'D', text: '收银员', is_answer: false }],
+  accepted_answers: ['咖啡师'], explanation: 'barista 指专业制作咖啡的人。', item_type: 'word',
+}
+export const reorder = {
+  question_id: 1, question_type: 'phrase_reorder', interaction_type: 'reorder',
+  prompt: '请拼出“堂食还是带走？”',
+  options: ['For', 'here', 'or', 'to', 'go?'].map((text, index) => ({ key: String(index), text })),
+  accepted_answers: ['For here or to go?'], item_type: 'phrase',
+}
+export const review = {
+  id: 1, item_type: 'word', text: 'barista', phonetic: '/bəˈriːstə/', meaning: '咖啡师', examples: [],
+  explanation: '专业制作咖啡的人。', source: null, part_of_speech: 'n.', next_review_at: null,
+  review_quizzes: [choice],
+}
+
+export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean } = {}) {
+  const calls: { path: string; body: unknown }[] = []
+  const favoriteWords = [...words, ...Array.from({ length: 85 }, (_, index) => ({
+    ...words[0], id: index + 17, word: index === 84 ? 'serendipity' : `practice${index + 17}`, meaning: '学习记录',
+  }))]
+  const savedWords = new Set(favoriteWords.map((word) => word.id))
+  const savedPhrases = new Set(phrases.map((phrase) => phrase.id))
+  let reportFailures = options.failReport ? 1 : 0
+  let reviewFailures = options.failReview ? 1 : 0
+  if (options.auth !== false) await page.addInitScript(() => {
+    localStorage.setItem('easyspeak_token', 'local-browser-test')
+  })
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname.replace('/api/v1', '')
+    const body = request.method() === 'POST' ? request.postDataJSON() : undefined
+    calls.push({ path, body })
+    const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
+    if (path === '/auth/web-login') return json({ token: 'test-token', openid: 'test-user', is_new_user: false })
+    if (path === '/favorites/ids') return json({ phrases: [...savedPhrases], words: [...savedWords] })
+    if (path === '/favorites' && request.method() === 'GET') {
+      const pool = url.searchParams.get('type') === 'word' ? favoriteWords.filter((word) => savedWords.has(word.id)) : phrases.filter((phrase) => savedPhrases.has(phrase.id))
+      const number = Number(url.searchParams.get('page') ?? 1)
+      return json({ items: pool.slice((number - 1) * 100, number * 100), total: pool.length, page: number, size: 100, pages: Math.ceil(pool.length / 100) })
+    }
+    if (path.startsWith('/favorites/') && request.method() === 'DELETE') {
+      const [, , type, id] = path.split('/')
+      ;(type === 'word' ? savedWords : savedPhrases).delete(Number(id))
+      return json({ ok: true })
+    }
+    if (path === '/favorites' && request.method() === 'POST') {
+      ;(url.searchParams.get('item_type') === 'word' ? savedWords : savedPhrases).add(Number(url.searchParams.get('item_id')))
+      return json({ ok: true })
+    }
+    if (path === '/daily/today' || path.startsWith('/daily/date/')) return json({
+      content, progress: { phrases_total: 8, phrases_learned: 4, words_total: 16, words_learned: 8 },
+      review: { due_count: 12 }, tomorrow: { theme_zh: '城市漫步', theme_en: 'A Walk in the City', category_zh: '旅行出行' },
+    })
+    if (path === '/daily/content/1') return json(content)
+    if (path === '/daily/list') return json({ items: [
+      { ...content, phrase_count: 8, word_count: 16 },
+      { ...content, id: 2, date: '2026-10-29', theme_zh: '城市漫步', theme_en: 'A Walk in the City', category: 'travel', phrase_count: 8, word_count: 16 },
+      { ...content, id: 3, date: '2026-10-28', theme_zh: '工作中的交流', theme_en: 'Conversations at Work', category: 'work', phrase_count: 8, word_count: 16 },
+    ], page: 1, pages: 1, total: 3, size: 10 })
+    if (path === '/daily/categories' || path === '/quiz/categories') return json([
+      { key: 'life', label: '生活场景', content_count: 3, question_count: 15 },
+      { key: 'travel', label: '旅行出行', content_count: 2, question_count: 10 },
+    ])
+    if (path === '/daily/calendar') return json([])
+    if (path === '/daily/search') return json({ query: url.searchParams.get('q'), themes: [], phrases: [{ ...phrases[0], theme: content.theme_zh, date: content.date }], words: [] })
+    if (path === '/learn/session') {
+      const type = body.learn_type
+      const item = type === 'word' ? { ...words[0], type } : {
+        ...phrases[0], type, example_en: phrases[0].examples[0].en, example_cn: phrases[0].examples[0].cn,
+      }
+      return json({
+        session_id: 'test-session', learn_type: type, theme_zh: content.theme_zh, theme_en: content.theme_en,
+        total_items: 1, batch_size: 1,
+        items: [{ ...item, stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+          stage3_quiz: { question: '在咖啡馆工作的专业人员是？', options: choice.options, answer: 'A' } }],
+      })
+    }
+    if (path === '/learn/progress') return json({ ok: true })
+    if (path === '/learn/report') {
+      if (reportFailures-- > 0) return json({ detail: '暂时无法保存报告' }, 503)
+      return json({ study_streak: 7, total_study_days: 24, message: '已保存' })
+    }
+    if (path === '/review/overview') return json({
+      due_count: 12, today_review_count: 12,
+      memory_summary: { forgetting_count: 4, consolidating_count: 8, mastered_count: 24, new_count: 16 },
+      calendar_dates: Array.from({ length: 31 }, (_, index) => ({
+        date: `2026-10-${String(index + 1).padStart(2, '0')}`, has_content: index < 30, learned: index > 22,
+        reviewed: index > 22 ? 6 : 0, reviewed_count: 6, avg_mastery: 3, review_phrase_count: 2,
+        review_word_count: 4, forgot_count: 1, fuzzy_count: 1, remembered_count: 2, solid_count: 2,
+        first_pass_rate: 75, theme_zh: content.theme_zh, phrase_count: 8, word_count: 16,
+      })),
+    })
+    if (path === '/review/due') return json({ items: [review] })
+    if (path === '/review/complete') {
+      if (reviewFailures-- > 0) return json({ detail: '保存失败' }, 503)
+      return json({ ok: true })
+    }
+    if (path === '/review/progress/summary') return json({
+      study_streak: 7, total_study_days: 24, total_phrases: 80, total_words: 160, mastered_phrases: 48,
+      mastered_words: 96, total_quiz: 128, avg_accuracy: 82, active_streak_days: 7,
+      last_active_date: '2026-10-30', today_activity: { learn_sessions: 2, review_items: 12, quiz_answers: 10 }, streak_sources: [],
+    })
+    if (path === '/user/achievements') return json({ achievements: [
+      { id: 'week', name: '持续一周', icon: '7', desc: '', category_zh: '坚持', unlocked: true },
+      { id: 'words', name: '百词积累', icon: '100', desc: '', category_zh: '积累', unlocked: false },
+    ] })
+    if (path === '/quiz/stats') return json({ total_answered: 128, total_correct: 105, accuracy: 82, streak_days: 7, weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [] })
+    if (path === '/quiz/generate') return json(options.emptyQuiz ? [] : [choice, reorder])
+    if (path === '/quiz/submit') return json({ total: body.answers.length, correct: body.answers.length, accuracy: 100, details: [] })
+    if (path === '/tts') return route.fulfill({ contentType: 'audio/wav', body: silentWave() })
+    return json({ detail: `Unhandled fixture: ${path}` }, 404)
+  })
+  return calls
+}
+
+function silentWave() {
+  const wave = Buffer.alloc(44 + 800)
+  wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4)
+  wave.write('WAVEfmt ', 8); wave.writeUInt32LE(16, 16)
+  wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22)
+  wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(16000, 28)
+  wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34)
+  wave.write('data', 36); wave.writeUInt32LE(800, 40)
+  return wave
+}

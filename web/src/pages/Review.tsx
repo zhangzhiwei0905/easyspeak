@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
@@ -7,7 +7,10 @@ import type { ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from
 import { shuffle, todayStr } from '../lib/format'
 import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
 import { LoadingDots, ErrorState } from '../components/States'
-import { toast } from '../components/Toast'
+import { Confirm } from '../components/Toast'
+import { toast } from '../lib/toast'
+import PracticeTabs from '../components/PracticeTabs'
+import PageHeader from '../components/PageHeader'
 
 type Mode = 'overview' | 'session' | 'summary'
 
@@ -60,11 +63,13 @@ export default function Review() {
   const [submitted, setSubmitted] = useState(false)
   const [reorderWords, setReorderWords] = useState<string[]>([])
   const [tilePool, setTilePool] = useState<{ text: string; used: boolean }[]>([])
-  const [itemStats, setItemStats] = useState<Record<number, ItemStat>>({})
+  const [itemStats, setItemStats] = useState<Record<string, ItemStat>>({})
   const [ratings, setRatings] = useState<{ text: string; mastery: number }[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [loadingSession, setLoadingSession] = useState(false)
+  const [confirmExit, setConfirmExit] = useState(false)
+  const saving = useRef(false)
 
   const startReview = async () => {
     setLoadingSession(true)
@@ -92,9 +97,9 @@ export default function Review() {
           }
         }
       }
-      const stats: Record<number, ItemStat> = {}
+      const stats: Record<string, ItemStat> = {}
       withQuiz.forEach((it) => {
-        stats[it.id] = { done: 0, correct: 0, total: it.review_quizzes.length }
+        stats[`${it.item_type}:${it.id}`] = { done: 0, correct: 0, total: it.review_quizzes.length }
       })
       setEntries(queue)
       setEntryIdx(0)
@@ -127,14 +132,15 @@ export default function Review() {
   }, [quiz?.question_id, entryIdx])
 
   // 当前题就绪时初始化词块
-  const [readyQuizId, setReadyQuizId] = useState<number | null>(null)
+  const [readyQuizId, setReadyQuizId] = useState<string | null>(null)
+  const currentQuizId = quiz ? `${entryIdx}:${quiz.question_type}:${quiz.question_id}` : null
   if (
     quiz &&
     setupReorder &&
-    readyQuizId !== quiz.question_id &&
+    readyQuizId !== currentQuizId &&
     !submitted
   ) {
-    setReadyQuizId(quiz.question_id)
+    setReadyQuizId(currentQuizId)
     setReorderWords([])
     setTilePool(
       shuffle(
@@ -144,8 +150,8 @@ export default function Review() {
       ).map((text) => ({ text, used: false })),
     )
   }
-  if (quiz && !setupReorder && readyQuizId !== quiz.question_id && !submitted) {
-    setReadyQuizId(quiz.question_id)
+  if (quiz && !setupReorder && readyQuizId !== currentQuizId && !submitted) {
+    setReadyQuizId(currentQuizId)
   }
 
   const currentAnswerWords = answerText.split(' ')
@@ -157,26 +163,25 @@ export default function Review() {
 
   /* 提交当前题并推进 */
   const advance = async () => {
-    if (!current || submitting) return
+    if (!current || !submitted || saving.current) return
     const itemId = current.item.id
-    const stat = itemStats[itemId]
+    const itemKey = `${current.item.item_type}:${itemId}`
+    const stat = itemStats[itemKey]
     const isCorrect = submitted && quizTypeCorrect()
 
     const nextStats = { ...itemStats }
-    nextStats[itemId] = {
+    nextStats[itemKey] = {
       ...stat,
       done: stat.done + 1,
       correct: stat.correct + (isCorrect ? 1 : 0),
     }
-    setItemStats(nextStats)
-    setSelectedKey(null)
-    setSubmitted(false)
-    setReorderWords([])
+    setSessionErr(null)
 
     // 该项全部答完 → 提交掌握度
-    if (nextStats[itemId].done >= nextStats[itemId].total) {
-      const acc = nextStats[itemId].correct / nextStats[itemId].total
+    if (nextStats[itemKey].done >= nextStats[itemKey].total) {
+      const acc = nextStats[itemKey].correct / nextStats[itemKey].total
       const mastery = masteryFromAccuracy(acc)
+      saving.current = true
       setSubmitting(true)
       try {
         await api.post('/review/complete', {
@@ -186,13 +191,18 @@ export default function Review() {
         })
         setRatings((r) => [...r, { text: current.item.text, mastery }])
       } catch {
-        toast('提交失败，请重试')
-        setSubmitting(false)
+        setSessionErr('保存失败，答案已保留，请重试')
         return
+      } finally {
+        saving.current = false
+        setSubmitting(false)
       }
-      setSubmitting(false)
     }
 
+    setItemStats(nextStats)
+    setSelectedKey(null)
+    setSubmitted(false)
+    setReorderWords([])
     if (entryIdx + 1 < entries.length) {
       setEntryIdx(entryIdx + 1)
     } else {
@@ -210,20 +220,10 @@ export default function Review() {
   }
 
   const tapTile = (i: number) => {
-    if (tilePool[i].used || submitted) return
+    if (tilePool[i].used || submitted || reorderWords.length >= currentAnswerWords.length) return
     const nextWords = [...reorderWords, tilePool[i].text]
     setReorderWords(nextWords)
     setTilePool(tilePool.map((t, j) => (j === i ? { ...t, used: true } : t)))
-    if (nextWords.length === currentAnswerWords.length) {
-      const ok =
-        nextWords.join(' ').toLowerCase().replace(/\s+/g, ' ').trim() ===
-        answerText.toLowerCase().replace(/\s+/g, ' ').trim()
-      window.setTimeout(() => {
-        setSubmitted(true)
-        if (ok) sfxCorrect()
-        else sfxWrong()
-      }, 250)
-    }
   }
 
   const tapSlotWord = (i: number) => {
@@ -231,43 +231,36 @@ export default function Review() {
     const word = reorderWords[i]
     const nextWords = reorderWords.filter((_, j) => j !== i)
     setReorderWords(nextWords)
-    setTilePool(tilePool.map((t) => (!t.used && t.text === word ? { ...t, used: false } : t)))
+    const tileIndex = tilePool.findIndex((t) => t.used && t.text === word)
+    setTilePool(tilePool.map((t, index) => index === tileIndex ? { ...t, used: false } : t))
   }
 
   /* ===== 渲染：总览 ===== */
   if (mode === 'overview') {
     const ov = overview.data
-    const done = !!ov && ov.due_count === 0 && !overview.loading && !overview.error
     return (
       <div className="page">
-        <div className="page-hero">
-          <div className="page-hero__eyebrow">Spaced Repetition</div>
-          <div className="page-hero__title">
-            {overview.loading ? '智能复习' : done ? '今天的记忆状态很好' : '该给记忆充充电了'}
-          </div>
-          <div className="page-hero__desc">
-            {overview.loading
-              ? '正在同步你的复习计划…'
-              : ov && ov.today_review_count > 0
-                ? `今天共有 ${ov.today_review_count} 项要复习`
-                : '当日复习内容已完成，明天再来巩固'}
-          </div>
-          {ov && (
-            <div className="page-hero__status">
-              今日复习 <b>{ov.today_review_count}</b> 项
-            </div>
-          )}
-        </div>
+        <PageHeader title="练习" subtitle="让学过的表达，留得更久。" />
+        <PracticeTabs />
 
         {overview.loading && <LoadingDots />}
         {overview.error && overview.error !== '__AUTH__' && (
           <ErrorState message={overview.error} onRetry={overview.refresh} />
         )}
 
-        {ov && (
+        {ov && !overview.error && (
           <>
-            <div className="section-title">记忆曲线概览</div>
-            <div className="card" style={{ padding: '5px 15px' }}>
+            <section className="practice-start">
+              <div><div className="muted">今日待复习</div><strong>{ov.due_count}<small>项</small></strong></div>
+              {ov.due_count > 0
+                ? <button className="btn btn-primary" onClick={startReview} disabled={loadingSession}>{loadingSession ? '准备中…' : '开始复习'} <ArrowRight size={17} /></button>
+                : <span className="muted">今天已完成，明天继续</span>}
+            </section>
+            {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}
+            <div className="practice-overview-grid">
+            <section>
+            <h2>记忆分布</h2>
+            <div>
               {[
                 { label: '即将遗忘', hint: '1天内到期', n: ov.memory_summary.forgetting_count, color: 'var(--color-error)' },
                 { label: '巩固中', hint: '3天内到期', n: ov.memory_summary.consolidating_count, color: 'var(--color-warning)' },
@@ -282,9 +275,10 @@ export default function Review() {
                 </div>
               ))}
             </div>
-
-            <div className="section-title">复习日历</div>
-            <div className="card review-cal">
+            </section>
+            <section>
+            <h2>复习日历</h2>
+            <div className="review-cal">
               <div className="cal__head">
                 <span className="cal__title">
                   {ym.y}年{ym.m}月
@@ -332,16 +326,8 @@ export default function Review() {
                 )}
               </div>
             </div>
-
-            <div className="hint" style={{ textAlign: 'center', fontSize: 11.5 }}>
-              {ov.due_count > 0 ? `${ov.due_count} 项待复习` : '当日复习内容已完成'}
+            </section>
             </div>
-            {(ov.due_count > 0 || overview.loading) && (
-              <button className="btn btn-primary btn-block btn-lg" onClick={startReview} disabled={overview.loading || loadingSession}>
-                {loadingSession ? '准备中…' : '开始复习'}
-              </button>
-            )}
-            {sessionErr && <div className="hint" style={{ textAlign: 'center', color: 'var(--color-error)' }}>{sessionErr}</div>}
           </>
         )}
 
@@ -388,9 +374,9 @@ export default function Review() {
     const isReorder = !isChoice
     const correctOption = quiz.options.find((o) => o.is_answer)
     return (
-      <div className="page page-full">
+      <div className="page page-full focus-page">
         <div className="navbar">
-          <button className="navbar__back" aria-label="退出复习" onClick={() => setMode('overview')}>
+          <button className="navbar__back" aria-label="退出复习" onClick={() => setConfirmExit(true)}>
             <X size={17} />
           </button>
           <div className="navbar__title">复习测验</div>
@@ -399,7 +385,7 @@ export default function Review() {
 
         <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-            <span className="hint mono" style={{ fontSize: 11 }}>
+            <span className="hint mono" style={{ fontSize: 13 }}>
               第 {entryIdx + 1} / {entries.length} 题
             </span>
             <span className="tag">
@@ -407,12 +393,18 @@ export default function Review() {
             </span>
           </div>
           <div className="track">
-            <div className="fill" style={{ width: `${((entryIdx + 1) / entries.length) * 100}%` }} />
+            <div
+              className={`fill${submitted ? ' is-bump' : ''}`}
+              style={{ width: `${((entryIdx + 1) / entries.length) * 100}%` }}
+            />
           </div>
         </div>
 
-        <div className="quiz-card-main anim-in" key={`${quiz.question_id}-${entryIdx}`}>
-          <span className="type-badge">{current.item.text.slice(0, 26)}</span>
+        <div
+          className={`quiz-card-main anim-in${submitted ? (quizTypeCorrect() ? ' is-ok' : ' is-bad') : ''}`}
+          key={`${quiz.question_id}-${entryIdx}`}
+        >
+          <span className="type-badge">{current.item.item_type === 'phrase' ? '口语表达' : '单词'}</span>
 
           {quiz.interaction_type === 'listening_choice' && (
             <div className="audio-area">
@@ -437,10 +429,11 @@ export default function Review() {
                 const isSel = selectedKey === opt.key
                 const isAns = submitted && opt.is_answer
                 const isWrong = submitted && isSel && !opt.is_answer
+                const isDim = submitted && !isSel && !opt.is_answer
                 return (
                   <button
                     key={opt.key}
-                    className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}`}
+                    className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
                     disabled={submitted}
                     onClick={() => setSelectedKey(opt.key)}
                   >
@@ -466,7 +459,7 @@ export default function Review() {
                   </button>
                 ))}
                 {reorderWords.length === 0 && (
-                  <span className="hint" style={{ fontSize: 11 }}>按顺序点击下方词块</span>
+                  <span className="hint" style={{ fontSize: 13 }}>选择词块</span>
                 )}
               </div>
               <div className="tiles">
@@ -493,17 +486,19 @@ export default function Review() {
                     {isChoice ? `正确答案：${correctOption?.text ?? ''}` : answerText}
                   </div>
                 )}
+                {quiz.explanation && <div className="feedback__sub">{quiz.explanation}</div>}
               </div>
             </div>
           )}
 
-          {isChoice && !submitted && (
+          {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}
+          <div className="focus-actions">
+          {!submitted && (
             <button
               className="btn btn-primary btn-block"
-              disabled={!selectedKey}
+              disabled={isChoice ? !selectedKey : !slotsFilled}
               onClick={() => {
-                const sel = quiz.options.find((o) => o.key === selectedKey)
-                const ok = !!sel?.is_answer
+                const ok = quizTypeCorrect()
                 setSubmitted(true)
                 if (ok) sfxCorrect()
                 else sfxWrong()
@@ -514,23 +509,18 @@ export default function Review() {
             </button>
           )}
           {submitted && (
-            <button className="btn btn-primary btn-block" disabled={submitting} onClick={advance}>
-              {submitting ? '提交中…' : '继续'}
-            </button>
-          )}
-          {isReorder && !submitted && (
             <button
-              className="btn btn-outline btn-block"
-              disabled={reorderWords.length === 0}
-              onClick={() => {
-                setTilePool((tp) => tp.map((t) => ({ ...t, used: false })))
-                setReorderWords([])
-              }}
+              className={`btn btn-primary btn-block${submitting ? '' : ' btn-wiggle'}`}
+              disabled={submitting}
+              onClick={advance}
             >
-              重选
+              {submitting ? '保存中…' : sessionErr ? '重试保存' : '继续'}
             </button>
           )}
+          </div>
         </div>
+        {confirmExit && <Confirm title="退出本轮复习？" desc="已保存的复习记录会保留，当前题的答案将丢失。" confirmText="退出"
+          onCancel={() => setConfirmExit(false)} onConfirm={() => { setConfirmExit(false); setMode('overview'); overview.refresh() }} />}
       </div>
     )
   }
@@ -550,7 +540,7 @@ export default function Review() {
   }
 
   return (
-    <div className="page page-full">
+    <div className="page page-full focus-page">
       <div className="result-hero">
         <div className="gate__logo" style={{ width: 60, height: 60, fontSize: 26 }}>✓</div>
         <div className="result-hero__title" style={{ marginTop: 16 }}>复习完成！</div>
@@ -583,7 +573,7 @@ export default function Review() {
       <button className="btn btn-ghost btn-block" onClick={() => navigate('/quiz')}>
         去测一测 <ArrowRight size={15} />
       </button>
-      <button className="btn btn-outline btn-block" onClick={() => setMode('overview')}>
+      <button className="btn btn-outline btn-block" onClick={() => { setMode('overview'); overview.refresh() }}>
         返回
       </button>
     </div>

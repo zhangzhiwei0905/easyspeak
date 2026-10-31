@@ -3,8 +3,10 @@ import type { LucideIcon } from 'lucide-react'
 
 export function LoadingDots() {
   return (
-    <div className="loading-dots" aria-label="加载中">
-      <i />
+    <div className="skeleton" role="status" aria-label="加载中">
+      <span className="sr-only">加载中</span>
+      <i className="skeleton__title" />
+      <i className="skeleton__block" />
       <i />
       <i />
     </div>
@@ -13,7 +15,7 @@ export function LoadingDots() {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="empty-state">
+    <div className="empty-state" role="alert">
       <span className="empty-state__mark">
         <RotateCcw size={20} />
       </span>

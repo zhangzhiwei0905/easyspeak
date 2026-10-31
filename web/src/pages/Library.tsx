@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { api } from '../lib/api'
@@ -6,6 +6,8 @@ import { useApi } from '../hooks/useApi'
 import type { DailyListResponse, CategoryItem } from '../types/api'
 import { formatDateCn, isToday, todayStr } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
+import PageHeader from '../components/PageHeader'
+import { themeImage } from '../lib/themeImage'
 
 const PAGE_SIZE = 10
 
@@ -16,27 +18,45 @@ export default function Library() {
 
   const categories = useApi<CategoryItem[]>(() => api.get<CategoryItem[]>('/daily/categories'), [])
 
-  const list = useApi<DailyListResponse>(
-    () =>
-      api.get<DailyListResponse>(
-        `/daily/list?page=${page}&size=${PAGE_SIZE}${category !== 'all' ? `&category=${category}` : ''}`,
-      ),
-    [page, category],
-  )
-
-  // 翻页时累积条目
-  const [items, setItems] = useState<DailyListResponse['items']>([])
+  const [revision, retry] = useReducer((value: number) => value + 1, 0)
+  const requestKey = `${category}:${page}:${revision}`
+  const [result, setResult] = useState<{
+    key: string; category: string; data: DailyListResponse | null
+    items: DailyListResponse['items']; error: string | null
+  } | null>(null)
   useEffect(() => {
-    if (!list.data) return
-    setItems((prev) =>
-      list.data!.page === 1 ? list.data!.items : [...prev, ...list.data!.items],
-    )
-  }, [list.data])
+    let cancelled = false
+    api.get<DailyListResponse>(`/daily/list?page=${page}&size=${PAGE_SIZE}${category !== 'all' ? `&category=${category}` : ''}`)
+      .then((data) => {
+        if (cancelled) return
+        setResult((previous) => {
+          const existing = page === 1 || previous?.category !== category ? [] : previous.items
+          const ids = new Set(existing.map((item) => item.id))
+          return { key: requestKey, category, data, items: [...existing, ...data.items.filter((item) => !ids.has(item.id))], error: null }
+        })
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setResult((previous) => ({
+          key: requestKey, category, data: null,
+          items: previous?.category === category ? previous.items : [],
+          error: error instanceof Error ? error.message : '内容加载失败',
+        }))
+      })
+    return () => { cancelled = true }
+  }, [category, page, requestKey])
+  const items = result?.category === category ? result.items : []
+  const list = {
+    loading: result?.key !== requestKey,
+    data: result?.category === category ? result.data : null,
+    error: result?.key === requestKey ? result.error : null,
+    refresh: retry,
+  }
 
-  useEffect(() => {
+  const changeCategory = (value: string) => {
     setPage(1)
-    setItems([])
-  }, [category])
+    setCategory(value)
+  }
 
   const groups: { label: string; items: typeof items }[] = []
   items.forEach((it) => {
@@ -50,7 +70,8 @@ export default function Library() {
   const hasMore = list.data ? list.data.page < list.data.pages : false
 
   return (
-    <div className="page">
+    <div className="page library-page">
+      <PageHeader title="内容库" subtitle="从一个场景，学会一组表达。" />
       <button className="search-bar" onClick={() => navigate('/search')}>
         <Search size={16} />
         <span>搜索短语 / 单词 / 主题…</span>
@@ -59,7 +80,8 @@ export default function Library() {
       <div className="chips">
         <button
           className={`chip${category === 'all' ? ' is-on' : ''}`}
-          onClick={() => setCategory('all')}
+          aria-pressed={category === 'all'}
+          onClick={() => changeCategory('all')}
         >
           全部
         </button>
@@ -67,12 +89,14 @@ export default function Library() {
           <button
             key={c.key}
             className={`chip${category === c.key ? ' is-on' : ''}`}
-            onClick={() => setCategory(c.key)}
+            aria-pressed={category === c.key}
+            onClick={() => changeCategory(c.key)}
           >
             {c.label}
           </button>
         ))}
       </div>
+      {categories.error && <ErrorState message="分类加载失败" onRetry={categories.refresh} />}
 
       {list.loading && page === 1 && <LoadingDots />}
       {list.error && list.error !== '__AUTH__' && (
@@ -82,16 +106,17 @@ export default function Library() {
         <EmptyState title="暂无内容" desc="还没有推送内容哦" />
       )}
 
+      <div className="card-grid">
       {groups.map((g) => (
         <div key={g.label} style={{ display: 'contents' }}>
           <div className="date-group">{g.label}</div>
           {g.items.map((c) => (
             <button
               key={c.id}
-              className="lib-card anim-in"
+              className="lib-card theme-tile anim-in"
               onClick={() => navigate(`/detail/${c.id}`)}
             >
-              <span className="lib-card__accent" />
+              <img src={themeImage(c.theme_zh, c.category)} alt="" loading="lazy" />
               <div className="grow">
                 <div className="lib-card__zh">{c.theme_zh}</div>
                 <div className="lib-card__en">
@@ -99,7 +124,7 @@ export default function Library() {
                   {c.category_zh ? ` · ${c.category_zh}` : ''}
                 </div>
                 <div className="lib-card__meta">
-                  {c.phrase_count}个短语 · {c.word_count}个单词
+                  {c.phrase_count} 个短语 · {c.word_count} 个单词
                   {c.date <= todayStr() && (
                     <span className="lib-card__done">已发布</span>
                   )}
@@ -110,8 +135,9 @@ export default function Library() {
           ))}
         </div>
       ))}
+      </div>
 
-      {hasMore && (
+      {hasMore && !list.error && (
         <button
           className="btn btn-outline btn-block"
           disabled={list.loading}
@@ -121,7 +147,7 @@ export default function Library() {
         </button>
       )}
       {!hasMore && items.length > 0 && (
-        <div className="hint" style={{ textAlign: 'center', fontSize: 11.5, padding: '4px 0' }}>
+        <div className="hint" style={{ textAlign: 'center', fontSize: 13, padding: '4px 0' }}>
           — 没有更多内容了 —
         </div>
       )}

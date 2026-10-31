@@ -14,6 +14,15 @@
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--color-border);
 }
+.tabbar__brand,
+.tabbar__foot,
+.tabbar__label--desktop {
+  display: none;
+}
+.tabbar__links {
+  display: flex;
+  width: 100%;
+}
 .tabbar__item {
   flex: 1;
   display: flex;
@@ -26,6 +35,88 @@
 .tabbar__item.is-active {
   color: var(--color-primary);
   font-weight: 600;
+}
+
+@media (min-width: 768px) {
+  .tabbar {
+    right: auto;
+    width: var(--sidebar-w);
+    min-height: 100dvh;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 30px 18px 24px;
+    background: #fbfcfb;
+    border-top: 0;
+    border-right: 1px solid var(--color-border);
+    backdrop-filter: none;
+  }
+
+  .tabbar__brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px 44px;
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  .tabbar__logo {
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary);
+    color: #fff;
+    border-radius: 8px;
+    font-family: var(--font-serif);
+    font-size: 21px;
+    font-style: italic;
+  }
+
+  .tabbar__brand-name {
+    font-size: 17px;
+  }
+
+  .tabbar__links {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .tabbar__item {
+    flex: none;
+    min-height: 46px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 12px;
+    border-radius: var(--r-md);
+    font-size: 14px;
+    color: var(--color-text-secondary);
+  }
+
+  .tabbar__item.is-active {
+    color: var(--color-primary);
+    background: var(--tint-primary);
+  }
+
+  .tabbar__label--mobile {
+    display: none;
+  }
+
+  .tabbar__label--desktop {
+    display: inline;
+  }
+
+  .tabbar__foot {
+    display: block;
+    margin-top: auto;
+    padding: 0 10px;
+    color: var(--color-text-hint);
+    font-size: 12px;
+    line-height: 1.5;
+  }
 }
 
 /* ===== 发音按钮 ===== */
@@ -65,7 +156,7 @@
   font-family: var(--font-serif);
   font-size: 16.5px;
   font-weight: 700;
-  letter-spacing: -0.2px;
+  letter-spacing: 0;
   flex: 1;
 }
 .phrase-card__zh {
@@ -555,4 +646,54 @@
   animation: fadeIn 0.2s ease;
   max-width: 80vw;
   text-align: center;
+}
+
+
+/* ===== 收藏星标 ===== */
+.fav-star {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--color-text-hint);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+.fav-star:active {
+  transform: scale(0.88);
+}
+.fav-star.is-active {
+  color: var(--color-warning);
+}
+
+/* ===== 生词本 tab ===== */
+.vocab-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-round);
+}
+.vocab-tab {
+  flex: 1;
+  padding: 9px 0;
+  border-radius: var(--r-round);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.vocab-tab.is-active {
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+@media (min-width: 860px) {
+  .vocab-tabs {
+    max-width: 340px;
+    width: 100%;
+    margin: 0 auto;
+  }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { ensureAuth, onGateChange } from './lib/auth'
+import { ensureFavoritesLoaded } from './lib/favorites'
 import AccessGate from './components/AccessGate'
 import TabBar from './components/TabBar'
 import Home from './pages/Home'
@@ -15,14 +16,20 @@ import Search from './pages/Search'
 import QuizPlay from './pages/QuizPlay'
 import QuizResult from './pages/QuizResult'
 import LearnSession from './pages/LearnSession'
+import Vocab from './pages/Vocab'
 import Settings from './pages/Settings'
+import { stopAudio } from './lib/audio'
+import AppStatus from './components/AppStatus'
 
 function TabLayout() {
   return (
-    <>
-      <Outlet />
+    <div className="app-shell">
       <TabBar />
-    </>
+      <a className="skip-link" href="#main-content">跳到主要内容</a>
+      <main className="app-main" id="main-content">
+        <Outlet />
+      </main>
+    </div>
   )
 }
 
@@ -32,11 +39,13 @@ function Shell() {
 
   useEffect(() => {
     ensureAuth()
+    void ensureFavoritesLoaded()
     return onGateChange(setGate)
   }, [])
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    stopAudio()
   }, [location.pathname])
 
   if (gate) return <AccessGate />
@@ -46,19 +55,23 @@ function Shell() {
       <Route element={<TabLayout />}>
         <Route path="/" element={<Home />} />
         <Route path="/library" element={<Library />} />
-        <Route path="/review" element={<Review />} />
-        <Route path="/quiz" element={<Quiz />} />
+        <Route path="/practice/review" element={<Review />} />
+        <Route path="/practice/quiz" element={<Quiz />} />
+        <Route path="/practice" element={<Navigate to="/practice/review" replace />} />
+        <Route path="/review" element={<Navigate to="/practice/review" replace />} />
+        <Route path="/quiz" element={<Navigate to="/practice/quiz" replace />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/vocab" element={<Vocab />} />
+        <Route path="/detail/:contentId" element={<Detail />} />
+        <Route path="/phrase/:phraseId" element={<PhraseDetail />} />
+        <Route path="/words/:contentId" element={<WordList />} />
+        <Route path="/search" element={<Search />} />
+        <Route path="/settings" element={<Settings />} />
       </Route>
-      <Route path="/detail/:contentId" element={<Detail />} />
-      <Route path="/phrase/:phraseId" element={<PhraseDetail />} />
-      <Route path="/words/:contentId" element={<WordList />} />
-      <Route path="/search" element={<Search />} />
       <Route path="/quiz-play" element={<QuizPlay />} />
       <Route path="/quiz-result" element={<QuizResult />} />
       <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
-      <Route path="/settings" element={<Settings />} />
-      <Route path="*" element={<Home />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }
@@ -66,6 +79,7 @@ function Shell() {
 export default function App() {
   return (
     <BrowserRouter>
+      <AppStatus />
       <Shell />
     </BrowserRouter>
   )

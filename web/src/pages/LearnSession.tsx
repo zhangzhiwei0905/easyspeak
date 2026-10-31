@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, X, Volume2 } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
@@ -8,6 +8,13 @@ import { shuffle, durationText } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState } from '../components/States'
 import { Confirm } from '../components/Toast'
+import CountUp from '../components/CountUp'
+import FavoriteStar from '../components/FavoriteStar'
+import SpeakButton from '../components/SpeakButton'
+import {
+  draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult,
+  type LearnDraft as Draft, type LearnPhase as Phase, type QuizEntry, type Attempt, type SavedLearningResult,
+} from '../lib/learningPersistence'
 
 /**
  * 四阶段学习流程（对齐小程序 learn-session）：
@@ -15,39 +22,7 @@ import { Confirm } from '../components/Toast'
  * 草稿实时存 localStorage，中途退出下次自动续学。
  */
 
-const MIN_EXPOSURE_MS = 4000
-
-type Phase = 'exposure' | 'quiz' | 'recall' | 'report'
-
-interface QuizEntry {
-  item: LearnItem
-  stage: 2 | 3
-}
-
-interface Attempt {
-  stage2Passed: boolean
-  stage3Passed: boolean
-  stage2First: boolean
-  stage3First: boolean
-  enteredRetry: boolean
-}
-
-interface Draft {
-  savedAt: number
-  phase: Phase
-  exposureIndex: number
-  quizQueue: QuizEntry[]
-  quizIndex: number
-  retryQueue: QuizEntry[]
-  attemptState: Record<number, Attempt>
-  recallOrder: number[]
-  recallIndex: number
-  masteryResults: Record<number, number>
-  startTime: number
-}
-
-const draftKey = (contentId: string, learnType: string) =>
-  `easyspeak_learn_draft:${contentId}:${learnType}`
+const MIN_EXPOSURE_MS = 2000
 
 function itemText(item: LearnItem) {
   return item.type === 'phrase' ? item.phrase : item.word
@@ -84,24 +59,53 @@ export default function LearnSession() {
   const [wordSelectDone, setWordSelectDone] = useState(false)
   const [wordSelectOk, setWordSelectOk] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [draftError, setDraftError] = useState(false)
+  const [ringOn, setRingOn] = useState(false)
   const startTime = useRef<number>(Date.now())
+  const pendingSave = useRef<SavedLearningResult | null>(null)
+  const saving = useRef(false)
 
-  const items = session?.items ?? []
+  const items = useMemo(() => session?.items ?? [], [session])
 
   /* ===== 加载 / 恢复 ===== */
   useEffect(() => {
-    if (!contentId || !learnType) return
+    if (!contentId || (learnType !== 'word' && learnType !== 'phrase')) {
+      setLoadErr('学习内容不存在')
+      return
+    }
+    let cancelled = false
     const key = draftKey(contentId, learnType)
-    const raw = localStorage.getItem(key)
+    const draft = readDraft(contentId, learnType)
+    const pending = readLearningResult(contentId, learnType)
+    if (pending?.session && (!pending.progressSaved || !pending.reportSaved)) {
+      pendingSave.current = pending
+      setSession(pending.session)
+      setMasteryResults(pending.masteryResults)
+      setAttemptState(pending.attemptState)
+      setSaveError('上次学习结果尚未保存完成，请重试')
+      setPhase('report')
+      return
+    }
 
     api
       .post<LearnSessionResponse>('/learn/session', { content_id: Number(contentId), learn_type: learnType })
       .then((res) => {
+        if (cancelled) return
+        if (!res.items.length) {
+          setLoadErr('该主题暂时没有可学习的内容')
+          return
+        }
         setSession(res)
-        if (raw) {
-          try {
-            const d = JSON.parse(raw) as Draft
-            if (d.savedAt > Date.now() - 24 * 3600 * 1000 && d.phase !== 'report') {
+        if (draft) {
+            const d = draft
+            const ids = new Set(res.items.map((item) => item.id))
+            if (d.exposureIndex >= 0 && d.exposureIndex < res.items.length
+              && d.recallOrder.every((id) => ids.has(id))
+              && d.quizQueue.every((entry) => ids.has(entry.item.id))
+              && d.quizIndex >= 0 && d.quizIndex < d.quizQueue.length
+              && d.recallIndex >= 0 && d.recallIndex < d.recallOrder.length) {
               setPhase(d.phase)
               setExposureIndex(d.exposureIndex)
               setQuizQueue(d.quizQueue)
@@ -115,9 +119,6 @@ export default function LearnSession() {
               setResumed(true)
               return
             }
-          } catch {
-            /* 损坏的草稿直接重开 */
-          }
         }
         const as: Record<number, Attempt> = {}
         res.items.forEach((it) => (as[it.id] = newAttempt()))
@@ -127,9 +128,10 @@ export default function LearnSession() {
           ...res.items.map((it) => ({ item: it, stage: 3 as const })),
         ])
         setRecallOrder(shuffle(res.items.map((it) => it.id)))
-        localStorage.removeItem(key)
+        try { localStorage.removeItem(key) } catch { setDraftError(true) }
       })
-      .catch((e: unknown) => setLoadErr(e instanceof Error ? e.message : '加载失败'))
+      .catch((e: unknown) => { if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败') })
+    return () => { cancelled = true }
   }, [contentId, learnType])
 
   /* ===== 草稿保存 ===== */
@@ -148,22 +150,39 @@ export default function LearnSession() {
       masteryResults,
       startTime: startTime.current,
     }
-    localStorage.setItem(draftKey(contentId, learnType), JSON.stringify(draft))
+    try {
+      localStorage.setItem(draftKey(contentId, learnType), JSON.stringify(draft))
+    } catch {
+      setDraftError(true)
+    }
   }, [
     contentId, learnType, session, phase, exposureIndex, quizQueue, quizIndex,
     retryQueue, attemptState, recallOrder, recallIndex, masteryResults,
   ])
+
+  /* ===== 报告页：圆环从 0 绘制（双 rAF 确保初始偏移先提交） ===== */
+  useEffect(() => {
+    if (phase !== 'report') return
+    setRingOn(false)
+    let raf2 = 0
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setRingOn(true))
+    })
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+    }
+  }, [phase])
 
   /* ===== 曝光计时 + 自动发音 ===== */
   const exposureItem = items[exposureIndex]
   useEffect(() => {
     if (phase !== 'exposure' || !exposureItem) return
     setExposureReady(false)
-    if (resumed) setResumed(false)
     speak(itemText(exposureItem))
     const t = window.setTimeout(() => setExposureReady(true), MIN_EXPOSURE_MS)
     return () => window.clearTimeout(t)
-  }, [phase, exposureIndex, exposureItem, resumed])
+  }, [phase, exposureIndex, exposureItem])
 
   /* ===== 阶段 2/3 测验 ===== */
   const activeQuizEntry = quizQueue[quizIndex]
@@ -187,7 +206,7 @@ export default function LearnSession() {
     setAttemptState((prev) => {
       const a = { ...prev[itemId] }
       if (!a[passedKey]) {
-        a[passedKey] = true
+        a[passedKey] = ok
         a[firstKey] = ok && !a.enteredRetry
       }
       return { ...prev, [itemId]: a }
@@ -264,11 +283,13 @@ export default function LearnSession() {
 
   const rateMastery = (m: number) => {
     if (!recallItem) return
-    setMasteryResults((prev) => ({ ...prev, [recallItem.id]: m }))
+    const finalResults = { ...masteryResults, [recallItem.id]: m }
+    setMasteryResults(finalResults)
     if (recallIndex + 1 < recallOrder.length) {
       setRecallIndex(recallIndex + 1)
     } else {
-      finishSession()
+      // 最后一项：state 更新尚未生效，必须把完整结果显式传入，否则提交会少一项
+      finishSession(finalResults)
     }
   }
 
@@ -280,9 +301,6 @@ export default function LearnSession() {
     nextSlots[emptyIdx] = tiles[i].text
     setSlots(nextSlots)
     setTiles(tiles.map((t, j) => (j === i ? { ...t, used: true } : t)))
-    if (nextSlots.every((s) => s !== null)) {
-      window.setTimeout(() => checkWordSelect(nextSlots), 300)
-    }
   }
 
   const tapSlot = (i: number) => {
@@ -291,7 +309,8 @@ export default function LearnSession() {
     const nextSlots = [...slots]
     nextSlots[i] = null
     setSlots(nextSlots)
-    setTiles(tiles.map((t) => (!t.used && t.text === word ? { ...t, used: false } : t)))
+    const tileIndex = tiles.findIndex((t) => t.used && t.text === word)
+    setTiles(tiles.map((t, index) => index === tileIndex ? { ...t, used: false } : t))
   }
 
   const checkWordSelect = (filled: (string | null)[]) => {
@@ -310,19 +329,35 @@ export default function LearnSession() {
   }
 
   /* ===== 结束提交 ===== */
-  const finishSession = useCallback(() => {
-    if (!contentId || !learnType || submitting) return
+  const saveSession = useCallback(async () => {
+    if (!pendingSave.current || saving.current) return
+    saving.current = true
     setSubmitting(true)
-    setPhase('report')
-    localStorage.removeItem(draftKey(contentId, learnType))
+    setSaveError(null)
+    try {
+      await submitLearningResult(pendingSave.current, api.post)
+      setSaved(true)
+      try { localStorage.removeItem(draftKey(pendingSave.current.report.content_id, pendingSave.current.report.learn_type)) } catch { /* Current result remains visible. */ }
+    } catch {
+      setSaveError('学习记录保存失败，当前结果已保留，请重试')
+    } finally {
+      saving.current = false
+      setSubmitting(false)
+    }
+  }, [])
 
-    const progressItems = Object.entries(masteryResults).map(([id, m]) => ({
+  const finishSession = useCallback((resultsOverride?: Record<number, number>) => {
+    if (!contentId || !learnType || submitting || pendingSave.current) return
+    setPhase('report')
+
+    const results = resultsOverride ?? masteryResults
+    const progressItems = Object.entries(results).map(([id, m]) => ({
       item_id: Number(id),
       item_type: learnType,
       mastery: m,
     }))
     const dist = { forgot: 0, fuzzy: 0, remembered: 0, solid: 0 }
-    Object.values(masteryResults).forEach((m) => {
+    Object.values(results).forEach((m) => {
       if (m <= 0) dist.forgot++
       else if (m <= 1) dist.fuzzy++
       else if (m <= 3) dist.remembered++
@@ -334,15 +369,18 @@ export default function LearnSession() {
     const bothPassed = Object.values(attemptState).filter((a) => a.stage2Passed && a.stage3Passed).length
 
     const duration = Math.round((Date.now() - startTime.current) / 1000)
-    api
-      .post('/learn/progress', {
+    pendingSave.current = {
+      session: session ?? undefined,
+      progressSaved: false,
+      reportSaved: false,
+      masteryResults: results,
+      attemptState,
+      progress: {
         content_id: Number(contentId),
         learn_type: learnType,
         items: progressItems,
-      })
-      .catch(() => {})
-    api
-      .post('/learn/report', {
+      },
+      report: {
         content_id: Number(contentId),
         learn_type: learnType,
         total_items: items.length,
@@ -350,32 +388,33 @@ export default function LearnSession() {
         retry_correct: bothPassed - firstPass,
         duration_seconds: duration,
         mastery_distribution: dist,
-      })
-      .catch(() => {})
-      .finally(() => setSubmitting(false))
+      },
+    }
+    if (!persistLearningResult(pendingSave.current)) setDraftError(true)
+    void saveSession()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contentId, learnType, masteryResults, attemptState, submitting, items.length])
+  }, [contentId, learnType, masteryResults, attemptState, submitting, items.length, saveSession, session])
 
   /* ===== 渲染 ===== */
   if (loadErr)
     return (
-      <div className="page page-full">
+        <div className="page page-full learn-session-page">
         <Navbar title="沉浸学习" />
         <ErrorState message={loadErr} onRetry={() => location.reload()} />
       </div>
     )
   if (!session)
     return (
-      <div className="page page-full">
+      <div className="page page-full learn-session-page">
         <LoadingDots />
       </div>
     )
 
   const stageLabel =
     phase === 'exposure'
-      ? '第一阶段 · 曝光'
+        ? '第一阶段 · 听与看'
       : phase === 'quiz'
-        ? activeQuizEntry?.stage === 2 ? '第二阶段 · 理解' : '第三阶段 · 练习'
+        ? activeQuizEntry?.stage === 2 ? '第二阶段 · 理解' : '第三阶段 · 运用'
         : '第四阶段 · 回忆'
 
   const header = (
@@ -389,7 +428,7 @@ export default function LearnSession() {
     <div>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
         <span className="learn-stage-tag">{stageLabel}</span>
-        <span className="hint mono" style={{ fontSize: 11 }}>
+        <span className="hint mono" style={{ fontSize: 13 }}>
           {phase === 'exposure' && `${exposureIndex + 1} / ${items.length}`}
           {phase === 'quiz' && `${quizIndex + 1} / ${quizQueue.length}`}
           {phase === 'recall' && `${recallIndex + 1} / ${recallOrder.length}`}
@@ -412,28 +451,43 @@ export default function LearnSession() {
   )
 
   return (
-    <div className="page page-full">
+    <div className="page page-full learn-session-page">
       {header}
+      {resumed && phase !== 'report' && <div className="resume-note" role="status">已恢复上次学习进度 <button className="text-action" onClick={() => setResumed(false)}>知道了</button></div>}
+      {draftError && <div className="save-status save-status--error" role="alert">当前浏览器无法保存本地进度，请在离开前完成学习。</div>}
+      {phase !== 'report' && <ol className="learn-steps" aria-label="学习阶段">
+        {['听与看', '理解', '运用', '回忆'].map((label, index) => {
+          const active = phase === 'exposure' ? 0 : phase === 'recall' ? 3 : activeQuizEntry?.stage === 2 ? 1 : 2
+          return <li key={label} className={index === active ? 'is-current' : index < active ? 'is-complete' : ''} aria-current={index === active ? 'step' : undefined}><span>{index + 1}</span>{label}</li>
+        })}
+      </ol>}
       {phase !== 'report' && progressRow}
 
       {/* ===== 阶段 1：曝光 ===== */}
       {phase === 'exposure' && exposureItem && (
         <div className="learn-card anim-in" key={exposureItem.id}>
           <div className="learn-card__en">{itemText(exposureItem)}</div>
-          <button className="speak-btn" onClick={() => speak(itemText(exposureItem))} aria-label="播放发音">
-            <Volume2 size={16} />
-          </button>
+          {exposureItem.type === 'word' && <div className="muted">{exposureItem.phonetic} · {exposureItem.part_of_speech}</div>}
+          <div className="row" style={{ gap: 12 }}>
+            <SpeakButton text={itemText(exposureItem)} size={22} />
+            <FavoriteStar itemType={exposureItem.type} itemId={exposureItem.id} size={20} />
+          </div>
           <div className="learn-card__zh">{exposureItem.meaning}</div>
           {exposureItem.type === 'phrase' && exposureItem.example_en && (
-            <div className="learn-card__ex">
+            <details className="learn-card__ex" open>
+              <summary>语境例句</summary>
               <div className="serif">{exposureItem.example_en}</div>
               <div className="muted">{exposureItem.example_cn}</div>
-            </div>
+              <SpeakButton text={exposureItem.example_en} />
+            </details>
           )}
           {exposureItem.type === 'word' && exposureItem.example && (
-            <div className="learn-card__ex serif">{exposureItem.example}</div>
+            <div className="learn-card__ex">
+              <div className="serif">{exposureItem.example}</div>
+              {exposureItem.example_cn && <div className="muted">{exposureItem.example_cn}</div>}
+            </div>
           )}
-          <button
+          <div className="focus-actions"><button
             className="btn btn-primary btn-block btn-lg"
             disabled={!exposureReady}
             onClick={() => {
@@ -445,15 +499,18 @@ export default function LearnSession() {
             }}
           >
             {exposureReady ? '继续' : '阅读中…'}
-          </button>
+          </button></div>
         </div>
       )}
 
       {/* ===== 阶段 2/3：测验 ===== */}
       {phase === 'quiz' && quiz && activeQuizEntry && (
-        <div className="quiz-card-main anim-in" key={`${activeQuizEntry.item.id}-${activeQuizEntry.stage}-${quizIndex}`}>
+        <div
+          className={`quiz-card-main anim-in${submitted ? (selectedKey === quiz.answer ? ' is-ok' : ' is-bad') : ''}`}
+          key={`${activeQuizEntry.item.id}-${activeQuizEntry.stage}-${quizIndex}`}
+        >
           <span className="type-badge">
-            {activeQuizEntry.stage === 2 ? '理解' : '练习'} · {itemText(activeQuizEntry.item).slice(0, 20)}
+            {activeQuizEntry.stage === 2 ? '理解' : '运用'}
           </span>
           <div className="prompt" style={{ textAlign: 'left' }}>{quiz.question}</div>
           <div className="opts">
@@ -461,10 +518,11 @@ export default function LearnSession() {
               const isSel = selectedKey === opt.key
               const isAnswer = submitted && opt.key === quiz.answer
               const isWrongPick = submitted && isSel && opt.key !== quiz.answer
+              const isDim = submitted && !isSel && opt.key !== quiz.answer
               return (
                 <button
                   key={opt.key}
-                  className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAnswer ? ' is-correct' : ''}${isWrongPick ? ' is-wrong' : ''}`}
+                  className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAnswer ? ' is-correct' : ''}${isWrongPick ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
                   disabled={submitted}
                   onClick={() => setSelectedKey(opt.key)}
                 >
@@ -489,44 +547,47 @@ export default function LearnSession() {
                     {quiz.options.find((o) => o.key === quiz.answer)?.text}
                   </div>
                 )}
+                {quiz.hint && <div className="feedback__sub">{quiz.hint}</div>}
               </div>
             </div>
           )}
-          <button
-            className="btn btn-primary btn-block"
+          <div className="focus-actions"><button
+            className={`btn btn-primary btn-block${submitted ? ' btn-wiggle' : ''}`}
             disabled={!selectedKey}
             onClick={() => (submitted ? nextQuiz() : submitQuiz())}
           >
             {submitted ? '继续' : '确认'}
-          </button>
+          </button></div>
         </div>
       )}
 
       {/* ===== 阶段 4：回忆 ===== */}
       {phase === 'recall' && recallItem && (
-        <div className="learn-card learn-flip anim-in" key={recallItem.id}>
+        <div
+          className={`learn-card learn-flip anim-in${wordSelectDone ? (wordSelectOk ? ' is-ok' : ' is-bad') : ''}`}
+          key={recallItem.id}
+        >
           {slots.length === 0 ? (
             /* 自评翻卡 */
             flipped ? (
               <>
                 <div className="learn-card__en">{itemText(recallItem)}</div>
-                <button className="speak-btn" onClick={() => speak(itemText(recallItem))}>
-                  <Volume2 size={16} />
-                </button>
-                <div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
+                {recallItem.type === 'word' && <div className="muted">{recallItem.phonetic} · {recallItem.part_of_speech}</div>}
+                <div className="learn-card__zh">{recallItem.meaning}</div>
+                <SpeakButton text={itemText(recallItem)} size={22} />
+                <div className="focus-actions"><div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
                   <button className="mastery-btn mastery-btn--0" onClick={() => rateMastery(0)}>忘了</button>
                   <button className="mastery-btn mastery-btn--1" onClick={() => rateMastery(1)}>模糊</button>
                   <button className="mastery-btn mastery-btn--3" onClick={() => rateMastery(3)}>记住了</button>
                   <button className="mastery-btn mastery-btn--4" onClick={() => rateMastery(4)}>牢固</button>
-                </div>
+                </div></div>
               </>
             ) : (
               <>
-                <div className="learn-stage-tag">回想一下，然后翻面</div>
+                <div className="learn-stage-tag">用英语怎么说？</div>
                 <div className="learn-card__zh" style={{ fontSize: 20, fontWeight: 600 }}>
                   {recallItem.meaning}
                 </div>
-                <div className="hint" style={{ fontSize: 11 }}>点击卡片翻面</div>
               </>
             )
           ) : (
@@ -540,7 +601,7 @@ export default function LearnSession() {
                 {slots.map((s, i) => (
                   <button
                     key={i}
-                    className={`slot${wordSelectDone && s ? (wordSelectOk ? ' is-correct' : ' is-wrong') : ''}`}
+                    className={`slot${s ? ' is-filled' : ''}${wordSelectDone && s ? (wordSelectOk ? ' is-correct' : ' is-wrong') : ''}`}
                     onClick={() => tapSlot(i)}
                   >
                     {s ?? ''}
@@ -569,22 +630,22 @@ export default function LearnSession() {
                   </div>
                 </div>
               )}
-              <button
-                className="btn btn-primary btn-block"
-                disabled={!wordSelectDone}
+              <div className="focus-actions"><button
+                className={`btn btn-primary btn-block${wordSelectDone ? ' btn-wiggle' : ''}`}
+                disabled={!wordSelectDone && slots.some((s) => s === null)}
                 onClick={() => {
-                  if (recallIndex + 1 < recallOrder.length) setRecallIndex(recallIndex + 1)
-                  else finishSession()
+                  if (!wordSelectDone) checkWordSelect(slots)
+                  else rateMastery(wordSelectOk ? 4 : 0)
                 }}
               >
-                继续
-              </button>
+                {wordSelectDone ? '继续' : '确认答案'}
+              </button></div>
             </>
           )}
           {slots.length === 0 && !flipped && (
-            <button className="btn btn-primary btn-block" onClick={() => setFlipped(true)}>
-              翻面
-            </button>
+            <div className="focus-actions"><button className="btn btn-primary btn-block" onClick={() => setFlipped(true)}>
+              揭示答案
+            </button></div>
           )}
         </div>
       )}
@@ -597,23 +658,26 @@ export default function LearnSession() {
               <svg width="140" height="140" viewBox="0 0 140 140">
                 <circle cx="70" cy="70" r="60" fill="none" stroke="var(--color-border)" strokeWidth="9" />
                 <circle
+                  className="ring-draw"
                   cx="70" cy="70" r="60" fill="none" stroke="var(--color-primary)" strokeWidth="9"
                   strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 60}
                   strokeDashoffset={
-                    2 * Math.PI * 60 * (1 - firstPassRate(attemptState))
+                    2 * Math.PI * 60 * (1 - (ringOn ? firstPassRate(attemptState) : 0))
                   }
                 />
               </svg>
               <div className="result-hero__val">
-                <span className="result-hero__pct">{Math.round(firstPassRate(attemptState) * 100)}%</span>
+                <span className="result-hero__pct">
+                  <CountUp to={Math.round(firstPassRate(attemptState) * 100)} suffix="%" />
+                </span>
                 <span className="result-hero__label">一遍就过</span>
               </div>
             </div>
             <div className="result-hero__title">学习完成！</div>
             <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
               {items.length} 项里 {firstPassCount(attemptState)} 项一遍就过 · 用时{' '}
-              {durationText(Math.round((Date.now() - startTime.current) / 1000))}
+              {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
             </div>
           </div>
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -621,8 +685,8 @@ export default function LearnSession() {
               { label: '牢记', n: countDist(masteryResults, 4) },
               { label: '记住', n: countDist(masteryResults, 3) },
               { label: '待复习', n: countDist(masteryResults, 0) + countDist(masteryResults, 1) },
-            ].map((r) => (
-              <div key={r.label} className="prog-card__row">
+            ].map((r, i) => (
+              <div key={r.label} className="prog-card__row rise" style={{ animationDelay: `${0.15 + i * 0.08}s` }}>
                 <span className="prog-card__label" style={{ width: 48 }}>{r.label}</span>
                 <div className="track grow">
                   <div className="fill" style={{ width: `${items.length ? (r.n / items.length) * 100 : 0}%` }} />
@@ -631,11 +695,13 @@ export default function LearnSession() {
               </div>
             ))}
           </div>
-          <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate('/')}>
-            回首页
+          <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
+            去复习
           </button>
+          <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => navigate('/')}>返回今日</button>
           <button
             className="btn btn-outline btn-block"
+            disabled={!saved}
             onClick={() => {
               if (contentId && learnType) localStorage.removeItem(draftKey(contentId, learnType))
               location.reload()
@@ -649,13 +715,20 @@ export default function LearnSession() {
       {confirmExit && (
         <Confirm
           title="退出学习？"
-          desc="进度已自动保存草稿，下次进入继续"
+          desc={draftError ? '当前浏览器无法保存草稿，退出将丢失进度。' : '进度已保存在当前浏览器，下次可以继续。'}
           confirmText="退出"
-          onConfirm={() => navigate(-1)}
+          onConfirm={() => navigate('/')}
           onCancel={() => setConfirmExit(false)}
         />
       )}
-      {submitting && <div className="hint" style={{ textAlign: 'center' }}>正在保存学习记录…</div>}
+      {submitting && <div className="save-status hint" role="status">正在保存学习记录…</div>}
+      {saved && <div className="save-status" role="status">学习记录已保存</div>}
+      {saveError && (
+        <div className="save-status save-status--error">
+          <span>{saveError}</span>
+          <button className="text-action" onClick={() => void saveSession()}>重试</button>
+        </div>
+      )}
     </div>
   )
 }

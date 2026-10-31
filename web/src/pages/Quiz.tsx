@@ -5,6 +5,8 @@ import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { QuizStats, QuizCategoryItem } from '../types/api'
 import { LoadingDots, ErrorState } from '../components/States'
+import PracticeTabs from '../components/PracticeTabs'
+import PageHeader from '../components/PageHeader'
 
 export default function Quiz() {
   const navigate = useNavigate()
@@ -28,11 +30,8 @@ export default function Quiz() {
 
   return (
     <div className="page">
-      <div className="page-hero">
-        <div className="page-hero__eyebrow">Quiz Center</div>
-        <div className="page-hero__title">测验中心</div>
-        <div className="page-hero__desc">用统一的练习节奏，检验今天的学习成果</div>
-      </div>
+      <PageHeader title="练习" subtitle="把今天学到的，变成自己的。" />
+      <PracticeTabs />
 
       {stats.loading && <LoadingDots />}
       {stats.error && stats.error !== '__AUTH__' && (
@@ -176,7 +175,7 @@ export default function Quiz() {
             <div className="cal__head">
               <div>
                 <div className="cal__title">选择测验类别</div>
-                <div className="hint" style={{ fontSize: 11 }}>
+                <div className="hint" style={{ fontSize: 13 }}>
                   按内容库大分类定向抽题
                 </div>
               </div>
@@ -199,6 +198,8 @@ export default function Quiz() {
                 )
               })}
             </div>
+            {categories.loading && <LoadingDots />}
+            {categories.error && <ErrorState message={categories.error} onRetry={categories.refresh} />}
             <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
               <button className="btn btn-outline grow" onClick={() => setShowPicker(false)}>
                 取消

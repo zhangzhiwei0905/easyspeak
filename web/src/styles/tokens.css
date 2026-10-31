@@ -1,53 +1,52 @@
-/**
- * EasySpeak Web — 自然有机设计系统 tokens
- * 值与 miniprogram/app.wxss 1:1 对应（rpx ÷ 2 = px）
- */
+/** EasySpeak Web — 清透白 / 石墨 / 松绿设计系统 */
 :root {
-  --color-primary: #b5623b;
-  --color-primary-dark: #96502e;
+  --color-primary: #24664f;
+  --color-primary-dark: #174c3a;
   --color-bg: #ffffff;
-  --color-card: #f5f5f7;
-  --color-accent: #b5623b;
-  --color-text-primary: #1d1d1f;
-  --color-text-secondary: #6e6e73;
-  --color-text-hint: #86868b;
-  --color-border: #e8e8ed;
-  --color-border-strong: #d2d2d7;
-  --color-success: #34754d;
-  --color-warning: #9a6b1f;
-  --color-error: #b3261e;
+  --color-card: #f5f6f5;
+  --color-accent: #24664f;
+  --color-text-primary: #202623;
+  --color-text-secondary: #5e6862;
+  --color-text-hint: #8b9590;
+  --color-border: #e1e6e2;
+  --color-border-strong: #c8d2cc;
+  --color-success: #24664f;
+  --color-warning: #a37220;
+  --color-error: #b6463a;
   --color-on-primary: #ffffff;
 
-  --tint-primary: rgba(181, 98, 59, 0.09);
-  --tint-success: rgba(107, 128, 104, 0.1);
-  --tint-warning: rgba(181, 139, 62, 0.12);
-  --tint-error: rgba(162, 62, 46, 0.09);
+  --tint-primary: rgba(36, 102, 79, 0.1);
+  --tint-success: rgba(36, 102, 79, 0.1);
+  --tint-warning: rgba(163, 114, 32, 0.12);
+  --tint-error: rgba(182, 70, 58, 0.1);
 
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
   --font-mono: 'SF Mono', ui-monospace, Menlo, 'Roboto Mono', monospace;
-  --font-serif: Georgia, 'Songti SC', serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
 
   --fs-xs: 12px;
   --fs-caption: 13px;
-  --fs-body: 15px;
-  --fs-title: 17px;
-  --fs-heading: 24px;
-  --fs-display: 32px;
+  --fs-body: 16px;
+  --fs-title: 18px;
+  --fs-heading: 28px;
+  --fs-display: 42px;
 
-  --r-sm: 12px;
-  --r-md: 20px;
-  --r-card: 24px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-card: 8px;
   --r-round: 999px;
 
   --sp-xs: 4px;
   --sp-sm: 8px;
-  --sp-md: 12px;
-  --sp-lg: 16px;
-  --sp-xl: 24px;
+  --sp-md: 16px;
+  --sp-lg: 24px;
+  --sp-xl: 32px;
 
-  --shadow-float: 0 4px 14px rgba(0, 0, 0, 0.06);
-  --shadow-cta: 0 3px 10px rgba(181, 98, 59, 0.14);
+  --shadow-float: 0 16px 40px rgba(32, 38, 35, 0.12);
+  --shadow-cta: 0 8px 20px rgba(36, 102, 79, 0.18);
 
-  --tabbar-h: 58px;
+  --tabbar-h: 72px;
+  --sidebar-w: 216px;
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
 }

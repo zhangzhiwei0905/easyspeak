@@ -33,11 +33,12 @@ export default function AccessGate() {
           inputMode="text"
           autoComplete="current-password"
           placeholder="访问码"
+          aria-label="访问码"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           autoFocus
         />
-        {err && <div className="gate__err">{err}</div>}
+        {err && <div className="gate__err" role="alert">{err}</div>}
         <button className="btn btn-primary btn-block btn-lg" type="submit" disabled={!code.trim() || busy}>
           {busy ? '登录中…' : '进入'}
         </button>

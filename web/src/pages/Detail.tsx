@@ -1,15 +1,20 @@
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { DailyContent } from '../types/api'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import Navbar from '../components/Navbar'
+import { themeImage } from '../lib/themeImage'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
 
 export default function Detail() {
   const { contentId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [params, setParams] = useSearchParams()
+  const focus = location.state as { focusWordId?: number; focusPhraseId?: number } | null
+  const tab = params.get('tab') ?? (focus?.focusWordId ? 'word' : 'phrase')
   const { data, loading, error, refresh } = useApi<DailyContent>(
     () => api.get<DailyContent>(`/daily/content/${contentId}`),
     [contentId],
@@ -27,10 +32,11 @@ export default function Detail() {
     )
 
   return (
-    <div className="page page-full">
+    <div className="page page-full detail-page">
       <Navbar title={data.theme_zh} />
 
-      <div className="push-card">
+      <section className="push-card">
+        <img className="theme-cover" src={themeImage(data.theme_zh, data.category)} alt="" />
         <div className="push-card__zh">{data.theme_zh}</div>
         <div className="push-card__en">{data.theme_en}</div>
         {data.introduction && <div className="push-card__intro">{data.introduction}</div>}
@@ -53,30 +59,36 @@ export default function Detail() {
             学单词
           </button>
         </div>
-      </div>
+      </section>
 
       {data.practice_tips && (
-        <div className="card card--md">
+        <div className="practice-note">
           <div className="word-row__label">练习建议</div>
           <div style={{ fontSize: 'var(--fs-caption)', lineHeight: 1.6 }}>{data.practice_tips}</div>
         </div>
       )}
 
-      {data.phrases.length > 0 && (
+      <div className="vocab-tabs" aria-label="学习内容">
+        <button className={`vocab-tab${tab === 'phrase' ? ' is-active' : ''}`} aria-pressed={tab === 'phrase'}
+          onClick={() => setParams({ tab: 'phrase' }, { replace: true })}>口语表达 · {data.phrases.length}</button>
+        <button className={`vocab-tab${tab === 'word' ? ' is-active' : ''}`} aria-pressed={tab === 'word'}
+          onClick={() => setParams({ tab: 'word' }, { replace: true })}>单词 · {data.words.length}</button>
+      </div>
+      {tab === 'phrase' && data.phrases.length > 0 && (
         <>
           <div className="section-title">短语 · {data.phrases.length}</div>
-          {data.phrases.map((ph) => (
-            <PhraseCard key={ph.id} phrase={ph} defaultExpanded />
-          ))}
+          <div className="detail-phrases">{data.phrases.map((ph) => (
+            <PhraseCard key={ph.id} phrase={ph} defaultExpanded={ph.id === focus?.focusPhraseId} />
+          ))}</div>
         </>
       )}
 
-      {data.words.length > 0 && (
+      {tab === 'word' && data.words.length > 0 && (
         <>
           <div className="section-title">单词 · {data.words.length}</div>
           <div className="word-list-card">
             {data.words.map((w) => (
-              <WordRow key={w.id} word={w} />
+                <WordRow key={w.id} word={w} defaultExpanded={w.id === focus?.focusWordId} />
             ))}
           </div>
         </>

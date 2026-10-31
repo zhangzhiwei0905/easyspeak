@@ -2,28 +2,32 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { WordOut } from '../types/api'
 import SpeakButton from './SpeakButton'
+import FavoriteStar from './FavoriteStar'
 
-export default function WordRow({ word }: { word: WordOut }) {
-  const [expanded, setExpanded] = useState(false)
+export default function WordRow({
+  word,
+  defaultExpanded = false,
+  onTap,
+}: {
+  word: WordOut
+  defaultExpanded?: boolean
+  onTap?: () => void
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded)
   return (
-    <div className="word-row" onClick={() => setExpanded((v) => !v)}>
+    <article className="word-row">
       <div className="word-row__main">
-        <span className="word-row__en">{word.word}</span>
+        <button className="word-row__en" aria-expanded={expanded} onClick={() => (onTap ? onTap() : setExpanded((v) => !v))}>{word.word}</button>
         {word.part_of_speech && <span className="word-row__pos">{word.part_of_speech}</span>}
-        <span style={{ marginLeft: 6 }}>
+        <FavoriteStar itemType="word" itemId={word.id} size={14} />
+        <span style={{ marginLeft: 2 }}>
           <SpeakButton text={word.word} size={14} />
         </span>
         <span className="word-row__zh">{word.meaning}</span>
-        <ChevronDown
-          size={14}
-          className="hint"
-          style={{
-            marginLeft: 8,
-            flex: 'none',
-            transform: expanded ? 'rotate(180deg)' : 'none',
-            transition: 'transform 0.2s ease',
-          }}
-        />
+        <button className="icon-button" aria-label={`${expanded ? '收起' : '展开'} ${word.word}`} aria-expanded={expanded}
+          onClick={() => (onTap ? onTap() : setExpanded((v) => !v))}>
+          <ChevronDown size={18} style={{ transform: expanded ? 'rotate(180deg)' : undefined }} />
+        </button>
       </div>
       {expanded && (
         <div className="word-row__detail" onClick={(e) => e.stopPropagation()}>
@@ -42,6 +46,8 @@ export default function WordRow({ word }: { word: WordOut }) {
             <div>
               <div className="word-row__label">例句</div>
               <div className="word-row__val serif">{word.example}</div>
+              {word.example_cn && <div className="word-row__val muted">{word.example_cn}</div>}
+              <SpeakButton text={word.example} />
             </div>
           )}
           {word.usage_note && (
@@ -63,6 +69,6 @@ export default function WordRow({ word }: { word: WordOut }) {
           )}
         </div>
       )}
-    </div>
+    </article>
   )
 }

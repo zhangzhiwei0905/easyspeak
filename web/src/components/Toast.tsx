@@ -1,21 +1,5 @@
-import type { ReactNode } from 'react'
-import { createRoot } from 'react-dom/client'
-
-let toastRoot: HTMLDivElement | null = null
-let hideTimer: number | null = null
-
-export function toast(message: string, duration = 2000) {
-  if (!toastRoot) {
-    toastRoot = document.createElement('div')
-    document.body.appendChild(toastRoot)
-  }
-  const root = createRoot(toastRoot)
-  root.render(<div className="toast">{message}</div>)
-  if (hideTimer) window.clearTimeout(hideTimer)
-  hideTimer = window.setTimeout(() => {
-    root.render(<></>)
-  }, duration)
-}
+import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 /** 确认弹层（替代 wx.showModal） */
 export function Confirm({
@@ -33,9 +17,28 @@ export function Confirm({
   onConfirm: () => void
   onCancel: () => void
 }) {
-  return (
+  const dialog = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    dialog.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    return () => { previous?.focus() }
+  }, [])
+  return createPortal(
     <div className="sheet-mask" style={{ alignItems: 'center', padding: 24 }} onClick={onCancel}>
       <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onCancel()
+          if (e.key !== 'Tab') return
+          const buttons = dialog.current?.querySelectorAll<HTMLButtonElement>('button')
+          if (!buttons?.length) return
+          if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); buttons[buttons.length - 1].focus() }
+          else if (!e.shiftKey && document.activeElement === buttons[buttons.length - 1]) { e.preventDefault(); buttons[0].focus() }
+        }}
         style={{
           background: 'var(--color-card)',
           borderRadius: 'var(--r-card)',
@@ -47,7 +50,7 @@ export function Confirm({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ fontSize: 'var(--fs-title)', fontWeight: 600, textAlign: 'center' }}>
+        <div id={titleId} style={{ fontSize: 'var(--fs-title)', fontWeight: 600, textAlign: 'center' }}>
           {title}
         </div>
         {desc && (
@@ -64,6 +67,7 @@ export function Confirm({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

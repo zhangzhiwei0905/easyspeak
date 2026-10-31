@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
-import { Volume2 } from 'lucide-react'
-import { speak, type Accent } from '../lib/audio'
+import { useSyncExternalStore } from 'react'
+import { Volume2, Pause } from 'lucide-react'
+import { speak, stopAudio, cleanTtsText, getAudioState, subscribeAudio, type Accent } from '../lib/audio'
 
 export default function SpeakButton({
   text,
@@ -11,27 +11,22 @@ export default function SpeakButton({
   accent?: Accent
   size?: number
 }) {
-  const [playing, setPlaying] = useState(false)
-  const timer = useRef<number | null>(null)
-
-  const play = () => {
-    setPlaying(true)
-    speak(text, accent)
-    if (timer.current) window.clearTimeout(timer.current)
-    // 共享音频元素，无法精确监听 ended；用固定时长呈现播放态
-    timer.current = window.setTimeout(() => setPlaying(false), 1600)
-  }
+  const audio = useSyncExternalStore(subscribeAudio, getAudioState)
+  const playing = audio.playing && audio.text === cleanTtsText(text) && audio.accent === accent
 
   return (
     <button
       className={`speak-btn${playing ? ' is-playing' : ''}`}
-      aria-label={`播放 ${text} 发音`}
+      aria-label={`${playing ? '暂停' : '播放'} ${text} 发音`}
+      title={`${playing ? '暂停' : '播放'}发音`}
+      aria-pressed={playing}
       onClick={(e) => {
         e.stopPropagation()
-        play()
+        if (playing) stopAudio()
+        else speak(text, accent)
       }}
     >
-      <Volume2 size={size} />
+      {playing ? <Pause size={size} /> : <Volume2 size={size} />}
     </button>
   )
 }

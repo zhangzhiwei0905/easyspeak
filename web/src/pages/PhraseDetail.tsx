@@ -50,7 +50,7 @@ export default function PhraseDetail() {
       )}
 
       {phrase.source && (
-        <div className="hint" style={{ textAlign: 'center', fontSize: 11.5 }}>
+        <div className="hint" style={{ textAlign: 'center', fontSize: 13 }}>
           出处：{phrase.source}
         </div>
       )}

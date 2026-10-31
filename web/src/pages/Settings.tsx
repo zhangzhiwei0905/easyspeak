@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, LogOut, Trash2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
-import { Confirm, toast } from '../components/Toast'
+import { Confirm } from '../components/Toast'
+import { toast } from '../lib/toast'
 import { useState } from 'react'
 import { storage } from '../lib/api'
 import { logout } from '../lib/auth'
@@ -32,7 +33,7 @@ export default function Settings() {
 
       <button className="setting-row" onClick={() => navigate('/profile')}>
         <span className="grow">账号</span>
-        <span className="hint" style={{ fontSize: 12, fontWeight: 400 }}>
+        <span className="hint" style={{ fontSize: 13, fontWeight: 400 }}>
           {code ? `访问码 ${code.slice(0, 2)}${'•'.repeat(Math.max(0, code.length - 2))}` : '未设置'}
         </span>
         <ChevronRight size={17} className="hint" />
@@ -43,9 +44,7 @@ export default function Settings() {
         <span className="grow">清理缓存</span>
       </button>
 
-      <div className="hint" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 4px' }}>
-        外观跟随系统深浅色；添加到主屏幕后可全屏使用（Safari 分享 → 添加到主屏幕）。
-      </div>
+      <div className="setting-row"><span className="grow">外观</span><span className="muted">浅色</span></div>
 
       <button className="setting-row" onClick={() => setConfirmLogout(true)}>
         <LogOut size={16} color="var(--color-error)" />
@@ -53,7 +52,7 @@ export default function Settings() {
       </button>
 
       <div className="version-info" style={{ marginTop: 'auto' }}>
-        <b>EasySpeak Web</b> v1.0.0 · Natural Organic
+        <b>EasySpeak</b> · Web
         <br />
         Made for English Learners
       </div>

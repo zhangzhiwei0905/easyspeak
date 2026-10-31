@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['audio/correct.wav', 'audio/wrong.wav'],
       manifest: {
         name: 'EasySpeak — 每日英语口语',
@@ -14,7 +14,7 @@ export default defineConfig({
         description: '每日短语与单词推送、间隔复习、测验，英语口语学习',
         lang: 'zh-CN',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         start_url: '/',
         background_color: '#FFFFFF',
         theme_color: '#FFFFFF',
@@ -31,8 +31,21 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,jpg,woff2}'],
         runtimeCaching: [
+          {
+            // TTS 语音：经后端代理的同源音频，长期缓存。
+            // 注意必须放在通用 /api/ 规则之前 —— workbox 按注册顺序匹配，
+            // 否则 TTS 请求会先命中 NetworkFirst 规则，本规则永不生效
+            // （此前 TTS 实际落在 24h TTL 的 api-cache 里，隔天全部失效重打上游）。
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/tts'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'tts-cache',
+              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             urlPattern: ({ url, request }) =>
               url.pathname.startsWith('/api/v1/') && request.method === 'GET',
@@ -44,31 +57,16 @@ export default defineConfig({
               cacheableResponse: { statuses: [200] },
             },
           },
-          {
-            // TTS 语音：经后端代理的同源音频，长期缓存
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/tts'),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'tts-cache',
-              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-          {
-            urlPattern: /dict\.youdao\.com\/dictvoice/,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'tts-cache',
-              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
-            },
-          },
         ],
       },
     }),
   ],
   server: {
     proxy: {
-      '/api': 'http://localhost:8000',
+      '/api': {
+        target: process.env.EASYSPEAK_API_TARGET || 'http://localhost:8000',
+        changeOrigin: true,
+      },
     },
   },
 })

@@ -1,0 +1,35 @@
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { useRegisterSW } from 'virtual:pwa-register/react'
+import { Download, WifiOff, X } from 'lucide-react'
+
+export default function AppStatus() {
+  const { pathname } = useLocation()
+  const [online, setOnline] = useState(navigator.onLine)
+  const [error, setError] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const { needRefresh: [needsUpdate, setNeedsUpdate], updateServiceWorker } = useRegisterSW()
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine)
+    window.addEventListener('online', sync)
+    window.addEventListener('offline', sync)
+    return () => {
+      window.removeEventListener('online', sync)
+      window.removeEventListener('offline', sync)
+    }
+  }, [])
+  const practicing = pathname.startsWith('/learn/') || pathname === '/quiz-play' || pathname.startsWith('/practice')
+  if (!online) return <div className="app-notice" role="status"><WifiOff size={18} /><span>当前离线，已缓存内容可供查看</span></div>
+  if (!needsUpdate || practicing) return null
+  return (
+    <div className="app-notice" role="status">
+      <Download size={18} />
+      <span>{error ? '更新失败，请重试' : '有新版本可用'}</span>
+      <button className="text-action" disabled={updating} onClick={async () => {
+        setUpdating(true)
+        try { await updateServiceWorker(true) } catch { setError(true) } finally { setUpdating(false) }
+      }}>{updating ? '更新中…' : '更新'}</button>
+      <button className="icon-button" aria-label="稍后更新" onClick={() => setNeedsUpdate(false)}><X size={18} /></button>
+    </div>
+  )
+}

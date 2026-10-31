@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -12,12 +12,14 @@ export default function Navbar({
   onBack?: () => void
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
   return (
     <div className="navbar">
       <button
         className="navbar__back"
         aria-label="返回"
-        onClick={() => (onBack ? onBack() : navigate(-1))}
+        title="返回"
+        onClick={() => (onBack ? onBack() : location.key === 'default' ? navigate('/') : navigate(-1))}
       >
         <ChevronLeft size={19} />
       </button>

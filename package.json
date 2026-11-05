@@ -1,0 +1,27 @@
+{
+  "name": "easyspeak-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:web": "cd web && npm run build",
+    "build:mobile": "cd web && EASYSPEAK_MOBILE=1 VITE_API_BASE=https://easyspeak.amazingzz.xyz/api/v1 npm run build",
+    "sync": "npm run build:mobile && cap sync",
+    "open:android": "cap open android",
+    "open:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.0",
+    "@capacitor/ios": "^8.6.0",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@elevenlabs/react": "1.20.3"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.0",
+    "typescript": "^7.0.2"
+  }
+}

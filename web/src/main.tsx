@@ -7,9 +7,13 @@ import './styles/pages.css'
 import './styles/experience.css'
 import './styles/motion.css'
 import App from './App.tsx'
+import { initNative } from './lib/native'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+// Restore native credentials before the authentication gate renders.
+initNative().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})

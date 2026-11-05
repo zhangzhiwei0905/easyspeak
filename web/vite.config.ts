@@ -1,14 +1,18 @@
+import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const mobile = process.env.EASYSPEAK_MOBILE === '1'
+
 export default defineConfig({
   define: {
+    __MOBILE_BUILD__: JSON.stringify(mobile),
     __CONVERSATION_ENABLED__: JSON.stringify(process.env.EASYSPEAK_CONVERSATION !== '0'),
   },
   plugins: [
     react(),
-    VitePWA({
+    ...(mobile ? [] : [VitePWA({
       registerType: 'prompt',
       includeAssets: ['audio/correct.wav', 'audio/wrong.wav'],
       manifest: {
@@ -67,8 +71,17 @@ export default defineConfig({
           },
         ],
       },
-    }),
+    })]),
   ],
+  resolve: mobile
+    ? {
+        alias: {
+          'virtual:pwa-register/react': fileURLToPath(
+            new URL('./src/lib/pwa-register-stub.ts', import.meta.url),
+          ),
+        },
+      }
+    : undefined,
   server: {
     proxy: {
       '/api': {

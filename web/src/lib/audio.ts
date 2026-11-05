@@ -7,6 +7,7 @@
  */
 
 import { toast } from './toast'
+import { API_BASE } from './api'
 
 export type Accent = 1 | 2
 interface AudioState { text: string; accent: Accent; playing: boolean }
@@ -101,7 +102,7 @@ export function speak(text: string, accent: Accent = 2): HTMLAudioElement {
   if (!t) return el
   audioState = { text: t, accent, playing: false }
   updateAudio(false)
-  el.src = `/api/v1/tts?text=${encodeURIComponent(t)}&type=${accent}`
+  el.src = `${API_BASE}/tts?text=${encodeURIComponent(t)}&type=${accent}`
   el.play().catch((error: unknown) => {
     updateAudio(false)
     if (error instanceof DOMException && error.name === 'AbortError') return

@@ -164,3 +164,36 @@ Archived 11-05-quiz-coverage-ux-polish after deploying v0.2.0 to production (./d
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: Deploy mobile learning quality fixes and archive deferred artwork
+
+**Date**: 2026-11-05
+**Task**: Deploy mobile learning quality fixes and archive deferred artwork
+**Branch**: `main`
+
+### Summary
+
+Published frontend-only release 20261105-212542; verified 63 public resource hashes and isolated 390/1440px IME search, dictionary favorite, learning and voice entry flows. Prior suites: frontend 138, backend 175 passed; release helper 10 passed; build/lint passed. API/database unchanged and images disabled. Archived parent plus four children, with artwork explicitly deferred by user. Left unrelated test-generated screenshot changes uncommitted.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `27b6bb8` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

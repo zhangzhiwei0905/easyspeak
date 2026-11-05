@@ -1,0 +1,344 @@
+{
+  "content": [
+    {
+      "text": "{\"projectId\":\"17623883642454773285\",\"sessionId\":\"13860645107745505568\",\"outputComponents\":[{\"design\":{\"screens\":[{\"screenshot\":{\"name\":\"projects/17623883642454773285/files/baa3ac1a95224a0db399115b53482308\",\"downloadUrl\":\"https://stitch.googleapis.com/v1/projects/17623883642454773285/files/baa3ac1a95224a0db399115b53482308:download\"},\"htmlCode\":{\"name\":\"projects/17623883642454773285/files/1842515595114210870238d85bf73f5d\",\"downloadUrl\":\"https://stitch.googleapis.com/v1/projects/17623883642454773285/files/1842515595114210870238d85bf73f5d:download\",\"mimeType\":\"text/html\"},\"id\":\"c92e0b6e6dd245128ee8d36801dd943a\",\"generatedBy\":\"figaro_agent\",\"width\":\"780\",\"height\":\"2062\",\"title\":\"专注学习 · 咖啡馆与寒暄\",\"prompt\":\"Mobile-first focused learning immersion screen for EasySpeak English learning app, matching the exact visual style and design system of EasySpeak Playful Geometric (DESIGN.md {{DATA:DOCUMENT:DOCUMENT_5}} and screen {{DATA:SCREEN:SCREEN_2}}).\\n\\nAesthetic rules:\\n- Paper White (#FFFDF5) background, crisp Reading White (#FFFFFF) content cards, Graphite Ink (#253044) text, crisp Outline Ink (#252B3A) 2px borders with 3px/4px hard offset shadows (shadow-[2px_3px_0px_#252B3A]).\\n- Primary action: Action Violet (#6434DF) button with bold white text, 8px rounded corners, 2px ink outline, tactile hard offset.\\n- Amber (#FFD05B) and Soft Selection (#F1EBFF) accents.\\n- Adults' activity book aesthetic, clean, ergonomic, plenty of whitespace, strictly NO full-page gradients, NO marketing slogans, NO floating 3D balls, NO childish clip art.\\n\\nScreen Structure:\\n1. Focused Top Header (hide standard BottomNavBar and standard multi-tab header):\\n   - Back button (square icon button with arrow_back, 2px ink border, hard offset).\\n   - Centered title: \\\"咖啡馆与寒暄 · 短语\\\" (font-bold, 16px, Graphite Ink).\\n   - Right side action: Audio speed toggle or sound settings icon (e.g. 1.0x / volume_up) in a neat compact outlined pill.\\n\\n2. Stage Indicator & Lesson Progress:\\n   - Four-step stage tracker clearly labeled:\\n     1. \\\"听与看\\\" (Active: Action Violet fill or badge, white text, bold ink border)\\n     2. \\\"理解\\\" (Upcoming: quiet outline/muted)\\n     3. \\\"运用\\\" (Upcoming)\\n     4. \\\"回忆\\\" (Upcoming)\\n   - Progress counter badge: \\\"1 / 10\\\" with a clean mini progress bar underneath.\\n\\n3. Main Learning Content Area (Generous white reading space, tactile paper card):\\n   - Tag/pill at top of card: \\\"核心表达 · 场景必用\\\" or \\\"高频问答\\\" in a soft amber/violet badge.\\n   - Target English expression: \\\"For here or to go?\\\" (Clear 30-34px bold typographic emphasis, high contrast Graphite Ink).\\n   - Audio pronunciation control: large circular or pill button with audio speaker icon \\\"美音 /fɔːr hɪər ɔːr tuː ɡoʊ/\\\" with play button.\\n   - Quick action: Bookmark/Favorite star or heart icon button next to pronunciation.\\n   - Chinese meaning: \\\"堂食还是带走？\\\" (20px clear font, crisp secondary emphasis).\\n   - Secondary micro-hint: \\\"💡 双击任意英文单词可快速查词\\\" (Double-click English word for dictionary lookup, quiet metadata style #717A8C).\\n   \\n4. Real Context Example (Dialogue / Usage in real life):\\n   - A distinct white dialogue box with 2px ink outline:\\n     - Speaker A (Barista): \\\"Hi! What can I get started for you today?\\\" / \\\"你好！今天想喝点什么？\\\"\\n     - Speaker B (Customer): \\\"A regular latte, please.\\\" / \\\"一杯中杯拿铁，谢谢。\\\"\\n     - Speaker A: \\\"For here or to go?\\\" / \\\"堂食还是带走？\\\" (highlighted keyword).\\n   - Cultural/Usage tip note pill: \\\"小贴士: 在美加咖啡店极常用，回答时可直接说 'For here, please' 或 'To go, thanks'.\\\"\\n\\n5. Completion-Ready State & Stable Action Footer:\\n   - Subtle feedback/readiness visual cue (e.g. \\\"已掌握发音与语境\\\" checkbox or quiet feedback indicator state ready for the next stage).\\n   - Fixed bottom action bar (bg-white/paper-white with top ink border, safe-area padding):\\n     - Single primary button spanning full comfortable width: \\\"继续\\\" (Action Violet #6434DF, 48-52px height, 2px ink outline, hard shadow `shadow-[2px_4px_0px_#252B3A]`, white text, bold, with arrow_forward icon).\\n   - Primary app navigation is HIDDEN for this focused learning experience as requested.\",\"name\":\"projects/17623883642454773285/screens/c92e0b6e6dd245128ee8d36801dd943a\",\"theme\":{\"colorMode\":\"LIGHT\",\"font\":\"HANKEN_GROTESK\",\"roundness\":\"ROUND_FOUR\",\"customColor\":\"#6434df\",\"headlineFont\":\"HANKEN_GROTESK\",\"namedColors\":{\"error\":\"#ba1a1a\",\"outline\":\"#7a7487\",\"inverse_on_surface\":\"#f5eefc\",\"primary_container\":\"#6434df\",\"outline-ink\":\"#252B3A\",\"on_primary\":\"#ffffff\",\"quiet-mint\":\"#E9FFF5\",\"on_secondary_container\":\"#586379\",\"on_surface\":\"#1d1a24\",\"tertiary\":\"#723000\",\"surface_container_high\":\"#ece6f4\",\"on_tertiary_container\":\"#ffc8ac\",\"on_tertiary_fixed_variant\":\"#773200\",\"on_secondary_fixed_variant\":\"#3c475c\",\"mint\":\"#9BF1CD\",\"muted-rule\":\"#B8B6C5\",\"on_tertiary\":\"#ffffff\",\"soft-selection\":\"#F1EBFF\",\"background\":\"#fdf7ff\",\"on_surface_variant\":\"#494455\",\"on_error_container\":\"#93000a\",\"graphite-ink\":\"#253044\",\"secondary_container\":\"#d5e0fa\",\"surface_bright\":\"#fdf7ff\",\"surface_container\":\"#f2ebf9\",\"on_primary_fixed\":\"#20005f\",\"primary_fixed\":\"#e7deff\",\"pink\":\"#FF78C5\",\"secondary\":\"#545f75\",\"secondary_fixed_dim\":\"#bbc7e0\",\"primary_fixed_dim\":\"#cdbdff\",\"error_container\":\"#ffdad6\",\"action-violet\":\"#6434DF\",\"surface\":\"#fdf7ff\",\"surface_dim\":\"#ded7e5\",\"reading-white\":\"#FFFFFF\",\"outline_variant\":\"#cac3d8\",\"surface_container_lowest\":\"#ffffff\",\"amber\":\"#FFD05B\",\"surface_container_low\":\"#f8f1ff\",\"primary\":\"#4c02c8\",\"inverse_surface\":\"#322f39\",\"surface_container_highest\":\"#e6e0ee\",\"on_secondary_fixed\":\"#101c2f\",\"surface_variant\":\"#e6e0ee\",\"surface_tint\":\"#6738e2\",\"secondary_fixed\":\"#d7e3fd\",\"on_primary_fixed_variant\":\"#4f0dca\",\"tertiary_container\":\"#974200\",\"on_secondary\":\"#ffffff\",\"tertiary_fixed_dim\":\"#ffb68f\",\"inverse_primary\":\"#cdbdff\",\"on_error\":\"#ffffff\",\"paper-white\":\"#FFFDF5\",\"on_tertiary_fixed\":\"#331200\",\"tertiary_fixed\":\"#ffdbca\",\"on_primary_container\":\"#d9cdff\",\"on_background\":\"#1d1a24\"},\"colorVariant\":\"FIDELITY\",\"overridePrimaryColor\":\"#6434df\",\"overrideSecondaryColor\":\"#253044\",\"spacingScale\":2,\"typography\":{\"body\":{\"fontFamily\":\"Instrument Sans\",\"fontSize\":\"16px\",\"fontWeight\":\"400\",\"lineHeight\":\"26.4px\"},\"expression-md\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"28px\",\"fontWeight\":\"600\",\"lineHeight\":\"36px\"},\"expression-lg-mobile\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"32px\",\"fontWeight\":\"700\",\"lineHeight\":\"40px\"},\"headline-md\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"24px\",\"fontWeight\":\"700\",\"lineHeight\":\"32px\"},\"headline-lg\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"32px\",\"fontWeight\":\"700\",\"lineHeight\":\"40px\"},\"headline-lg-mobile\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"28px\",\"fontWeight\":\"700\",\"lineHeight\":\"36px\"},\"metadata\":{\"fontFamily\":\"Instrument Sans\",\"fontSize\":\"13px\",\"fontWeight\":\"400\",\"lineHeight\":\"18px\"},\"expression-lg\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"40px\",\"fontWeight\":\"700\",\"lineHeight\":\"48px\"},\"label\":{\"fontFamily\":\"Instrument Sans\",\"fontSize\":\"14px\",\"fontWeight\":\"500\",\"lineHeight\":\"20px\"}},\"spacing\":{\"space-xl\":\"1.5rem\",\"margin\":\"1.25rem\",\"gutter\":\"1.25rem\",\"space-md\":\"0.75rem\",\"space-xs\":\"0.25rem\",\"space-lg\":\"1rem\",\"space-sm\":\"0.5rem\"},\"headlineFontFamily\":\"Hanken Grotesk\",\"bodyFontFamily\":\"Instrument Sans\",\"labelFontFamily\":\"Instrument Sans\"},\"deviceType\":\"MOBILE\",\"screenType\":\"DESIGN\",\"screenMetadata\":{\"agentType\":\"PRO_AGENT\",\"status\":\"COMPLETE\"},\"designSystem\":{\"name\":\"assets/4382b87053ce4b698b75f70190c8470c\",\"designSystem\":{\"displayName\":\"EasySpeak Playful Geometric\",\"styleGuidelines\":\"## Brand & Style\\nThis design system is built upon a **Brutalism-influenced, tactile geometric** aesthetic—specifically styled as a grown-up English practice activity book. It evokes a friendly, disciplined, and focused emotional response, prioritizing learning clarity, tactile interaction, and structural integrity over superficial flashiness. \\n\\nKey visual characteristics include crisp ink outlines, intentional hard offset shadows, abundant white reading space, and purposeful colored accents. The design strictly avoids childish clip art, glassmorphism, blurred shadows, gradients, and oversized marketing headlines.\\n\\n## Layout & Spacing\\nThe layout model follows a disciplined 4/8px spacing rhythm with a mobile-first philosophy, ensuring fast access to daily learning actions without endless scrolling.\\n\\n- **Grid Structure:** Employs a structured layout model. Mobile utilizes 20px gutters and stable bottom action areas. Desktop scales into a quiet navigation column, a generous main reading canvas, and a secondary progress column.\\n- **Rhythm:** Component padding and gaps adhere strictly to the tokenized scale (`space-xs` through `space-xl`), maintaining consistent structural rhythm across cards, lists, and form controls.\\n- **Reflow:** Focused learning modes hide primary application navigation and dedicate the central reading area entirely to current exercise content, options, or context.\\n\\n## Elevation & Depth\\nElevation is achieved through crisp, intentional physical metaphors rather than soft, blurred drop shadows. \\n\\n- **Hard Offsets:** Interactive elements and surface tiles use solid 2px `outline-ink` borders paired with sharp 3px hard offset shadows, evoking a tactile paper activity book.\\n- **Interactive States:** Hover states lift elements slightly, while active presses reduce the hard offset to simulate physical depression. \\n- **Exclusions:** Ambient glows, blurred backdrop filters, and glassmorphism are strictly prohibited.\\n\\n## Components\\nComponent styling must reinforce the tactile activity-book aesthetic with high functional clarity.\\n\\n- **Buttons:** Features 8px rounded corners, 2px crisp ink borders, and 3px hard offset shadows. Primary actions use `action-violet` with white text. Minimum touch targets are 44px, with primary actions scaled to 48-52px. Reduced motion settings completely disable hover/press transforms.\\n- **Input Fields & Exercise Tools:** White reading surfaces featuring 8px corners, 2px ink outlines, and selective hard offsets. Normal page sections remain unframed (no cards inside cards).\\n- **Options & Lists:** Outlined rows with explicit radio selection markers. Post-submission states display clear checks or crosses alongside explanatory text without causing layout shifts.\\n- **Navigation:** Combines icon-label pairs with a compact active marker to establish clear spatial location. Mobile uses a stable bottom action area; desktop utilizes a dedicated quiet navigation column.\\n- **Progress & Metadata:** Stable progress tracks paired with readable short labels and explicit current/total numerical values. Weekly statistics display in structured columns rather than vertical compression.\",\"theme\":{\"colorMode\":\"LIGHT\",\"font\":\"HANKEN_GROTESK\",\"roundness\":\"ROUND_FOUR\",\"customColor\":\"#6434df\",\"headlineFont\":\"HANKEN_GROTESK\",\"namedColors\":{\"pink\":\"#FF78C5\",\"quiet-mint\":\"#E9FFF5\",\"on_surface\":\"#1d1a24\",\"primary\":\"#4c02c8\",\"on_primary_fixed\":\"#20005f\",\"on_tertiary_container\":\"#ffc8ac\",\"on_secondary_fixed\":\"#101c2f\",\"graphite-ink\":\"#253044\",\"surface_bright\":\"#fdf7ff\",\"primary_container\":\"#6434df\",\"tertiary_fixed_dim\":\"#ffb68f\",\"soft-selection\":\"#F1EBFF\",\"secondary\":\"#545f75\",\"tertiary_container\":\"#974200\",\"surface_dim\":\"#ded7e5\",\"on_primary\":\"#ffffff\",\"muted-rule\":\"#B8B6C5\",\"surface_container\":\"#f2ebf9\",\"surface_container_highest\":\"#e6e0ee\",\"background\":\"#fdf7ff\",\"tertiary\":\"#723000\",\"surface\":\"#fdf7ff\",\"on_primary_container\":\"#d9cdff\",\"amber\":\"#FFD05B\",\"secondary_container\":\"#d5e0fa\",\"paper-white\":\"#FFFDF5\",\"surface_container_lowest\":\"#ffffff\",\"surface_container_high\":\"#ece6f4\",\"action-violet\":\"#6434DF\",\"outline_variant\":\"#cac3d8\",\"on_error\":\"#ffffff\",\"on_secondary_container\":\"#586379\",\"on_secondary_fixed_variant\":\"#3c475c\",\"outline-ink\":\"#252B3A\",\"secondary_fixed_dim\":\"#bbc7e0\",\"surface_container_low\":\"#f8f1ff\",\"surface_tint\":\"#6738e2\",\"reading-white\":\"#FFFFFF\",\"primary_fixed\":\"#e7deff\",\"primary_fixed_dim\":\"#cdbdff\",\"on_error_container\":\"#93000a\",\"tertiary_fixed\":\"#ffdbca\",\"on_surface_variant\":\"#494455\",\"error_container\":\"#ffdad6\",\"on_secondary\":\"#ffffff\",\"on_tertiary_fixed_variant\":\"#773200\",\"mint\":\"#9BF1CD\",\"inverse_primary\":\"#cdbdff\",\"on_tertiary_fixed\":\"#331200\",\"outline\":\"#7a7487\",\"error\":\"#ba1a1a\",\"inverse_on_surface\":\"#f5eefc\",\"on_background\":\"#1d1a24\",\"on_tertiary\":\"#ffffff\",\"on_primary_fixed_variant\":\"#4f0dca\",\"inverse_surface\":\"#322f39\",\"surface_variant\":\"#e6e0ee\",\"secondary_fixed\":\"#d7e3fd\"},\"designMd\":\"---\\nname: EasySpeak Playful Geometric\\ncolors:\\n  surface: '#fdf7ff'\\n  surface-dim: '#ded7e5'\\n  surface-bright: '#fdf7ff'\\n  surface-container-lowest: '#ffffff'\\n  surface-container-low: '#f8f1ff'\\n  surface-container: '#f2ebf9'\\n  surface-container-high: '#ece6f4'\\n  surface-container-highest: '#e6e0ee'\\n  on-surface: '#1d1a24'\\n  on-surface-variant: '#494455'\\n  inverse-surface: '#322f39'\\n  inverse-on-surface: '#f5eefc'\\n  outline: '#7a7487'\\n  outline-variant: '#cac3d8'\\n  surface-tint: '#6738e2'\\n  primary: '#4c02c8'\\n  on-primary: '#ffffff'\\n  primary-container: '#6434df'\\n  on-primary-container: '#d9cdff'\\n  inverse-primary: '#cdbdff'\\n  secondary: '#545f75'\\n  on-secondary: '#ffffff'\\n  secondary-container: '#d5e0fa'\\n  on-secondary-container: '#586379'\\n  tertiary: '#723000'\\n  on-tertiary: '#ffffff'\\n  tertiary-container: '#974200'\\n  on-tertiary-container: '#ffc8ac'\\n  error: '#ba1a1a'\\n  on-error: '#ffffff'\\n  error-container: '#ffdad6'\\n  on-error-container: '#93000a'\\n  primary-fixed: '#e7deff'\\n  primary-fixed-dim: '#cdbdff'\\n  on-primary-fixed: '#20005f'\\n  on-primary-fixed-variant: '#4f0dca'\\n  secondary-fixed: '#d7e3fd'\\n  secondary-fixed-dim: '#bbc7e0'\\n  on-secondary-fixed: '#101c2f'\\n  on-secondary-fixed-variant: '#3c475c'\\n  tertiary-fixed: '#ffdbca'\\n  tertiary-fixed-dim: '#ffb68f'\\n  on-tertiary-fixed: '#331200'\\n  on-tertiary-fixed-variant: '#773200'\\n  background: '#fdf7ff'\\n  on-background: '#1d1a24'\\n  surface-variant: '#e6e0ee'\\n  paper-white: '#FFFDF5'\\n  reading-white: '#FFFFFF'\\n  graphite-ink: '#253044'\\n  outline-ink: '#252B3A'\\n  action-violet: '#6434DF'\\n  soft-selection: '#F1EBFF'\\n  pink: '#FF78C5'\\n  amber: '#FFD05B'\\n  mint: '#9BF1CD'\\n  quiet-mint: '#E9FFF5'\\n  muted-rule: '#B8B6C5'\\ntypography:\\n  headline-lg:\\n    fontFamily: Hanken Grotesk\\n    fontSize: 32px\\n    fontWeight: '700'\\n    lineHeight: 40px\\n  headline-md:\\n    fontFamily: Hanken Grotesk\\n    fontSize: 24px\\n    fontWeight: '700'\\n    lineHeight: 32px\\n  expression-lg:\\n    fontFamily: Hanken Grotesk\\n    fontSize: 40px\\n    fontWeight: '700'\\n    lineHeight: 48px\\n  expression-md:\\n    fontFamily: Hanken Grotesk\\n    fontSize: 28px\\n    fontWeight: '600'\\n    lineHeight: 36px\\n  body:\\n    fontFamily: Instrument Sans\\n    fontSize: 16px\\n    fontWeight: '400'\\n    lineHeight: 26.4px\\n  label:\\n    fontFamily: Instrument Sans\\n    fontSize: 14px\\n    fontWeight: '500'\\n    lineHeight: 20px\\n  metadata:\\n    fontFamily: Instrument Sans\\n    fontSize: 13px\\n    fontWeight: '400'\\n    lineHeight: 18px\\n  headline-lg-mobile:\\n    fontFamily: Hanken Grotesk\\n    fontSize: 28px\\n    fontWeight: '700'\\n    lineHeight: 36px\\n  expression-lg-mobile:\\n    fontFamily: Hanken Grotesk\\n    fontSize: 32px\\n    fontWeight: '700'\\n    lineHeight: 40px\\nrounded:\\n  sm: 0.125rem\\n  DEFAULT: 0.25rem\\n  md: 0.375rem\\n  lg: 0.5rem\\n  xl: 0.75rem\\n  full: 9999px\\nspacing:\\n  gutter: 1.25rem\\n  margin: 1.25rem\\n  space-xs: 0.25rem\\n  space-sm: 0.5rem\\n  space-md: 0.75rem\\n  space-lg: 1rem\\n  space-xl: 1.5rem\\n---\\n\\n# Design System: EasySpeak Playful Geometric\\n\\nApproved by the user on 2026-11-04 for an independent demo only.\\n\\n## 1. Visual Theme & Atmosphere\\n\\nA grown-up English practice activity book: friendly geometric composition, crisp ink outlines, tactile hard offsets, abundant white reading space, and purposeful colored details. The product is a real learning application, not a marketing page. Keep headings compact, controls ergonomic, and Chinese and English content equally legible. No childish clip art, glass, blurred shadows, gradients, background orbs, or giant display headlines.\\n\\n## 2. Color Palette & Roles\\n\\n- Paper White (#FFFDF5): restrained canvas around the white reading areas.\\n- Reading White (#FFFFFF): dominant reading surfaces and navigation.\\n- Graphite Ink (#253044): primary text.\\n- Outline Ink (#252B3A): crisp borders and hard offset shadows.\\n- Action Violet (#6434DF): primary action and selected navigation only.\\n- Soft Selection (#F1EBFF): selected answer or quiet secondary action.\\n- Pink (#FF78C5): sparse geometric paper tabs and decorative accents.\\n- Amber (#FFD05B): today's date tile, streak, and small highlights.\\n- Mint (#9BF1CD): progress and success details.\\n- Quiet Mint (#E9FFF5): success reading area.\\n- Muted Rule (#B8B6C5): inactive separators and control boundaries.\\n\\nNever spread every color equally. White dominates; violet and paper are not full-page saturated treatments. Error/success use text and icons in addition to color. Do not put small white text on light mint, pink, or amber.\\n\\n## 3. Typography Rules\\n\\nHost Grotesk for headings, bound to PlayfulGeometricDisplay.\\nInstrument Sans for reading and controls, bound to PlayfulGeometricReading.\\nUse PingFang SC, Microsoft YaHei, or a readable system CJK fallback.\\nHeadings are 24-32px, key learning expressions 28-40px, body 16px, labels 14px, and metadata 13px. Use explicit responsive type steps, never viewport-scaled text. Letter spacing is zero. Body line height is 1.65. Numbers use tabular figures. Keep headings left aligned except focused exercise content. No 62-102px marketing headlines.\\n\\n## 4. Component Stylings\\n\\n- Buttons: gently rounded 8px corners, 2px ink outline, 3px hard offset. Primary actions use Action Violet with white text. Hover lifts slightly; press reduces the offset. Focus is visible outside the shadow. Touch targets are at least 44px, primary actions 48-52px.\\n- Theme tiles and exercise tools: white reading surfaces with compact 8px corners and 2px ink outlines. Use hard offsets selectively. No cards inside cards; normal page sections are unframed.\\n- Book layers: a sparse offset tab or static geometric backing may suggest the source reference's broader 17px silhouette. Never frame every page section.\\n- Progress: readable short labels, stable tracks, explicit current/total values.\\n- Options: outlined rows, clear radio selection, checks/crosses plus explanation after submission. Avoid layout shifts between selected and submitted states.\\n- Navigation: icon-label pairs, compact active marker, clear location.\\n- Imagery: natural-color relevant scene photos, reserved dimensions, no dark overlays or shapes over meaningful image details.\\n\\n## 5. Layout Principles\\n\\nMobile-first usable app. Today should expose its learning action without a long scroll. A compact heading, daily theme, progress and one primary action lead; review and expression previews follow.\\n\\nDesktop has a quiet navigation column, a generous main reading area and a smaller progress column. Do not create a landing-page split hero. Mobile uses compact navigation and a stable bottom action area. Focused learning hides primary app navigation, shows the four stages, and gives the expression, context or answer options the central reading area.\\n\\nUse a 4/8px spacing rhythm, 20px mobile gutters, comfortable desktop gutters, 12px compact gaps and clear section separation. Reserve image and control dimensions. Keep weekly statistics in readable columns instead of shrinking the last label into a vertical stack.\\n\\nDecorative shapes and confetti are static, sparse, and inaccessible to screen readers. No continuous motion. Reduced motion removes hover/press transforms.\",\"colorVariant\":\"FIDELITY\",\"overridePrimaryColor\":\"#6434df\",\"overrideSecondaryColor\":\"#253044\",\"spacingScale\":2,\"typography\":{\"metadata\":{\"fontFamily\":\"Instrument Sans\",\"fontSize\":\"13px\",\"fontWeight\":\"400\",\"lineHeight\":\"18px\"},\"expression-lg\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"40px\",\"fontWeight\":\"700\",\"lineHeight\":\"48px\"},\"label\":{\"fontFamily\":\"Instrument Sans\",\"fontSize\":\"14px\",\"fontWeight\":\"500\",\"lineHeight\":\"20px\"},\"headline-lg\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"32px\",\"fontWeight\":\"700\",\"lineHeight\":\"40px\"},\"expression-md\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"28px\",\"fontWeight\":\"600\",\"lineHeight\":\"36px\"},\"body\":{\"fontFamily\":\"Instrument Sans\",\"fontSize\":\"16px\",\"fontWeight\":\"400\",\"lineHeight\":\"26.4px\"},\"headline-lg-mobile\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"28px\",\"fontWeight\":\"700\",\"lineHeight\":\"36px\"},\"headline-md\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"24px\",\"fontWeight\":\"700\",\"lineHeight\":\"32px\"},\"expression-lg-mobile\":{\"fontFamily\":\"Hanken Grotesk\",\"fontSize\":\"32px\",\"fontWeight\":\"700\",\"lineHeight\":\"40px\"}},\"spacing\":{\"space-xl\":\"1.5rem\",\"margin\":\"1.25rem\",\"gutter\":\"1.25rem\",\"space-md\":\"0.75rem\",\"space-lg\":\"1rem\",\"space-xs\":\"0.25rem\",\"space-sm\":\"0.5rem\"},\"headlineFontFamily\":\"Hanken Grotesk\",\"bodyFontFamily\":\"Instrument Sans\",\"labelFontFamily\":\"Instrument Sans\"}},\"version\":\"1\"}}],\"theme\":{}}},{\"text\":\"已为您创建 EasySpeak 移动端沉浸式专注学习页面（第一阶段：听与看）。\\n\\n### 设计亮点与规范落地：\\n1. **专注导航头 (Focus Header)**：\\n   - 隐藏了常规底部导航栏，进入专注沉浸流；\\n   - 顶部居中显示课题标题「咖啡馆与寒暄 · 短语」及场景标签，左侧配备带物理硬投影的返回控制键，右侧集成「1.0x」语速调节控制。\\n\\n2. **阶段与进度指示 (Stage Sequence & Progress)**：\\n   - 顶部提供清晰的四阶段胶囊步骤条：「听与看」（当前激活，醒目紫底加高亮圆点指示）、「理解」、「运用」、「回忆」；\\n   - 配合「1/10」条目进度徽标与进度条，提供平稳明确的学习预期。\\n\\n3. **核心表达与释义卡片 (Learning Expression Card)**：\\n   - 大字号高对比呈现核心表达 **“For here or to go?”** 及对应中文 **“堂食还是带走？”**；\\n   - 配备音标/连读发音控制栏、慢速切换与收藏星标；\\n   - 底部保留轻量次级提示：“轻触任意单词可查看释义与单字拼读”，不干扰主视线。\\n\\n4. **真实场景对话上下文 (Context Dialogue)**：\\n   - 咖啡馆柜台双人对话（A/B交替气泡），对核心表达进行黄色柔和高亮，并附带针对美加习惯的实用应答小贴士（*For here, please* / *To go, thanks*）。\\n\\n5. **就绪状态与稳定底部操作区 (Completion-Ready & Footer)**：\\n   - 提供已掌握语境与发音的状态轻确认框；\\n   - 底部固定操作区提供高触达性的单主按钮「继续 · 进入『理解』练习」，符合 Playful Geometric 2px 实墨线、硬投影（hard offset）与 8px 圆角规格。\"},{\"suggestion\":\"生成第二阶段“理解”练习屏幕（选择题/语境判断）\"},{\"suggestion\":\"为核心对话增加真实录音波形与录音跟读评测组件\"},{\"suggestion\":\"调整生词高亮与双击查词浮层展开态\"}]}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "outputComponents": [
+      {
+        "design": {
+          "screens": [
+            {
+              "designSystem": {
+                "designSystem": {
+                  "displayName": "EasySpeak Playful Geometric",
+                  "styleGuidelines": "## Brand & Style\nThis design system is built upon a **Brutalism-influenced, tactile geometric** aesthetic—specifically styled as a grown-up English practice activity book. It evokes a friendly, disciplined, and focused emotional response, prioritizing learning clarity, tactile interaction, and structural integrity over superficial flashiness. \n\nKey visual characteristics include crisp ink outlines, intentional hard offset shadows, abundant white reading space, and purposeful colored accents. The design strictly avoids childish clip art, glassmorphism, blurred shadows, gradients, and oversized marketing headlines.\n\n## Layout & Spacing\nThe layout model follows a disciplined 4/8px spacing rhythm with a mobile-first philosophy, ensuring fast access to daily learning actions without endless scrolling.\n\n- **Grid Structure:** Employs a structured layout model. Mobile utilizes 20px gutters and stable bottom action areas. Desktop scales into a quiet navigation column, a generous main reading canvas, and a secondary progress column.\n- **Rhythm:** Component padding and gaps adhere strictly to the tokenized scale (`space-xs` through `space-xl`), maintaining consistent structural rhythm across cards, lists, and form controls.\n- **Reflow:** Focused learning modes hide primary application navigation and dedicate the central reading area entirely to current exercise content, options, or context.\n\n## Elevation & Depth\nElevation is achieved through crisp, intentional physical metaphors rather than soft, blurred drop shadows. \n\n- **Hard Offsets:** Interactive elements and surface tiles use solid 2px `outline-ink` borders paired with sharp 3px hard offset shadows, evoking a tactile paper activity book.\n- **Interactive States:** Hover states lift elements slightly, while active presses reduce the hard offset to simulate physical depression. \n- **Exclusions:** Ambient glows, blurred backdrop filters, and glassmorphism are strictly prohibited.\n\n## Components\nComponent styling must reinforce the tactile activity-book aesthetic with high functional clarity.\n\n- **Buttons:** Features 8px rounded corners, 2px crisp ink borders, and 3px hard offset shadows. Primary actions use `action-violet` with white text. Minimum touch targets are 44px, with primary actions scaled to 48-52px. Reduced motion settings completely disable hover/press transforms.\n- **Input Fields & Exercise Tools:** White reading surfaces featuring 8px corners, 2px ink outlines, and selective hard offsets. Normal page sections remain unframed (no cards inside cards).\n- **Options & Lists:** Outlined rows with explicit radio selection markers. Post-submission states display clear checks or crosses alongside explanatory text without causing layout shifts.\n- **Navigation:** Combines icon-label pairs with a compact active marker to establish clear spatial location. Mobile uses a stable bottom action area; desktop utilizes a dedicated quiet navigation column.\n- **Progress & Metadata:** Stable progress tracks paired with readable short labels and explicit current/total numerical values. Weekly statistics display in structured columns rather than vertical compression.",
+                  "theme": {
+                    "bodyFontFamily": "Instrument Sans",
+                    "colorMode": "LIGHT",
+                    "colorVariant": "FIDELITY",
+                    "customColor": "#6434df",
+                    "designMd": "---\nname: EasySpeak Playful Geometric\ncolors:\n  surface: '#fdf7ff'\n  surface-dim: '#ded7e5'\n  surface-bright: '#fdf7ff'\n  surface-container-lowest: '#ffffff'\n  surface-container-low: '#f8f1ff'\n  surface-container: '#f2ebf9'\n  surface-container-high: '#ece6f4'\n  surface-container-highest: '#e6e0ee'\n  on-surface: '#1d1a24'\n  on-surface-variant: '#494455'\n  inverse-surface: '#322f39'\n  inverse-on-surface: '#f5eefc'\n  outline: '#7a7487'\n  outline-variant: '#cac3d8'\n  surface-tint: '#6738e2'\n  primary: '#4c02c8'\n  on-primary: '#ffffff'\n  primary-container: '#6434df'\n  on-primary-container: '#d9cdff'\n  inverse-primary: '#cdbdff'\n  secondary: '#545f75'\n  on-secondary: '#ffffff'\n  secondary-container: '#d5e0fa'\n  on-secondary-container: '#586379'\n  tertiary: '#723000'\n  on-tertiary: '#ffffff'\n  tertiary-container: '#974200'\n  on-tertiary-container: '#ffc8ac'\n  error: '#ba1a1a'\n  on-error: '#ffffff'\n  error-container: '#ffdad6'\n  on-error-container: '#93000a'\n  primary-fixed: '#e7deff'\n  primary-fixed-dim: '#cdbdff'\n  on-primary-fixed: '#20005f'\n  on-primary-fixed-variant: '#4f0dca'\n  secondary-fixed: '#d7e3fd'\n  secondary-fixed-dim: '#bbc7e0'\n  on-secondary-fixed: '#101c2f'\n  on-secondary-fixed-variant: '#3c475c'\n  tertiary-fixed: '#ffdbca'\n  tertiary-fixed-dim: '#ffb68f'\n  on-tertiary-fixed: '#331200'\n  on-tertiary-fixed-variant: '#773200'\n  background: '#fdf7ff'\n  on-background: '#1d1a24'\n  surface-variant: '#e6e0ee'\n  paper-white: '#FFFDF5'\n  reading-white: '#FFFFFF'\n  graphite-ink: '#253044'\n  outline-ink: '#252B3A'\n  action-violet: '#6434DF'\n  soft-selection: '#F1EBFF'\n  pink: '#FF78C5'\n  amber: '#FFD05B'\n  mint: '#9BF1CD'\n  quiet-mint: '#E9FFF5'\n  muted-rule: '#B8B6C5'\ntypography:\n  headline-lg:\n    fontFamily: Hanken Grotesk\n    fontSize: 32px\n    fontWeight: '700'\n    lineHeight: 40px\n  headline-md:\n    fontFamily: Hanken Grotesk\n    fontSize: 24px\n    fontWeight: '700'\n    lineHeight: 32px\n  expression-lg:\n    fontFamily: Hanken Grotesk\n    fontSize: 40px\n    fontWeight: '700'\n    lineHeight: 48px\n  expression-md:\n    fontFamily: Hanken Grotesk\n    fontSize: 28px\n    fontWeight: '600'\n    lineHeight: 36px\n  body:\n    fontFamily: Instrument Sans\n    fontSize: 16px\n    fontWeight: '400'\n    lineHeight: 26.4px\n  label:\n    fontFamily: Instrument Sans\n    fontSize: 14px\n    fontWeight: '500'\n    lineHeight: 20px\n  metadata:\n    fontFamily: Instrument Sans\n    fontSize: 13px\n    fontWeight: '400'\n    lineHeight: 18px\n  headline-lg-mobile:\n    fontFamily: Hanken Grotesk\n    fontSize: 28px\n    fontWeight: '700'\n    lineHeight: 36px\n  expression-lg-mobile:\n    fontFamily: Hanken Grotesk\n    fontSize: 32px\n    fontWeight: '700'\n    lineHeight: 40px\nrounded:\n  sm: 0.125rem\n  DEFAULT: 0.25rem\n  md: 0.375rem\n  lg: 0.5rem\n  xl: 0.75rem\n  full: 9999px\nspacing:\n  gutter: 1.25rem\n  margin: 1.25rem\n  space-xs: 0.25rem\n  space-sm: 0.5rem\n  space-md: 0.75rem\n  space-lg: 1rem\n  space-xl: 1.5rem\n---\n\n# Design System: EasySpeak Playful Geometric\n\nApproved by the user on 2026-11-04 for an independent demo only.\n\n## 1. Visual Theme & Atmosphere\n\nA grown-up English practice activity book: friendly geometric composition, crisp ink outlines, tactile hard offsets, abundant white reading space, and purposeful colored details. The product is a real learning application, not a marketing page. Keep headings compact, controls ergonomic, and Chinese and English content equally legible. No childish clip art, glass, blurred shadows, gradients, background orbs, or giant display headlines.\n\n## 2. Color Palette & Roles\n\n- Paper White (#FFFDF5): restrained canvas around the white reading areas.\n- Reading White (#FFFFFF): dominant reading surfaces and navigation.\n- Graphite Ink (#253044): primary text.\n- Outline Ink (#252B3A): crisp borders and hard offset shadows.\n- Action Violet (#6434DF): primary action and selected navigation only.\n- Soft Selection (#F1EBFF): selected answer or quiet secondary action.\n- Pink (#FF78C5): sparse geometric paper tabs and decorative accents.\n- Amber (#FFD05B): today's date tile, streak, and small highlights.\n- Mint (#9BF1CD): progress and success details.\n- Quiet Mint (#E9FFF5): success reading area.\n- Muted Rule (#B8B6C5): inactive separators and control boundaries.\n\nNever spread every color equally. White dominates; violet and paper are not full-page saturated treatments. Error/success use text and icons in addition to color. Do not put small white text on light mint, pink, or amber.\n\n## 3. Typography Rules\n\nHost Grotesk for headings, bound to PlayfulGeometricDisplay.\nInstrument Sans for reading and controls, bound to PlayfulGeometricReading.\nUse PingFang SC, Microsoft YaHei, or a readable system CJK fallback.\nHeadings are 24-32px, key learning expressions 28-40px, body 16px, labels 14px, and metadata 13px. Use explicit responsive type steps, never viewport-scaled text. Letter spacing is zero. Body line height is 1.65. Numbers use tabular figures. Keep headings left aligned except focused exercise content. No 62-102px marketing headlines.\n\n## 4. Component Stylings\n\n- Buttons: gently rounded 8px corners, 2px ink outline, 3px hard offset. Primary actions use Action Violet with white text. Hover lifts slightly; press reduces the offset. Focus is visible outside the shadow. Touch targets are at least 44px, primary actions 48-52px.\n- Theme tiles and exercise tools: white reading surfaces with compact 8px corners and 2px ink outlines. Use hard offsets selectively. No cards inside cards; normal page sections are unframed.\n- Book layers: a sparse offset tab or static geometric backing may suggest the source reference's broader 17px silhouette. Never frame every page section.\n- Progress: readable short labels, stable tracks, explicit current/total values.\n- Options: outlined rows, clear radio selection, checks/crosses plus explanation after submission. Avoid layout shifts between selected and submitted states.\n- Navigation: icon-label pairs, compact active marker, clear location.\n- Imagery: natural-color relevant scene photos, reserved dimensions, no dark overlays or shapes over meaningful image details.\n\n## 5. Layout Principles\n\nMobile-first usable app. Today should expose its learning action without a long scroll. A compact heading, daily theme, progress and one primary action lead; review and expression previews follow.\n\nDesktop has a quiet navigation column, a generous main reading area and a smaller progress column. Do not create a landing-page split hero. Mobile uses compact navigation and a stable bottom action area. Focused learning hides primary app navigation, shows the four stages, and gives the expression, context or answer options the central reading area.\n\nUse a 4/8px spacing rhythm, 20px mobile gutters, comfortable desktop gutters, 12px compact gaps and clear section separation. Reserve image and control dimensions. Keep weekly statistics in readable columns instead of shrinking the last label into a vertical stack.\n\nDecorative shapes and confetti are static, sparse, and inaccessible to screen readers. No continuous motion. Reduced motion removes hover/press transforms.",
+                    "font": "HANKEN_GROTESK",
+                    "headlineFont": "HANKEN_GROTESK",
+                    "headlineFontFamily": "Hanken Grotesk",
+                    "labelFontFamily": "Instrument Sans",
+                    "namedColors": {
+                      "action-violet": "#6434DF",
+                      "amber": "#FFD05B",
+                      "background": "#fdf7ff",
+                      "error": "#ba1a1a",
+                      "error_container": "#ffdad6",
+                      "graphite-ink": "#253044",
+                      "inverse_on_surface": "#f5eefc",
+                      "inverse_primary": "#cdbdff",
+                      "inverse_surface": "#322f39",
+                      "mint": "#9BF1CD",
+                      "muted-rule": "#B8B6C5",
+                      "on_background": "#1d1a24",
+                      "on_error": "#ffffff",
+                      "on_error_container": "#93000a",
+                      "on_primary": "#ffffff",
+                      "on_primary_container": "#d9cdff",
+                      "on_primary_fixed": "#20005f",
+                      "on_primary_fixed_variant": "#4f0dca",
+                      "on_secondary": "#ffffff",
+                      "on_secondary_container": "#586379",
+                      "on_secondary_fixed": "#101c2f",
+                      "on_secondary_fixed_variant": "#3c475c",
+                      "on_surface": "#1d1a24",
+                      "on_surface_variant": "#494455",
+                      "on_tertiary": "#ffffff",
+                      "on_tertiary_container": "#ffc8ac",
+                      "on_tertiary_fixed": "#331200",
+                      "on_tertiary_fixed_variant": "#773200",
+                      "outline": "#7a7487",
+                      "outline-ink": "#252B3A",
+                      "outline_variant": "#cac3d8",
+                      "paper-white": "#FFFDF5",
+                      "pink": "#FF78C5",
+                      "primary": "#4c02c8",
+                      "primary_container": "#6434df",
+                      "primary_fixed": "#e7deff",
+                      "primary_fixed_dim": "#cdbdff",
+                      "quiet-mint": "#E9FFF5",
+                      "reading-white": "#FFFFFF",
+                      "secondary": "#545f75",
+                      "secondary_container": "#d5e0fa",
+                      "secondary_fixed": "#d7e3fd",
+                      "secondary_fixed_dim": "#bbc7e0",
+                      "soft-selection": "#F1EBFF",
+                      "surface": "#fdf7ff",
+                      "surface_bright": "#fdf7ff",
+                      "surface_container": "#f2ebf9",
+                      "surface_container_high": "#ece6f4",
+                      "surface_container_highest": "#e6e0ee",
+                      "surface_container_low": "#f8f1ff",
+                      "surface_container_lowest": "#ffffff",
+                      "surface_dim": "#ded7e5",
+                      "surface_tint": "#6738e2",
+                      "surface_variant": "#e6e0ee",
+                      "tertiary": "#723000",
+                      "tertiary_container": "#974200",
+                      "tertiary_fixed": "#ffdbca",
+                      "tertiary_fixed_dim": "#ffb68f"
+                    },
+                    "overridePrimaryColor": "#6434df",
+                    "overrideSecondaryColor": "#253044",
+                    "roundness": "ROUND_FOUR",
+                    "spacing": {
+                      "gutter": "1.25rem",
+                      "margin": "1.25rem",
+                      "space-lg": "1rem",
+                      "space-md": "0.75rem",
+                      "space-sm": "0.5rem",
+                      "space-xl": "1.5rem",
+                      "space-xs": "0.25rem"
+                    },
+                    "spacingScale": 2,
+                    "typography": {
+                      "body": {
+                        "fontFamily": "Instrument Sans",
+                        "fontSize": "16px",
+                        "fontWeight": "400",
+                        "lineHeight": "26.4px"
+                      },
+                      "expression-lg": {
+                        "fontFamily": "Hanken Grotesk",
+                        "fontSize": "40px",
+                        "fontWeight": "700",
+                        "lineHeight": "48px"
+                      },
+                      "expression-lg-mobile": {
+                        "fontFamily": "Hanken Grotesk",
+                        "fontSize": "32px",
+                        "fontWeight": "700",
+                        "lineHeight": "40px"
+                      },
+                      "expression-md": {
+                        "fontFamily": "Hanken Grotesk",
+                        "fontSize": "28px",
+                        "fontWeight": "600",
+                        "lineHeight": "36px"
+                      },
+                      "headline-lg": {
+                        "fontFamily": "Hanken Grotesk",
+                        "fontSize": "32px",
+                        "fontWeight": "700",
+                        "lineHeight": "40px"
+                      },
+                      "headline-lg-mobile": {
+                        "fontFamily": "Hanken Grotesk",
+                        "fontSize": "28px",
+                        "fontWeight": "700",
+                        "lineHeight": "36px"
+                      },
+                      "headline-md": {
+                        "fontFamily": "Hanken Grotesk",
+                        "fontSize": "24px",
+                        "fontWeight": "700",
+                        "lineHeight": "32px"
+                      },
+                      "label": {
+                        "fontFamily": "Instrument Sans",
+                        "fontSize": "14px",
+                        "fontWeight": "500",
+                        "lineHeight": "20px"
+                      },
+                      "metadata": {
+                        "fontFamily": "Instrument Sans",
+                        "fontSize": "13px",
+                        "fontWeight": "400",
+                        "lineHeight": "18px"
+                      }
+                    }
+                  }
+                },
+                "name": "assets/4382b87053ce4b698b75f70190c8470c",
+                "version": "1"
+              },
+              "deviceType": "MOBILE",
+              "generatedBy": "figaro_agent",
+              "height": "2062",
+              "htmlCode": {
+                "downloadUrl": "https://stitch.googleapis.com/v1/projects/17623883642454773285/files/1842515595114210870238d85bf73f5d:download",
+                "mimeType": "text/html",
+                "name": "projects/17623883642454773285/files/1842515595114210870238d85bf73f5d"
+              },
+              "id": "c92e0b6e6dd245128ee8d36801dd943a",
+              "name": "projects/17623883642454773285/screens/c92e0b6e6dd245128ee8d36801dd943a",
+              "prompt": "Mobile-first focused learning immersion screen for EasySpeak English learning app, matching the exact visual style and design system of EasySpeak Playful Geometric (DESIGN.md {{DATA:DOCUMENT:DOCUMENT_5}} and screen {{DATA:SCREEN:SCREEN_2}}).\n\nAesthetic rules:\n- Paper White (#FFFDF5) background, crisp Reading White (#FFFFFF) content cards, Graphite Ink (#253044) text, crisp Outline Ink (#252B3A) 2px borders with 3px/4px hard offset shadows (shadow-[2px_3px_0px_#252B3A]).\n- Primary action: Action Violet (#6434DF) button with bold white text, 8px rounded corners, 2px ink outline, tactile hard offset.\n- Amber (#FFD05B) and Soft Selection (#F1EBFF) accents.\n- Adults' activity book aesthetic, clean, ergonomic, plenty of whitespace, strictly NO full-page gradients, NO marketing slogans, NO floating 3D balls, NO childish clip art.\n\nScreen Structure:\n1. Focused Top Header (hide standard BottomNavBar and standard multi-tab header):\n   - Back button (square icon button with arrow_back, 2px ink border, hard offset).\n   - Centered title: \"咖啡馆与寒暄 · 短语\" (font-bold, 16px, Graphite Ink).\n   - Right side action: Audio speed toggle or sound settings icon (e.g. 1.0x / volume_up) in a neat compact outlined pill.\n\n2. Stage Indicator & Lesson Progress:\n   - Four-step stage tracker clearly labeled:\n     1. \"听与看\" (Active: Action Violet fill or badge, white text, bold ink border)\n     2. \"理解\" (Upcoming: quiet outline/muted)\n     3. \"运用\" (Upcoming)\n     4. \"回忆\" (Upcoming)\n   - Progress counter badge: \"1 / 10\" with a clean mini progress bar underneath.\n\n3. Main Learning Content Area (Generous white reading space, tactile paper card):\n   - Tag/pill at top of card: \"核心表达 · 场景必用\" or \"高频问答\" in a soft amber/violet badge.\n   - Target English expression: \"For here or to go?\" (Clear 30-34px bold typographic emphasis, high contrast Graphite Ink).\n   - Audio pronunciation control: large circular or pill button with audio speaker icon \"美音 /fɔːr hɪər ɔːr tuː ɡoʊ/\" with play button.\n   - Quick action: Bookmark/Favorite star or heart icon button next to pronunciation.\n   - Chinese meaning: \"堂食还是带走？\" (20px clear font, crisp secondary emphasis).\n   - Secondary micro-hint: \"💡 双击任意英文单词可快速查词\" (Double-click English word for dictionary lookup, quiet metadata style #717A8C).\n   \n4. Real Context Example (Dialogue / Usage in real life):\n   - A distinct white dialogue box with 2px ink outline:\n     - Speaker A (Barista): \"Hi! What can I get started for you today?\" / \"你好！今天想喝点什么？\"\n     - Speaker B (Customer): \"A regular latte, please.\" / \"一杯中杯拿铁，谢谢。\"\n     - Speaker A: \"For here or to go?\" / \"堂食还是带走？\" (highlighted keyword).\n   - Cultural/Usage tip note pill: \"小贴士: 在美加咖啡店极常用，回答时可直接说 'For here, please' 或 'To go, thanks'.\"\n\n5. Completion-Ready State & Stable Action Footer:\n   - Subtle feedback/readiness visual cue (e.g. \"已掌握发音与语境\" checkbox or quiet feedback indicator state ready for the next stage).\n   - Fixed bottom action bar (bg-white/paper-white with top ink border, safe-area padding):\n     - Single primary button spanning full comfortable width: \"继续\" (Action Violet #6434DF, 48-52px height, 2px ink outline, hard shadow `shadow-[2px_4px_0px_#252B3A]`, white text, bold, with arrow_forward icon).\n   - Primary app navigation is HIDDEN for this focused learning experience as requested.",
+              "screenMetadata": {
+                "agentType": "PRO_AGENT",
+                "status": "COMPLETE"
+              },
+              "screenType": "DESIGN",
+              "screenshot": {
+                "downloadUrl": "https://stitch.googleapis.com/v1/projects/17623883642454773285/files/baa3ac1a95224a0db399115b53482308:download",
+                "name": "projects/17623883642454773285/files/baa3ac1a95224a0db399115b53482308"
+              },
+              "theme": {
+                "bodyFontFamily": "Instrument Sans",
+                "colorMode": "LIGHT",
+                "colorVariant": "FIDELITY",
+                "customColor": "#6434df",
+                "font": "HANKEN_GROTESK",
+                "headlineFont": "HANKEN_GROTESK",
+                "headlineFontFamily": "Hanken Grotesk",
+                "labelFontFamily": "Instrument Sans",
+                "namedColors": {
+                  "action-violet": "#6434DF",
+                  "amber": "#FFD05B",
+                  "background": "#fdf7ff",
+                  "error": "#ba1a1a",
+                  "error_container": "#ffdad6",
+                  "graphite-ink": "#253044",
+                  "inverse_on_surface": "#f5eefc",
+                  "inverse_primary": "#cdbdff",
+                  "inverse_surface": "#322f39",
+                  "mint": "#9BF1CD",
+                  "muted-rule": "#B8B6C5",
+                  "on_background": "#1d1a24",
+                  "on_error": "#ffffff",
+                  "on_error_container": "#93000a",
+                  "on_primary": "#ffffff",
+                  "on_primary_container": "#d9cdff",
+                  "on_primary_fixed": "#20005f",
+                  "on_primary_fixed_variant": "#4f0dca",
+                  "on_secondary": "#ffffff",
+                  "on_secondary_container": "#586379",
+                  "on_secondary_fixed": "#101c2f",
+                  "on_secondary_fixed_variant": "#3c475c",
+                  "on_surface": "#1d1a24",
+                  "on_surface_variant": "#494455",
+                  "on_tertiary": "#ffffff",
+                  "on_tertiary_container": "#ffc8ac",
+                  "on_tertiary_fixed": "#331200",
+                  "on_tertiary_fixed_variant": "#773200",
+                  "outline": "#7a7487",
+                  "outline-ink": "#252B3A",
+                  "outline_variant": "#cac3d8",
+                  "paper-white": "#FFFDF5",
+                  "pink": "#FF78C5",
+                  "primary": "#4c02c8",
+                  "primary_container": "#6434df",
+                  "primary_fixed": "#e7deff",
+                  "primary_fixed_dim": "#cdbdff",
+                  "quiet-mint": "#E9FFF5",
+                  "reading-white": "#FFFFFF",
+                  "secondary": "#545f75",
+                  "secondary_container": "#d5e0fa",
+                  "secondary_fixed": "#d7e3fd",
+                  "secondary_fixed_dim": "#bbc7e0",
+                  "soft-selection": "#F1EBFF",
+                  "surface": "#fdf7ff",
+                  "surface_bright": "#fdf7ff",
+                  "surface_container": "#f2ebf9",
+                  "surface_container_high": "#ece6f4",
+                  "surface_container_highest": "#e6e0ee",
+                  "surface_container_low": "#f8f1ff",
+                  "surface_container_lowest": "#ffffff",
+                  "surface_dim": "#ded7e5",
+                  "surface_tint": "#6738e2",
+                  "surface_variant": "#e6e0ee",
+                  "tertiary": "#723000",
+                  "tertiary_container": "#974200",
+                  "tertiary_fixed": "#ffdbca",
+                  "tertiary_fixed_dim": "#ffb68f"
+                },
+                "overridePrimaryColor": "#6434df",
+                "overrideSecondaryColor": "#253044",
+                "roundness": "ROUND_FOUR",
+                "spacing": {
+                  "gutter": "1.25rem",
+                  "margin": "1.25rem",
+                  "space-lg": "1rem",
+                  "space-md": "0.75rem",
+                  "space-sm": "0.5rem",
+                  "space-xl": "1.5rem",
+                  "space-xs": "0.25rem"
+                },
+                "spacingScale": 2,
+                "typography": {
+                  "body": {
+                    "fontFamily": "Instrument Sans",
+                    "fontSize": "16px",
+                    "fontWeight": "400",
+                    "lineHeight": "26.4px"
+                  },
+                  "expression-lg": {
+                    "fontFamily": "Hanken Grotesk",
+                    "fontSize": "40px",
+                    "fontWeight": "700",
+                    "lineHeight": "48px"
+                  },
+                  "expression-lg-mobile": {
+                    "fontFamily": "Hanken Grotesk",
+                    "fontSize": "32px",
+                    "fontWeight": "700",
+                    "lineHeight": "40px"
+                  },
+                  "expression-md": {
+                    "fontFamily": "Hanken Grotesk",
+                    "fontSize": "28px",
+                    "fontWeight": "600",
+                    "lineHeight": "36px"
+                  },
+                  "headline-lg": {
+                    "fontFamily": "Hanken Grotesk",
+                    "fontSize": "32px",
+                    "fontWeight": "700",
+                    "lineHeight": "40px"
+                  },
+                  "headline-lg-mobile": {
+                    "fontFamily": "Hanken Grotesk",
+                    "fontSize": "28px",
+                    "fontWeight": "700",
+                    "lineHeight": "36px"
+                  },
+                  "headline-md": {
+                    "fontFamily": "Hanken Grotesk",
+                    "fontSize": "24px",
+                    "fontWeight": "700",
+                    "lineHeight": "32px"
+                  },
+                  "label": {
+                    "fontFamily": "Instrument Sans",
+                    "fontSize": "14px",
+                    "fontWeight": "500",
+                    "lineHeight": "20px"
+                  },
+                  "metadata": {
+                    "fontFamily": "Instrument Sans",
+                    "fontSize": "13px",
+                    "fontWeight": "400",
+                    "lineHeight": "18px"
+                  }
+                }
+              },
+              "title": "专注学习 · 咖啡馆与寒暄",
+              "width": "780"
+            }
+          ],
+          "theme": {}
+        }
+      },
+      {
+        "text": "已为您创建 EasySpeak 移动端沉浸式专注学习页面（第一阶段：听与看）。\n\n### 设计亮点与规范落地：\n1. **专注导航头 (Focus Header)**：\n   - 隐藏了常规底部导航栏，进入专注沉浸流；\n   - 顶部居中显示课题标题「咖啡馆与寒暄 · 短语」及场景标签，左侧配备带物理硬投影的返回控制键，右侧集成「1.0x」语速调节控制。\n\n2. **阶段与进度指示 (Stage Sequence & Progress)**：\n   - 顶部提供清晰的四阶段胶囊步骤条：「听与看」（当前激活，醒目紫底加高亮圆点指示）、「理解」、「运用」、「回忆」；\n   - 配合「1/10」条目进度徽标与进度条，提供平稳明确的学习预期。\n\n3. **核心表达与释义卡片 (Learning Expression Card)**：\n   - 大字号高对比呈现核心表达 **“For here or to go?”** 及对应中文 **“堂食还是带走？”**；\n   - 配备音标/连读发音控制栏、慢速切换与收藏星标；\n   - 底部保留轻量次级提示：“轻触任意单词可查看释义与单字拼读”，不干扰主视线。\n\n4. **真实场景对话上下文 (Context Dialogue)**：\n   - 咖啡馆柜台双人对话（A/B交替气泡），对核心表达进行黄色柔和高亮，并附带针对美加习惯的实用应答小贴士（*For here, please* / *To go, thanks*）。\n\n5. **就绪状态与稳定底部操作区 (Completion-Ready & Footer)**：\n   - 提供已掌握语境与发音的状态轻确认框；\n   - 底部固定操作区提供高触达性的单主按钮「继续 · 进入『理解』练习」，符合 Playful Geometric 2px 实墨线、硬投影（hard offset）与 8px 圆角规格。"
+      },
+      {
+        "suggestion": "生成第二阶段“理解”练习屏幕（选择题/语境判断）"
+      },
+      {
+        "suggestion": "为核心对话增加真实录音波形与录音跟读评测组件"
+      },
+      {
+        "suggestion": "调整生词高亮与双击查词浮层展开态"
+      }
+    ],
+    "projectId": "17623883642454773285",
+    "sessionId": "13860645107745505568"
+  }
+}

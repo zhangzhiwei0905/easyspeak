@@ -1,0 +1,31 @@
+{
+  "id": "mobile-learning-quality",
+  "name": "mobile-learning-quality",
+  "title": "移动端学习体验与口语练习完善",
+  "description": "",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-11-05",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-05-search-ime-quality",
+    "11-05-conversation-practice-config",
+    "11-05-daily-topic-artwork",
+    "11-05-touch-dictionary-copy"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

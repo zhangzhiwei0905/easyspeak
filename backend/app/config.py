@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.1.0"
+    APP_VERSION: str = "0.2.0"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)
@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     WEB_ACCESS_CODE: str = ""
     WEB_USER_OPENID: str = "web_owner"
 
+    # 手机号短信登录（阿里云号码认证服务，同 forjing saas）。三项留空 = 通道未配置，
+    # DEBUG 时回退本地验证码；OTP_MASTER_CODE 万能码只放行已注册账号。
+    ALIYUN_PNS_KEY_ID: str = ""
+    ALIYUN_PNS_KEY_SECRET: str = ""
+    ALIYUN_PNS_SIGN_NAME: str = ""
+    OTP_DEV_ALLOW: bool = False
+    OTP_MASTER_CODE: str = ""
+
     # JWT
     JWT_SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"
@@ -38,10 +46,41 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_API_URL: str = "https://api.deepseek.com/v1"
 
+    # Fish Audio TTS（发音主源；FISH_API_KEY 留空则直接走有道/百度兜底链路）
+    # 分流规则（见 routers/tts.py）：单个词走有道词典源（重音标准），
+    # 短语/例句走 Fish 合成。model 放请求头而非 body（官方 API 约定）；
+    # type 1/2 映射到两个音色。
+    # FISH_PROXY：api.fish.audio 在国内服务器上被 DNS 污染 + SNI 阻断，
+    # 需经本机代理（如 mihomo 的 http://host.docker.internal:7890）中转；留空 = 直连
+    #
+    # 语气预留（默认关闭，免费模型 s2.1-pro-free 直接用官方默认参数）：
+    # 充值后可把 FISH_SENTENCE_MODEL 切到 drama-3，配合 FISH_DIRECTION 用自然语言
+    # 导演语气（如 "warm and friendly"）；方向标记仅 drama-3 语义（s2.1 会把方括号
+    # 念出来，故只在 drama-3 时注入）。FISH_TEMPERATURE：0 = 不传（官方默认 0.7）
+    FISH_API_KEY: str = ""
+    FISH_TTS_URL: str = "https://api.fish.audio/v1/tts"
+    FISH_MODEL: str = "s2.1-pro-free"
+    FISH_VOICE_TYPE1: str = ""  # type=1 音色 reference_id
+    FISH_VOICE_TYPE2: str = ""  # type=2 音色 reference_id
+    FISH_PROXY: str = ""
+    FISH_SENTENCE_MODEL: str = ""  # 合成模型；空 = FISH_MODEL
+    FISH_TEMPERATURE: float = 0.0  # >0 生效（如 0.8 更活），0 = 官方默认
+    FISH_DIRECTION: str = ""  # drama-3 语气方向，如 "warm and friendly"
+
+    # 每日内容生成（OpenAI 兼容 chat/completions；后台 AI 设置的 DB 配置优先于这些 env）
+    GLM_API_KEY: str = ""
+    GLM_API_BASE: str = "https://open.bigmodel.cn/api/paas/v4"
+    GLM_MODEL: str = "glm-4.7"
+
     # ElevenLabs Conversational AI
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
+    ELEVENLABS_IMAGE_ENABLED: bool = False
+    ELEVENLABS_IMAGE_MODEL: str = "gemini-3.1-flash-lite-image"
+    ELEVENLABS_IMAGE_TIMEOUT: float = 120.0
+    ELEVENLABS_IMAGE_DOWNLOAD_HOSTS: str = "storage.googleapis.com"
+    DAILY_IMAGE_DIR: str = "data/daily-images"
 
     class Config:
         env_file = ".env"

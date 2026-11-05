@@ -1,0 +1,11 @@
+{
+  "release": "20261105-175044",
+  "backend_patch": {
+    "app/config.py": "8acc719a00554346a95c125247c3c9fb38cda643d5b72793eb2d59c05a1af0b0",
+    "app/main.py": "e0c484f26199316c8450087bfe044e2727fe9156c12dd5a4456390e7036ad484",
+    "app/routers/conversation.py": "577649e81ccb1cab9aade2392d035bfbf08ce4b12b98d1f75f00be19636eedbb"
+  },
+  "requirements": "a386a2a2c7d3d782eb85f12c0fcae2683c8e41dc080a2809682f438a658f48f4",
+  "Dockerfile": "62fa3cd0a381ccb50439bad58fa6acda2e7d63fa818b9f982795fa2f1b84a78f",
+  "web_index": "557d8a919d70b09284052c9f76d402565a8706a15f5e7f5509e9a17baa2b8d85"
+}

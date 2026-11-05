@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/frontend/directory-structure.md", "reason": "web/ 工程目录结构需遵循前端分层规范"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "React 组件编写规范"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "TS 类型对齐后端 schema 的规范"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "新增 web-login 端点的错误处理风格"}
+{"file": "CLAUDE.md", "reason": "项目总览、后端/小程序架构、设计系统背景"}
+{"file": "miniprogram/app.wxss", "reason": "自然有机设计系统 token 的唯一权威来源"}

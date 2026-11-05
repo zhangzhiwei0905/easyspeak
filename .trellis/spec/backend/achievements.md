@@ -1,0 +1,110 @@
+# Permanent Achievement Feedback
+
+## 1. Scope / Trigger
+
+Applies to achievement qualification, activity dates, historical backfill and
+learning/review/quiz writes. Keep the existing seventeen IDs and thresholds.
+Artwork and stage names are not new qualification rules.
+
+## 2. Signatures
+
+- `activity_snapshot(openid, db, now) -> ActivitySnapshot`.
+- `AchievementEvent.begin(user, db, now) -> AchievementEvent`.
+- `event.finish(db, applied=bool) -> AchievementFeedback`.
+- `GET /user/achievements -> {"achievements": Achievement[]}`.
+- Additive `achievement_feedback` on `/learn/progress`, `/learn/report`,
+  `/review/complete` and `/quiz/submit`.
+
+```json
+{
+  "achievement_feedback": {
+    "newly_unlocked": [],
+    "daily_completed": false,
+    "active_streak_days": 0
+  }
+}
+```
+
+## 3. Contracts
+
+- All activity dates use Asia/Shanghai. Naive stored timestamps represent UTC.
+  LearnSession, ReviewLog and QuizRecord supply genuine activity; same-day
+  repetition does not add another learning day.
+- Current streak anchors to today, or yesterday until today's activity occurs.
+  Historical longest consecutive run can backfill a past streak award.
+- `UserAchievement` persistence is authoritative: gaps, mastery regression or
+  accuracy decline never re-lock an existing award.
+- Lock the user's row before award evaluation and before applying event writes.
+  PostgreSQL `FOR UPDATE` serializes writers; SQLite tests do not demonstrate
+  production concurrency safety. No new unique-index migration was introduced.
+- Begin silently stages qualifying historical awards. Finish flushes event
+  writes, stages genuinely new awards and returns feedback. Helpers never
+  commit; caller commits event plus awards atomically.
+- GET retains historical-backfill behavior for compatibility, but successful
+  writes no longer rely on GET to award achievements.
+- Mastered counts use distinct item IDs, not row count. Deduplicate same-batch
+  progress keys; the last valid mastery wins. No data-cleanup migration.
+- Accuracy requires at least twenty answers and an actual ratio >=80%, not a
+  rounded display value of eighty.
+- Serialize `unlocked_at` as UTC-aware ISO 8601 after database re-read. Backfill
+  timestamps record discovery time, not a fabricated historical earn date.
+- Learn reports require `phrase|word`, positive `total_items`, existing content
+  and at least one content item of that type. Do not enforce invented strict
+  first-pass/mastery-distribution equality against old clients.
+
+## 4. Validation & Error Matrix
+
+| Input / Failure | Required Behavior |
+| --- | --- |
+| Missing/invalid review item | updated=0; no daily mark or newly unlocked |
+| Empty quiz batch | no daily mark or newly unlocked |
+| Invalid quiz type or missing question | fail request; rollback staged history and all answers |
+| Invalid/duplicate learning-progress items | skip invalid; apply each valid key once |
+| Empty report / invalid type | 422 before awarding |
+| Missing report content / missing selected type | 404 / 422 before awarding |
+| Commit fails | activity and awards both rollback; no successful feedback |
+| Same award qualifies twice | persist once under the per-user write lock |
+
+## 5. Good / Base / Bad Cases
+
+- Good: ten repeated updates for one word produce one mastery row, not ten awards.
+- Base: learn progress awards mastery, report awards first-learning/streak; client
+  merges responses after both are acknowledged.
+- Bad: award with `user.study_streak` when the real activity snapshot says zero.
+- Bad: show a new award before commit, or mark history backfills as this event's
+  newly unlocked rewards.
+
+## 6. Tests Required
+
+`backend/.venv/bin/python -m unittest discover -s backend/tests -t backend -v`
+
+Use `-t backend` so discovery imports `tests/__init__.py`, which sets the
+isolated file-backed test database before application imports. Bare `-s` from
+the repository root skips that setup and is not a valid full-suite invocation.
+
+`test_achievement_feedback.py` covers transactional rollback, mixed sources,
+Shanghai midnight, permanent awards, quiet backfill, accuracy thresholds,
+duplicate mastery IDs, invalid reports and timezone-aware unlock dates.
+Existing review/quiz and cross-endpoint suites must continue to pass.
+
+## 7. Wrong vs Correct
+
+```python
+# Wrong: displayed rounded accuracy is not qualification evidence.
+unlocked = round(correct / total * 100) >= 80
+
+# Correct: require sufficient answers and the exact threshold.
+unlocked = total >= 20 and correct * 100 >= total * 80
+```
+
+```python
+# Correct: stage awards and activity together; commit only in the route.
+event = AchievementEvent.begin(user, db, now)
+# apply validated activity
+feedback = event.finish(db, applied=True)
+db.commit()
+```
+
+No idempotency key exists on old activity endpoints. Do not promise exactly-once
+activity delivery when a committed response is lost. Award deduplication is not
+the same as activity-request idempotency or durable cross-device notifications.

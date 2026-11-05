@@ -29,7 +29,7 @@ from app.models.word import Word
 from app.routers import learn, quiz
 from app.routers.auth import get_current_user
 from app.schemas.quiz import QuizGenerateRequest
-from app.utils.distractors import clean_distractors, get_challenging_distractors
+from app.utils.distractors import cache_key, clean_distractors, get_challenging_distractors
 
 
 class DistractorUpgradeTest(unittest.TestCase):
@@ -92,9 +92,97 @@ class DistractorUpgradeTest(unittest.TestCase):
         result = clean_distractors("预订", ["预订", "确认预订", "办理入住", "check in", "更改行程", "办理入住"], "zh")
         self.assertEqual(result, ["办理入住", "更改行程"])
 
+    def test_clean_distractors_enforces_answer_shape(self):
+        # 单词题：短语形态的干扰项一律剔除（正确答案是单词时选项里混短语一眼假）
+        result = clean_distractors(
+            "reservation", ["check in", "front desk", "reception", "luggage", "book a room"],
+            "en", question_type="meaning_to_word_choice",
+        )
+        self.assertEqual(result, ["reception", "luggage"])
+        # 音标题同属单词题
+        result = clean_distractors(
+            "reservation", ["reception", "check out", "luggage"],
+            "en", question_type="word_phonetic_choice",
+        )
+        self.assertEqual(result, ["reception", "luggage"])
+        # 短语题：单个单词形态的干扰项剔除
+        result = clean_distractors(
+            "check in", ["reception", "check out", "book a room", "luggage"],
+            "en", question_type="meaning_to_phrase_choice",
+        )
+        self.assertEqual(result, ["check out", "book a room"])
+        # 中文释义题不做形态约束
+        result = clean_distractors(
+            "预订", ["办理入住", "行李"], "zh", question_type="word_meaning_choice",
+        )
+        self.assertEqual(result, ["办理入住", "行李"])
+
+    def test_fallback_pool_prefers_similar_spelling_for_phonetic_question(self):
+        # 音标题兜底：与答案拼写/长度相近的词优先于明显不搭的词
+        # （preservation 含 "reservation" 子串，会被防变体规则正确剔除，故用 observation）
+        pool = ["cat", "dog", "observation", "reception", "reservation2", "sun"]
+        async def run():
+            return await get_challenging_distractors(
+                None,
+                scope="learn",
+                item_id=1,
+                question_type="word_phonetic_choice",
+                correct="reservation",
+                target_language="en",
+                fallback_pool=pool,
+                allow_ai=False,
+            )
+        result = asyncio.run(run())
+        self.assertEqual(len(result), 3)
+        self.assertIn("observation", result)
+        self.assertIn("reception", result)
+
+    def test_word_context_meaning_strips_zhi_prefix(self):
+        from app.utils.word_enrichment import parse_context_meanings, strip_zhi_prefix
+
+        self.assertEqual(strip_zhi_prefix("指的是争论激烈"), "争论激烈")
+        self.assertEqual(strip_zhi_prefix("指：预订房间"), "预订房间")
+        self.assertEqual(strip_zhi_prefix("指 预订房间"), "预订房间")
+        self.assertEqual(strip_zhi_prefix("指，预订房间"), "预订房间")
+        # 裸「指X」可能是正常词（指定/指尖），不能剥
+        self.assertEqual(strip_zhi_prefix("指定驾车人（代驾）"), "指定驾车人（代驾）")
+
+        parsed = parse_context_meanings(
+            json.dumps([{"context": "酒店", "meaning": "指的是预订记录"}], ensure_ascii=False)
+        )
+        self.assertEqual(parsed[0]["meaning"], "预订记录")
+
+    def test_learn_word_context_quiz_correct_answer_not_zhi_prefixed(self):
+        db = self.SessionLocal()
+        db.query(Word).filter(Word.id == 1).update({
+            "context_meanings": json.dumps(
+                [{"context": "酒店", "meaning": "指的是预订记录", "example": "Your reservation is confirmed."}],
+                ensure_ascii=False,
+            ),
+        })
+        db.commit()
+        db.close()
+
+        with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(return_value=None)):
+            response = self.client.post("/api/v1/learn/session", json={"content_id": 1, "learn_type": "word"})
+
+        self.assertEqual(response.status_code, 200)
+        # 找到该词的语境题（learn_word_context / learn_word_usage_meaning 都可能命中）
+        options = []
+        for item in response.json()["items"]:
+            if item["id"] != 1:
+                continue
+            for stage_key in ("stage2_quiz", "stage3_quiz"):
+                quiz = item.get(stage_key) or {}
+                options += [opt["text"] for opt in quiz.get("options", [])]
+        self.assertTrue(options)
+        for text in options:
+            self.assertFalse(text.startswith("指"), text)
+
     def test_challenging_distractors_use_cache_without_deepseek(self):
         db = self.SessionLocal()
-        db.add(DistractorCache(cache_key="quiz_hard:v1:word_meaning_choice:1", distractors_json=json.dumps(["订座", "登记", "预约"], ensure_ascii=False)))
+        db.add(DistractorCache(cache_key=cache_key("quiz", 1, "word_meaning_choice"),
+                               distractors_json=json.dumps(["订座", "登记", "预约"], ensure_ascii=False)))
         db.commit()
 
         async def run():

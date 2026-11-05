@@ -1,0 +1,22 @@
+{
+  "origin": "https://easyspeak.amazingzz.xyz",
+  "production_data_writes": false,
+  "paid_calls": 0,
+  "index_sha256": "557d8a919d70b09284052c9f76d402565a8706a15f5e7f5509e9a17baa2b8d85",
+  "health": "ok",
+  "public_openapi_json": false,
+  "invalid_auth_rejected": true,
+  "missing_auth_rejected": true,
+  "pwa_token_network_only": true,
+  "entry_assets_verified": [
+    "/assets/index-D2SFvxlW.js",
+    "/assets/index-DRsMZ0Qr.css"
+  ],
+  "previous_assets_retained": true,
+  "browser_errors": [],
+  "browser_widths": [
+    390,
+    1440
+  ],
+  "authenticated_ui_uses_mock_data": true
+}

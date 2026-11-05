@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useState, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Search, X } from 'lucide-react'
 import type { PhraseOut, WordOut } from '../types/api'
@@ -36,6 +36,8 @@ export default function Vocab() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('type') === 'word' ? 'word' : 'phrase'
   const query = params.get('q') ?? ''
+  const [searchText, setSearchText] = useState(query)
+  const composing = useRef(false)
   const selectedKey = params.get('item')
   const [revision, retry] = useReducer((value: number) => value + 1, 0)
   const key = `${tab}:${revision}`
@@ -46,6 +48,9 @@ export default function Vocab() {
   const [, render] = useReducer((value: number) => value + 1, 0)
 
   useEffect(() => subscribeFavorites(render), [])
+  useEffect(() => {
+    if (!composing.current) setSearchText(query)
+  }, [query, tab])
   useEffect(() => {
     let cancelled = false
     const load = async () => {
@@ -76,6 +81,7 @@ export default function Vocab() {
   const selected = selectedKey === null ? filtered[0] : filtered.find((item) => rowKeyOf(item) === selectedKey)
   const detailVisible = selectedKey !== null && !!selected
   const updateQuery = (value: string) => {
+    setSearchText(value)
     const next = new URLSearchParams(params)
     next.set('q', value)
     next.delete('item')
@@ -94,8 +100,22 @@ export default function Vocab() {
         </div>
         <label className="search-bar">
           <Search size={18} aria-hidden />
-          <input aria-label="搜索收藏的内容" placeholder="搜索收藏的内容" value={query} onChange={(e) => updateQuery(e.target.value)} />
-          {query && <button className="icon-button" aria-label="清空搜索" onClick={() => updateQuery('')}><X size={18} /></button>}
+          <input
+            aria-label="搜索收藏的内容"
+            placeholder="搜索收藏的内容"
+            value={searchText}
+            onCompositionStart={() => { composing.current = true }}
+            onCompositionEnd={(e) => {
+              composing.current = false
+              updateQuery(e.currentTarget.value)
+            }}
+            onChange={(e) => {
+              setSearchText(e.target.value)
+              const native = e.nativeEvent
+              if (!composing.current && !('isComposing' in native && native.isComposing)) updateQuery(e.target.value)
+            }}
+          />
+          {searchText && <button className="icon-button" aria-label="清空搜索" onClick={() => { setSearchText(''); updateQuery('') }}><X size={18} /></button>}
         </label>
       </div>
       {loading && <LoadingDots />}

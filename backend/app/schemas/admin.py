@@ -1,0 +1,135 @@
+"""Admin API schemas：AI 配置、内容编辑、干扰项管理。"""
+from datetime import date as date_type
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+from app.schemas.daily import PhraseExample
+
+
+class PromptOut(BaseModel):
+    key: str
+    value: str
+    default: str
+    is_default: bool
+
+
+class AIConfigOut(BaseModel):
+    base_url: str
+    model: str
+    temperature: float
+    api_key_set: bool
+    api_key_preview: str
+    sources: dict[str, str]
+    prompts: list[PromptOut]
+
+
+class AIConfigUpdate(BaseModel):
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None  # 传空串 = 清除 DB 覆盖、回退 env
+    model: Optional[str] = None
+    temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
+    prompts: Optional[dict[str, str]] = None  # key → 模板；空串 = 恢复默认
+
+
+class AITestRequest(BaseModel):
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None  # None = 用已保存的；传明文则只测试不保存
+    model: Optional[str] = None
+
+
+class AITestResult(BaseModel):
+    ok: bool
+    latency_ms: int
+    model: str
+    reply: str = ""
+    error: str = ""
+
+
+class GenerateDayResult(BaseModel):
+    status: str
+    date: date_type
+    model: str
+    content_id: int
+    phrases: int
+    words: int
+
+
+class DayMetaUpdate(BaseModel):
+    theme_zh: Optional[str] = None
+    theme_en: Optional[str] = None
+    introduction: Optional[str] = None
+    practice_tips: Optional[str] = None
+    status: Optional[str] = None
+
+
+class PhraseUpdate(BaseModel):
+    phrase: str = Field(min_length=1, max_length=200)
+    meaning: Optional[str] = None
+    explanation: str = Field(min_length=1)
+    examples: list[PhraseExample] = []
+    source: Optional[str] = None
+
+
+class PhraseCreate(PhraseUpdate):
+    pass
+
+
+class WordUpdate(BaseModel):
+    word: str = Field(min_length=1, max_length=100)
+    phonetic: Optional[str] = None
+    part_of_speech: Optional[str] = None
+    meaning: Optional[str] = None
+    example: Optional[str] = None
+    example_cn: Optional[str] = None
+    usage_note: Optional[str] = None
+    context_meanings: list[dict] = Field(default_factory=list)
+
+
+class WordCreate(WordUpdate):
+    pass
+
+
+class DistractorUpdate(BaseModel):
+    distractors: list[str] = Field(min_length=1)
+
+
+class AutofillUpdate(BaseModel):
+    enabled: bool
+
+
+class DayApplyRequest(BaseModel):
+    """替换预览的落地结果：保留的旧条目 id + 采纳的新条目全量字段。"""
+    keep_phrase_ids: list[int] = []
+    new_phrases: list[PhraseCreate] = []
+    keep_word_ids: list[int] = []
+    new_words: list[WordCreate] = []
+    # 主题信息（不传 = 保持现状）
+    theme_zh: Optional[str] = None
+    theme_en: Optional[str] = None
+    introduction: Optional[str] = None
+    practice_tips: Optional[str] = None
+
+
+class AdminUserOut(BaseModel):
+    """注册用户 + 使用情况聚合（管理端「用户记录」）。openid 已打码。"""
+    openid: str
+    nickname: str = ""
+    created_at: Optional[str] = None
+    study_streak: int = 0
+    total_study_days: int = 0
+    last_study_date: Optional[str] = None
+    learned_items: int = 0
+    avg_mastery: Optional[float] = None
+    learn_sessions: int = 0
+    learn_seconds: int = 0
+    last_learn_at: Optional[str] = None
+    quiz_answers: int = 0
+    last_quiz_at: Optional[str] = None
+    review_count: int = 0
+    achievements: int = 0
+
+
+class AdminUserList(BaseModel):
+    total: int
+    items: list[AdminUserOut] = []

@@ -1,0 +1,49 @@
+{
+  "projectId": "17623883642454773285",
+  "title": "EasySpeak · Playful Geometric Demo",
+  "deviceType": "RESPONSIVE",
+  "lastSyncTime": "2026-11-05T06:39:46Z",
+  "designSystem": "assets/4382b87053ce4b698b75f70190c8470c",
+  "screens": {
+    "today": {
+      "id": "e8422d95e5e14c8fb73199e0ae1f588d",
+      "label": "今日学习 - EasySpeak",
+      "sourceScreen": "projects/17623883642454773285/screens/e8422d95e5e14c8fb73199e0ae1f588d",
+      "width": 390,
+      "height": 1274,
+      "canvasPosition": { "x": 576, "y": 796 },
+      "reference": "designs/today.png"
+    },
+    "learning": {
+      "id": "c92e0b6e6dd245128ee8d36801dd943a",
+      "label": "专注学习 · 咖啡馆与寒暄",
+      "sourceScreen": "projects/17623883642454773285/screens/c92e0b6e6dd245128ee8d36801dd943a",
+      "width": 390,
+      "height": 1031,
+      "canvasPosition": { "x": 0, "y": 2326 },
+      "reference": "designs/learning.png"
+    },
+    "practice": {
+      "id": "7161f9b9691d4cfc8cf5dacff86023cf",
+      "label": "练习中心 - EasySpeak",
+      "sourceScreen": "projects/17623883642454773285/screens/7161f9b9691d4cfc8cf5dacff86023cf",
+      "width": 1280,
+      "height": 1493,
+      "canvasPosition": { "x": 0, "y": 3613 },
+      "reference": "designs/practice.png"
+    }
+  },
+  "demo": {
+    "entry": "web/playful-demo.html",
+    "source": "web/src/demo/playful/",
+    "buildDirectory": "web/dist-playful/",
+    "viewportWidths": [360, 390, 768, 1024, 1440, 1920],
+    "implementationNotes": [
+      "Downloaded screenshots are 2x canvas dimensions.",
+      "Stitch substituted Hanken Grotesk. The local implementation restores user-requested Host Grotesk.",
+      "Generated statistics, rewards, rankings and unsupported offline claims are not product contracts.",
+      "Local data, native speech synthesis and local React state only; no app API or paid voice call.",
+      "Normal main/native builds do not include the demo entry."
+    ]
+  }
+}

@@ -1,0 +1,435 @@
+[
+ {
+  "date": "2026-12-01",
+  "theme_zh": "看医生",
+  "theme_en": "Seeing a Doctor",
+  "category": "health",
+  "category_zh": "医疗健康",
+  "introduction": "就医第二轮：改约挂号、精确描述症状、化验准备、读懂方案与保险，诊室内外的完整沟通链。",
+  "practice_tips": "主诉公式先背熟：位置 + 性质（dull/sharp）+ 规律（comes and goes / flares up）+ 诱因。",
+  "phrases": [
+   {
+    "phrase": "I'd like to reschedule my appointment.",
+    "meaning": "我想改一下预约时间。",
+    "explanation": "改约标准句：报上原时间再说新时段，reschedule 比 change 更专业。",
+    "examples": [
+     {
+      "en": "Hi, this is Chen. My skin check is set for Thursday at three, but a work meeting clashed — I'd like to reschedule my appointment to early next week if that's possible.",
+      "cn": "你好，我是陈。皮肤检查约在周四三点，但撞上了工作会议——方便的话想改到下周早些时候。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "It comes and goes.",
+    "meaning": "它时有时无。",
+    "explanation": "描述间歇性症状的地道说法，医生问频率时的标准答语。",
+    "examples": [
+     {
+      "en": "The doctor asked about the chest tightness, and I told her it comes and goes — some mornings I feel fine, others it lingers for hours.",
+      "cn": "医生问起胸口发紧，我告诉她时有时无——有的早上没事，有时持续几个小时。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "It's a dull ache, not a sharp pain.",
+    "meaning": "是钝痛，不是锐痛。",
+    "explanation": "dull/sharp 是疼痛性质的第一组反义，精确描述能让医生更快定位。",
+    "examples": [
+     {
+      "en": "Pointing to his lower back, he tried to describe it: it's a dull ache, not a sharp pain, like a constant pressure that never fully disappears.",
+      "cn": "他指着腰后部尽量描述：是钝痛不是锐痛，像一种从不完全消失的持续压迫感。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "It flares up after meals.",
+    "meaning": "饭后会突然发作。",
+    "explanation": "flare up＝慢性症状急性发作；接在诱因后（after meals/stress）信息量最大。",
+    "examples": [
+     {
+      "en": "Keep a symptom diary, the doctor suggested, because if it flares up after meals, that pattern will tell us far more than random guessing.",
+      "cn": "医生建议记症状日记：如果饭后就发作，这个规律比瞎猜有用得多。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Do I need to fast before the blood test?",
+    "meaning": "抽血前需要空腹吗？",
+    "explanation": "fast 作动词＝空腹；化验前必问，黑咖啡也算破戒。",
+    "examples": [
+     {
+      "en": "Before leaving, I asked the nurse one more thing: do I need to fast before the blood test, or can I have my usual black coffee?",
+      "cn": "走之前我又问了护士一句：抽血前要空腹吗，还是照常喝黑咖啡也行？"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "How soon will I get the results?",
+    "meaning": "结果多久能出来？",
+    "explanation": "how soon 问的是时间差，加 days or weeks 追问更高效。",
+    "examples": [
+     {
+      "en": "The lab tech slid the form across the desk, and I asked the question everyone asks: how soon will I get the results — days or weeks?",
+      "cn": "化验员把单子推过来，我问了那句人人都要问的：结果多久出——几天还是几周？"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "What are my options?",
+    "meaning": "我有哪些治疗选择？",
+    "explanation": "诊断落地后的第一问：开放式问选项，比 Shall I do it 更有掌控感。",
+    "examples": [
+     {
+      "en": "After the diagnosis sank in, I took a breath and asked the question that mattered most: what are my options, and where do we start?",
+      "cn": "消化完诊断结果，我深吸一口气问了最关键的问题：我有哪些选择，从哪儿开始？"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Is it something I should keep an eye on?",
+    "meaning": "这需要我留心观察吗？",
+    "explanation": "keep an eye on＝持续留意；把焦虑转化为具体观察任务的问法。",
+    "examples": [
+     {
+      "en": "The scan showed a small spot, so before panicking I asked calmly, is it something I should keep an eye on, or do we treat it now?",
+      "cn": "扫描发现一个小点，我先不慌，平静地问：这是需要留心观察，还是现在就治？"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Will my insurance cover this?",
+    "meaning": "保险会承担这个费用吗？",
+    "explanation": "cover＝（保险）覆盖；在收费处问最实际的一句，out of pocket 自费。",
+    "examples": [
+     {
+      "en": "At the billing desk, the quote for the MRI was steep, so my first question was practical: will my insurance cover this, or is it all out of pocket?",
+      "cn": "收费处核磁报价不低，我的第一问很实际：保险能报吗，还是全自费？"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Pick me, choose me, love me.",
+    "meaning": "选我，选我，爱我。",
+    "explanation": "《实习医生格蕾》Meredith 的恳求名句，恳求被选择时的直白表达，流行文化常引用。",
+    "examples": [
+     {
+      "en": "Meredith's famous speech to Derek is just three short sentences: pick me, choose me, love me — words that broke television in 2006.",
+      "cn": "Meredith 对 Derek 的著名告白只有三个短句：选我，选我，爱我——2006 年震动了电视荧屏。"
+     }
+    ],
+    "source": "《实习医生格蕾》·Meredith"
+   }
+  ],
+  "words": [
+   {
+    "word": "ache",
+    "phonetic": "/eɪk/",
+    "part_of_speech": "v./n.",
+    "meaning": "隐隐作痛",
+    "example": "My lower back aches whenever I sit for more than an hour without standing up.",
+    "example_cn": "久坐超过一小时不站起来，我的腰就会隐隐作痛。",
+    "usage_note": "合成词更常见：headache / backache / stomachache。",
+    "context_meanings": [
+     {
+      "context": "疼痛描述",
+      "meaning": "持续性钝痛"
+     }
+    ]
+   },
+   {
+    "word": "dull",
+    "phonetic": "/dʌl/",
+    "part_of_speech": "adj.",
+    "meaning": "（疼痛）钝的",
+    "example": "The pain isn't sharp; it's a dull pressure that gets worse toward the end of the day.",
+    "example_cn": "这不是锐痛，而是一种钝钝的压迫感，到傍晚更明显。",
+    "usage_note": "dull pain vs sharp pain 是描述疼痛的第一对反义。",
+    "context_meanings": [
+     {
+      "context": "症状描述",
+      "meaning": "钝性的"
+     }
+    ]
+   },
+   {
+    "word": "radiate",
+    "phonetic": "/ˈreɪdieɪt/",
+    "part_of_speech": "v.",
+    "meaning": "（疼痛）放射，扩散",
+    "example": "The ache starts in my neck and radiates down my left arm to the fingertips.",
+    "example_cn": "疼从脖子开始，沿左臂一路放射到指尖。",
+    "usage_note": "医学固定搭配 radiate from A to B。",
+    "context_meanings": [
+     {
+      "context": "疼痛描述",
+      "meaning": "放射性扩散"
+     }
+    ]
+   },
+   {
+    "word": "onset",
+    "phonetic": "/ˈɑːnset/",
+    "part_of_speech": "n.",
+    "meaning": "起病，发作开始",
+    "example": "The sudden onset of the headache at midnight sent him to the emergency room.",
+    "example_cn": "半夜突然起病的头疼把他送进了急诊。",
+    "usage_note": "sudden / gradual onset 是问诊必问。",
+    "context_meanings": [
+     {
+      "context": "病史采集",
+      "meaning": "起病时间"
+     }
+    ]
+   },
+   {
+    "word": "severity",
+    "phonetic": "/səˈverəti/",
+    "part_of_speech": "n.",
+    "meaning": "严重程度",
+    "example": "On a scale of one to ten, rate the severity of your chest pain.",
+    "example_cn": "用一到十分给你的胸痛严重程度打个分。",
+    "usage_note": "疼痛评分量表：rate the severity。",
+    "context_meanings": [
+     {
+      "context": "问诊",
+      "meaning": "程度分级"
+     }
+    ]
+   },
+   {
+    "word": "triage",
+    "phonetic": "/ˈtriːɑːʒ/",
+    "part_of_speech": "n./v.",
+    "meaning": "分诊",
+    "example": "At the ER entrance, a nurse triaged me as non-urgent and told me to wait two hours.",
+    "example_cn": "急诊入口的护士把我分诊为非紧急，让我等两个小时。",
+    "usage_note": "源自法语，重音在前；ER 常见流程词。",
+    "context_meanings": [
+     {
+      "context": "急诊",
+      "meaning": "病情分级"
+     }
+    ]
+   },
+   {
+    "word": "intake",
+    "phonetic": "/ˈɪnteɪk/",
+    "part_of_speech": "n.",
+    "meaning": "问诊登记",
+    "example": "During the intake interview, the nurse recorded my allergies and current medications.",
+    "example_cn": "问诊登记时，护士记录了我的过敏史和在服药物。",
+    "usage_note": "medical intake 指初诊信息采集环节。",
+    "context_meanings": [
+     {
+      "context": "初诊",
+      "meaning": "信息采集"
+     }
+    ]
+   },
+   {
+    "word": "vitals",
+    "phonetic": "/ˈvaɪtlz/",
+    "part_of_speech": "n.",
+    "meaning": "生命体征",
+    "example": "The nurse checked my vitals — blood pressure, pulse, and temperature — before the doctor came in.",
+    "example_cn": "医生进来前，护士先查了我的生命体征——血压、脉搏和体温。",
+    "usage_note": "恒用复数：check / take vitals。",
+    "context_meanings": [
+     {
+      "context": "检查",
+      "meaning": "基础体征"
+     }
+    ]
+   },
+   {
+    "word": "fasting",
+    "phonetic": "/ˈfæstɪŋ/",
+    "part_of_speech": "n./adj.",
+    "meaning": "空腹",
+    "example": "The lab requires twelve hours of fasting, so book your morning slot and skip breakfast.",
+    "example_cn": "化验要求空腹十二小时，约早上时段并跳过早餐。",
+    "usage_note": "fasting blood sugar 空腹血糖。",
+    "context_meanings": [
+     {
+      "context": "化验",
+      "meaning": "禁食状态"
+     }
+    ]
+   },
+   {
+    "word": "lab work",
+    "phonetic": "/læb wɜːrk/",
+    "part_of_speech": "n.",
+    "meaning": "化验检查",
+    "example": "The doctor ordered lab work to check my thyroid and iron levels before the next visit.",
+    "example_cn": "医生开了化验，复诊前查甲状腺功能和铁水平。",
+    "usage_note": "美式口语统称抽血化验。",
+    "context_meanings": [
+     {
+      "context": "检查",
+      "meaning": "抽血化验"
+     }
+    ]
+   },
+   {
+    "word": "referral",
+    "phonetic": "/rɪˈfɜːrəl/",
+    "part_of_speech": "n.",
+    "meaning": "转诊（单）",
+    "example": "My GP gave me a referral to a dermatologist for the recurring rash.",
+    "example_cn": "全科医生给我开了转诊单，让皮肤科看反复的皮疹。",
+    "usage_note": "referral to + 专科；不少保险要求先拿转诊。",
+    "context_meanings": [
+     {
+      "context": "就诊流程",
+      "meaning": "转诊手续"
+     }
+    ]
+   },
+   {
+    "word": "specialist",
+    "phonetic": "/ˈspeʃəlɪst/",
+    "part_of_speech": "n.",
+    "meaning": "专科医生",
+    "example": "You'll need to see a specialist rather than a general practitioner for the knee surgery.",
+    "example_cn": "膝盖手术得看专科医生，而不是全科。",
+    "usage_note": "GP（全科）vs specialist（专科）的分诊体系。",
+    "context_meanings": [
+     {
+      "context": "就诊",
+      "meaning": "专科医生"
+     }
+    ]
+   },
+   {
+    "word": "deductible",
+    "phonetic": "/dɪˈdʌktəbl/",
+    "part_of_speech": "n.",
+    "meaning": "（保险）免赔额",
+    "example": "My plan has a two-thousand-dollar deductible, so I pay that amount before insurance kicks in.",
+    "example_cn": "我的保单免赔额是 2000 美元，先自付这部分保险才启动。",
+    "usage_note": "美式保险：先免赔、后共付的结构。",
+    "context_meanings": [
+     {
+      "context": "保险",
+      "meaning": "免赔额度"
+     }
+    ]
+   },
+   {
+    "word": "copay",
+    "phonetic": "/ˈkoʊpeɪ/",
+    "part_of_speech": "n.",
+    "meaning": "（每次就诊）自付额",
+    "example": "There's a thirty-dollar copay for each specialist visit under my insurance plan.",
+    "example_cn": "我的保险下，每看一次专科自付 30 美元。",
+    "usage_note": "固定金额自付，与按比例的 deductible 不同。",
+    "context_meanings": [
+     {
+      "context": "保险",
+      "meaning": "门诊自付"
+     }
+    ]
+   },
+   {
+    "word": "coverage",
+    "phonetic": "/ˈkʌvərɪdʒ/",
+    "part_of_speech": "n.",
+    "meaning": "保障范围",
+    "example": "Dental coverage isn't included, so cleanings come out of my own pocket.",
+    "example_cn": "保单不含牙科，洗牙要自掏腰包。",
+    "usage_note": "full / partial coverage；动词 cover。",
+    "context_meanings": [
+     {
+      "context": "保险",
+      "meaning": "承保范围"
+     }
+    ]
+   },
+   {
+    "word": "claim",
+    "phonetic": "/kleɪm/",
+    "part_of_speech": "n./v.",
+    "meaning": "理赔（申请）",
+    "example": "The insurance company denied my claim because the treatment was considered elective.",
+    "example_cn": "保险公司拒赔了，理由是这项治疗算非必要项目。",
+    "usage_note": "file a claim 提交理赔；deny 拒赔。",
+    "context_meanings": [
+     {
+      "context": "保险",
+      "meaning": "理赔申请"
+     }
+    ]
+   },
+   {
+    "word": "checkup",
+    "phonetic": "/ˈtʃekʌp/",
+    "part_of_speech": "n.",
+    "meaning": "体检",
+    "example": "Even without symptoms, an annual checkup catches problems early.",
+    "example_cn": "即使没有症状，年度体检也能早发现问题。",
+    "usage_note": "routine / annual checkup。",
+    "context_meanings": [
+     {
+      "context": "预防",
+      "meaning": "例行体检"
+     }
+    ]
+   },
+   {
+    "word": "asymptomatic",
+    "phonetic": "/ˌeɪsɪmptəˈmætɪk/",
+    "part_of_speech": "adj.",
+    "meaning": "无症状的",
+    "example": "High blood pressure is often asymptomatic, which is why it's called the silent killer.",
+    "example_cn": "高血压常常无症状，因此被称为沉默的杀手。",
+    "usage_note": "a- 前缀＝无；医学高频构词法。",
+    "context_meanings": [
+     {
+      "context": "病情",
+      "meaning": "无临床症状"
+     }
+    ]
+   },
+   {
+    "word": "flare-up",
+    "phonetic": "/ˈfler ʌp/",
+    "part_of_speech": "n.",
+    "meaning": "（病情）突然发作",
+    "example": "A flare-up of the old knee injury kept him out of the game for weeks.",
+    "example_cn": "旧膝伤突然发作，让他缺阵了好几周。",
+    "usage_note": "慢性病的急性发作期；动词 flare up。",
+    "context_meanings": [
+     {
+      "context": "慢性病",
+      "meaning": "急性发作"
+     }
+    ]
+   },
+   {
+    "word": "monitor",
+    "phonetic": "/ˈmɑːnɪtər/",
+    "part_of_speech": "v./n.",
+    "meaning": "监测",
+    "example": "For now we just monitor the nodule with an ultrasound every six months.",
+    "example_cn": "目前只做观察：每半年一次超声监测结节。",
+    "usage_note": "monitor A with B；watch-and-wait 策略核心词。",
+    "context_meanings": [
+     {
+      "context": "随访",
+      "meaning": "定期监测"
+     }
+    ]
+   }
+  ]
+ }
+]

@@ -1,4 +1,5 @@
-import type { LearnItem, LearnSessionResponse } from '../types/api'
+import type { AchievementFeedback, LearnItem, LearnSessionResponse } from '../types/api'
+import { mergeAchievementFeedback, readAchievementFeedback } from './achievementFeedback'
 
 export type LearnType = 'phrase' | 'word'
 export type LearnPhase = 'exposure' | 'quiz' | 'recall' | 'report'
@@ -41,6 +42,7 @@ export interface SavedLearningResult {
   }
   progressSaved: boolean
   reportSaved: boolean
+  achievementFeedback?: AchievementFeedback
   masteryResults: Record<number, number>
   attemptState: Record<number, Attempt>
 }
@@ -80,6 +82,56 @@ export function readLearningResult(contentId: string | number, type: string): Sa
   }
 }
 
+/* ===== 「开始学习」入口：按实时进度决定进短语还是单词 ===== */
+
+export interface LearnEntry {
+  type: 'phrase' | 'word'
+  /** 有未完草稿 → 按钮文案「继续上次学习」 */
+  resumable: boolean
+  /** 有未保存完的学习结果 → 按钮文案「保存学习结果」 */
+  pendingSave: boolean
+  phraseDone: boolean
+  wordDone: boolean
+  /** 短语与单词都完成（服务器进度为空时按本地记录判断） */
+  allDone: boolean
+}
+
+/** 首页与详情页共用的入口判断：
+ * 1) 有未保存完的学习结果 → 回到那个类型补存；有未完草稿且该类型未完成 → 续学；
+ * 2) 短语已完成（服务器进度或本地已保存记录任一为准）→ 进单词。
+ * 已完成类型残留的草稿（如报告页「再学一遍」后中途退出）视为过期：
+ * 否则「继续上次学习」会把用户拉回去重学已完成的短语。 */
+export function resolveLearnEntry(
+  contentId: string | number,
+  phraseCount: number,
+  progress: { phrases_learned?: number; phrases_total?: number; words_learned?: number; words_total?: number } | null | undefined,
+): LearnEntry {
+  const savedDone = (type: 'phrase' | 'word') => {
+    const result = readLearningResult(contentId, type)
+    return !!result && result.progressSaved && result.reportSaved
+  }
+  const phraseDone = (progress ? progress.phrases_total! > 0 && progress.phrases_learned! >= progress.phrases_total! : false) || savedDone('phrase')
+  const wordDone = (progress ? progress.words_total! > 0 && progress.words_learned! >= progress.words_total! : false) || savedDone('word')
+  const allDone = progress
+    ? (progress.phrases_total === 0 || phraseDone) && (progress.words_total === 0 || wordDone)
+    : phraseDone && wordDone
+  const active = (['phrase', 'word'] as const)
+    .map((type) => ({ type, done: type === 'phrase' ? phraseDone : wordDone, draft: readDraft(contentId, type), result: readLearningResult(contentId, type) }))
+    .filter(({ done, draft, result }) =>
+      (result && (!result.progressSaved || !result.reportSaved))
+      || (!done && draft))
+    .sort((a, b) => (b.draft?.savedAt ?? Infinity) - (a.draft?.savedAt ?? Infinity))
+  const recent = active[0]
+  return {
+    type: recent?.type ?? (!phraseDone && phraseCount > 0 ? 'phrase' : 'word'),
+    resumable: !!recent?.draft,
+    pendingSave: !!recent?.result && (!recent.result.progressSaved || !recent.result.reportSaved),
+    phraseDone,
+    wordDone,
+    allDone,
+  }
+}
+
 export function persistLearningResult(result: SavedLearningResult) {
   try {
     localStorage.setItem(resultKey(result.report.content_id, result.report.learn_type), JSON.stringify(result))
@@ -96,12 +148,14 @@ export async function submitLearningResult(
   persist: (value: SavedLearningResult) => unknown = persistLearningResult,
 ) {
   if (!result.progressSaved) {
-    await post('/learn/progress', result.progress)
+    const response = await post('/learn/progress', result.progress)
+    result.achievementFeedback = mergeAchievementFeedback(result.achievementFeedback, readAchievementFeedback(response))
     result.progressSaved = true
     persist(result)
   }
   if (!result.reportSaved) {
-    await post('/learn/report', result.report)
+    const response = await post('/learn/report', result.report)
+    result.achievementFeedback = mergeAchievementFeedback(result.achievementFeedback, readAchievementFeedback(response))
     result.reportSaved = true
     persist(result)
   }

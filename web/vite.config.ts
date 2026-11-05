@@ -3,18 +3,26 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Capacitor 构建（EASYSPEAK_MOBILE=1）：静态资源打进安装包、service worker
+// 无意义 —— 关闭 PWA 插件，并把 virtual:pwa-register/react 指到 no-op 替身
 const mobile = process.env.EASYSPEAK_MOBILE === '1'
+const demo = process.env.EASYSPEAK_DEMO === '1'
 
 export default defineConfig({
+  // 注入给客户端代码的构建形态：true = Capacitor App 构建。
+  // Settings 的后台入口与 /admin 路由据此整体排除，Admin 代码在 App 包中
+  // 会被 tree-shake 掉；网页端（运营者维护内容用）不受影响
   define: {
     __MOBILE_BUILD__: JSON.stringify(mobile),
     __CONVERSATION_ENABLED__: JSON.stringify(process.env.EASYSPEAK_CONVERSATION !== '0'),
+    // 构建时间戳：设置页展示，用户可自行核对线上版本
+    __APP_BUILD__: JSON.stringify(new Date().toISOString().replace('T', ' ').slice(0, 16)),
   },
   plugins: [
     react(),
-    ...(mobile ? [] : [VitePWA({
-      registerType: 'prompt',
-      includeAssets: ['audio/correct.wav', 'audio/wrong.wav'],
+    ...(mobile || demo ? [] : [VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['audio/correct.mp3', 'audio/error.mp3'],
       manifest: {
         name: 'EasySpeak — 每日英语口语',
         short_name: 'EasySpeak',
@@ -23,13 +31,13 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
-        background_color: '#FFFFFF',
-        theme_color: '#FFFFFF',
+        background_color: '#fffdf5',
+        theme_color: '#fffdf5',
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/app-20261103-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/app-20261103-512.png', sizes: '512x512', type: 'image/png' },
           {
-            src: '/icons/icon-maskable-512.png',
+            src: '/icons/app-20261103-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -38,7 +46,10 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,woff2}'],
+        // 纯静态页（如 /privacy）不能被 SPA 兜底接管：SW 会直接返回 index.html，
+        // React Router 的 * 路由再把用户弹回首页 —— 必须放行给网络
+        navigateFallbackDenylist: [/^\/privacy/],
+        globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,woff2,ttf}'],
         runtimeCaching: [
           {
             // TTS 语音：经后端代理的同源音频，长期缓存。
@@ -90,4 +101,12 @@ export default defineConfig({
       },
     },
   },
+  build: demo ? {
+    outDir: 'dist-playful',
+    rollupOptions: {
+      input: {
+        playful: fileURLToPath(new URL('./playful-demo.html', import.meta.url)),
+      },
+    },
+  } : undefined,
 })

@@ -1,0 +1,223 @@
+/** 后台管理页数据类型（对应 backend/app/schemas/admin.py） */
+
+export interface InventoryDay {
+  date: string
+  has_content: boolean
+  content_id?: number
+  theme_zh?: string
+  theme_en?: string
+  category?: string
+  category_zh?: string
+  status?: string
+  phrases_count?: number
+  words_count?: number
+}
+
+export interface InventoryResponse {
+  from: string
+  to: string
+  days: number
+  available_count: number
+  missing_count: number
+  missing_dates: string[]
+  items: InventoryDay[]
+}
+
+export interface AdminExample {
+  en: string
+  cn: string
+}
+
+export interface AdminPhrase {
+  id: number
+  content_id: number
+  phrase: string
+  meaning: string | null
+  explanation: string
+  examples: AdminExample[]
+  source: string | null
+  sort_order: number
+}
+
+export interface AdminContextMeaning {
+  context: string
+  meaning: string
+  example?: string | null
+}
+
+export interface AdminWord {
+  id: number
+  content_id: number
+  word: string
+  phonetic: string | null
+  part_of_speech: string | null
+  meaning: string | null
+  example: string | null
+  example_cn: string | null
+  usage_note: string | null
+  context_meanings: AdminContextMeaning[]
+  sort_order: number
+}
+
+export interface AdminDay {
+  id: number
+  date: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  introduction: string | null
+  practice_tips: string | null
+  status: string
+  image_url?: string | null
+  phrases: AdminPhrase[]
+  words: AdminWord[]
+}
+
+export interface PromptInfo {
+  key: string
+  value: string
+  default: string
+  is_default: boolean
+}
+
+export interface AIConfig {
+  base_url: string
+  model: string
+  temperature: number
+  api_key_set: boolean
+  api_key_preview: string
+  sources: Record<string, string>
+  prompts: PromptInfo[]
+}
+
+export interface AITestResult {
+  ok: boolean
+  latency_ms: number
+  model: string
+  reply: string
+  error: string
+}
+
+export interface GenerateDayResult {
+  status: string
+  date: string
+  model: string
+  content_id: number
+  phrases: number
+  words: number
+}
+
+export interface DistractorEntry {
+  id: number
+  cache_key: string
+  scope: string
+  question_type: string
+  item_id: number
+  item_type: 'phrase' | 'word'
+  item_text: string
+  distractors: string[]
+  created_at: string | null
+  expired: boolean
+}
+
+export interface DistractorListResponse {
+  content_id: number
+  date: string
+  items: DistractorEntry[]
+}
+
+export interface AutofillStatus {
+  enabled: boolean
+  running: boolean
+  runway_days: number
+  missing_count: number
+  last_run: string | null
+  last_result: {
+    started: boolean
+    running: boolean
+    filled: number
+    failed: number
+    errors: string[]
+    missing_before?: number
+  } | null
+}
+
+/** 替换预览：generate/day/{date}/preview 返回的草稿（未落库） */
+export interface DraftDay {
+  date: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  introduction: string | null
+  practice_tips: string | null
+  phrases: {
+    phrase: string
+    meaning: string | null
+    explanation: string
+    examples: AdminExample[]
+    source: string | null
+  }[]
+  words: {
+    word: string
+    phonetic: string | null
+    part_of_speech: string | null
+    meaning: string | null
+    example: string | null
+    example_cn: string | null
+    usage_note: string | null
+    context_meanings: AdminContextMeaning[]
+  }[]
+  model: string
+}
+
+export interface ApplyResult {
+  status: string
+  date: string
+  kept_phrases: number
+  added_phrases: number
+  kept_words: number
+  added_words: number
+}
+
+/** 生成任务（预览/重新生成/自动补货），POST 后轮询 GET /admin/generate/job/{id} */
+export interface GenJob {
+  id: string
+  kind: 'preview' | 'regenerate' | 'autofill' | 'image'
+  date: string
+  model: string
+  status: 'running' | 'done' | 'failed'
+  /** 0-95 由流式输出估算，100 = 完成 */
+  progress: number
+  started_at: string
+  finished_at: string | null
+  duration_ms: number | null
+  summary: string
+  result: unknown
+  error: string | null
+}
+
+/** 用户记录：注册用户 + 使用情况聚合（openid 已打码） */
+export interface AdminUser {
+  openid: string
+  nickname: string
+  created_at?: string | null
+  study_streak: number
+  total_study_days: number
+  last_study_date?: string | null
+  learned_items: number
+  avg_mastery?: number | null
+  learn_sessions: number
+  learn_seconds: number
+  last_learn_at?: string | null
+  quiz_answers: number
+  last_quiz_at?: string | null
+  review_count: number
+  achievements: number
+}
+
+export interface AdminUserListResponse {
+  total: number
+  items: AdminUser[]
+}

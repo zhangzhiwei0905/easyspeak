@@ -1,0 +1,7 @@
+{
+  "projectId": "17623883642454773285",
+  "designSystem": "assets/4382b87053ce4b698b75f70190c8470c",
+  "deviceType": "MOBILE",
+  "modelId": "GEMINI_3_8_FLASH",
+  "prompt": "Create a mobile-first Today screen for EasySpeak, an adult English learning app for daily expressions and vocabulary. Preserve the calm, friendly product purpose and use Chinese UI copy with short English examples.\n\nPAGE STRUCTURE:\n1. Header: compact app header with EasySpeak identity, the Chinese title 今日学习, and a date navigator with previous and next controls.\n2. Daily theme area: a restrained image-led theme strip for the topic 电影讨论 / Movies & TV Shows, followed by a clear theme title, one-sentence introduction, content counts, and a visible daily progress indicator.\n3. Primary action: one prominent button labeled 继续上次学习, with a secondary text or outlined action 查看主题. Keep the action area immediately visible after the theme summary.\n4. Supporting content: a compact review reminder showing 12 items due today, then a preview list titled 今天会用到的表达 with two expression rows and short Chinese meanings. Include a small next-day topic preview only if it does not crowd the mobile reading order.\n5. Navigation: five-item bottom navigation with 今日 selected, plus 内容库, 练习, 生词本, 我的.\n\nINTERACTION:\nUse clear active navigation, visible focus states, stable image and button dimensions, and concise loading/error-ready regions. The mobile layout should prioritize the next learning action within the first viewport and avoid a marketing hero."
+}

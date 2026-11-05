@@ -17,6 +17,7 @@ class DailyContent(Base):
     category = Column(String(20), nullable=False)
     category_zh = Column(String(50), nullable=False)
     status = Column(String(20), nullable=False, default="scheduled")
+    image_path = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -29,3 +30,7 @@ class DailyContent(Base):
 
     def __repr__(self):
         return f"<DailyContent {self.date}: {self.theme_zh}>"
+
+    @property
+    def image_url(self):
+        return f"/api/v1/daily/image/{self.id}/{self.image_path}" if self.image_path else None

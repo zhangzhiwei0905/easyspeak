@@ -7,7 +7,7 @@ import type { DailyListResponse, CategoryItem } from '../types/api'
 import { formatDateCn, isToday, todayStr } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import PageHeader from '../components/PageHeader'
-import { themeImage } from '../lib/themeImage'
+import ThemeCover from '../components/ThemeCover'
 
 const PAGE_SIZE = 10
 
@@ -108,7 +108,7 @@ export default function Library() {
 
       <div className="card-grid">
       {groups.map((g) => (
-        <div key={g.label} style={{ display: 'contents' }}>
+        <section key={g.label} className="library-group" aria-label={g.label}>
           <div className="date-group">{g.label}</div>
           {g.items.map((c) => (
             <button
@@ -116,7 +116,7 @@ export default function Library() {
               className="lib-card theme-tile anim-in"
               onClick={() => navigate(`/detail/${c.id}`)}
             >
-              <img src={themeImage(c.theme_zh, c.category)} alt="" loading="lazy" />
+              <ThemeCover theme={c.theme_zh} category={c.category} imageUrl={c.image_url} loading="lazy" />
               <div className="grow">
                 <div className="lib-card__zh">{c.theme_zh}</div>
                 <div className="lib-card__en">
@@ -133,7 +133,7 @@ export default function Library() {
               <span className="hint" style={{ fontSize: 18 }}>›</span>
             </button>
           ))}
-        </div>
+        </section>
       ))}
       </div>
 

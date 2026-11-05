@@ -1,0 +1,12 @@
+{
+ "date": "2026-11-02..2026-12-02",
+ "run": "run-20261103-090137",
+ "mode": "distractor-rebind-after-external-reimport",
+ "incident": "外部操作者在 2026-11-02 之后重导了 11-02..12-02 共 31 天内容（词条全新、ID 重建），导致既有 3720 组缓存键全部悬空",
+ "action": "为 870 个现行词条重新生成并注入 3480 组干扰项（8 个并行子代理产出，本地结构校验 0 问题）；另补 12-03（外部新建日，120 组）与当日/次日（240 组）",
+ "content_issues_for_manual_review": [
+  "外部内容未经本流程质检；11-03 出现 carpe diem（与 Day8 原目标重复）、12-03 出现 agree to disagree / articulate / counterargument / consensus / concede / digress / paraphrase / perspective / synthesize / premise / substantiate / rebut / rebuttal / moderate / facilitate / elaborate / clarify 等与往期目标重复的词条",
+  "外部导入的影视条目（如 mischief managed/Harry Potter、On your left/Use the Force/Never tell me the odds/Star Wars）出处未按本流程核验"
+ ],
+ "subtitle_stats": "未做字幕频次统计"
+}

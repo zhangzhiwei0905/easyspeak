@@ -1,0 +1,413 @@
+{
+ "date": "2026-11-27",
+ "theme_zh": "机场值机",
+ "theme_en": "Airport Check-in",
+ "category": "travel",
+ "category_zh": "旅行出行",
+ "introduction": "机场第二轮：登机口托运、超售让座、快速安检、候机升舱，进阶旅客的实战表达。",
+ "practice_tips": "超售广播是薅羊毛时机：volunteer + voucher 这对词听懂就能赚到补偿。",
+ "phrases": [
+  {
+   "phrase": "I am serious... and don't call me Shirley.",
+   "meaning": "我是认真的……还有，别叫我雪莉。",
+   "explanation": "《空前绝后》影史级谐音梗：把 Surely（ surely you can't be serious）听成 Shirley，日常认真场合玩梗必备。",
+   "examples": [
+    {
+     "en": "Surely you can't be serious. — I am serious... and don't call me Shirley.",
+     "cn": "你不会是认真的吧。——我是认真的……还有，别叫我雪莉。"
+    }
+   ],
+   "source": "《空前绝后》·Rumack"
+  },
+  {
+   "phrase": "We'll always have Paris.",
+   "meaning": "我们永远拥有巴黎的回忆。",
+   "explanation": "《卡萨布兰卡》机场告别名场面：即便分开，美好记忆永存的致意，送别金句。",
+   "examples": [
+    {
+     "en": "As we part at the gate — we'll always have Paris.",
+     "cn": "在登机口道别时说——我们永远拥有巴黎。"
+    }
+   ],
+   "source": "《卡萨布兰卡》·Rick"
+  },
+  {
+   "phrase": "To know me is to fly with me.",
+   "meaning": "想了解我，就跟我飞一次。",
+   "explanation": "《在云端》常旅客 Ryan 的人生哲学：把生活装进登机箱的漂泊者自白。",
+   "examples": [
+    {
+     "en": "You want my life advice? To know me is to fly with me.",
+     "cn": "想要我的人生建议？想懂我，就跟我飞一次。"
+    }
+   ],
+   "source": "《在云端》·Ryan"
+  },
+  {
+   "phrase": "Could you gate-check this bag for me?",
+   "meaning": "能帮我把这个包登机口托运吗？",
+   "explanation": "随身箱塞不进行李舱时的救急：免费托运、落地在舱门口取。",
+   "examples": [
+    {
+     "en": "It won't fit — could you gate-check this bag for me?",
+     "cn": "塞不进去了——能帮我登机口托运吗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "The flight is overbooked.",
+   "meaning": "航班超售了。",
+   "explanation": "卖票超过座位数的行业常态，常接征求志愿者让座，听懂这句是第一步。",
+   "examples": [
+    {
+     "en": "The flight is overbooked — they're asking for volunteers.",
+     "cn": "航班超售了——正在招募让座的志愿者。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "I'll give up my seat for a voucher.",
+   "meaning": "我愿意让座换一张代金券。",
+   "explanation": "超售时的经典谈判：让座换补偿（voucher/补偿+改签），时间充裕就是白赚。",
+   "examples": [
+    {
+     "en": "If the price is right, I'll give up my seat for a voucher.",
+     "cn": "补偿合适的话，我愿意让座换代金券。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Is there a priority lane for security?",
+   "meaning": "有安检快速通道吗？",
+   "explanation": "priority lane 快速安检：高端信用卡/两舱/常旅客金卡的隐藏福利。",
+   "examples": [
+    {
+     "en": "With this card, is there a priority lane for security?",
+     "cn": "凭这张卡能走安检快速通道吗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "My connection is in another terminal.",
+   "meaning": "我的转机在另一个航站楼。",
+   "explanation": "换楼转机的预警句，紧接 asking how to get there 最自然。",
+   "examples": [
+    {
+     "en": "Tight timing — my connection is in another terminal.",
+     "cn": "时间很紧——我的转机在另一个航站楼。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Has boarding started yet?",
+   "meaning": "开始登机了吗？",
+   "explanation": "问状态不问时间：pre-boarding（优先登机）和正式 boarding 的区别。",
+   "examples": [
+    {
+     "en": "Has boarding started yet, or still pre-boarding?",
+     "cn": "开始登机了吗，还是还在优先登机？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Any upgrades available at the gate?",
+   "meaning": "登机口还能升舱吗？",
+   "explanation": "候机厅是升舱最后窗口，现金升舱常比官网便宜，问一句不亏。",
+   "examples": [
+    {
+     "en": "Last chance — any upgrades available at the gate?",
+     "cn": "最后机会——登机口还能升舱吗？"
+    }
+   ],
+   "source": "场景编写"
+  }
+ ],
+ "words": [
+  {
+   "word": "carry-on",
+   "phonetic": "/ˈkæri ɑːn/",
+   "part_of_speech": "n.",
+   "meaning": "随身行李",
+   "example": "One carry-on and one personal item are allowed.",
+   "usage_note": "personal item 指座位下放的小包。",
+   "context_meanings": [
+    {
+     "context": "安检",
+     "meaning": "随身箱"
+    }
+   ]
+  },
+  {
+   "word": "overhead bin",
+   "phonetic": "/ˈoʊvərhed bɪn/",
+   "part_of_speech": "n.",
+   "meaning": "头顶行李舱",
+   "example": "Please stow bags in the overhead bin.",
+   "usage_note": "stow＝收纳放好，机组广播高频。",
+   "context_meanings": [
+    {
+     "context": "客舱",
+     "meaning": "行李架"
+    }
+   ]
+  },
+  {
+   "word": "jet bridge",
+   "phonetic": "/ˈdʒet brɪdʒ/",
+   "part_of_speech": "n.",
+   "meaning": "廊桥",
+   "example": "We deplaned through the jet bridge.",
+   "usage_note": "没有廊桥时走 shuttle bus + 梯子。",
+   "context_meanings": [
+    {
+     "context": "登机",
+     "meaning": "登机廊桥"
+    }
+   ]
+  },
+  {
+   "word": "checkpoint",
+   "phonetic": "/ˈtʃekpɔɪnt/",
+   "part_of_speech": "n.",
+   "meaning": "安检口，检查点",
+   "example": "Laptops out at the security checkpoint.",
+   "usage_note": "security checkpoint 安检口。",
+   "context_meanings": [
+    {
+     "context": "安检",
+     "meaning": "检查点"
+    }
+   ]
+  },
+  {
+   "word": "tray",
+   "phonetic": "/treɪ/",
+   "part_of_speech": "n.",
+   "meaning": "托盘",
+   "example": "Put your items in a tray, please.",
+   "usage_note": "安检托盘，笔记本电脑单独一盘。",
+   "context_meanings": [
+    {
+     "context": "安检",
+     "meaning": "置物盘"
+    }
+   ]
+  },
+  {
+   "word": "scanner",
+   "phonetic": "/ˈskænər/",
+   "part_of_speech": "n.",
+   "meaning": "扫描仪",
+   "example": "Step through the body scanner slowly.",
+   "usage_note": "full-body scanner 全身扫描仪。",
+   "context_meanings": [
+    {
+     "context": "安检",
+     "meaning": "人体扫描"
+    }
+   ]
+  },
+  {
+   "word": "pat-down",
+   "phonetic": "/ˈpæt daʊn/",
+   "part_of_speech": "n.",
+   "meaning": "拍身检查",
+   "example": "A quick pat-down may be required.",
+   "usage_note": "scanner 报警后的手工复检。",
+   "context_meanings": [
+    {
+     "context": "安检",
+     "meaning": "人工拍检"
+    }
+   ]
+  },
+  {
+   "word": "expedited",
+   "phonetic": "/ɪkˈspedɪtɪd/",
+   "part_of_speech": "adj.",
+   "meaning": "加快办理的",
+   "example": "Expedited screening saves an hour.",
+   "usage_note": "expedited security＝快速安检通道。",
+   "context_meanings": [
+    {
+     "context": "通关",
+     "meaning": "加急通道"
+    }
+   ]
+  },
+  {
+   "word": "upgrade",
+   "phonetic": "/ˈʌpɡreɪd/",
+   "part_of_speech": "n./v.",
+   "meaning": "升舱；升级",
+   "example": "Snagged a cheap upgrade to business.",
+   "usage_note": "反义词 downgrade 降舱。",
+   "context_meanings": [
+    {
+     "context": "登机口",
+     "meaning": "现场升舱"
+    }
+   ]
+  },
+  {
+   "word": "red-eye",
+   "phonetic": "/ˌred ˈaɪ/",
+   "part_of_speech": "n.",
+   "meaning": "红眼航班",
+   "example": "I took the red-eye to save a hotel night.",
+   "usage_note": "熬夜飞行眼睛通红 hence the name。",
+   "context_meanings": [
+    {
+     "context": "订票",
+     "meaning": "夜间航班"
+    }
+   ]
+  },
+  {
+   "word": "nonstop",
+   "phonetic": "/ˌnɑːnˈstɑːp/",
+   "part_of_speech": "n./adj.",
+   "meaning": "直飞（航班）",
+   "example": "Book the nonstop if you can.",
+   "usage_note": "nonstop vs direct：direct 可经停。",
+   "context_meanings": [
+    {
+     "context": "订票",
+     "meaning": "不经停"
+    }
+   ]
+  },
+  {
+   "word": "charter",
+   "phonetic": "/ˈtʃɑːrtər/",
+   "part_of_speech": "n./v.",
+   "meaning": "包机",
+   "example": "The team flew by charter.",
+   "usage_note": "charter flight 包机航班。",
+   "context_meanings": [
+    {
+     "context": "出行",
+     "meaning": "包机"
+    }
+   ]
+  },
+  {
+   "word": "kiosk",
+   "phonetic": "/ˈkiːɑːsɪk/",
+   "part_of_speech": "n.",
+   "meaning": "自助值机亭",
+   "example": "Print the boarding pass at the kiosk.",
+   "usage_note": "机场自助机器统称。",
+   "context_meanings": [
+    {
+     "context": "值机",
+     "meaning": "自助机"
+    }
+   ]
+  },
+  {
+   "word": "lounge",
+   "phonetic": "/laʊndʒ/",
+   "part_of_speech": "n.",
+   "meaning": "贵宾休息室",
+   "example": "Priority Pass gets me into the lounge.",
+   "usage_note": "airport lounge 机场贵宾厅。",
+   "context_meanings": [
+    {
+     "context": "候机",
+     "meaning": "休息室"
+    }
+   ]
+  },
+  {
+   "word": "priority",
+   "phonetic": "/praɪˈɔːrəti/",
+   "part_of_speech": "n.",
+   "meaning": "优先权",
+   "example": "Priority boarding for families first.",
+   "usage_note": "priority boarding 优先登机。",
+   "context_meanings": [
+    {
+     "context": "登机",
+     "meaning": "优先通道"
+    }
+   ]
+  },
+  {
+   "word": "turbulence",
+   "phonetic": "/ˈtɜːrbjələns/",
+   "part_of_speech": "n.",
+   "meaning": "颠簸，气流",
+   "example": "Fasten your seatbelt for turbulence.",
+   "usage_note": "机组广播必背词。",
+   "context_meanings": [
+    {
+     "context": "飞行",
+     "meaning": "颠簸"
+    }
+   ]
+  },
+  {
+   "word": "runway",
+   "phonetic": "/ˈrʌnweɪ/",
+   "part_of_speech": "n.",
+   "meaning": "跑道",
+   "example": "We're number two for the runway.",
+   "usage_note": "taxiway 滑行道，别混。",
+   "context_meanings": [
+    {
+     "context": "起降",
+     "meaning": "起飞跑道"
+    }
+   ]
+  },
+  {
+   "word": "cabin",
+   "phonetic": "/ˈkæbɪn/",
+   "part_of_speech": "n.",
+   "meaning": "机舱",
+   "example": "Cabin crew, prepare for landing.",
+   "usage_note": "cabin crew 乘务组；galley 操作间。",
+   "context_meanings": [
+    {
+     "context": "客舱",
+     "meaning": "客舱"
+    }
+   ]
+  },
+  {
+   "word": "boarding group",
+   "phonetic": "/ˈbɔːrdɪŋ ɡruːp/",
+   "part_of_speech": "n.",
+   "meaning": "登机组别",
+   "example": "I'm in boarding group three.",
+   "usage_note": "登机牌上的 Group 1-9。",
+   "context_meanings": [
+    {
+     "context": "登机",
+     "meaning": "登机批次"
+    }
+   ]
+  },
+  {
+   "word": "deplane",
+   "phonetic": "/diːˈpleɪn/",
+   "part_of_speech": "v.",
+   "meaning": "下机",
+   "example": "We deplane from the front door.",
+   "usage_note": "登机是 board/enplane。",
+   "context_meanings": [
+    {
+     "context": "落地",
+     "meaning": "离机"
+    }
+   ]
+  }
+ ]
+}

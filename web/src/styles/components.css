@@ -45,7 +45,7 @@
     flex-direction: column;
     align-items: stretch;
     padding: 30px 18px 24px;
-    background: #fbfcfb;
+    background: var(--color-sidebar);
     border-top: 0;
     border-right: 1px solid var(--color-border);
     backdrop-filter: none;
@@ -119,10 +119,11 @@
   }
 }
 
-/* ===== 发音按钮 ===== */
+/* ===== 发音按钮：三态（空闲/加载中转圈/播放中脉冲），小圆盘视觉 ===== */
 .speak-btn {
-  width: 32px;
-  height: 32px;
+  position: relative;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: var(--tint-primary);
   color: var(--color-primary);
@@ -130,10 +131,19 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 .speak-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.88);
+}
+.speak-btn.is-loading {
+  opacity: 0.9;
+}
+.speak-btn__spin {
+  animation: speakSpin 0.8s linear infinite;
+}
+@keyframes speakSpin {
+  to { transform: rotate(360deg); }
 }
 .speak-btn.is-playing {
   background: var(--color-primary);
@@ -441,6 +451,12 @@
   justify-content: center;
   box-shadow: var(--shadow-cta);
 }
+.gate__logo--art {
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--color-tint-block);
+  box-shadow: none;
+}
 .gate__title {
   font-size: var(--fs-heading);
   font-weight: 700;
@@ -471,6 +487,90 @@
 .gate__err {
   color: var(--color-error);
   font-size: var(--fs-caption);
+}
+.gate__row {
+  display: flex;
+  gap: var(--sp-sm);
+  align-items: stretch;
+}
+.gate__row .gate__input {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.gate__code-btn {
+  flex-shrink: 0;
+  border: 1.5px solid var(--color-primary);
+  background: transparent;
+  color: var(--color-primary);
+  border-radius: var(--r-round);
+  padding: 0 16px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gate__code-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.gate__hint {
+  font-size: var(--fs-caption);
+  color: var(--color-text-secondary);
+}
+.gate__link {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-caption);
+  text-decoration: underline;
+  padding: var(--sp-xs) var(--sp-sm);
+}
+
+/* ===== 登录成功反馈 ===== */
+.gate-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 36px;
+  margin-top: var(--sp-sm);
+  background: var(--tint-success);
+  border: 2px solid var(--color-outline);
+  border-radius: 8px;
+  box-shadow: var(--shadow-cta);
+}
+.gate-success__icon {
+  display: block;
+}
+.gate-success__circle,
+.gate-success__check {
+  fill: none;
+  stroke: var(--color-success);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gate-success__circle {
+  stroke-dasharray: 145;
+  stroke-dashoffset: 145;
+  animation: gateDraw 0.45s ease-out forwards;
+}
+.gate-success__check {
+  stroke-dasharray: 34;
+  stroke-dashoffset: 34;
+  animation: gateDraw 0.3s ease-out 0.35s forwards;
+}
+@keyframes gateDraw {
+  to { stroke-dashoffset: 0; }
+}
+.gate-success__title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-success);
+}
+.gate-success__desc {
+  font-size: var(--fs-caption);
+  color: var(--color-text-secondary);
 }
 
 /* ===== 选项（答题） ===== */
@@ -654,7 +754,7 @@
   position: fixed;
   z-index: 210;
   width: min(320px, calc(100vw - 24px));
-  background: #fff;
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   box-shadow: var(--shadow-float);
@@ -804,3 +904,23 @@
   margin-top: 3px;
   line-height: 1.5;
 }
+.word-lookup {
+  display: inline;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.word-lookup:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>EasySpeak - 练习中心 (Practice Hub)</title>
+<!-- Material Symbols Outlined -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Google Fonts: Hanken Grotesk & Instrument Sans -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@600;700;800&amp;family=Instrument+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-surface-variant": "#494455",
+            "tertiary": "#723000",
+            "tertiary-container": "#974200",
+            "secondary": "#545f75",
+            "amber": "#FFD05B",
+            "on-secondary": "#ffffff",
+            "inverse-primary": "#cdbdff",
+            "surface-container-lowest": "#ffffff",
+            "outline": "#7a7487",
+            "on-primary-fixed-variant": "#4f0dca",
+            "reading-white": "#FFFFFF",
+            "on-tertiary-container": "#ffc8ac",
+            "tertiary-fixed-dim": "#ffb68f",
+            "on-primary-fixed": "#20005f",
+            "surface-tint": "#6738e2",
+            "primary-container": "#6434df",
+            "error-container": "#ffdad6",
+            "surface-container-low": "#f8f1ff",
+            "surface": "#fdf7ff",
+            "on-error": "#ffffff",
+            "tertiary-fixed": "#ffdbca",
+            "on-secondary-container": "#586379",
+            "on-tertiary": "#ffffff",
+            "primary-fixed": "#e7deff",
+            "muted-rule": "#B8B6C5",
+            "inverse-surface": "#322f39",
+            "surface-bright": "#fdf7ff",
+            "error": "#ba1a1a",
+            "graphite-ink": "#253044",
+            "mint": "#9BF1CD",
+            "surface-container-highest": "#e6e0ee",
+            "on-secondary-fixed-variant": "#3c475c",
+            "surface-container-high": "#ece6f4",
+            "on-primary": "#ffffff",
+            "secondary-fixed-dim": "#bbc7e0",
+            "primary-fixed-dim": "#cdbdff",
+            "soft-selection": "#F1EBFF",
+            "surface-dim": "#ded7e5",
+            "on-surface": "#1d1a24",
+            "surface-variant": "#e6e0ee",
+            "outline-variant": "#cac3d8",
+            "secondary-container": "#d5e0fa",
+            "on-secondary-fixed": "#101c2f",
+            "on-tertiary-fixed-variant": "#773200",
+            "on-background": "#1d1a24",
+            "paper-white": "#FFFDF5",
+            "action-violet": "#6434DF",
+            "on-tertiary-fixed": "#331200",
+            "inverse-on-surface": "#f5eefc",
+            "background": "#fdf7ff",
+            "surface-container": "#f2ebf9",
+            "quiet-mint": "#E9FFF5",
+            "outline-ink": "#252B3A",
+            "secondary-fixed": "#d7e3fd",
+            "pink": "#FF78C5",
+            "primary": "#4c02c8",
+            "on-primary-container": "#d9cdff",
+            "on-error-container": "#93000a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-lg": "1rem",
+            "gutter": "1.25rem",
+            "space-xl": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "0.75rem",
+            "margin": "1.25rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "expression-lg": ["Hanken Grotesk"],
+            "headline-md": ["Hanken Grotesk"],
+            "body": ["Instrument Sans"],
+            "label": ["Instrument Sans"],
+            "headline-lg": ["Hanken Grotesk"],
+            "expression-lg-mobile": ["Hanken Grotesk"],
+            "headline-lg-mobile": ["Hanken Grotesk"],
+            "metadata": ["Instrument Sans"],
+            "expression-md": ["Hanken Grotesk"]
+          },
+          "fontSize": {
+            "expression-lg": ["40px", {"lineHeight": "48px", "fontWeight": "700"}],
+            "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "700"}],
+            "body": ["16px", {"lineHeight": "26.4px", "fontWeight": "400"}],
+            "label": ["14px", {"lineHeight": "20px", "fontWeight": "500"}],
+            "headline-lg": ["32px", {"lineHeight": "40px", "fontWeight": "700"}],
+            "expression-lg-mobile": ["32px", {"lineHeight": "40px", "fontWeight": "700"}],
+            "headline-lg-mobile": ["28px", {"lineHeight": "36px", "fontWeight": "700"}],
+            "metadata": ["13px", {"lineHeight": "18px", "fontWeight": "400"}],
+            "expression-md": ["28px", {"lineHeight": "36px", "fontWeight": "600"}]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+      display: inline-block;
+      vertical-align: middle;
+      line-height: 1;
+    }
+    /* Activity book hard tactile styles */
+    .tactile-card {
+      border: 2px solid #252B3A;
+      box-shadow: 2px 3px 0px 0px #252B3A;
+    }
+    .tactile-btn {
+      border: 2px solid #252B3A;
+      box-shadow: 2px 3px 0px 0px #252B3A;
+      transition: transform 100ms ease, box-shadow 100ms ease;
+    }
+    .tactile-btn:hover {
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 4px 0px 0px #252B3A;
+    }
+    .tactile-btn:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0px 0px #252B3A;
+    }
+    .interactive-card {
+      border: 2px solid #252B3A;
+      box-shadow: 2px 3px 0px 0px #252B3A;
+      transition: transform 120ms ease, box-shadow 120ms ease;
+    }
+    .interactive-card:hover {
+      transform: translate(-1px, -2px);
+      box-shadow: 3px 5px 0px 0px #252B3A;
+    }
+    .interactive-card:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 2px 0px 0px #252B3A;
+    }
+  </style>
+</head>
+<body class="bg-paper-white text-graphite-ink min-h-screen flex flex-col font-body selection:bg-soft-selection selection:text-action-violet antialiased">
+<!-- ================= TOP APP BAR (MOBILE md:hidden) ================= -->
+<!-- Conforms to TopAppBar Shared Component logic: docked full width top, separated via shadow & subtle background tone, no border lines -->
+<header class="md:hidden fixed top-0 left-0 w-full z-40 flex justify-between items-center px-gutter py-space-sm bg-paper-white shadow-[0px_3px_0px_0px_#252B3A]">
+<div class="flex items-center gap-space-sm">
+<button aria-label="学习日历" class="w-10 h-10 flex items-center justify-center rounded-xl bg-reading-white border-2 border-outline-ink text-outline-ink active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100">
+<span class="material-symbols-outlined text-[20px]">calendar_today</span>
+</button>
+<div class="flex items-center gap-1.5">
+<span class="font-headline-lg-mobile text-headline-lg-mobile text-outline-ink tracking-tight font-extrabold">EasySpeak</span>
+<span class="w-2 h-2 rounded-full bg-amber inline-block border border-outline-ink"></span>
+</div>
+</div>
+<div class="flex items-center gap-space-sm">
+<div class="flex items-center px-2 py-1 rounded-xl bg-quiet-mint border-2 border-outline-ink text-xs font-label font-bold text-outline-ink">
+<span class="material-symbols-outlined text-sm text-outline-ink mr-0.5" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+<span>18天</span>
+</div>
+<button aria-label="消息通知" class="w-10 h-10 flex items-center justify-center rounded-xl bg-reading-white border-2 border-outline-ink text-outline-ink active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100">
+<span class="material-symbols-outlined text-[20px]">notifications</span>
+</button>
+</div>
+</header>
+<div class="flex-1 flex w-full max-w-7xl mx-auto">
+<!-- ================= DESKTOP SIDEBAR (hidden on md:hidden) ================= -->
+<aside class="hidden md:flex flex-col w-64 shrink-0 sticky top-0 h-screen bg-paper-white border-r-2 border-outline-ink p-space-lg justify-between select-none">
+<div>
+<!-- Brand Cluster -->
+<div class="flex items-center gap-space-sm pb-space-lg mb-space-lg border-b-2 border-muted-rule">
+<div class="w-9 h-9 rounded-xl bg-action-violet border-2 border-outline-ink flex items-center justify-center text-reading-white shadow-[1.5px_2px_0px_0px_#252B3A]">
+<span class="font-headline-md text-headline-md leading-none">E</span>
+</div>
+<div class="flex flex-col">
+<span class="font-headline-md text-headline-md tracking-tight text-outline-ink font-extrabold leading-none">EasySpeak</span>
+<span class="font-metadata text-metadata text-secondary mt-0.5">成年人英语练习册</span>
+</div>
+</div>
+<!-- Navigation Links (Matching 5 main destinations: 今日, 内容库, 练习, 生词本, 我的) -->
+<nav aria-label="主导航" class="flex flex-col gap-space-xs">
+<!-- 1: 今日 -->
+<a class="flex items-center gap-space-md px-space-md py-space-sm rounded-xl text-secondary hover:bg-surface-container active:translate-x-[1px] active:translate-y-[1px] transition-all font-label text-label font-medium" href="#">
+<span class="material-symbols-outlined text-[20px]">today</span>
+<span>今日学习</span>
+</a>
+<!-- 2: 内容库 -->
+<a class="flex items-center gap-space-md px-space-md py-space-sm rounded-xl text-secondary hover:bg-surface-container active:translate-x-[1px] active:translate-y-[1px] transition-all font-label text-label font-medium" href="#">
+<span class="material-symbols-outlined text-[20px]">local_library</span>
+<span>内容库</span>
+</a>
+<!-- 3: 练习 (ACTIVE MATCH) -->
+<a class="flex items-center justify-between px-space-md py-space-sm rounded-xl bg-soft-selection text-action-violet border-2 border-outline-ink shadow-[2px_2px_0px_0px_#252B3A] font-label text-label font-bold active:translate-x-[1px] active:translate-y-[1px] transition-transform" href="#">
+<div class="flex items-center gap-space-md">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">fitness_center</span>
+<span>练习中心</span>
+</div>
+<span class="px-1.5 py-0.2 bg-amber text-outline-ink text-[11px] font-bold rounded-lg border border-outline-ink">12项</span>
+</a>
+<!-- 4: 生词本 -->
+<a class="flex items-center gap-space-md px-space-md py-space-sm rounded-xl text-secondary hover:bg-surface-container active:translate-x-[1px] active:translate-y-[1px] transition-all font-label text-label font-medium" href="#">
+<span class="material-symbols-outlined text-[20px]">book</span>
+<span>生词本</span>
+</a>
+<!-- 5: 我的 -->
+<a class="flex items-center gap-space-md px-space-md py-space-sm rounded-xl text-secondary hover:bg-surface-container active:translate-x-[1px] active:translate-y-[1px] transition-all font-label text-label font-medium" href="#">
+<span class="material-symbols-outlined text-[20px]">person</span>
+<span>我的</span>
+</a>
+</nav>
+</div>
+<!-- User Profile Snippet & Streak Box -->
+<div class="space-y-space-md">
+<!-- Daily Goal Tracker Widget in sidebar -->
+<div class="p-space-sm rounded-xl bg-reading-white border-2 border-outline-ink shadow-[2px_2px_0px_0px_#252B3A]">
+<div class="flex justify-between items-center mb-1">
+<span class="font-metadata text-metadata text-secondary font-medium">本周达标</span>
+<span class="font-label text-label font-bold text-outline-ink">5 / 7 天</span>
+</div>
+<div class="flex gap-1 justify-between mt-1">
+<span class="w-5 h-2 rounded bg-mint border border-outline-ink" title="周一 达成"></span>
+<span class="w-5 h-2 rounded bg-mint border border-outline-ink" title="周二 达成"></span>
+<span class="w-5 h-2 rounded bg-mint border border-outline-ink" title="周三 达成"></span>
+<span class="w-5 h-2 rounded bg-mint border border-outline-ink" title="周四 达成"></span>
+<span class="w-5 h-2 rounded bg-mint border border-outline-ink" title="周五 达成"></span>
+<span class="w-5 h-2 rounded bg-soft-selection border border-outline-ink" title="周六 今日"></span>
+<span class="w-5 h-2 rounded bg-surface-container-high border border-outline-ink" title="周日"></span>
+</div>
+</div>
+<!-- User mini badge -->
+<div class="flex items-center justify-between p-space-sm rounded-xl bg-surface-container border-2 border-outline-ink">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded-full bg-amber border-2 border-outline-ink flex items-center justify-center font-bold text-outline-ink text-sm">
+              CL
+            </div>
+<div>
+<p class="font-label text-label font-bold text-outline-ink leading-tight">Chen Lin</p>
+<p class="font-metadata text-metadata text-secondary leading-tight">B1 进阶职场</p>
+</div>
+</div>
+<button aria-label="设置" class="text-secondary hover:text-outline-ink">
+<span class="material-symbols-outlined text-[18px]">settings</span>
+</button>
+</div>
+</div>
+</aside>
+<!-- ================= MAIN CONTENT CANVAS ================= -->
+<main class="flex-1 w-full px-gutter md:px-space-xl pt-20 md:pt-space-xl pb-28 md:pb-space-xl max-w-4xl mx-auto space-y-space-xl">
+<!-- 1. Header & Mode Switcher Segment -->
+<section class="flex flex-col sm:flex-row sm:items-end justify-between gap-space-md border-b-2 border-outline-ink pb-space-lg">
+<div>
+<div class="flex items-center gap-space-xs">
+<span class="px-2 py-0.5 text-xs font-bold font-label rounded-lg bg-soft-selection text-action-violet border border-outline-ink">DAILY PRACTICE</span>
+<span class="font-metadata text-metadata text-secondary">自然间隔复习算法 v2.4</span>
+</div>
+<h1 class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-outline-ink font-extrabold mt-1 tracking-tight">
+            练习中心
+          </h1>
+<p class="font-body text-body text-secondary mt-1">
+            让学过的表达，留得更久。<span class="text-outline-ink font-medium">通过认知检索，把短期记忆变成肌肉记忆。</span>
+</p>
+</div>
+<!-- Mode Switcher (Segmented Control) -->
+<div class="flex items-center p-1 rounded-xl bg-reading-white border-2 border-outline-ink shadow-[2px_2px_0px_0px_#252B3A] shrink-0 self-start sm:self-end">
+<button class="px-space-md py-1.5 rounded-lg bg-action-violet text-reading-white font-label text-label font-bold border-2 border-outline-ink shadow-[1px_1px_0px_0px_#252B3A] transition-transform active:translate-x-[1px] active:translate-y-[1px]">
+            间隔复习
+          </button>
+<button class="px-space-md py-1.5 rounded-lg text-secondary hover:text-outline-ink font-label text-label font-medium transition-colors">
+            测验练习
+          </button>
+</div>
+</section>
+<!-- 2. Progress Summary Strip (Hard tactile metric tiles) -->
+<section class="grid grid-cols-2 md:grid-cols-4 gap-space-md">
+<!-- Metric 1 -->
+<div class="p-space-md rounded-xl bg-reading-white tactile-card flex flex-col justify-between">
+<div class="flex items-center justify-between text-secondary">
+<span class="font-metadata text-metadata font-medium">今日待复习</span>
+<span class="material-symbols-outlined text-[18px] text-action-violet">alarm</span>
+</div>
+<div class="flex items-baseline gap-1.5 mt-2">
+<span class="font-headline-lg text-headline-lg text-outline-ink font-bold leading-none">12</span>
+<span class="font-label text-label text-secondary font-medium">项表达</span>
+</div>
+<div class="mt-2 flex items-center">
+<span class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-amber text-outline-ink border border-outline-ink">
+              预计 6 分钟
+            </span>
+</div>
+</div>
+<!-- Metric 2 -->
+<div class="p-space-md rounded-xl bg-reading-white tactile-card flex flex-col justify-between">
+<div class="flex items-center justify-between text-secondary">
+<span class="font-metadata text-metadata font-medium">连续打卡</span>
+<span class="material-symbols-outlined text-[18px] text-tertiary-container" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+</div>
+<div class="flex items-baseline gap-1.5 mt-2">
+<span class="font-headline-lg text-headline-lg text-outline-ink font-bold leading-none">18</span>
+<span class="font-label text-label text-secondary font-medium">天连续</span>
+</div>
+<div class="mt-2 flex items-center">
+<span class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-quiet-mint text-outline-ink border border-outline-ink">
+              超越 89% 同级学员
+            </span>
+</div>
+</div>
+<!-- Metric 3 -->
+<div class="p-space-md rounded-xl bg-reading-white tactile-card flex flex-col justify-between">
+<div class="flex items-center justify-between text-secondary">
+<span class="font-metadata text-metadata font-medium">累计掌握表达</span>
+<span class="material-symbols-outlined text-[18px] text-outline-ink" style="font-variation-settings: 'FILL' 1;">verified</span>
+</div>
+<div class="flex items-baseline gap-1.5 mt-2">
+<span class="font-headline-lg text-headline-lg text-outline-ink font-bold leading-none">420</span>
+<span class="font-label text-label text-secondary font-medium">常用词句</span>
+</div>
+<div class="mt-2 flex items-center">
+<span class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-soft-selection text-action-violet border border-outline-ink">
+              +14 本周新增
+            </span>
+</div>
+</div>
+<!-- Metric 4 -->
+<div class="p-space-md rounded-xl bg-reading-white tactile-card flex flex-col justify-between">
+<div class="flex items-center justify-between text-secondary">
+<span class="font-metadata text-metadata font-medium">本周目标</span>
+<span class="material-symbols-outlined text-[18px] text-outline-ink">flag</span>
+</div>
+<div class="flex items-baseline gap-1.5 mt-2">
+<span class="font-headline-lg text-headline-lg text-outline-ink font-bold leading-none">5</span>
+<span class="font-label text-label text-secondary font-medium">/ 7 天达标</span>
+</div>
+<div class="mt-2 flex items-center gap-1">
+<span class="w-full bg-surface-container rounded-full h-2 border border-outline-ink overflow-hidden">
+<span class="bg-mint h-full block" style="width: 71.4%;"></span>
+</span>
+</div>
+</div>
+</section>
+<!-- 3. Primary Lead Area: Interval Review Lead Card -->
+<section class="rounded-xl bg-reading-white tactile-card p-space-lg md:p-space-xl relative overflow-hidden">
+<!-- Badge decorative tape in top right -->
+<div class="flex flex-wrap items-center justify-between gap-space-sm mb-space-md">
+<div class="flex items-center gap-space-sm">
+<span class="w-8 h-8 rounded-xl bg-amber border-2 border-outline-ink flex items-center justify-center font-bold text-outline-ink shadow-[1px_1px_0px_0px_#252B3A]">
+<span class="material-symbols-outlined text-[20px]">bolt</span>
+</span>
+<div>
+<div class="flex items-center gap-2">
+<h2 class="font-headline-md text-headline-md text-outline-ink font-bold leading-tight">
+                  今日待复习 (间隔重复 · SRS)
+                </h2>
+<span class="px-2 py-0.5 rounded-full bg-quiet-mint text-outline-ink text-xs font-bold border border-outline-ink">
+                  推荐先做
+                </span>
+</div>
+<p class="font-metadata text-metadata text-secondary mt-0.5">
+                根据艾宾浩斯记忆遗忘曲线精密测算，预计耗时 6 分钟即可巩固黄金记忆点
+              </p>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1 rounded-lg bg-soft-selection text-action-violet border-2 border-outline-ink text-xs font-bold">
+              12 项待巩固
+            </span>
+<span class="px-2.5 py-1 rounded-lg bg-error-container text-tertiary border-2 border-outline-ink text-xs font-bold">
+              3 项高频易混
+            </span>
+</div>
+</div>
+<!-- Expression Previews (Tactile prompt boxes) -->
+<div class="space-y-space-sm my-space-lg">
+<p class="font-metadata text-metadata font-bold text-secondary uppercase tracking-wider">
+            待激活表达预先扫视 (DUE WORDS PREVIEW)
+          </p>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-space-sm">
+<!-- Word 1 -->
+<div class="p-space-sm md:p-space-md rounded-xl bg-paper-white border-2 border-outline-ink flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<span class="w-6 h-6 rounded-lg bg-soft-selection border border-outline-ink flex items-center justify-center text-action-violet text-xs font-bold">1</span>
+<div>
+<p class="font-body text-body font-bold text-outline-ink leading-snug">"For here or to go?"</p>
+<p class="font-metadata text-metadata text-secondary">堂食还是带走？ · 场景口语</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-secondary text-[20px]">volume_up</span>
+</div>
+<!-- Word 2 -->
+<div class="p-space-sm md:p-space-md rounded-xl bg-paper-white border-2 border-outline-ink flex items-center justify-between">
+<div class="flex items-center gap-space-sm">
+<span class="w-6 h-6 rounded-lg bg-soft-selection border border-outline-ink flex items-center justify-center text-action-violet text-xs font-bold">2</span>
+<div>
+<p class="font-body text-body font-bold text-outline-ink leading-snug">"Catch someone off guard"</p>
+<p class="font-metadata text-metadata text-secondary">使人猝不及防 / 始料未及 · 习惯搭配</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-secondary text-[20px]">volume_up</span>
+</div>
+</div>
+</div>
+<!-- Call to Actions -->
+<div class="pt-space-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-space-md border-t-2 border-outline-ink">
+<button class="tactile-btn h-12 px-space-xl rounded-xl bg-action-violet text-reading-white font-label text-label font-bold flex items-center justify-center gap-space-sm leading-none" onclick="alert('进入间隔复习流程')">
+<span>开始复习 (12 项)</span>
+<span class="material-symbols-outlined text-[20px]">arrow_forward</span>
+</button>
+<button class="tactile-btn h-12 px-space-lg rounded-xl bg-reading-white text-outline-ink font-label text-label font-bold flex items-center justify-center gap-space-sm hover:bg-surface-container leading-none">
+<span class="material-symbols-outlined text-[20px]">timelapse</span>
+<span>快速自测 3分钟</span>
+</button>
+<div class="sm:ml-auto flex items-center gap-2 text-secondary font-metadata text-metadata">
+<span class="material-symbols-outlined text-mint text-[18px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<span>支持离线缓存同步</span>
+</div>
+</div>
+</section>
+<!-- 4. Practice Choices Grid (4 Distinct Scan-friendly entries) -->
+<section class="space-y-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-md text-headline-md text-outline-ink font-bold">专项测试与训练库</h2>
+<span class="font-metadata text-metadata text-secondary">共 4 个模块</span>
+</div>
+<span class="font-metadata text-metadata text-secondary">点击即练 · 无需整块时间</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+<!-- Card 1: 闪电测验 (Quick Quiz) -->
+<div class="interactive-card p-space-lg rounded-xl bg-reading-white flex flex-col justify-between cursor-pointer group">
+<div>
+<div class="flex items-center justify-between mb-space-sm">
+<div class="w-10 h-10 rounded-xl bg-amber border-2 border-outline-ink flex items-center justify-center text-outline-ink shadow-[1.5px_2px_0px_0px_#252B3A]">
+<span class="material-symbols-outlined text-[22px]">timer</span>
+</div>
+<span class="px-2 py-0.5 rounded-lg bg-surface-container text-outline-ink border border-outline-ink text-xs font-bold font-metadata">
+                  5 分钟 · 20 词
+                </span>
+</div>
+<h3 class="font-headline-md text-headline-md text-outline-ink font-bold group-hover:text-action-violet transition-colors">
+                闪电测验
+              </h3>
+<p class="font-body text-body text-secondary mt-1">
+                5分钟碎片化快速过词，检验听音辨义与第一反应速度。适合通勤或排队间隙随时开展。
+              </p>
+</div>
+<div class="mt-space-lg pt-space-sm border-t-2 border-muted-rule flex items-center justify-between">
+<span class="font-metadata text-metadata text-secondary font-medium">上次得分: 95分</span>
+<span class="w-8 h-8 rounded-lg bg-soft-selection text-action-violet border-2 border-outline-ink flex items-center justify-center group-hover:bg-action-violet group-hover:text-reading-white transition-colors">
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</span>
+</div>
+</div>
+<!-- Card 2: 主题测验 (Topic Quiz) -->
+<div class="interactive-card p-space-lg rounded-xl bg-reading-white flex flex-col justify-between cursor-pointer group">
+<div>
+<div class="flex items-center justify-between mb-space-sm">
+<div class="w-10 h-10 rounded-xl bg-mint border-2 border-outline-ink flex items-center justify-center text-outline-ink shadow-[1.5px_2px_0px_0px_#252B3A]">
+<span class="material-symbols-outlined text-[22px]">local_cafe</span>
+</div>
+<span class="px-2 py-0.5 rounded-lg bg-quiet-mint text-outline-ink border border-outline-ink text-xs font-bold font-metadata">
+                  场景实操
+                </span>
+</div>
+<h3 class="font-headline-md text-headline-md text-outline-ink font-bold group-hover:text-action-violet transition-colors">
+                主题测验
+              </h3>
+<p class="font-body text-body text-secondary mt-1">
+                按餐厅点单、职场小聚、租房签合同等实际生活场景深度测试，建立整句调用思维。
+              </p>
+</div>
+<div class="mt-space-lg pt-space-sm border-t-2 border-muted-rule flex items-center justify-between">
+<span class="font-metadata text-metadata text-secondary font-medium">当前活跃: 职场咖啡社交 (18/25)</span>
+<span class="w-8 h-8 rounded-lg bg-soft-selection text-action-violet border-2 border-outline-ink flex items-center justify-center group-hover:bg-action-violet group-hover:text-reading-white transition-colors">
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</span>
+</div>
+</div>
+<!-- Card 3: 错题回顾 (Mistake Review) -->
+<div class="interactive-card p-space-lg rounded-xl bg-reading-white flex flex-col justify-between cursor-pointer group">
+<div>
+<div class="flex items-center justify-between mb-space-sm">
+<div class="w-10 h-10 rounded-xl bg-error-container border-2 border-outline-ink flex items-center justify-center text-outline-ink shadow-[1.5px_2px_0px_0px_#252B3A]">
+<span class="material-symbols-outlined text-[22px] text-tertiary">edit_note</span>
+</div>
+<span class="px-2 py-0.5 rounded-lg bg-error-container text-tertiary border border-outline-ink text-xs font-bold font-metadata">
+                  8 题待巩固
+                </span>
+</div>
+<h3 class="font-headline-md text-headline-md text-outline-ink font-bold group-hover:text-action-violet transition-colors">
+                错题回顾
+              </h3>
+<p class="font-body text-body text-secondary mt-1">
+                针对近期拼写、介词搭配及口语连读薄弱点专项突破。消除常见误区，清空错题记录。
+              </p>
+</div>
+<div class="mt-space-lg pt-space-sm border-t-2 border-muted-rule flex items-center justify-between">
+<span class="font-metadata text-metadata text-secondary font-medium">清空后可获 20 活跃积分</span>
+<span class="w-8 h-8 rounded-lg bg-soft-selection text-action-violet border-2 border-outline-ink flex items-center justify-center group-hover:bg-action-violet group-hover:text-reading-white transition-colors">
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</span>
+</div>
+</div>
+<!-- Card 4: 口语对话 (AI 伴学) -->
+<div class="interactive-card p-space-lg rounded-xl bg-reading-white flex flex-col justify-between cursor-pointer group border-2 border-outline-ink">
+<div>
+<div class="flex items-center justify-between mb-space-sm">
+<div class="w-10 h-10 rounded-xl bg-pink border-2 border-outline-ink flex items-center justify-center text-outline-ink shadow-[1.5px_2px_0px_0px_#252B3A]">
+<span class="material-symbols-outlined text-[22px]">record_voice_over</span>
+</div>
+<span class="px-2 py-0.5 rounded-lg bg-pink text-outline-ink border border-outline-ink text-xs font-bold font-metadata tracking-tight">
+                  PREVIEW 体验版
+                </span>
+</div>
+<h3 class="font-headline-md text-headline-md text-outline-ink font-bold group-hover:text-action-violet transition-colors flex items-center gap-2">
+<span>口语对话</span>
+<span class="text-sm font-metadata font-medium text-secondary">(AI 伴学)</span>
+</h3>
+<p class="font-body text-body text-secondary mt-1">
+                基于今日学习主题与 AI 模拟角色进行 3 分钟即兴点单对话。纯净真实发音反馈，不设门槛。
+              </p>
+</div>
+<div class="mt-space-lg pt-space-sm border-t-2 border-muted-rule flex items-center justify-between">
+<span class="font-metadata text-metadata text-secondary font-medium">支持语音实时输入与转写</span>
+<span class="w-8 h-8 rounded-lg bg-soft-selection text-action-violet border-2 border-outline-ink flex items-center justify-center group-hover:bg-action-violet group-hover:text-reading-white transition-colors">
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</span>
+</div>
+</div>
+</div>
+</section>
+<!-- 5. Lower Area: Progressive Disclosure & Memory Retention Breakdown -->
+<section class="rounded-xl bg-reading-white tactile-card p-space-lg space-y-space-md">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+<div>
+<h3 class="font-headline-md text-headline-md text-outline-ink font-bold">
+              遗忘曲线记忆库状态
+            </h3>
+<p class="font-metadata text-metadata text-secondary mt-0.5">
+              总计收录 420 项表达 · 定期根据熟练度衰减与再巩固
+            </p>
+</div>
+<div class="flex items-center gap-3 text-xs font-label">
+<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-mint border border-outline-ink"></span>熟练掌握 (280)</span>
+<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber border border-outline-ink"></span>巩固中 (95)</span>
+<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-soft-selection border border-outline-ink"></span>新学待复习 (45)</span>
+</div>
+</div>
+<!-- Segmented Retention Visual Bar -->
+<div class="w-full h-5 rounded-lg border-2 border-outline-ink overflow-hidden flex bg-surface-container shadow-[1px_1px_0px_0px_#252B3A]">
+<div class="bg-mint h-full border-r-2 border-outline-ink" style="width: 66.6%;" title="熟练掌握: 280"></div>
+<div class="bg-amber h-full border-r-2 border-outline-ink" style="width: 22.6%;" title="巩固中: 95"></div>
+<div class="bg-action-violet h-full" style="width: 10.8%;" title="新学待复习: 45"></div>
+</div>
+<!-- 7-Day Activity / Review Checkpoints -->
+<div class="pt-space-sm border-t-2 border-muted-rule">
+<div class="flex items-center justify-between mb-space-sm">
+<span class="font-metadata text-metadata font-bold text-outline-ink">本周复习进度表 (PAST 7 DAYS ACTIVITY)</span>
+<span class="font-metadata text-metadata text-secondary">今日目标完成度: 80%</span>
+</div>
+<div class="grid grid-cols-7 gap-2 text-center">
+<!-- Mon -->
+<div class="p-2 rounded-xl bg-quiet-mint border-2 border-outline-ink">
+<span class="font-metadata text-metadata font-bold block text-outline-ink">周一</span>
+<span class="material-symbols-outlined text-outline-ink text-[18px] my-1" style="font-variation-settings: 'FILL' 1;">check</span>
+<span class="text-[11px] font-metadata text-secondary block">16词</span>
+</div>
+<!-- Tue -->
+<div class="p-2 rounded-xl bg-quiet-mint border-2 border-outline-ink">
+<span class="font-metadata text-metadata font-bold block text-outline-ink">周二</span>
+<span class="material-symbols-outlined text-outline-ink text-[18px] my-1" style="font-variation-settings: 'FILL' 1;">check</span>
+<span class="text-[11px] font-metadata text-secondary block">24词</span>
+</div>
+<!-- Wed -->
+<div class="p-2 rounded-xl bg-quiet-mint border-2 border-outline-ink">
+<span class="font-metadata text-metadata font-bold block text-outline-ink">周三</span>
+<span class="material-symbols-outlined text-outline-ink text-[18px] my-1" style="font-variation-settings: 'FILL' 1;">check</span>
+<span class="text-[11px] font-metadata text-secondary block">18词</span>
+</div>
+<!-- Thu -->
+<div class="p-2 rounded-xl bg-quiet-mint border-2 border-outline-ink">
+<span class="font-metadata text-metadata font-bold block text-outline-ink">周四</span>
+<span class="material-symbols-outlined text-outline-ink text-[18px] my-1" style="font-variation-settings: 'FILL' 1;">check</span>
+<span class="text-[11px] font-metadata text-secondary block">12词</span>
+</div>
+<!-- Fri -->
+<div class="p-2 rounded-xl bg-quiet-mint border-2 border-outline-ink">
+<span class="font-metadata text-metadata font-bold block text-outline-ink">周五</span>
+<span class="material-symbols-outlined text-outline-ink text-[18px] my-1" style="font-variation-settings: 'FILL' 1;">check</span>
+<span class="text-[11px] font-metadata text-secondary block">30词</span>
+</div>
+<!-- Sat (Today - In Progress) -->
+<div class="p-2 rounded-xl bg-soft-selection border-2 border-outline-ink shadow-[1px_2px_0px_0px_#252B3A]">
+<span class="font-metadata text-metadata font-bold block text-action-violet">今天</span>
+<span class="material-symbols-outlined text-action-violet text-[18px] my-1">pending</span>
+<span class="text-[11px] font-metadata font-bold text-action-violet block">12待做</span>
+</div>
+<!-- Sun -->
+<div class="p-2 rounded-xl bg-paper-white border-2 border-muted-rule opacity-60">
+<span class="font-metadata text-metadata font-bold block text-secondary">周日</span>
+<span class="material-symbols-outlined text-secondary text-[18px] my-1">schedule</span>
+<span class="text-[11px] font-metadata text-secondary block">待开启</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Discreet adult reassurance note -->
+<footer class="text-center pt-space-sm pb-space-lg text-secondary font-metadata text-metadata">
+<p>科学间隔复习基于记忆提取算法 · 每日只需 5~10 分钟 · EasySpeak 陪伴每一次表达跃迁</p>
+</footer>
+</main>
+</div>
+<!-- ================= BOTTOM NAVIGATION BAR (MOBILE ONLY md:hidden) ================= -->
+<!-- Conforms to BottomNavBar Shared Component:
+       docked full-width bottom-0, 5 destinations (今日, 内容库, 练习, 生词本, 我的),
+       separated from canvas via background shift / drop shadow without border line ban violation,
+       active element mapped to "练习" with exact JSON styles injected -->
+<nav aria-label="移动端底部导航" class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-space-xs py-space-xs bg-paper-white shadow-[0px_-2px_0px_0px_#252B3A] pb-safe">
+<!-- 1: 今日 -->
+<a class="flex flex-col items-center justify-center text-secondary px-space-sm py-space-xs active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" href="#">
+<span class="material-symbols-outlined text-[22px]">today</span>
+<span class="font-label text-[11px] mt-0.5">今日</span>
+</a>
+<!-- 2: 内容库 -->
+<a class="flex flex-col items-center justify-center text-secondary px-space-sm py-space-xs active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" href="#">
+<span class="material-symbols-outlined text-[22px]">local_library</span>
+<span class="font-label text-[11px] mt-0.5">内容库</span>
+</a>
+<!-- 3: 练习 (ACTIVE DESTINATION - STRICTLY MAPPED) -->
+<a aria-current="page" class="flex flex-col items-center justify-center bg-soft-selection text-action-violet rounded-xl border-2 border-outline-ink px-space-sm py-space-xs shadow-[1px_2px_0px_0px_#252B3A] active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" href="#">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">fitness_center</span>
+<span class="font-label text-[11px] font-bold mt-0.5">练习</span>
+</a>
+<!-- 4: 生词本 -->
+<a class="flex flex-col items-center justify-center text-secondary px-space-sm py-space-xs active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" href="#">
+<span class="material-symbols-outlined text-[22px]">book</span>
+<span class="font-label text-[11px] mt-0.5">生词本</span>
+</a>
+<!-- 5: 我的 -->
+<a class="flex flex-col items-center justify-center text-secondary px-space-sm py-space-xs active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" href="#">
+<span class="material-symbols-outlined text-[22px]">person</span>
+<span class="font-label text-[11px] mt-0.5">我的</span>
+</a>
+</nav>
+<!-- Interactive script for tactile toggles -->
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // Micro-interaction for mode switcher tabs
+      const modeButtons = document.querySelectorAll('div[aria-label="模式切换"] button, section div.self-start button, section div.self-end button');
+      modeButtons.forEach(btn => {
+        btn.addEventListener('click', function() {
+          modeButtons.forEach(b => {
+            b.className = 'px-space-md py-1.5 rounded-lg text-secondary hover:text-outline-ink font-label text-label font-medium transition-colors';
+          });
+          this.className = 'px-space-md py-1.5 rounded-lg bg-action-violet text-reading-white font-label text-label font-bold border-2 border-outline-ink shadow-[1px_1px_0px_0px_#252B3A] transition-transform active:translate-x-[1px] active:translate-y-[1px]';
+        });
+      });
+    });
+  </script>
+</body></html>

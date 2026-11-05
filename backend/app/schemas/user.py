@@ -2,6 +2,7 @@
 from pydantic import BaseModel, Field
 from typing import Any, Optional
 from datetime import date, datetime
+from app.schemas.achievement import AchievementFeedback
 
 
 class WxLoginRequest(BaseModel):
@@ -15,6 +16,28 @@ class WebLoginRequest(BaseModel):
 class WxLoginResponse(BaseModel):
     token: str
     openid: str
+    is_new_user: bool
+
+
+class SmsSendRequest(BaseModel):
+    phone: str
+
+
+class SmsSendResponse(BaseModel):
+    ok: bool
+    registered: bool = False
+    dev_code: Optional[str] = None  # 仅开发回退模式返回，生产绝不会
+
+
+class SmsLoginRequest(BaseModel):
+    phone: str
+    code: str
+
+
+class SmsLoginResponse(BaseModel):
+    token: str
+    openid: str
+    phone: str
     is_new_user: bool
 
 
@@ -89,6 +112,7 @@ class ReviewCompleteResponse(BaseModel):
     updated: int = 0
     next_review_at: Optional[datetime] = None
     study_streak: int = 0
+    achievement_feedback: AchievementFeedback = Field(default_factory=AchievementFeedback)
 
 
 class ReviewItem(BaseModel):

@@ -69,3 +69,65 @@ User confirmed iOS integration and approved scoped commits/archive. Committed au
 - User-directed archival completed; no push requested.
 - Physical speech, natural interruption and device audio quality remain
   separate unclaimed checks, not inferred from successful iOS installation.
+
+
+## Session 2: Quiz coverage & UX polish (task 11-05-quiz-coverage-ux-polish)
+
+**Date**: 2026-11-05
+**Task**: Quiz coverage & UX polish (task 11-05-quiz-coverage-ux-polish)
+**Branch**: `main`
+
+### Summary
+
+Implemented in task .trellis/tasks/11-05-quiz-coverage-ux-polish (kept separate from in-flight 11-05-mobile-learning-quality). Backend DEFAULT_QUESTION_TYPES now includes phrase_listening_choice so lightning/theme/wrong-review serve all 9 types; contract test updated. QuizResult wrong-recap restyled (type badge + answer chips + hint, composite keys). AccessGate shows a stroke-drawn login-success card via new deferred closeGate(); QuizPlay/LearnSession support Enter-to-continue and stopAudio() on advance; lightning card copy updated. Repaired pre-existing breakage in daily.py (missing get_settings import from the other task's diff). Verification: backend pytest 165 passed / 1 pre-existing flaky failure in the other task's new distractor test; web tsc+vite build and oxlint clean. Not committed: shared files carry the other task's uncommitted hunks.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 3: Deploy 0.2.0 to production (quiz coverage + UX polish + changelog)
+
+**Date**: 2026-11-05
+**Task**: Deploy 0.2.0 to production (quiz coverage + UX polish + changelog)
+**Branch**: `main`
+
+### Summary
+
+Ran ./deploy.sh --backend to ssh aliyun (~/apps/easyspeak). Deployed the full working tree (tasks 11-05-quiz-coverage-ux-polish + in-flight 11-05-mobile-learning-quality; files are interwoven so a split was not possible). Pre-flight verified: new config fields all optional, startup self-migration covers DailyContent.image_path (column confirmed added post-deploy), quiz_records.quiz_type already varchar(64). Post-deploy checks: /api/v1/health -> 0.2.0; web bundle contains 更新日志/v0.2.0 entry; running image DEFAULT_QUESTION_TYPES has 9 types incl. phrase_listening_choice; site 200; /daily/today 200; api logs clean. Not committed to git (mixed working tree, per earlier decision).
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

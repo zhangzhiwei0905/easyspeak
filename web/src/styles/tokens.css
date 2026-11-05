@@ -1,28 +1,41 @@
-/** EasySpeak Web — 清透白 / 石墨 / 松绿设计系统 */
+/* EasySpeak Playful Geometric: shared light/dark design tokens. */
 :root {
-  --color-primary: #24664f;
-  --color-primary-dark: #174c3a;
-  --color-bg: #ffffff;
-  --color-card: #f5f6f5;
-  --color-accent: #24664f;
-  --color-text-primary: #202623;
-  --color-text-secondary: #5e6862;
-  --color-text-hint: #8b9590;
-  --color-border: #e1e6e2;
-  --color-border-strong: #c8d2cc;
-  --color-success: #24664f;
-  --color-warning: #a37220;
-  --color-error: #b6463a;
+  color-scheme: light;
+  --color-primary: #6434df;
+  --color-primary-dark: #4d21bd;
+  --color-bg: #fffdf5;
+  --color-surface: #ffffff;   /* 与页面同层的实心表面：底栏、选项、输入框 */
+  --color-sidebar: #ffffff;
+  --color-card: #f7f5fc;
+  --color-hero: #f1ebff;
+  --color-hero-border: #252b3a;
+  --color-tint-block: #f1ebff;
+  --color-accent: #6434df;
+  --color-text-primary: #253044;
+  --color-text-secondary: #59657c;
+  --color-text-hint: #6d7080;
+  --color-border: #cdc9d6;
+  --color-border-strong: #252b3a;
+  --color-outline: #252b3a;
+  --color-success: #226747;
+  --color-warning: #8c5700;
+  --color-error: #ad3448;
+  --color-mint: #9bf1cd;
+  --color-amber: #ffd05b;
+  --color-pink: #ff78c5;
+  --color-success-surface: #e9fff5;
+  --color-shadow: #252b3a;
   --color-on-primary: #ffffff;
 
-  --tint-primary: rgba(36, 102, 79, 0.1);
-  --tint-success: rgba(36, 102, 79, 0.1);
-  --tint-warning: rgba(163, 114, 32, 0.12);
-  --tint-error: rgba(182, 70, 58, 0.1);
+  --tint-primary: #f1ebff;
+  --tint-success: #e9fff5;
+  --tint-warning: #fff3cf;
+  --tint-error: #fff0f2;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --font-sans: PlayfulGeometricReading, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-display: PlayfulGeometricDisplay, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'SF Mono', ui-monospace, Menlo, 'Roboto Mono', monospace;
-  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-serif: var(--font-display);
 
   --fs-xs: 12px;
   --fs-caption: 13px;
@@ -34,7 +47,7 @@
   --r-sm: 6px;
   --r-md: 8px;
   --r-card: 8px;
-  --r-round: 999px;
+  --r-round: 8px;
 
   --sp-xs: 4px;
   --sp-sm: 8px;
@@ -42,11 +55,50 @@
   --sp-lg: 24px;
   --sp-xl: 32px;
 
-  --shadow-float: 0 16px 40px rgba(32, 38, 35, 0.12);
-  --shadow-cta: 0 8px 20px rgba(36, 102, 79, 0.18);
+  --shadow-offset: 3px 3px 0 var(--color-shadow);
+  --shadow-float: 5px 5px 0 var(--color-shadow);
+  --shadow-cta: var(--shadow-offset);
 
   --tabbar-h: 72px;
   --sidebar-w: 216px;
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
+}
+
+/* 深色主题：lib/theme.ts 在 <html data-theme="dark"> 上切换 */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --color-primary: #c6aeff;
+  --color-primary-dark: #d9c8ff;
+  --color-bg: #18191d;
+  --color-surface: #23242b;
+  --color-sidebar: #1e1f24;
+  --color-card: #2b2b34;
+  --color-hero: #30283e;
+  --color-hero-border: #d8d3e6;
+  --color-tint-block: #30283e;
+  --color-accent: #c6aeff;
+  --color-text-primary: #f2eef8;
+  --color-text-secondary: #c3becf;
+  --color-text-hint: #aba5b8;
+  --color-border: #4f4b5b;
+  --color-border-strong: #d8d3e6;
+  --color-outline: #bcb6cc;
+  --color-success: #9bf1cd;
+  --color-warning: #ffd05b;
+  --color-error: #ff9bad;
+  --color-mint: #9bf1cd;
+  --color-amber: #ffd05b;
+  --color-pink: #ff9bd5;
+  --color-success-surface: #20382d;
+  --color-shadow: #090a0e;
+  --color-on-primary: #211530;
+
+  --tint-primary: #30283e;
+  --tint-success: #20382d;
+  --tint-warning: #3c321e;
+  --tint-error: #3f252f;
+
+  --shadow-float: 5px 5px 0 var(--color-shadow);
+  --shadow-cta: var(--shadow-offset);
 }

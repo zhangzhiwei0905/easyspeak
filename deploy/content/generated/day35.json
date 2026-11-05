@@ -1,0 +1,413 @@
+{
+ "date": "2026-11-30",
+ "theme_zh": "讨价还价",
+ "theme_en": "Shopping & Bargains",
+ "category": "shopping",
+ "category_zh": "购物消费",
+ "introduction": "砍价第二轮：议价、比价、跳蚤市场实战，附三部销售主题名片的台词。",
+ "practice_tips": "砍价黄金三句：Is it negotiable? / It's a bit steep. / Can you meet me halfway?",
+ "phrases": [
+  {
+   "phrase": "Sell me this pen.",
+   "meaning": "把这支笔卖给我看看。",
+   "explanation": "《华尔街之狼》考验销售功力的名场面问题，销售圈的接头暗号。",
+   "examples": [
+    {
+     "en": "Interview question? Sell me this pen.",
+     "cn": "面试题？把这支笔卖给我看看。"
+    }
+   ],
+   "source": "《华尔街之狼》·Jordan"
+  },
+  {
+   "phrase": "Coffee's for closers.",
+   "meaning": "咖啡是给能成交的人喝的。",
+   "explanation": "《大亨游戏》销售办公室名言：没单子的人连咖啡都不配，业绩文化的代名词。",
+   "examples": [
+    {
+     "en": "No deals? No coffee — coffee's for closers.",
+     "cn": "没单子就没咖啡——咖啡是给成交者准备的。"
+    }
+   ],
+   "source": "《大亨游戏》·Blake"
+  },
+  {
+   "phrase": "As if!",
+   "meaning": "想得美！/ 才怪！",
+   "explanation": "《独领风骚》Cher 的招牌否定语，90 年代流行文化的标志性短语。",
+   "examples": [
+    {
+     "en": "He said he'd call me. As if!",
+     "cn": "他说会打给我。想得美！"
+    }
+   ],
+   "source": "《独领风骚》·Cher"
+  },
+  {
+   "phrase": "Is the price negotiable?",
+   "meaning": "价格可以商量吗？",
+   "explanation": "negotiable 可议价，探底价的第一句，比 can you lower it 专业。",
+   "examples": [
+    {
+     "en": "No tag on this — is the price negotiable?",
+     "cn": "这件没标价——价格好商量吗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "That's a bit steep, isn't it?",
+   "meaning": "这价格有点离谱吧？",
+   "explanation": "steep 形容价格高得离谱，反问语气软化了抱怨。",
+   "examples": [
+    {
+     "en": "Two hundred for a scarf? That's a bit steep, isn't it?",
+     "cn": "一条围巾两百？有点离谱了吧？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Can you meet me halfway?",
+   "meaning": "能各让一步吗？",
+   "explanation": "meet halfway 各退一半：砍价从僵局到成交的经典一步。",
+   "examples": [
+    {
+     "en": "You say 80, I say 60 — can you meet me halfway?",
+     "cn": "你要 80 我出 60——各让一步怎么样？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Do you price match?",
+   "meaning": "你们有低价补偿政策吗？",
+   "explanation": "price match＝别家更便宜就补差价，大商场砍价的合法通道。",
+   "examples": [
+    {
+     "en": "It's cheaper online — do you price match?",
+     "cn": "网上更便宜——你们补差价吗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "When does this sale end?",
+   "meaning": "促销到什么时候截止？",
+   "explanation": "确认紧迫感是否真实：限时促销的真死线，避免被假限时逼单。",
+   "examples": [
+    {
+     "en": "Before I decide — when does this sale end?",
+     "cn": "我定之前问下——这促销截止到哪天？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "I'm comparing a few options.",
+   "meaning": "我再比较几个选择。",
+   "explanation": "应对销售逼单的太极句：礼貌表明在比价，主动权留给自己。",
+   "examples": [
+    {
+     "en": "Thanks — I'm comparing a few options before I commit.",
+     "cn": "谢谢——我先比比几家再定。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "I'll take it if shipping's on you.",
+   "meaning": "包邮的话我就要了。",
+   "explanation": "on you＝算你的/你出，成交前争取最后让利的轻巧说法。",
+   "examples": [
+    {
+     "en": "Deal — I'll take it if shipping's on you.",
+     "cn": "成交——包邮的话我就要了。"
+    }
+   ],
+   "source": "场景编写"
+  }
+ ],
+ "words": [
+  {
+   "word": "negotiable",
+   "phonetic": "/nɪˈɡoʊʃiəbl/",
+   "part_of_speech": "adj.",
+   "meaning": "可议价的",
+   "example": "Everything at the market is negotiable.",
+   "usage_note": "non-negotiable 没得谈。",
+   "context_meanings": [
+    {
+     "context": "议价",
+     "meaning": "可以谈"
+    }
+   ]
+  },
+  {
+   "word": "steep",
+   "phonetic": "/stiːp/",
+   "part_of_speech": "adj.",
+   "meaning": "（价格）离谱的；陡峭的",
+   "example": "The price is a bit steep for me.",
+   "usage_note": "本义陡峭，引申价格高。",
+   "context_meanings": [
+    {
+     "context": "价格",
+     "meaning": "贵得离谱"
+    }
+   ]
+  },
+  {
+   "word": "price match",
+   "phonetic": "/praɪs mætʃ/",
+   "part_of_speech": "n.",
+   "meaning": "低价补偿（政策）",
+   "example": "We offer a 30-day price match.",
+   "usage_note": "补差价政策的通称。",
+   "context_meanings": [
+    {
+     "context": "商场",
+     "meaning": "比价补差"
+    }
+   ]
+  },
+  {
+   "word": "barter",
+   "phonetic": "/ˈbɑːrtər/",
+   "part_of_speech": "n./v.",
+   "meaning": "以物易物",
+   "example": "They bartered rice for tools.",
+   "usage_note": "最古老的交易形式。",
+   "context_meanings": [
+    {
+     "context": "集市",
+     "meaning": "实物交换"
+    }
+   ]
+  },
+  {
+   "word": "vendor",
+   "phonetic": "/ˈvendər/",
+   "part_of_speech": "n.",
+   "meaning": "摊主；供应商",
+   "example": "The vendor knocked off ten percent.",
+   "usage_note": "集市摊主或 B 端供应商。",
+   "context_meanings": [
+    {
+     "context": "集市",
+     "meaning": "摊贩"
+    }
+   ]
+  },
+  {
+   "word": "flea market",
+   "phonetic": "/fliː ˈmɑːrkɪt/",
+   "part_of_speech": "n.",
+   "meaning": "跳蚤市场",
+   "example": "Haggling is expected at flea markets.",
+   "usage_note": "砍价文化的圣地。",
+   "context_meanings": [
+    {
+     "context": "淘货",
+     "meaning": "旧货集市"
+    }
+   ]
+  },
+  {
+   "word": "hawk",
+   "phonetic": "/hɔːk/",
+   "part_of_speech": "v.",
+   "meaning": "沿街叫卖",
+   "example": "Vendors hawked umbrellas in the rain.",
+   "usage_note": "hawk 货＝兜售。",
+   "context_meanings": [
+    {
+     "context": "街头",
+     "meaning": "兜售"
+    }
+   ]
+  },
+  {
+   "word": "pitch",
+   "phonetic": "/pɪtʃ/",
+   "part_of_speech": "n./v.",
+   "meaning": "推销话术；兜售",
+   "example": "Give me your best pitch.",
+   "usage_note": "sales pitch 销售话术。",
+   "context_meanings": [
+    {
+     "context": "销售",
+     "meaning": "卖力推销"
+    }
+   ]
+  },
+  {
+   "word": "upsell",
+   "phonetic": "/ˈʌpsel/",
+   "part_of_speech": "v./n.",
+   "meaning": "追加销售",
+   "example": "They upsold me a case and a cable.",
+   "usage_note": "买手机被推膜和壳就是 upsell。",
+   "context_meanings": [
+    {
+     "context": "销售",
+     "meaning": "加购推销"
+    }
+   ]
+  },
+  {
+   "word": "layaway",
+   "phonetic": "/ˈleɪəweɪ/",
+   "part_of_speech": "n.",
+   "meaning": "分期预留（先付定金商家留货）",
+   "example": "Put it on layaway for the holidays.",
+   "usage_note": "美式老百货传统服务。",
+   "context_meanings": [
+    {
+     "context": "百货",
+     "meaning": "留货分期"
+    }
+   ]
+  },
+  {
+   "word": "financing",
+   "phonetic": "/ˈfaɪnænsɪŋ/",
+   "part_of_speech": "n.",
+   "meaning": "分期贷款",
+   "example": "Zero-interest financing for 12 months.",
+   "usage_note": "大件购物高频词。",
+   "context_meanings": [
+    {
+     "context": "大件",
+     "meaning": "分期方案"
+    }
+   ]
+  },
+  {
+   "word": "down payment",
+   "phonetic": "/ˌdaʊn ˈpeɪmənt/",
+   "part_of_speech": "n.",
+   "meaning": "首付",
+   "example": "A 20% down payment is standard.",
+   "usage_note": "车房消费的门槛词。",
+   "context_meanings": [
+    {
+     "context": "大件",
+     "meaning": "首付款"
+    }
+   ]
+  },
+  {
+   "word": "sticker price",
+   "phonetic": "/ˈstɪkər praɪs/",
+   "part_of_speech": "n.",
+   "meaning": "标价（原价）",
+   "example": "Never pay full sticker price.",
+   "usage_note": "标价≠成交价。",
+   "context_meanings": [
+    {
+     "context": "买车",
+     "meaning": "官方标价"
+    }
+   ]
+  },
+  {
+   "word": "wholesale",
+   "phonetic": "/ˈhoʊlseɪl/",
+   "part_of_speech": "n./adj.",
+   "meaning": "批发",
+   "example": "Buy wholesale, sell retail.",
+   "usage_note": "与 retail 零售相对。",
+   "context_meanings": [
+    {
+     "context": "贸易",
+     "meaning": "批发价"
+    }
+   ]
+  },
+  {
+   "word": "retail",
+   "phonetic": "/ˈriːteɪl/",
+   "part_of_speech": "n./adj.",
+   "meaning": "零售",
+   "example": "Retail margins are thin.",
+   "usage_note": "retail price 零售价。",
+   "context_meanings": [
+    {
+     "context": "贸易",
+     "meaning": "零售价"
+    }
+   ]
+  },
+  {
+   "word": "rip-off",
+   "phonetic": "/ˈrɪp ɔːf/",
+   "part_of_speech": "n.",
+   "meaning": "宰人的东西；敲竹杠",
+   "example": "Ten bucks for water? What a rip-off!",
+   "usage_note": "a steal 的反义。",
+   "context_meanings": [
+    {
+     "context": "吐槽",
+     "meaning": "贵得离谱"
+    }
+   ]
+  },
+  {
+   "word": "frugal",
+   "phonetic": "/ˈfruːɡl/",
+   "part_of_speech": "adj.",
+   "meaning": "节俭的",
+   "example": "Frugal habits fund my travels.",
+   "usage_note": "褒义的省钱。",
+   "context_meanings": [
+    {
+     "context": "消费观",
+     "meaning": "会过日子"
+    }
+   ]
+  },
+  {
+   "word": "thrifty",
+   "phonetic": "/ˈθrɪfti/",
+   "part_of_speech": "adj.",
+   "meaning": "精打细算的",
+   "example": "A thrifty shopper checks unit prices.",
+   "usage_note": "与 cheap（抠门）不同，thrifty 是聪明。",
+   "context_meanings": [
+    {
+     "context": "消费观",
+     "meaning": "会省钱"
+    }
+   ]
+  },
+  {
+   "word": "window-shopper",
+   "phonetic": "/ˈwɪndoʊ ˈʃɑːpər/",
+   "part_of_speech": "n.",
+   "meaning": "只看不买的人",
+   "example": "I'm just window-shopping today.",
+   "usage_note": "window-shop 动词＝逛橱窗。",
+   "context_meanings": [
+    {
+     "context": "逛街",
+     "meaning": "橱窗党"
+    }
+   ]
+  },
+  {
+   "word": "store card",
+   "phonetic": "/stɔːr kɑːrd/",
+   "part_of_speech": "n.",
+   "meaning": "商店信用卡",
+   "example": "Open a store card, save 15% today.",
+   "usage_note": "柜台推销常客，利率高慎办。",
+   "context_meanings": [
+    {
+     "context": "结账",
+     "meaning": "门店联名卡"
+    }
+   ]
+  }
+ ]
+}

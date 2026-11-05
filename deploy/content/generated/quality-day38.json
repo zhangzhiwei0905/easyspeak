@@ -1,0 +1,195 @@
+{
+ "date": "2026-12-03",
+ "run": "run-20261103-090137",
+ "mode": "distractor-only-backfill",
+ "content_provenance": "外部导入（本运行未创建内容，本地此前无 day38 留档）",
+ "content_issues_for_manual_review": [
+  "短语 'agree to disagree' 与 Day7 已学目标 'Let's agree to disagree.' 语义重复",
+  "短语 'let it go' 偏 B1 且与课堂讨论主题关联弱",
+  "单词 articulate/perspective 与 Day8、counterargument 与 Day37、consensus 与 Day3、concede 与 Day7 目标重复",
+  "影视出处是否合规未核验（外部导入未经本流程质检）"
+ ],
+ "subtitle_stats": "未做字幕频次统计",
+ "items": [
+  {
+   "item": "talk amongst yourselves",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "the high ground",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "let it go",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "be a goldfish",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "all ears",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "chime in",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "piggyback on that",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "back up your claim",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "up for debate",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "agree to disagree",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "articulate",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "concede",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "rebut",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "substantiate",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "premise",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "assertion",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "counterargument",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "consensus",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "dissent",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "facilitate",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "moderate",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "digress",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "clarify",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "elaborate",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "paraphrase",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "synthesize",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "critique",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "nuance",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "implication",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  },
+  {
+   "item": "perspective",
+   "cefr": "编辑估计 B2（沿用既有内容）",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文取交际意图邻义、英文取同句位可代入的反向表达；无答案互含、语言纯净"
+  }
+ ]
+}

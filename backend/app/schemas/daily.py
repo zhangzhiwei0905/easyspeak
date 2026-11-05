@@ -37,7 +37,20 @@ class PhraseOut(PhraseBase):
     @classmethod
     def build_examples(cls, values):
         """Convert flat example columns into examples list."""
-        if isinstance(values, dict) and not values.get("examples"):
+        if not isinstance(values, dict):
+            # ORM 对象：平铺列取自属性（examples 列不存在，走默认值会丢例句）
+            values = {
+                "id": getattr(values, "id", None),
+                "content_id": getattr(values, "content_id", None),
+                "phrase": getattr(values, "phrase", None),
+                "meaning": getattr(values, "meaning", None),
+                "explanation": getattr(values, "explanation", None),
+                "source": getattr(values, "source", None),
+                "sort_order": getattr(values, "sort_order", 0),
+                **{f"example_{i}": getattr(values, f"example_{i}", None) for i in range(1, 4)},
+                **{f"example_{i}_cn": getattr(values, f"example_{i}_cn", None) for i in range(1, 4)},
+            }
+        if not values.get("examples"):
             examples = []
             for i in range(1, 4):
                 en = values.get(f"example_{i}")
@@ -114,6 +127,7 @@ class DailyContentBase(BaseModel):
 
 class DailyContentOut(DailyContentBase):
     id: int
+    image_url: Optional[str] = None
     phrases: list[PhraseOut] = []
     words: list[WordOut] = []
 
@@ -129,6 +143,7 @@ class DailyContentListItem(BaseModel):
     category_zh: str
     phrase_count: int = 0
     word_count: int = 0
+    image_url: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

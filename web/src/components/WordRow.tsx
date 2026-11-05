@@ -50,7 +50,7 @@ export default function WordRow({
               <div className="word-row__label">例句</div>
               <div className="word-row__val serif">{word.example}</div>
               {word.example_cn && <div className="word-row__val muted">{word.example_cn}</div>}
-              <SpeakButton text={word.example} />
+              <SpeakButton text={word.example} source="fish" />
             </div>
           )}
           {word.usage_note && (

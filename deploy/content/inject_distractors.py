@@ -11,8 +11,9 @@ JSON 数组，每条：
    "distractors": ["我们和好了", "我们在休假", "我们吵架了"]}   # 恰好 3 个，语言与题型匹配
 
 写入的 cache key 与 backend/app/utils/distractors.py 的
-quiz_hard:v1:{question_type}:{item_id} 完全一致，出题时优先命中。
-后端读取时会再做清洗（语言/去重/剔答案），注入侧允许宽松。
+quiz_hard:v2:{question_type}:{item_id} 完全一致，出题时优先命中。
+后端读取时会再做清洗（语言/形态/去重/剔答案），注入侧允许宽松。
+v2 = 干扰项形态过滤版：单词题的干扰项必须是单个单词，短语题必须是多词短语。
 """
 import json
 import subprocess
@@ -81,7 +82,7 @@ def main():
             print(f"[skip] {e['item'][:30]}: {ex}")
             skip += 1
             continue
-        key = f"quiz_hard:v1:{qt}:{item_id}"
+        key = f"quiz_hard:v2:{qt}:{item_id}"
         val = json.dumps(ds, ensure_ascii=False)
         psql("INSERT INTO distractor_cache(cache_key, distractors_json, created_at) "
              f"VALUES ({esc(key)}, {esc(val)}, now()) "

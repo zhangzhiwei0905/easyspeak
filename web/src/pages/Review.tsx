@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import type { ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
+import type { AchievementFeedback, ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
 import { shuffle, todayStr } from '../lib/format'
 import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
 import { LoadingDots, ErrorState } from '../components/States'
@@ -11,6 +11,8 @@ import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
+import AchievementCelebration from '../components/AchievementCelebration'
+import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 
 type Mode = 'overview' | 'session' | 'summary'
 
@@ -69,6 +71,7 @@ export default function Review() {
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [loadingSession, setLoadingSession] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
+  const [achievementFeedback, setAchievementFeedback] = useState<AchievementFeedback>()
   const saving = useRef(false)
 
   const startReview = async () => {
@@ -105,6 +108,7 @@ export default function Review() {
       setEntryIdx(0)
       setItemStats(stats)
       setRatings([])
+      setAchievementFeedback(undefined)
       setSelectedKey(null)
       setSubmitted(false)
       setMode('session')
@@ -184,11 +188,12 @@ export default function Review() {
       saving.current = true
       setSubmitting(true)
       try {
-        await api.post('/review/complete', {
+        const response = await api.post('/review/complete', {
           item_type: current.item.item_type,
           item_id: itemId,
           mastery,
         })
+        setAchievementFeedback((previous) => mergeAchievementFeedback(previous, readAchievementFeedback(response)))
         setRatings((r) => [...r, { text: current.item.text, mastery }])
       } catch {
         setSessionErr('保存失败，答案已保留，请重试')
@@ -566,6 +571,8 @@ export default function Review() {
           )
         })}
       </div>
+
+      <AchievementCelebration feedback={achievementFeedback} />
 
       <button className="btn btn-primary btn-block btn-lg" onClick={startReview}>
         再来一轮

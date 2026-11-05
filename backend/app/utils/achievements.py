@@ -1,0 +1,194 @@
+"""Permanent awards evaluated inside the caller's activity transaction."""
+from dataclasses import dataclass
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from datetime import datetime
+from app.models.user import User, UserProgress, UserAchievement
+from app.models.quiz import QuizRecord
+from app.schemas.achievement import Achievement, AchievementFeedback
+from app.utils.activity import (
+    ActivitySnapshot, activity_snapshot, _as_utc_datetime, _shanghai_day_range,
+)
+
+ACHIEVEMENTS = [
+    # Learning Growth
+    {"id": "first_learn", "name": "翻开第一页", "icon": "🌟", "desc": "完成首次学习", "category": "learning", "category_zh": "学习成长"},
+    {"id": "learn_10",   "name": "渐入佳境", "icon": "📘", "desc": "累计完成10次学习", "category": "learning", "category_zh": "学习成长"},
+    {"id": "learn_30",   "name": "知识成林", "icon": "📚", "desc": "累计完成30次学习", "category": "learning", "category_zh": "学习成长"},
+    # Streak
+    {"id": "streak_3",   "name": "小小火光", "icon": "🔥", "desc": "连续学习3天", "category": "streak", "category_zh": "连续打卡"},
+    {"id": "streak_7",   "name": "温暖一周", "icon": "📅", "desc": "连续学习7天", "category": "streak", "category_zh": "连续打卡"},
+    {"id": "streak_14",  "name": "日日有光", "icon": "⚡", "desc": "连续学习14天", "category": "streak", "category_zh": "连续打卡"},
+    {"id": "streak_30",  "name": "一月长明", "icon": "💪", "desc": "连续学习30天", "category": "streak", "category_zh": "连续打卡"},
+    # Word Master
+    {"id": "word_10",    "name": "拾起新词", "icon": "🔤", "desc": "掌握10个单词", "category": "word", "category_zh": "单词大师"},
+    {"id": "word_50",    "name": "词语渐丰", "icon": "📖", "desc": "掌握50个单词", "category": "word", "category_zh": "单词大师"},
+    {"id": "word_100",   "name": "百词成诗",   "icon": "🎯", "desc": "掌握100个单词", "category": "word", "category_zh": "单词大师"},
+    # Phrase Expert
+    {"id": "phrase_10",  "name": "一句心意", "icon": "💬", "desc": "掌握10个短语", "category": "phrase", "category_zh": "短语达人"},
+    {"id": "phrase_30",  "name": "聊得自然", "icon": "🗣️", "desc": "掌握30个短语", "category": "phrase", "category_zh": "短语达人"},
+    {"id": "phrase_50",  "name": "言语生花", "icon": "🏆", "desc": "掌握50个短语", "category": "phrase", "category_zh": "短语达人"},
+    # Quiz Champion
+    {"id": "quiz_20",    "name": "初有把握", "icon": "✏️", "desc": "累计答题20道", "category": "quiz", "category_zh": "答题高手"},
+    {"id": "quiz_100",   "name": "心中有数", "icon": "🎖️", "desc": "累计答题100道", "category": "quiz", "category_zh": "答题高手"},
+    {"id": "quiz_500",   "name": "稳稳向前", "icon": "👑", "desc": "累计答题500道", "category": "quiz", "category_zh": "答题高手"},
+    {"id": "quiz_accuracy", "name": "认真又准确", "icon": "🎯", "desc": "累计答题≥20题且正确率≥80%", "category": "quiz", "category_zh": "答题高手"},
+]
+
+
+def _achievement_metrics(user: User, db: Session, activity: ActivitySnapshot) -> dict[str, int]:
+    """Use real completed activity, never the legacy streak counter."""
+
+    mastered_words = db.query(func.count(func.distinct(UserProgress.word_id))).filter(
+        UserProgress.openid == user.openid,
+        UserProgress.word_id.isnot(None),
+        UserProgress.mastery >= 4,
+    ).scalar() or 0
+
+    mastered_phrases = db.query(func.count(func.distinct(UserProgress.phrase_id))).filter(
+        UserProgress.openid == user.openid,
+        UserProgress.phrase_id.isnot(None),
+        UserProgress.mastery >= 4,
+    ).scalar() or 0
+
+    total_quiz = len(activity.source_days["quiz"])
+    _, end = _shanghai_day_range(activity.today)
+    correct_quiz = db.query(func.count(QuizRecord.id)).filter(
+        QuizRecord.openid == user.openid,
+        QuizRecord.correct == True,
+        QuizRecord.answered_at < end,
+    ).scalar() or 0
+
+    accuracy = round(correct_quiz / total_quiz * 100) if total_quiz > 0 else 0
+
+    return {
+        "total_learns": len(activity.source_days["learn"]),
+        "streak": activity.current_streak,
+        "longest_streak": activity.longest_streak,
+        "mastered_words": mastered_words,
+        "mastered_phrases": mastered_phrases,
+        "total_quiz": total_quiz,
+        "accuracy": accuracy,
+        "correct_quiz": correct_quiz,
+    }
+
+
+# 每个成就的 (指标名, 目标值, 单位后缀)。quiz_accuracy 额外要求 total_quiz >= 20。
+_ACHIEVEMENT_TARGETS = {
+    "first_learn": ("total_learns", 1, ""),
+    "learn_10": ("total_learns", 10, ""),
+    "learn_30": ("total_learns", 30, ""),
+    "streak_3": ("streak", 3, "天"),
+    "streak_7": ("streak", 7, "天"),
+    "streak_14": ("streak", 14, "天"),
+    "streak_30": ("streak", 30, "天"),
+    "word_10": ("mastered_words", 10, "词"),
+    "word_50": ("mastered_words", 50, "词"),
+    "word_100": ("mastered_words", 100, "词"),
+    "phrase_10": ("mastered_phrases", 10, "条"),
+    "phrase_30": ("mastered_phrases", 30, "条"),
+    "phrase_50": ("mastered_phrases", 50, "条"),
+    "quiz_20": ("total_quiz", 20, "题"),
+    "quiz_100": ("total_quiz", 100, "题"),
+    "quiz_500": ("total_quiz", 500, "题"),
+    "quiz_accuracy": ("accuracy", 80, "%"),
+}
+
+
+def _check_achievements(
+    user: User, db: Session, activity: ActivitySnapshot,
+) -> tuple[dict[str, bool], dict[str, dict]]:
+    """Evaluate all achievement conditions against current user stats.
+
+    Returns ({achievement_id: is_unlocked}, {achievement_id: {progress, target, suffix}}).
+    """
+    metrics = _achievement_metrics(user, db, activity)
+    unlocked: dict[str, bool] = {}
+    progress: dict[str, dict] = {}
+    for ach in ACHIEVEMENTS:
+        aid = ach["id"]
+        metric, target, suffix = _ACHIEVEMENT_TARGETS[aid]
+        value = metrics[metric]
+        progress[aid] = {"progress": min(value, target), "target": target, "suffix": suffix}
+        if aid == "quiz_accuracy":
+            unlocked[aid] = (
+                metrics["total_quiz"] >= 20
+                and metrics["correct_quiz"] * 100 >= metrics["total_quiz"] * 80
+            )
+        elif metric == "streak":
+            unlocked[aid] = metrics["longest_streak"] >= target
+        else:
+            unlocked[aid] = value >= target
+    return unlocked, progress
+
+
+def collect_achievements(
+    user: User, db: Session, now: datetime, activity: ActivitySnapshot,
+) -> tuple[list[Achievement], list[Achievement]]:
+    """Stage missing awards without committing. Caller must hold the user lock."""
+    persisted = {
+        row.achievement_id: row.unlocked_at
+        for row in db.query(UserAchievement).filter(UserAchievement.openid == user.openid).all()
+    }
+    unlocked, progress = _check_achievements(user, db, activity)
+    new_ids = set()
+    for ach in ACHIEVEMENTS:
+        aid = ach["id"]
+        if unlocked.get(aid) and aid not in persisted:
+            # Backfills record discovery time, not an invented historical earning date.
+            db.add(UserAchievement(openid=user.openid, achievement_id=aid, unlocked_at=now))
+            persisted[aid] = now
+            new_ids.add(aid)
+
+    # Build response
+    result = []
+    for ach in ACHIEVEMENTS:
+        aid = ach["id"]
+        is_unlocked = aid in persisted
+        unlocked_at = persisted.get(aid)
+        prog = progress.get(aid, {})
+        result.append(Achievement(
+            **ach,
+            unlocked=is_unlocked,
+            unlocked_at=_as_utc_datetime(unlocked_at).isoformat() if unlocked_at else None,
+            progress=prog["target"] if is_unlocked else prog["progress"],
+            target=prog["target"],
+            suffix=prog["suffix"],
+        ))
+    return result, [ach for ach in result if ach.id in new_ids]
+
+
+def lock_achievement_user(user: User, db: Session) -> User:
+    """Serialize award creation on databases supporting row-level FOR UPDATE."""
+    return db.query(User).filter(User.openid == user.openid).populate_existing().with_for_update().one()
+
+
+@dataclass
+class AchievementEvent:
+    user: User
+    now: datetime
+    before: ActivitySnapshot
+
+    @classmethod
+    def begin(cls, user: User, db: Session, now: datetime) -> "AchievementEvent":
+        user = lock_achievement_user(user, db)
+        before = activity_snapshot(user.openid, db, now)
+        # History is silently backfilled before this event can produce feedback.
+        collect_achievements(user, db, now, before)
+        db.flush()
+        return cls(user=user, now=now, before=before)
+
+    def finish(self, db: Session, *, applied: bool) -> AchievementFeedback:
+        db.flush()
+        after = activity_snapshot(self.user.openid, db, self.now)
+        newly = []
+        if applied:
+            _, newly = collect_achievements(self.user, db, self.now, after)
+        return AchievementFeedback(
+            newly_unlocked=newly,
+            daily_completed=(
+                applied and after.today not in self.before.active_dates
+                and after.today in after.active_dates
+            ),
+            active_streak_days=after.current_streak,
+        )

@@ -162,7 +162,11 @@ test('speaking, mute, transcript updates, empty end and route cleanup work', asy
     voice.message('Hi there!', 'ai', 2)
   })
   await expect(page.locator('.conversation-line')).toHaveCount(2)
+  await expect(page.locator('.conversation-line--user')).toHaveText('你Hello')
   await expect(page.locator('.conversation-line--agent')).toContainText('Hi there!')
+  await page.evaluate(() => Reflect.get(window, 'voice').message('Hello again', 'ai', 1))
+  await expect(page.locator('.conversation-line')).toHaveCount(3)
+  await expect(page.locator('.conversation-line--user')).toContainText('Hello')
   const before = (await voiceState(page)).ends
   await page.locator('.tabbar__links a[href="/"]').click()
   await expect.poll(async () => (await voiceState(page)).ends).toBeGreaterThan(before)

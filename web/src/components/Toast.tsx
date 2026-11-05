@@ -25,7 +25,7 @@ export function Confirm({
     return () => { previous?.focus() }
   }, [])
   return createPortal(
-    <div className="sheet-mask" style={{ alignItems: 'center', padding: 24 }} onClick={onCancel}>
+    <div className="sheet-mask" style={{ alignItems: 'center', justifyContent: 'center', padding: 24 }} onClick={onCancel}>
       <div
         ref={dialog}
         role="dialog"

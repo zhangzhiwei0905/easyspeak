@@ -8,14 +8,25 @@
     />
     <title>EasySpeak — 每日英语口语</title>
     <meta name="description" content="每日短语与单词推送、间隔复习、测验，英语口语学习" />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#fffdf5" />
+    <script>
+      // 首帧前落 data-theme，避免深色用户刷新时白闪（与 src/lib/theme.ts 保持一致）
+      (function () {
+        try {
+          var pref = localStorage.getItem('easyspeak_theme')
+          var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+          document.querySelector('meta[name="theme-color"]').content = dark ? '#18191d' : '#fffdf5'
+        } catch (e) {}
+      })()
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="EasySpeak" />
-    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
-    <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/app-20261103-180.png" />
+    <link rel="icon" type="image/png" href="/icons/app-20261103-192.png" />
   </head>
   <body>
     <div id="root"></div>

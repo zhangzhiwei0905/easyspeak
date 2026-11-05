@@ -48,7 +48,7 @@ export const review = {
   review_quizzes: [choice],
 }
 
-export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean; todayDone?: boolean } = {}) {
+export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean; wordStage4?: boolean; todayDone?: boolean; alreadyCompleted?: boolean } = {}) {
   const calls: { path: string; body: unknown }[] = []
   const favoriteWords = [...words, ...Array.from({ length: 85 }, (_, index) => ({
     ...words[0], id: index + 17, word: index === 84 ? 'serendipity' : `practice${index + 17}`, meaning: '学习记录',
@@ -69,6 +69,8 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     calls.push({ path, body })
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
     if (path === '/auth/web-login') return json({ token: 'test-token', openid: 'test-user', is_new_user: false })
+    if (path === '/auth/sms/send') return json({ ok: true, registered: false })
+    if (path === '/auth/sms/login') return json({ token: 'test-token', openid: `sms:${body?.phone ?? ''}`, phone: body?.phone ?? '', is_new_user: true })
     if (path === '/dict/lookup') {
       const w = (url.searchParams.get('word') ?? '').toLowerCase()
       if (!/^[a-z][a-z'-]*$/.test(w)) return json({ detail: '请选择单个英文单词' }, 422)
@@ -131,7 +133,9 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       const type = body.learn_type
       const stage4 = options.phraseStage4 && type === 'phrase'
         ? { type: 'word_select', prompt: '堂食还是带走？', word_tiles: ['maybe', 'really', 'For', 'here', 'or', 'to', 'go?'], correct_phrase: 'For here or to go?' }
-        : undefined
+        : options.wordStage4 && type === 'word'
+          ? { type: 'letter_select', prompt: '咖啡师', word_tiles: ['b', 'a', 'r', 'i', 's', 't', 'a', 'x', 'k'], correct_phrase: 'barista' }
+          : undefined
       const item = type === 'word' ? { ...words[0], type } : {
         ...phrases[0], type, example_en: phrases[0].examples[0].en, example_cn: phrases[0].examples[0].cn,
       }
@@ -139,6 +143,7 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
         session_id: 'test-session', learn_type: type, theme_zh: content.theme_zh, theme_en: content.theme_en,
         total_items: 1, batch_size: 1,
         content_date: options.historicalLearn ? '2020-01-01' : undefined,
+        already_completed: !!options.alreadyCompleted,
         items: [{ ...item, stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
           stage3_quiz: { question: '在咖啡馆工作的专业人员是？', options: choice.options, answer: 'A' },
           ...(stage4 ? { stage4_quiz: stage4 } : {}) }],

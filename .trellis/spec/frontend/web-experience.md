@@ -1,0 +1,234 @@
+# Web Learning Experience Contract
+
+## 1. Scope / Trigger
+
+Applies to the React PWA under `web/`, not the legacy mini-program.
+Read this before changing application navigation, responsive shells,
+learning persistence, development proxies or PWA behavior.
+
+## 2. Signatures
+
+- Navigation: `/`, `/library`, `/practice/review`, `/practice/quiz`, `/vocab`, `/profile`.
+- Independent style preview: `/playful-demo.html` (development server or an
+  explicit `EASYSPEAK_DEMO=1` build to `dist-playful`, with PWA disabled).
+  Do not import its React tree or CSS into the authenticated main app.
+  The preview uses local sample state and local fonts, never application API
+  clients, login/draft storage, microphone authorization or paid voice calls.
+- Compatibility: `/review` -> `/practice/review`; `/quiz` -> `/practice/quiz`.
+- `readDraft(contentId, type): LearnDraft | null`.
+- `submitLearningResult(result, post, persist): Promise<void>`.
+- `GET /favorites?type=phrase|word&size=100&page=N` supplies complete favorite entries.
+- Existing `POST /learn/progress` and `POST /learn/report` remain separate endpoints.
+
+## 3. Contracts
+
+- 360/390px use bottom navigation, 768/1024px use a 72px rail,
+  1440/1920px use a 216px sidebar.
+- Standard routes use AppShell. Learning/quiz routes use focus layouts.
+  Review sessions hide the shell's primary navigation and remove its inset.
+- `experience.css` is loaded after legacy component/page styles. It owns the
+  responsive composition; `tokens.css` owns the approved Playful Geometric
+  palette (paper/white, graphite outlines, violet actions, mint progress) and
+  its dark neutral/pastel counterpart. Local fonts are declared in `fonts.css`
+  from `/fonts/playful/`, with system CJK fallbacks.
+- Hard offset shadows belong on controls, exercise tools and repeated items,
+  not every page section. Corners stay compact. Success/error remain semantic
+  colors separate from violet navigation/selection.
+- Theme background colors must agree in `tokens.css`, `lib/theme.ts`,
+  the first-frame script in `index.html`, and the PWA manifest. Shared TTFs are
+  included in the shell's read-only asset precache; changing style must not
+  alter service-worker update semantics or native auth initialization.
+- Library date groups are unframed grid items containing a date and its theme
+  entries. Do not make each date span every desktop column. Category chips
+  scroll within their own strip; keyboard focus must keep later choices usable.
+- Quiz summary uses a stable grid. Below 768px the weekly target spans both
+  columns, so its label/numbers cannot collapse into vertical character stacks.
+- Fixed action bars must not inherit a transform-based containing block.
+  Shared content entrances animate opacity only.
+- Drafts expire after 24 hours. Saved result payloads persist separately
+  with `progressSaved` and `reportSaved` acknowledgement flags.
+- Favorite search loads every page, then filters locally. Ignore stale
+  requests when changing type; preserve the selected item in URL query state.
+- Profile combines existing progress summary, review overview, favorites IDs
+  and achievements APIs. Monthly calendar dots mean learning or review, not
+  quiz-only activity. Preserve an explicit zero `active_streak_days`; use a
+  nullish fallback rather than `active_streak_days || study_streak`.
+- Profile achievement rendering is shared with `achievement-demo.html` through
+  `components/Achievements.tsx`. The shared component has no API, auth or storage
+  dependencies. Its preview must not issue requests or change achievement flags.
+  The demo uses in-memory example data and must never call real API endpoints.
+- Achievement progress is unknown unless both progress and a positive target
+  are finite. A full bar does not imply unlock: `quiz_accuracy` also requires
+  at least 20 answers. Keep the API's unlocked flag authoritative.
+- Achievements GET backfills historical awards. Activity write endpoints now
+  return optional `achievement_feedback` after saving. Never request GET to
+  simulate a preview or override backend unlock flags on the client.
+- Achievement visuals default to `collection` in Profile and demo; `classic`
+  is an internal fallback, not a competing user-facing mode. Artwork lives under
+  `/achievements/fresh/`, with six bases and sixteen unique progressive images.
+  Tier definitions and family-specific `stageName` values live in
+  `lib/achievementTiers.ts`; `quiz_accuracy` and comeback are single-tier.
+  Do not restore bronze/gold/diamond/royal naming, metallic ornaments or Roman
+  rank markers: the selected product direction is fresh, noncompetitive growth.
+- Live streak artwork uses current streak only. Historical unlocked awards
+  remain a separate display; switching artwork must never award a milestone.
+  Progressively richer illustrations occupy fixed-size slots with object-fit
+  contain, not cropped or enlarged layout boxes.
+- `readAchievementFeedback(response)` validates optional server feedback;
+  `mergeAchievementFeedback` deduplicates award IDs and preserves a daily mark
+  across saved learning steps. Old responses with no field stay quiet.
+- `SavedLearningResult.achievementFeedback` persists the progress response before
+  posting the report. Render it only after progressSaved AND reportSaved.
+  Review accumulates feedback until summary; quiz carries it to QuizResult.
+  No automatic modal while answering, and no extra GET for celebrations.
+- Production collection opens `AchievementDialog` purpose `detail`; earned
+  completion feedback uses `earned`, and only the standalone design demo sets
+  `previewOnly`. Locked details must not claim a fresh unlock or show confetti.
+- Icon source and reproducible platform generation:
+  `design/achievement-redesign/fresh/prepare_app_icons.py`. Preserve old files
+  before replacement; iOS1024/PWA PNGs have opaque backgrounds, Android adaptive
+  foreground stays within its safe circle. Native bundle copying requires a
+  mobile build before `cap copy`, never a PWA build.
+- `EASYSPEAK_API_TARGET` is an optional server-only development proxy target,
+  defaulting to `http://localhost:8000`. Production API prefix remains
+  `VITE_API_BASE` or `/api/v1`. Never embed access codes in either.
+- Capacitor mobile builds run from the repo root (`npm run build:mobile`,
+  env `EASYSPEAK_MOBILE=1`): vite-plugin-pwa is disabled,
+  `virtual:pwa-register/react` is aliased to `src/lib/pwa-register-stub.ts`,
+  and `VITE_API_BASE` is an absolute URL baked into the bundle. Native shell
+  wiring (Android back button, credential mirroring to
+  `@capacitor/preferences`) lives in `src/lib/native.ts` and is awaited in
+  `main.tsx` before the first render.
+- Frontend-only deployment against an API without `/conversation/token` uses
+  `EASYSPEAK_CONVERSATION=0`, which excludes the voice entry/route through
+  `__CONVERSATION_ENABLED__`. Default development remains enabled. Never
+  deploy unrelated backend voice work solely to satisfy a visual release.
+- Static-only release tooling is `deploy/release_web.py`: archive/hash checks,
+  versioned staging, missing-resource retention, concurrent-live checks,
+  compatible rollback tree and atomic symlink replacement. Do not run the
+  legacy `deploy.sh` against the live symlink because it clears static files.
+- Login gate (`AccessGate`) is dual-mode: phone + SMS code by default
+  (`/auth/sms/send`, `/auth/sms/login`), access-code form behind a toggle.
+  `easyspeak_phone` persists in localStorage and mirrors to native storage.
+  SMS sessions cannot silently re-login on 401; keep the phone prefilled so
+  re-entry costs one code request.
+- PWA uses `registerType: prompt`, standalone display, no forced orientation,
+  install icons, safe areas and user zoom. Read-only cache is not a write queue.
+- Production Nginx reads `~/apps/easyspeak/web`, now a symlink to a versioned
+  release under `releases/`. Preserve previous hashed assets for existing clients
+  and the backup directory for rollback. Deployment history is in `docs/deployments/`.
+- Icon paths referenced by branding, HTML and manifest must change when the
+  icon changes: production caches `/icons/` for a week. Current selected icon
+  family uses `/icons/app-20261103-*.png`; retain old URLs for existing clients.
+- Achievement release tooling stages from current server backend code with a
+  narrow patch manifest and preserved `.env`, not an upload of all local dirty
+  files. New image must pass isolated smoke before activation. Retain previous
+  hashed assets on release and both old/new URLs on rollback; see
+  `deploy/release_achievements.py` and the2026-11-03 deployment record.
+- Exercise pages must call `stopAudio()` at every advance boundary
+  (`QuizPlay.next/finish`, LearnSession exposure→quiz, `rateMastery`), so a
+  listening narration or card pronunciation never bleeds into the next item.
+- Desktop keyboard: exercise pages mirror their primary button on Enter
+  (guards: no modifiers, editable target, Confirm dialog open, or the
+  button's disabled condition). LearnSession stage 4 keeps its own
+  letter/Backspace/Enter handler and is not double-bound.
+- `loginWithPhone(phone, code, { closeGate: false })` defers closing the
+  access gate so the success animation can render; the caller then invokes
+  the exported `closeGate()`. Default behavior closes the gate immediately.
+- `/quiz/generate` defaults cover all 9 question types including
+  `phrase_listening_choice` (backend `DEFAULT_QUESTION_TYPES`); the web and
+  miniprogram quiz-play both render listening questions.
+- Release verification surface: Settings renders `APP_CHANGELOG`
+  (`web/src/lib/changelog.ts`, newest first) and the footer appends the live
+  backend version from public `/api/v1/health`. Each release prepends an
+  entry whose `version` matches the backend `APP_VERSION` bump, so a matching
+  pair in Settings proves both layers are current.
+
+## 4. Validation & Error Matrix
+
+| Condition | Required behavior |
+| --- | --- |
+| Invalid or expired local draft | Discard and start a fresh session |
+| Progress succeeds, report fails | Keep result and retry report only, including after reload |
+| Browser storage fails | Keep in-memory results and show the persistence limitation |
+| Review submission fails | Preserve selected answer; do not increment counters until success |
+| Favorite mutation fails | Restore previous star state and show a message |
+| Audio fails | End playback state and show retry feedback |
+| Achievement summary unavailable | Show unknown streak, not a fabricated zero |
+| Dialog StrictMode cleanup close arrives after reopening | Ignore the stale close event while the dialog is open |
+| Preview selects a later streak milestone | Recommend only a higher target in the same achievement family |
+| Empty quiz | Render a usable empty state with a route back |
+| Old favorite request completes late | Do not overwrite the current type |
+| User is practicing during an available update | Do not offer/reload into the update |
+
+The existing APIs have no idempotency keys. A committed write whose response is
+lost cannot be safely distinguished from an uncommitted write; do not promise
+exactly-once server delivery.
+
+## 5. Good / Base / Bad Cases
+
+- Good: load 101 favorites, find entry 101, open it on mobile, browser Back returns to results.
+- Base: finish both learning saves, then allow navigation to review or Today.
+- Bad: a transformed animated card makes a nested fixed footer cover word tiles.
+- Bad: clearing review selection before an unsuccessful completion request loses retry context.
+
+## 6. Tests Required
+
+From `web/`: `npm run lint`, `npm run build`, `npm test`.
+Playwright mocks API routes in an isolated context and must not mutate production.
+Check screenshots and horizontal overflow at all six widths, primary navigation
+active state, tile retraction, footer clickability, partial saves, late responses,
+audio errors and PNG icon responses.
+
+`tests/achievements.spec.ts` additionally checks preview API isolation, native
+dialog Escape/focus restoration, reduced motion, permanent demo collections
+after a gap, no duplicate day increments and no unrelated mastery grants.
+
+`tests/achievement-tiers.spec.ts` checks five tier families and every level's
+modal, six fresh bases plus sixteen content-distinct illustration files,
+collection defaults in Profile, stable slots and accessible stage/target/status
+descriptions. Reject competitive naming in the rendered UI.
+
+`tests/achievement-feedback.spec.ts` checks save-before-feedback, partial-save
+recovery without repeated progress, per-session merging, old-server compatibility,
+actual detail versus preview labels and native/PWA icon dimensions.
+
+`tests/playful-style.spec.ts` covers the real application at all six widths in
+both appearances, local fonts, clipped labels, theme metadata, contrast, local
+category scrolling, login validation and focused-layout containment.
+Playback-order tests must observe actual media `play()` calls, not TTS request
+timestamps: prefetch/caching can occur before playback. Prefetch assertions use
+the existing `cleanTtsText` URL form, which removes trailing periods.
+
+Wait for lazy images to load before asserting pixels, and disable animations
+when saving visual baselines. Viewport emulation is not physical-device PWA,
+audio-policy or system-safe-area validation.
+
+## 7. Wrong vs Correct
+
+```css
+/* Wrong: changes the fixed footer's containing block. */
+.animated-card { transform: translateY(0); }
+
+/* Correct: preserves viewport-relative fixed action positioning. */
+@keyframes contentEnter { from { opacity: 0; } to { opacity: 1; } }
+.animated-card { animation: contentEnter .2s ease backwards; }
+```
+
+```ts
+// Wrong: a retry can replay the successfully saved progress.
+await Promise.all([saveProgress(), saveReport()])
+
+// Correct: acknowledge each existing endpoint independently.
+await submitLearningResult(pendingResult, api.post)
+```
+
+```tsx
+// Wrong: a queued StrictMode cleanup event can dismiss a reopened dialog.
+<dialog onClose={onClose} />
+
+// Correct: only dismiss React state when the dialog is actually closed.
+<dialog onClose={(event) => {
+  if (!event.currentTarget.open) onClose()
+}} />
+```

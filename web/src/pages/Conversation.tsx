@@ -28,7 +28,7 @@ function formatElapsed(seconds: number) {
 function sessionError(message: string, context: unknown) {
   const name = context instanceof Error ? context.name : ''
   if (name === 'NotAllowedError' || /permission denied|permission dismissed|notallowederror/i.test(message)) {
-    return '麦克风权限未开启，请在浏览器的网站设置中允许使用麦克风后重试'
+    return '麦克风权限未开启，请在系统设置中允许麦克风权限后重试'
   }
   if (name === 'NotFoundError') return '未找到麦克风，请连接麦克风后重试'
   return '实时对话连接失败，请重试'
@@ -50,7 +50,7 @@ function ConversationSession() {
       if (!message.trim()) return
       setTranscript((current) => {
         const line = { id: event_id, role: source === 'user' ? 'user' as const : 'agent' as const, text: message }
-        const existing = current.findIndex((item) => item.id === event_id)
+        const existing = current.findIndex((item) => item.id === event_id && item.role === line.role)
         if (existing < 0) return [...current, line]
         return current.map((item, index) => index === existing ? line : item)
       })
@@ -185,7 +185,7 @@ function ConversationSession() {
         <p className="conversation-card__hint">
           {conversation.status === 'connected'
             ? conversation.isMuted ? '麦克风已关闭' : conversation.isSpeaking ? '你可以随时插话，AI 会自动停下。' : '轮到你了，直接开口说英语。'
-            : '开始后请允许浏览器使用麦克风。'}
+            : '开始后请允许使用麦克风。'}
         </p>
       </section>
 
@@ -205,7 +205,7 @@ function ConversationSession() {
             <span>不用准备话题，先从一句 Hello 开始。</span>
           </div>
         ) : transcript.map((line) => (
-          <div key={line.id} className={`conversation-line conversation-line--${line.role}`}>
+          <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
             <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
             <p>{line.text}</p>
           </div>

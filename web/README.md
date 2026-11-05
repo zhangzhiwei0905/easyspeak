@@ -54,6 +54,19 @@ Screenshots are written to `../design/ux-references/easyspeak-2026-10-30/screens
 
 ## PWA And Design Assets
 
+The main application now uses the approved Playful Geometric visual direction:
+paper-white ground, white reading surfaces, graphite outlines, violet actions,
+mint progress and selective hard offset shadows. Light/dark/system preferences
+remain available. Host Grotesk and Instrument Sans are bundled locally under
+`public/fonts/playful/` with their licenses; Chinese uses system fallbacks.
+Styles change presentation only, not learning, grading, favorites or achievement
+rules. The app artwork and native package configuration are retained.
+
+The original style demo remains independent at `/playful-demo.html` during
+development. Its opt-in build is `EASYSPEAK_DEMO=1 npm run build`, with output
+in `dist-playful/`; it is not imported into normal application routes.
+Stitch references and real-app responsive screenshots live under `../.stitch/`.
+
 The manifest retains `standalone`, safe-area support and browser text zoom.
 Updates require user acceptance and are not offered during practice.
 Offline support caches the app shell and previously requested read-only data;

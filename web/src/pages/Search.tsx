@@ -13,7 +13,8 @@ export default function SearchPage() {
   const [keyword, setKeyword] = useState('')
   const [history, setHistory] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]')
+      const stored: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]')
+      return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === 'string').slice(0, 8) : []
     } catch {
       return []
     }
@@ -23,6 +24,16 @@ export default function SearchPage() {
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
+  const composing = useRef(false)
+
+  const updateKeyword = (value: string) => {
+    requestId.current++
+    setKeyword(value)
+    setSearching(false)
+    setDone(false)
+    setError(null)
+    setResult(null)
+  }
 
   const doSearch = (kw: string) => {
     const q = kw.trim()
@@ -35,7 +46,7 @@ export default function SearchPage() {
     setResult(null)
     const newHistory = [q, ...history.filter((h) => h !== q)].slice(0, 8)
     setHistory(newHistory)
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory))
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory)) } catch { /* Search works without history storage. */ }
     api
       .get<SearchResponse>(`/daily/search?q=${encodeURIComponent(q)}`)
       .then((r) => {
@@ -58,6 +69,7 @@ export default function SearchPage() {
         className="search-bar"
         onSubmit={(e) => {
           e.preventDefault()
+          if (composing.current) return
           doSearch(keyword)
         }}
       >
@@ -67,10 +79,17 @@ export default function SearchPage() {
           placeholder="短语 / 单词 / 主题"
           aria-label="搜索短语、单词或主题"
           autoFocus
-          onChange={(e) => setKeyword(e.target.value)}
+          onCompositionStart={() => { composing.current = true }}
+          onCompositionEnd={() => { composing.current = false }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) {
+              e.preventDefault()
+            }
+          }}
+          onChange={(e) => updateKeyword(e.target.value)}
         />
         {keyword && (
-          <button type="button" aria-label="清空" onClick={() => setKeyword('')}>
+          <button type="button" aria-label="清空" onClick={() => updateKeyword('')}>
             <X size={14} />
           </button>
         )}
@@ -85,7 +104,7 @@ export default function SearchPage() {
               style={{ fontSize: 13 }}
               onClick={() => {
                 setHistory([])
-                localStorage.removeItem(HISTORY_KEY)
+                try { localStorage.removeItem(HISTORY_KEY) } catch { /* History is optional. */ }
               }}
             >
               清空

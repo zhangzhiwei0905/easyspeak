@@ -1,0 +1,413 @@
+{
+ "date": "2026-11-28",
+ "theme_zh": "开会推进",
+ "theme_en": "Running Meetings",
+ "category": "work",
+ "category_zh": "职场商务",
+ "introduction": "会议第二轮：远程会议国民句、搁置议题、纪要与节奏控制，附《办公室》《上班一条虫》名场面。",
+ "practice_tips": "远程会议三连救命句背熟：You're on mute / Can everyone see my screen? / Let me share.",
+ "phrases": [
+  {
+   "phrase": "That's what she said.",
+   "meaning": "就是这个意思（双关玩笑）。",
+   "explanation": "《办公室》Michael 的招牌双关玩笑，全剧最著名梗；语境敏感，听懂即可、慎用。",
+   "examples": [
+    {
+     "en": "That's what she said. — Classic Michael.",
+     "cn": "「就是这个意思。」——Michael 的经典。"
+    }
+   ],
+   "source": "《办公室》·Michael"
+  },
+  {
+   "phrase": "Sounds like somebody's got a case of the Mondays.",
+   "meaning": "听起来有人得了周一综合症。",
+   "explanation": "《上班一条虫》开篇名句，调侃周一上班丧气的国民表达。",
+   "examples": [
+    {
+     "en": "Groaning at the coffee machine? Sounds like somebody's got a case of the Mondays.",
+     "cn": "在咖啡机前叹气？看来有人得了周一综合症。"
+    }
+   ],
+   "source": "《上班一条虫》"
+  },
+  {
+   "phrase": "Greed is good.",
+   "meaning": "贪婪是好的。",
+   "explanation": "《华尔街》Gekko 董事会演讲名句（简化引用），金融题材影史台词。",
+   "examples": [
+    {
+     "en": "The boardroom speech ends with: greed is good.",
+     "cn": "那场董事会演讲以「贪婪是好的」收尾。"
+    }
+   ],
+   "source": "《华尔街》·Gekko"
+  },
+  {
+   "phrase": "You're on mute.",
+   "meaning": "你静音了。",
+   "explanation": "远程会议国民级提醒，全球打工人条件反射的一句。",
+   "examples": [
+    {
+     "en": "We can't hear you — you're on mute.",
+     "cn": "听不到你说话——你静音了。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Can everyone see my screen?",
+   "meaning": "大家都能看到我的屏幕吗？",
+   "explanation": "共享屏幕开场必问，确认后再讲才有效。",
+   "examples": [
+    {
+     "en": "Can everyone see my screen? Great, let's dive in.",
+     "cn": "都看到屏幕了吗？好，我们开始。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Let's table this discussion.",
+   "meaning": "这项议题先搁置。",
+   "explanation": "table 美式＝搁置、英式＝提交讨论，跨国会议高频歧义词。",
+   "examples": [
+    {
+     "en": "Let's table this discussion and move to item three.",
+     "cn": "这条先搁置，进入第三项。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Could you send out the recap?",
+   "meaning": "能把会议纪要发出来吗？",
+   "explanation": "recap 要点回顾，散会后最实用的追问。",
+   "examples": [
+    {
+     "en": "Great meeting — could you send out the recap?",
+     "cn": "会很高效——能把纪要发大家吗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "We're running behind schedule.",
+   "meaning": "我们进度落后了。",
+   "explanation": "behind schedule 落后；on/ahead of schedule 按期/超前。",
+   "examples": [
+    {
+     "en": "We're running behind schedule — let's cut the small talk.",
+     "cn": "进度落后了，闲聊先省省。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Let's put a pin in it.",
+   "meaning": "先标记一下，稍后回来。",
+   "explanation": "put a pin in it＝先记下待办再回，与 circle back 同义更轻快。",
+   "examples": [
+    {
+     "en": "Interesting idea — let's put a pin in it for now.",
+     "cn": "想法不错——先记下，稍后再谈。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Sorry to jump in, but...",
+   "meaning": "抱歉插一句……",
+   "explanation": "jump in 礼貌插话开场，先道歉再切入的会议礼仪。",
+   "examples": [
+    {
+     "en": "Sorry to jump in, but there's a quicker way.",
+     "cn": "抱歉插一句——有个更快的办法。"
+    }
+   ],
+   "source": "场景编写"
+  }
+ ],
+ "words": [
+  {
+   "word": "recap",
+   "phonetic": "/ˈriːkæp/",
+   "part_of_speech": "n./v.",
+   "meaning": "要点回顾；纪要",
+   "example": "The recap went out an hour after.",
+   "usage_note": "meeting recap 会议纪要（口语版）。",
+   "context_meanings": [
+    {
+     "context": "会后",
+     "meaning": "纪要"
+    }
+   ]
+  },
+  {
+   "word": "minutes",
+   "phonetic": "/ˈmɪnɪts/",
+   "part_of_speech": "n.",
+   "meaning": "会议纪要（正式）",
+   "example": "Who's taking the minutes today?",
+   "usage_note": "take the minutes 做记录。",
+   "context_meanings": [
+    {
+     "context": "正式会议",
+     "meaning": "会议记录"
+    }
+   ]
+  },
+  {
+   "word": "postpone",
+   "phonetic": "/poʊstˈpoʊn/",
+   "part_of_speech": "v.",
+   "meaning": "推迟",
+   "example": "Let's postpone this item to next week.",
+   "usage_note": "postpone A to B。",
+   "context_meanings": [
+    {
+     "context": "排期",
+     "meaning": "改期"
+    }
+   ]
+  },
+  {
+   "word": "defer",
+   "phonetic": "/dɪˈfɜːr/",
+   "part_of_speech": "v.",
+   "meaning": "推迟；服从",
+   "example": "We'll defer the decision, or defer to legal.",
+   "usage_note": "defer to sb 尊重其意见。",
+   "context_meanings": [
+    {
+     "context": "决策",
+     "meaning": "遵从"
+    }
+   ]
+  },
+  {
+   "word": "mute",
+   "phonetic": "/mjuːt/",
+   "part_of_speech": "v./adj.",
+   "meaning": "静音",
+   "example": "Mute yourself when not speaking.",
+   "usage_note": "unmute 取消静音。",
+   "context_meanings": [
+    {
+     "context": "远程会议",
+     "meaning": "闭麦"
+    }
+   ]
+  },
+  {
+   "word": "breakout room",
+   "phonetic": "/ˈbreɪkaʊt ruːm/",
+   "part_of_speech": "n.",
+   "meaning": "分组讨论室",
+   "example": "Split into breakout rooms for ten minutes.",
+   "usage_note": "线上工作坊标配。",
+   "context_meanings": [
+    {
+     "context": "研讨",
+     "meaning": "小组间"
+    }
+   ]
+  },
+  {
+   "word": "hybrid",
+   "phonetic": "/ˈhaɪbrɪd/",
+   "part_of_speech": "adj./n.",
+   "meaning": "混合（办公）",
+   "example": "We run a hybrid schedule.",
+   "usage_note": "hybrid work 混合办公。",
+   "context_meanings": [
+    {
+     "context": "办公",
+     "meaning": "混合办公"
+    }
+   ]
+  },
+  {
+   "word": "async",
+   "phonetic": "/ˈeɪsɪŋk/",
+   "part_of_speech": "adj.",
+   "meaning": "异步的",
+   "example": "Let's settle this async in the thread.",
+   "usage_note": "与 real-time/sync 相对。",
+   "context_meanings": [
+    {
+     "context": "协作",
+     "meaning": "异步沟通"
+    }
+   ]
+  },
+  {
+   "word": "standup",
+   "phonetic": "/ˈstændʌp/",
+   "part_of_speech": "n.",
+   "meaning": "站会",
+   "example": "Daily standup at nine thirty.",
+   "usage_note": "敏捷晨会代名词。",
+   "context_meanings": [
+    {
+     "context": "敏捷",
+     "meaning": "每日站会"
+    }
+   ]
+  },
+  {
+   "word": "sprint",
+   "phonetic": "/sprɪnt/",
+   "part_of_speech": "n.",
+   "meaning": "冲刺迭代",
+   "example": "We ship this in the next sprint.",
+   "usage_note": "两周一个 sprint 常见。",
+   "context_meanings": [
+    {
+     "context": "敏捷",
+     "meaning": "迭代周期"
+    }
+   ]
+  },
+  {
+   "word": "backlog",
+   "phonetic": "/ˈbæklɔːɡ/",
+   "part_of_speech": "n.",
+   "meaning": "待办事项池",
+   "example": "Add it to the backlog for now.",
+   "usage_note": "需求池/工单池统称。",
+   "context_meanings": [
+    {
+     "context": "敏捷",
+     "meaning": "需求池"
+    }
+   ]
+  },
+  {
+   "word": "scope",
+   "phonetic": "/skoʊp/",
+   "part_of_speech": "n.",
+   "meaning": "范围；工作量",
+   "example": "That's out of scope for this release.",
+   "usage_note": "out of scope 超范围，婉拒神器。",
+   "context_meanings": [
+    {
+     "context": "项目",
+     "meaning": "项目范围"
+    }
+   ]
+  },
+  {
+   "word": "blocker",
+   "phonetic": "/ˈblɑːkər/",
+   "part_of_speech": "n.",
+   "meaning": "阻塞项",
+   "example": "Any blockers before we start?",
+   "usage_note": "站会必问。",
+   "context_meanings": [
+    {
+     "context": "站会",
+     "meaning": "卡点"
+    }
+   ]
+  },
+  {
+   "word": "estimate",
+   "phonetic": "/ˈestɪmət/",
+   "part_of_speech": "n./v.",
+   "meaning": "预估，估算",
+   "example": "Give me a rough estimate first.",
+   "usage_note": "名词重音在前。",
+   "context_meanings": [
+    {
+     "context": "排期",
+     "meaning": "工时预估"
+    }
+   ]
+  },
+  {
+   "word": "buffer",
+   "phonetic": "/ˈbʌfər/",
+   "part_of_speech": "n.",
+   "meaning": "缓冲时间",
+   "example": "Always pad the deadline with a buffer.",
+   "usage_note": "排期留余量。",
+   "context_meanings": [
+    {
+     "context": "排期",
+     "meaning": "余量"
+    }
+   ]
+  },
+  {
+   "word": "headcount",
+   "phonetic": "/ˈhedkaʊnt/",
+   "part_of_speech": "n.",
+   "meaning": "编制，名额",
+   "example": "We got two headcounts for the team.",
+   "usage_note": "招人名额正式说法。",
+   "context_meanings": [
+    {
+     "context": "人事",
+     "meaning": "编制"
+    }
+   ]
+  },
+  {
+   "word": "attrition",
+   "phonetic": "/əˈtrɪʃn/",
+   "part_of_speech": "n.",
+   "meaning": "人员流失",
+   "example": "Attrition is up this quarter.",
+   "usage_note": "自然流失率。",
+   "context_meanings": [
+    {
+     "context": "人事",
+     "meaning": "流失率"
+    }
+   ]
+  },
+  {
+   "word": "offsite",
+   "phonetic": "/ˈɔːfsaɪt/",
+   "part_of_speech": "n./adj.",
+   "meaning": "外出团建",
+   "example": "The team offsite is in March.",
+   "usage_note": "team offsite 团建。",
+   "context_meanings": [
+    {
+     "context": "团队",
+     "meaning": "团建"
+    }
+   ]
+  },
+  {
+   "word": "morale",
+   "phonetic": "/məˈræl/",
+   "part_of_speech": "n.",
+   "meaning": "士气",
+   "example": "The win boosted team morale.",
+   "usage_note": "boost/low morale。",
+   "context_meanings": [
+    {
+     "context": "团队",
+     "meaning": "士气"
+    }
+   ]
+  },
+  {
+   "word": "transparent",
+   "phonetic": "/trænsˈpærənt/",
+   "part_of_speech": "adj.",
+   "meaning": "透明的；坦诚的",
+   "example": "Let's be transparent about the risks.",
+   "usage_note": "transparency 透明度。",
+   "context_meanings": [
+    {
+     "context": "沟通",
+     "meaning": "信息透明"
+    }
+   ]
+  }
+ ]
+}

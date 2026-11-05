@@ -1,0 +1,555 @@
+{
+  "source": "https://easyspeak.amazingzz.xyz/api/v1/daily/date/2026-10-30",
+  "retrieved_at": "2026-10-31T03:20:12.857Z",
+  "payload": {
+    "content": {
+      "date": "2026-10-30",
+      "theme_zh": "聚会邀约",
+      "theme_en": "Parties & Invitations",
+      "introduction": "赴约、尽兴、告退的全套社交表达，附《老友记》Monica 的成人礼名言。",
+      "practice_tips": "离场三步曲：It's getting late → I should head out → Thanks for having me。",
+      "category": "social",
+      "category_zh": "社交关系",
+      "status": "scheduled",
+      "id": 18,
+      "phrases": [
+        {
+          "phrase": "Welcome to the real world. It sucks. You're gonna love it.",
+          "meaning": "欢迎来到现实世界。它糟透了。你会爱上它的。",
+          "explanation": "《老友记》Monica 对刚独立的 Rachel 说的名句，毒舌又暖心。",
+          "examples": [],
+          "source": "《老友记》·Monica",
+          "sort_order": 0,
+          "id": 297,
+          "content_id": 18,
+          "example_1": "Welcome to the real world. It sucks. You're gonna love it.",
+          "example_1_cn": "欢迎来到现实世界，它糟透了，但你会爱上它。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Challenge accepted!",
+          "meaning": "挑战接受！",
+          "explanation": "《老爸老妈浪漫史》Barney 听到「不可能」时的条件反射，网络流行至今。",
+          "examples": [],
+          "source": "《老爸老妈浪漫史》·Barney",
+          "sort_order": 1,
+          "id": 298,
+          "content_id": 18,
+          "example_1": "You can't eat that in one minute. — Challenge accepted!",
+          "example_1_cn": "你一分钟吃不完。——挑战接受！",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Can I bring anything?",
+          "meaning": "需要我带点什么吗？",
+          "explanation": "受邀赴家宴的礼貌必问；常见回答 Just yourself。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 2,
+          "id": 299,
+          "content_id": 18,
+          "example_1": "Can I bring anything? — Just yourself.",
+          "example_1_cn": "我带点什么吗？——人来就好。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Make yourself at home.",
+          "meaning": "别拘束，当自己家。",
+          "explanation": "待客最高频的一句；客人回应 Thanks for having me。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 3,
+          "id": 300,
+          "content_id": 18,
+          "example_1": "Come on in — make yourself at home.",
+          "example_1_cn": "快进来，别拘束。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Help yourself.",
+          "meaning": "随便吃，别客气。",
+          "explanation": "餐桌招呼用语；help yourself to the food 更完整。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 4,
+          "id": 301,
+          "content_id": 18,
+          "example_1": "Help yourselves to the snacks, everyone.",
+          "example_1_cn": "各位，零食随便吃。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "It's getting late — I should head out.",
+          "meaning": "不早了，我该走了。",
+          "explanation": "head out＝动身离开；It's getting late 是优雅告退开场。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 5,
+          "id": 302,
+          "content_id": 18,
+          "example_1": "It's getting late — I should head out. Thanks for having me!",
+          "example_1_cn": "不早了我先走啦，谢谢招待！",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Thanks for having me.",
+          "meaning": "谢谢你招待。",
+          "explanation": "离场收尾金句；host 回答 Thanks for coming。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 6,
+          "id": 303,
+          "content_id": 18,
+          "example_1": "Thanks for having me — the food was amazing.",
+          "example_1_cn": "谢谢招待，菜太好吃了。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "We should hang out sometime.",
+          "meaning": "改天约起来。",
+          "explanation": "社交客套与真心邀约两用；接具体时间才算真约。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 7,
+          "id": 304,
+          "content_id": 18,
+          "example_1": "Great meeting you — we should hang out sometime.",
+          "example_1_cn": "很高兴认识你，改天约起来。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "I'll take a rain check.",
+          "meaning": "这次先不了，改天再约。",
+          "explanation": "rain check 源自球赛因雨改期的补票，婉拒邀约的地道习语。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 8,
+          "id": 305,
+          "content_id": 18,
+          "example_1": "Dinner tonight? I'll take a rain check.",
+          "example_1_cn": "今晚聚餐？改天吧。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "It was all my pleasure.",
+          "meaning": "全是我的荣幸。",
+          "explanation": "比 My pleasure 更 emphatic，被道谢时的高段位答法。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 9,
+          "id": 306,
+          "content_id": 18,
+          "example_1": "You hosted wonderfully — It was all my pleasure.",
+          "example_1_cn": "你招待得太好了——我的荣幸。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        }
+      ],
+      "words": [
+        {
+          "word": "gathering",
+          "phonetic": "/ˈɡæðərɪŋ/",
+          "part_of_speech": "n.",
+          "meaning": "聚会",
+          "example": "A small gathering on Saturday.",
+          "example_cn": null,
+          "usage_note": "比 party 随意的小型聚会。",
+          "context_meanings": [
+            {
+              "context": "聚会",
+              "meaning": "小聚"
+            }
+          ],
+          "sort_order": 0,
+          "id": 569,
+          "content_id": 18
+        },
+        {
+          "word": "mingle",
+          "phonetic": "/ˈmɪŋɡl/",
+          "part_of_speech": "v.",
+          "meaning": "（人群中）交际应酬",
+          "example": "Force yourself to mingle at parties.",
+          "example_cn": null,
+          "usage_note": "在人群中穿梭搭话的画面感。",
+          "context_meanings": [
+            {
+              "context": "社交",
+              "meaning": "周旋"
+            }
+          ],
+          "sort_order": 1,
+          "id": 570,
+          "content_id": 18
+        },
+        {
+          "word": "host",
+          "phonetic": "/hoʊst/",
+          "part_of_speech": "n./v.",
+          "meaning": "主人；招待",
+          "example": "She hosted twenty guests.",
+          "example_cn": null,
+          "usage_note": "作动词＝做东招待。",
+          "context_meanings": [
+            {
+              "context": "聚会",
+              "meaning": "做东"
+            }
+          ],
+          "sort_order": 2,
+          "id": 571,
+          "content_id": 18
+        },
+        {
+          "word": "guest",
+          "phonetic": "/ɡest/",
+          "part_of_speech": "n.",
+          "meaning": "客人",
+          "example": "Be a good guest — arrive on time.",
+          "example_cn": null,
+          "usage_note": "guest of honor 主宾。",
+          "context_meanings": [
+            {
+              "context": "聚会",
+              "meaning": "宾客"
+            }
+          ],
+          "sort_order": 3,
+          "id": 572,
+          "content_id": 18
+        },
+        {
+          "word": "potluck",
+          "phonetic": "/ˈpɑːtlʌk/",
+          "part_of_speech": "n.",
+          "meaning": "各带一菜聚餐",
+          "example": "It's a potluck — bring a dish.",
+          "example_cn": null,
+          "usage_note": "美式传统：每人带一道菜分享。",
+          "context_meanings": [
+            {
+              "context": "聚会形式",
+              "meaning": "百乐餐"
+            }
+          ],
+          "sort_order": 4,
+          "id": 573,
+          "content_id": 18
+        },
+        {
+          "word": "toast",
+          "phonetic": "/toʊst/",
+          "part_of_speech": "n./v.",
+          "meaning": "祝酒",
+          "example": "Let's raise a toast to the host.",
+          "example_cn": null,
+          "usage_note": "propose a toast 敬酒。",
+          "context_meanings": [
+            {
+              "context": "宴席",
+              "meaning": "敬酒"
+            }
+          ],
+          "sort_order": 5,
+          "id": 574,
+          "content_id": 18
+        },
+        {
+          "word": "invitation",
+          "phonetic": "/ˌɪnvɪˈteɪʃn/",
+          "part_of_speech": "n.",
+          "meaning": "邀请函",
+          "example": "Send out the invitations this week.",
+          "example_cn": null,
+          "usage_note": "请柬末尾常见 RSVP。",
+          "context_meanings": [
+            {
+              "context": "邀请",
+              "meaning": "请柬"
+            }
+          ],
+          "sort_order": 6,
+          "id": 575,
+          "content_id": 18
+        },
+        {
+          "word": "RSVP",
+          "phonetic": "/ˌɑːr es viː ˈpiː/",
+          "part_of_speech": "abbr.",
+          "meaning": "请回复",
+          "example": "Please RSVP by Friday.",
+          "example_cn": null,
+          "usage_note": "法语缩写：请答复。",
+          "context_meanings": [
+            {
+              "context": "邀请",
+              "meaning": "请答复"
+            }
+          ],
+          "sort_order": 7,
+          "id": 576,
+          "content_id": 18
+        },
+        {
+          "word": "nightlife",
+          "phonetic": "/ˈnaɪtlaɪf/",
+          "part_of_speech": "n.",
+          "meaning": "夜生活",
+          "example": "The city's nightlife is legendary.",
+          "example_cn": null,
+          "usage_note": "泛指酒吧夜店演出等。",
+          "context_meanings": [
+            {
+              "context": "夜玩",
+              "meaning": "夜生活"
+            }
+          ],
+          "sort_order": 8,
+          "id": 577,
+          "content_id": 18
+        },
+        {
+          "word": "karaoke",
+          "phonetic": "/ˌkæriˈoʊki/",
+          "part_of_speech": "n.",
+          "meaning": "卡拉OK",
+          "example": "Karaoke night at Dave's place.",
+          "example_cn": null,
+          "usage_note": "日语借词，重音在第三音节。",
+          "context_meanings": [
+            {
+              "context": "夜玩",
+              "meaning": "K歌"
+            }
+          ],
+          "sort_order": 9,
+          "id": 578,
+          "content_id": 18
+        },
+        {
+          "word": "barbecue",
+          "phonetic": "/ˈbɑːrbɪkjuː/",
+          "part_of_speech": "n./v.",
+          "meaning": "烧烤（聚会）",
+          "example": "A backyard barbecue on Sunday.",
+          "example_cn": null,
+          "usage_note": "口语缩写 BBQ。",
+          "context_meanings": [
+            {
+              "context": "聚会",
+              "meaning": "烧烤"
+            }
+          ],
+          "sort_order": 10,
+          "id": 579,
+          "content_id": 18
+        },
+        {
+          "word": "etiquette",
+          "phonetic": "/ˈetɪket/",
+          "part_of_speech": "n.",
+          "meaning": "礼节规范",
+          "example": "Dinner etiquette varies by culture.",
+          "example_cn": null,
+          "usage_note": "商务/餐桌/邮件礼仪都用它。",
+          "context_meanings": [
+            {
+              "context": "礼仪",
+              "meaning": "礼节"
+            }
+          ],
+          "sort_order": 11,
+          "id": 580,
+          "content_id": 18
+        },
+        {
+          "word": "courtesy",
+          "phonetic": "/ˈkɜːrtəsi/",
+          "part_of_speech": "n.",
+          "meaning": "礼貌",
+          "example": "A small courtesy goes a long way.",
+          "example_cn": null,
+          "usage_note": "return the courtesy 回礼。",
+          "context_meanings": [
+            {
+              "context": "礼仪",
+              "meaning": "礼貌"
+            }
+          ],
+          "sort_order": 12,
+          "id": 581,
+          "content_id": 18
+        },
+        {
+          "word": "celebration",
+          "phonetic": "/ˌselɪˈbreɪʃn/",
+          "part_of_speech": "n.",
+          "meaning": "庆祝",
+          "example": "A small celebration at home.",
+          "example_cn": null,
+          "usage_note": "in celebration of＝为庆祝…。",
+          "context_meanings": [
+            {
+              "context": "庆典",
+              "meaning": "庆祝会"
+            }
+          ],
+          "sort_order": 13,
+          "id": 582,
+          "content_id": 18
+        },
+        {
+          "word": "surprise",
+          "phonetic": "/sərˈpraɪz/",
+          "part_of_speech": "n./v.",
+          "meaning": "惊喜",
+          "example": "They planned a surprise party.",
+          "example_cn": null,
+          "usage_note": "surprise party 惊喜派对。",
+          "context_meanings": [
+            {
+              "context": "派对",
+              "meaning": "惊喜"
+            }
+          ],
+          "sort_order": 14,
+          "id": 583,
+          "content_id": 18
+        },
+        {
+          "word": "farewell",
+          "phonetic": "/ˌferˈwel/",
+          "part_of_speech": "n.",
+          "meaning": "告别",
+          "example": "A farewell dinner for the team.",
+          "example_cn": null,
+          "usage_note": "比 goodbye 正式。",
+          "context_meanings": [
+            {
+              "context": "告别",
+              "meaning": "欢送"
+            }
+          ],
+          "sort_order": 15,
+          "id": 584,
+          "content_id": 18
+        },
+        {
+          "word": "available",
+          "phonetic": "/əˈveɪləbl/",
+          "part_of_speech": "adj.",
+          "meaning": "有空的",
+          "example": "Are you available this Saturday?",
+          "example_cn": null,
+          "usage_note": "问档期礼貌说法。",
+          "context_meanings": [
+            {
+              "context": "邀约",
+              "meaning": "有空"
+            }
+          ],
+          "sort_order": 16,
+          "id": 585,
+          "content_id": 18
+        },
+        {
+          "word": "casual",
+          "phonetic": "/ˈkæʒuəl/",
+          "part_of_speech": "adj.",
+          "meaning": "随意的",
+          "example": "Dress code: casual.",
+          "example_cn": null,
+          "usage_note": "smart casual 商务休闲。",
+          "context_meanings": [
+            {
+              "context": "着装",
+              "meaning": "休闲装"
+            }
+          ],
+          "sort_order": 17,
+          "id": 586,
+          "content_id": 18
+        },
+        {
+          "word": "atmosphere",
+          "phonetic": "/ˈætməsfɪr/",
+          "part_of_speech": "n.",
+          "meaning": "气氛",
+          "example": "The party had a warm atmosphere.",
+          "example_cn": null,
+          "usage_note": "atmosphere/vibe 一正式一口语。",
+          "context_meanings": [
+            {
+              "context": "氛围",
+              "meaning": "气氛"
+            }
+          ],
+          "sort_order": 18,
+          "id": 587,
+          "content_id": 18
+        },
+        {
+          "word": "leftover",
+          "phonetic": "/ˈleftoʊvər/",
+          "part_of_speech": "n.",
+          "meaning": "剩菜",
+          "example": "Take some leftovers home.",
+          "example_cn": null,
+          "usage_note": "常用复数 leftovers。",
+          "context_meanings": [
+            {
+              "context": "餐后",
+              "meaning": "打包"
+            }
+          ],
+          "sort_order": 19,
+          "id": 588,
+          "content_id": 18
+        }
+      ]
+    },
+    "progress": {
+      "phrases_learned": 0,
+      "phrases_total": 0,
+      "words_learned": 0,
+      "words_total": 0
+    },
+    "review": {
+      "due_count": 0
+    },
+    "tomorrow": {
+      "theme_zh": "讨价还价",
+      "theme_en": "Shopping & Bargains",
+      "category_zh": "购物消费"
+    }
+  }
+}

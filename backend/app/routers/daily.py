@@ -1,5 +1,9 @@
 """Daily content API - browse today's and historical content."""
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import FileResponse
+from app.utils.image_gen import IMAGE_NAME
 from sqlalchemy.orm import Session, joinedload
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -10,7 +14,6 @@ from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.user import User
 from app.schemas.daily import DailyContentOut, DailyContentListItem, PaginatedResponse, TodayResponse, CalendarResponse, CalendarItem, TomorrowInfo
-
 router = APIRouter()
 settings = get_settings()
 
@@ -38,6 +41,7 @@ def _build_content_list_item(c):
         category_zh=c.category_zh,
         phrase_count=len(c.phrases),
         word_count=len(c.words),
+        image_url=c.image_url,
     )
 
 
@@ -283,6 +287,21 @@ async def get_content(content_id: int, db: Session = Depends(get_db)):
     if not content:
         raise HTTPException(status_code=404, detail="Content not found")
     return content
+
+
+@router.get("/image/{content_id}/{filename}")
+async def get_content_image(content_id: int, filename: str, db: Session = Depends(get_db)):
+    content = _visible_content_filter(db.query(DailyContent)).filter(DailyContent.id == content_id).first()
+    if not content or content.image_path != filename or not IMAGE_NAME.fullmatch(filename):
+        raise HTTPException(status_code=404, detail="Image not found")
+    image_root = Path(settings.DAILY_IMAGE_DIR).resolve()
+    image_path = (image_root / filename).resolve()
+    if image_root not in image_path.parents or not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Image not found")
+    return FileResponse(
+        image_path,
+        headers={"Cache-Control": "public, max-age=31536000"},
+    )
 
 
 @router.get("/search")

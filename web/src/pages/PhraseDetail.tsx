@@ -23,7 +23,7 @@ export default function PhraseDetail() {
 
       <div className="learn-card">
         <div className="learn-card__en">{phrase.phrase}</div>
-        <SpeakButton text={phrase.phrase} size={16} />
+        <SpeakButton text={phrase.phrase} size={16} preload />
         <div className="learn-card__zh">{phrase.meaning || phrase.explanation}</div>
       </div>
 
@@ -41,7 +41,7 @@ export default function PhraseDetail() {
             <div className="card card--md" key={i} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <div className="grow serif" style={{ fontSize: 15, lineHeight: 1.5 }}>{ex.en}</div>
-                <SpeakButton text={ex.en} size={14} />
+                <SpeakButton text={ex.en} size={14} source="fish" preload />
               </div>
               <div className="muted" style={{ fontSize: 13 }}>{ex.cn}</div>
             </div>

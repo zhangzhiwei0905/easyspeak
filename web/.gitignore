@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-playful
 dist-ssr
 *.local
 test-results

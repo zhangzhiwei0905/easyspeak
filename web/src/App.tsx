@@ -9,6 +9,7 @@ import Library from './pages/Library'
 import Review from './pages/Review'
 import Quiz from './pages/Quiz'
 import Profile from './pages/Profile'
+import AchievementWall from './pages/AchievementWall'
 import Detail from './pages/Detail'
 import PhraseDetail from './pages/PhraseDetail'
 import WordList from './pages/WordList'
@@ -18,6 +19,7 @@ import QuizResult from './pages/QuizResult'
 import LearnSession from './pages/LearnSession'
 import Vocab from './pages/Vocab'
 import Settings from './pages/Settings'
+import Admin from './pages/Admin'
 import Conversation from './pages/Conversation'
 import { stopAudio } from './lib/audio'
 import AppStatus from './components/AppStatus'
@@ -62,6 +64,7 @@ function Shell() {
         <Route path="/review" element={<Navigate to="/practice/review" replace />} />
         <Route path="/quiz" element={<Navigate to="/practice/quiz" replace />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/achievement-wall" element={<AchievementWall />} />
         <Route path="/vocab" element={<Vocab />} />
         <Route path="/detail/:contentId" element={<Detail />} />
         <Route path="/phrase/:phraseId" element={<PhraseDetail />} />
@@ -73,6 +76,8 @@ function Shell() {
       <Route path="/quiz-play" element={<QuizPlay />} />
       <Route path="/quiz-result" element={<QuizResult />} />
       <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
+      {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
+      {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

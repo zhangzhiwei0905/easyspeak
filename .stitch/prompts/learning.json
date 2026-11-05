@@ -1,0 +1,7 @@
+{
+  "projectId": "17623883642454773285",
+  "designSystem": "assets/4382b87053ce4b698b75f70190c8470c",
+  "deviceType": "MOBILE",
+  "modelId": "GEMINI_3_8_FLASH",
+  "prompt": "Create a mobile-first focused learning screen for EasySpeak showing the first exposure stage of a four-stage lesson. The user is learning the expression For here or to go? with the Chinese meaning 堂食还是带走？.\n\nPAGE STRUCTURE:\n1. Focus header: a back control and centered title 咖啡馆与寒暄 · 短语. Keep primary app navigation hidden for this focused flow.\n2. Stage indicator: a four-step sequence labeled 听与看, 理解, 运用, 回忆, with the first step active and a separate item progress indicator showing 1 / 10.\n3. Learning content: a spacious reading area for the English expression, pronunciation control, favorite control, Chinese meaning, and a readable context example with English and Chinese lines. Preserve a hint that double-clicking an English word can open dictionary lookup, but keep it visually secondary.\n4. Action footer: a stable bottom action area with one primary button labeled 继续. Keep it reachable and separate from the content reading area.\n5. Completion-ready state: include a subtle visual affordance that can later support correct feedback and completion without adding a second primary action.\n\nINTERACTION:\nMake the stage sequence scannable, keyboard accessible, and resistant to layout shifts from long English text. The screen is an app tool, not a marketing hero. Preserve generous white reading space and use only sparse geometric backing details."
+}

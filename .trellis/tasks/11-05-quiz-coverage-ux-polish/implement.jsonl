@@ -1,0 +1,4 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/frontend/web-experience.md", "reason": "Playful Geometric palette, hard-offset shadows, focus layouts, concurrent-work caution for web changes"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Component/page patterns, design-token and CSS conventions for styling the wrong-recap and login animation"}
+{"file": ".trellis/spec/backend/achievements.md", "reason": "Transactional response feedback contract touched indirectly via quiz submit endpoints"}

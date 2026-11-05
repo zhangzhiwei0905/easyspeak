@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I am serious... and don't call me Shirley.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我不是在开玩笑，雪莉。",
+   "请别开这种玩笑，雪莉。",
+   "你太搞笑了，雪莉。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I am serious... and don't call me Shirley.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我不是在开玩笑，雪莉。",
+   "请别开这种玩笑，雪莉。",
+   "你太搞笑了，雪莉。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I am serious... and don't call me Shirley.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "I'm just kidding around, Shirley.",
+   "Take a joke, Shirley.",
+   "Lighten up, Shirley."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I am serious... and don't call me Shirley.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "I'm just kidding around, Shirley.",
+   "Take a joke, Shirley.",
+   "Lighten up, Shirley."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "We'll always have Paris.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我们总有一天要回巴黎。",
+   "我们在巴黎还有未办的事。",
+   "巴黎只是一次路过。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "We'll always have Paris.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我们总有一天要回巴黎。",
+   "我们在巴黎还有未办的事。",
+   "巴黎只是一次路过。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "We'll always have Paris.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Let's revisit Paris someday.",
+   "Paris changed everything for us.",
+   "I'll book Paris again next year."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "We'll always have Paris.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Let's revisit Paris someday.",
+   "Paris changed everything for us.",
+   "I'll book Paris again next year."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "To know me is to fly with me.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "想追上我就得飞得更快。",
+   "了解我的人都知道我怕坐飞机。",
+   "跟我出差特别累人。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "To know me is to fly with me.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "想追上我就得飞得更快。",
+   "了解我的人都知道我怕坐飞机。",
+   "跟我出差特别累人。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "To know me is to fly with me.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "To trust me is to train with me.",
+   "Flying alone suits me best.",
+   "To know me is to call me."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "To know me is to fly with me.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "To trust me is to train with me.",
+   "Flying alone suits me best.",
+   "To know me is to call me."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Could you gate-check this bag for me?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "帮我把包拎到登机口。",
+   "这个包能直接带上飞机吗？",
+   "帮我看下包，我去趟登机口。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Could you gate-check this bag for me?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "帮我把包拎到登机口。",
+   "这个包能直接带上飞机吗？",
+   "帮我看下包，我去趟登机口。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Could you gate-check this bag for me?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Could you carry this bag for me?",
+   "Can I bring two carry-ons today?",
+   "Could you weigh my checked bag, please?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Could you gate-check this bag for me?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Could you carry this bag for me?",
+   "Can I bring two carry-ons today?",
+   "Could you weigh my checked bag, please?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "The flight is overbooked.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "航班已经取消了。",
+   "航班满员，停止值机。",
+   "航班延误两小时。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "The flight is overbooked.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "航班已经取消了。",
+   "航班满员，停止值机。",
+   "航班延误两小时。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "The flight is overbooked.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "The flight has been canceled.",
+   "The flight is fully booked solid.",
+   "The flight is delayed again."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "The flight is overbooked.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "The flight has been canceled.",
+   "The flight is fully booked solid.",
+   "The flight is delayed again."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I'll give up my seat for a voucher.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我想换一个靠窗座位。",
+   "我需要打印一张行程单。",
+   "我愿意加钱升舱。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I'll give up my seat for a voucher.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我想换一个靠窗座位。",
+   "我需要打印一张行程单。",
+   "我愿意加钱升舱。"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I'll give up my seat for a voucher.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Could I switch to a window seat?",
+   "I need a printed itinerary, please.",
+   "I'd like to pay for an upgrade."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "I'll give up my seat for a voucher.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Could I switch to a window seat?",
+   "I need a printed itinerary, please.",
+   "I'd like to pay for an upgrade."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Is there a priority lane for security?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "安检大概要排多久？",
+   "贵宾休息室往哪边走？",
+   "托运行李在几号柜台？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Is there a priority lane for security?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "安检大概要排多久？",
+   "贵宾休息室往哪边走？",
+   "托运行李在几号柜台？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Is there a priority lane for security?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "How long is the security line?",
+   "Where is the business lounge?",
+   "Where do I check in my luggage?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Is there a priority lane for security?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "How long is the security line?",
+   "Where is the business lounge?",
+   "Where do I check in my luggage?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "My connection is in another terminal.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我的转机航班取消了。",
+   "行李直挂到最终目的地。",
+   "我误机了，现在怎么办？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "My connection is in another terminal.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我的转机航班取消了。",
+   "行李直挂到最终目的地。",
+   "我误机了，现在怎么办？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "My connection is in another terminal.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "My connecting flight was canceled.",
+   "My bags go straight through.",
+   "I just missed my connection."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "My connection is in another terminal.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "My connecting flight was canceled.",
+   "My bags go straight through.",
+   "I just missed my connection."
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Has boarding started yet?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "什么时候开始值机？",
+   "登机口是不是换了？",
+   "飞机几点起飞？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Has boarding started yet?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "什么时候开始值机？",
+   "登机口是不是换了？",
+   "飞机几点起飞？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Has boarding started yet?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "When does check-in open?",
+   "Has the gate been changed?",
+   "What time do we take off?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Has boarding started yet?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "When does check-in open?",
+   "Has the gate been changed?",
+   "What time do we take off?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Any upgrades available at the gate?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "B12 登机口在哪里？",
+   "能帮我把包放上面吗？",
+   "这趟航班有餐食吗？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Any upgrades available at the gate?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "B12 登机口在哪里？",
+   "能帮我把包放上面吗？",
+   "这趟航班有餐食吗？"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Any upgrades available at the gate?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Where is gate B12, please?",
+   "Could you stow my bag up top?",
+   "Is there a meal on this flight?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "phrase",
+  "item": "Any upgrades available at the gate?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Where is gate B12, please?",
+   "Could you stow my bag up top?",
+   "Is there a meal on this flight?"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "carry-on",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "托运行李",
+   "超规行李",
+   "免税购物袋"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "carry-on",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "托运行李",
+   "超规行李",
+   "免税购物袋"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "carry-on",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "carry-off",
+   "check-in",
+   "carry out"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "carry-on",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "carry-off",
+   "check-in",
+   "carry out"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "overhead bin",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "座位下方空间",
+   "客舱阅读灯",
+   "行李推车"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "overhead bin",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "座位下方空间",
+   "客舱阅读灯",
+   "行李推车"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "overhead bin",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "overhead light",
+   "underseat space",
+   "cabin cart"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "overhead bin",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "overhead light",
+   "underseat space",
+   "cabin cart"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "jet bridge",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "摆渡车",
+   "登机梯",
+   "安检口"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "jet bridge",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "摆渡车",
+   "登机梯",
+   "安检口"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "jet bridge",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "shuttle bus",
+   "boarding stairs",
+   "transfer desk"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "jet bridge",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "shuttle bus",
+   "boarding stairs",
+   "transfer desk"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "checkpoint",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "海关",
+   "登机口",
+   "值机柜台"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "checkpoint",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "海关",
+   "登机口",
+   "值机柜台"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "checkpoint",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "customs",
+   "gate counter",
+   "bag drop"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "checkpoint",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "customs",
+   "gate counter",
+   "bag drop"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "tray",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "登机牌",
+   "行李秤",
+   "护照夹"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "tray",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "登机牌",
+   "行李秤",
+   "护照夹"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "tray",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "basket",
+   "trolley",
+   "scale"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "tray",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "basket",
+   "trolley",
+   "scale"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "scanner",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "金属探测门",
+   "安检员",
+   "X光底片"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "scanner",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "金属探测门",
+   "安检员",
+   "X光底片"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "scanner",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "screening",
+   "beeper",
+   "monitor"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "scanner",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "screening",
+   "beeper",
+   "monitor"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "pat-down",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "开箱检查",
+   "全身扫描",
+   "护照查验"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "pat-down",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "开箱检查",
+   "全身扫描",
+   "护照查验"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "pat-down",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "body scan",
+   "bag check",
+   "ID check"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "pat-down",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "body scan",
+   "bag check",
+   "ID check"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "expedited",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "延迟办理的",
+   "免费提供的",
+   "限内部使用的"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "expedited",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "延迟办理的",
+   "免费提供的",
+   "限内部使用的"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "expedited",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "postponed",
+   "complimentary",
+   "restricted"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "expedited",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "postponed",
+   "complimentary",
+   "restricted"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "upgrade",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "降舱",
+   "退票",
+   "改签"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "upgrade",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "降舱",
+   "退票",
+   "改签"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "upgrade",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "downgrade",
+   "rebooking",
+   "redemption"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "upgrade",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "downgrade",
+   "rebooking",
+   "redemption"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "red-eye",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "清晨航班",
+   "包机航班",
+   "中转航班"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "red-eye",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "清晨航班",
+   "包机航班",
+   "中转航班"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "red-eye",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "early bird",
+   "day flight",
+   "night shift"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "red-eye",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "early bird",
+   "day flight",
+   "night shift"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "nonstop",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "经停航班",
+   "中转航班",
+   "返程航班"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "nonstop",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "经停航班",
+   "中转航班",
+   "返程航班"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "nonstop",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "connecting",
+   "one-stop",
+   "round trip"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "nonstop",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "connecting",
+   "one-stop",
+   "round trip"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "charter",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "定期航班",
+   "廉价航空",
+   "公务舱位"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "charter",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "定期航班",
+   "廉价航空",
+   "公务舱位"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "charter",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "shuttle",
+   "scheduled flight",
+   "low-cost"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "charter",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "shuttle",
+   "scheduled flight",
+   "low-cost"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "kiosk",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "问询台",
+   "行李转盘",
+   "免税柜台"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "kiosk",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "问询台",
+   "行李转盘",
+   "免税柜台"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "kiosk",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "counter",
+   "carousel",
+   "concourse"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "kiosk",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "counter",
+   "carousel",
+   "concourse"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "lounge",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "候机大厅",
+   "吸烟室",
+   "免税店"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "lounge",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "候机大厅",
+   "吸烟室",
+   "免税店"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "lounge",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "waiting hall",
+   "gateway shop",
+   "duty-free"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "lounge",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "waiting hall",
+   "gateway shop",
+   "duty-free"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "priority",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "普通排队通道",
+   "延误通知",
+   "退票窗口"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "priority",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "普通排队通道",
+   "延误通知",
+   "退票窗口"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "priority",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "general queue",
+   "standby list",
+   "delay alert"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "priority",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "general queue",
+   "standby list",
+   "delay alert"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "turbulence",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "平稳巡航",
+   "顺风气流",
+   "引擎轰鸣"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "turbulence",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "平稳巡航",
+   "顺风气流",
+   "引擎轰鸣"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "turbulence",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cruising",
+   "tailwind",
+   "headwind"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "turbulence",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cruising",
+   "tailwind",
+   "headwind"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "runway",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "滑行道",
+   "停机坪",
+   "塔台"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "runway",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "滑行道",
+   "停机坪",
+   "塔台"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "runway",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "taxiway",
+   "apron",
+   "tower"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "runway",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "taxiway",
+   "apron",
+   "tower"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "cabin",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "驾驶舱",
+   "货舱",
+   "机上厨房"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "cabin",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "驾驶舱",
+   "货舱",
+   "机上厨房"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "cabin",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cockpit",
+   "cargo hold",
+   "galley"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "cabin",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cockpit",
+   "cargo hold",
+   "galley"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "boarding group",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "座位排号",
+   "舱位等级",
+   "行李分组"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "boarding group",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "座位排号",
+   "舱位等级",
+   "行李分组"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "boarding group",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "seat row",
+   "cabin class",
+   "zone map"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "boarding group",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "seat row",
+   "cabin class",
+   "zone map"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "deplane",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "登机",
+   "转机",
+   "停飞"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "deplane",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "登机",
+   "转机",
+   "停飞"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "deplane",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "enplane",
+   "reboard",
+   "check in"
+  ]
+ },
+ {
+  "date": "2026-11-27",
+  "item_type": "word",
+  "item": "deplane",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "enplane",
+   "reboard",
+   "check in"
+  ]
+ }
+]

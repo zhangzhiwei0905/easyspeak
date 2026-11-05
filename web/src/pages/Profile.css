@@ -1,5 +1,6 @@
+/* ===== 我的页：英雄数据 + 成就墙入口 ===== */
 .profile-page {
-  gap: 28px;
+  gap: 22px;
 }
 .profile-header-actions {
   display: flex;
@@ -10,491 +11,75 @@
   color: var(--color-text-secondary);
   background: var(--color-card);
 }
-.profile-identity {
+
+/* 英雄数据卡：最醒目的一屏，三个数字直接给出坚持的反馈 */
+.profile-hero {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 20px;
-  padding-bottom: 28px;
-  border-bottom: 1px solid var(--color-border);
+  flex-direction: column;
+  gap: 22px;
+  padding: 24px 0;
+  border-bottom: 2px solid var(--color-outline);
+  background: none;
 }
-.profile-identity__person {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-.profile-avatar {
+.profile-hero__stats {
   display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  flex: none;
-  border-radius: 8px;
-  background: #eaf1ed;
-  color: var(--color-primary);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px clamp(14px, 3vw, 30px);
 }
-.profile-identity h2 {
-  font-size: 22px;
-  font-weight: 600;
+.profile-hero__stat {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
-.profile-identity p {
+.profile-hero__stat + .profile-hero__stat {
+  padding-left: clamp(14px, 3vw, 30px);
+  border-left: 1px solid var(--color-border);
+}
+.profile-hero__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   color: var(--color-text-secondary);
-  margin-top: 6px;
 }
-.profile-identity p > span {
-  margin: 0 5px;
+.profile-hero__label svg {
+  flex: none;
 }
-.profile-continue {
-  min-height: 46px;
+.profile-hero__stat--streak .profile-hero__label {
+  color: var(--color-primary);
+  font-weight: 600;
 }
-.profile-metrics {
-  padding-bottom: 30px;
-  border-bottom: 1px solid var(--color-border);
-}
-.profile-metric-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 26px;
-}
-.profile-metric {
-  min-width: 0;
-  padding: 4px 0;
-}
-.profile-metric__label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-.profile-metric__value {
+.profile-hero__value {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 6px;
 }
-.profile-metric__value strong {
+.profile-hero__value strong {
+  font-family: var(--font-display);
   font-size: 36px;
-  line-height: 1.15;
-  font-weight: 500;
+  line-height: 1.05;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
   overflow-wrap: anywhere;
 }
-.profile-metric__value > span {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-.profile-metric--streak .profile-metric__value strong,
-.profile-metric--streak .profile-metric__label svg {
+.profile-hero__stat--streak .profile-hero__value strong {
   color: var(--color-primary);
+  font-size: 40px;
 }
-.profile-metric p {
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  margin-top: 10px;
-}
-.profile-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 40px;
-  align-items: start;
-}
-.profile-history-column,
-.profile-side-column {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 30px;
-}
-.profile-side-column {
-  border-left: 1px solid var(--color-border);
-  padding-left: 28px;
-}
-.profile-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 22px;
-}
-.profile-section-heading h2 {
-  font-size: 18px;
-  font-weight: 600;
-}
-.profile-section-heading p {
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  margin-top: 6px;
-}
-.profile-month-picker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-.profile-month-picker > span {
-  font-size: 14px;
-  text-align: center;
-  min-width: 98px;
-}
-.profile-month-picker .icon-button {
-  width: 44px;
-  height: 44px;
-  color: var(--color-text-secondary);
-}
-.profile-calendar {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-.profile-calendar__weekday {
-  display: grid;
-  place-items: center;
-  min-height: 32px;
+.profile-hero__value > span {
   font-size: 13px;
   color: var(--color-text-secondary);
 }
-.profile-calendar__day {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 48px;
-  width: 100%;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  background: var(--color-card);
-}
-.profile-calendar__day > i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: transparent;
-}
-.profile-calendar__day.has-activity {
-  background: #eaf1ed;
-  color: var(--color-primary);
-}
-.profile-calendar__day.has-activity > i {
-  background: var(--color-primary);
-}
-.profile-calendar__day.is-today {
-  border-color: var(--color-primary);
-}
-.profile-calendar__day.is-selected {
-  color: white;
-  background: var(--color-primary);
-}
-.profile-calendar__day.is-selected > i {
-  background: white;
-}
-.profile-calendar__day:disabled {
-  background: transparent;
-}
-.profile-calendar-legend {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 16px 0 20px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-.profile-calendar-legend > span:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: 12px;
-}
-.profile-calendar-legend__today {
-  width: 11px;
-  height: 11px;
-  border: 1px solid var(--color-primary);
-  border-radius: 3px;
-}
-.profile-activity-dot {
-  display: inline-block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-primary);
-}
-.profile-activity-dot--review {
-  background: var(--color-warning);
-}
-.profile-day-detail {
-  padding: 18px 0 0;
-  min-height: 104px;
-  border-top: 1px solid var(--color-border);
-  font-size: 14px;
-}
-.profile-day-detail__date {
-  font-weight: 600;
-}
-.profile-day-detail__date > span {
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 400;
-  margin-left: 7px;
-}
-.profile-day-detail > p {
-  color: var(--color-text-secondary);
-  margin-top: 10px;
-}
-.profile-day-detail ul {
-  padding: 0;
-  margin: 12px 0 0;
-  list-style: none;
-  display: flex;
-  gap: 12px 22px;
-  flex-wrap: wrap;
-}
-.profile-day-detail li {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.profile-today-status {
-  color: var(--color-text-secondary);
-  background: var(--color-card);
-  border-radius: 4px;
-  font-size: 13px;
-  padding: 3px 8px;
-}
-.profile-today-status.is-active {
-  background: #eaf1ed;
-  color: var(--color-primary);
-}
-.profile-action-list {
-  display: flex;
-  flex-direction: column;
-}
-.profile-action-row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 62px;
-  gap: 12px;
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
-  font-size: 14px;
-}
-.profile-action-row > svg {
-  color: var(--color-text-secondary);
-  flex: none;
-}
-.profile-action-count {
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-}
-.profile-action-count > small {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-.profile-muted-note {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-top: 14px;
-}
-.profile-collection-section,
-.profile-settings-link,
-.profile-achievements-section {
-  padding-top: 24px;
-  border-top: 1px solid var(--color-border);
-}
-.profile-settings-link {
-  min-height: 72px;
-  border-bottom: 0;
-}
-.profile-signature {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  color: var(--color-text-secondary);
-}
-.profile-signature strong {
-  color: var(--color-text-primary);
-  font-size: 15px;
-  font-weight: 600;
-}
-.profile-signature > span {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 14px;
-}
-.profile-achievement-list {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.profile-achievement {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.profile-achievement__icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 8px;
-  color: var(--color-text-secondary);
-  background: var(--color-card);
-}
-.profile-achievement.is-unlocked .profile-achievement__icon {
-  background: #eaf1ed;
-  color: var(--color-primary);
-}
-.profile-achievement__copy {
-  min-width: 0;
-  flex: 1;
-}
-.profile-achievement h3 {
-  font-size: 15px;
-  font-weight: 500;
-}
-.profile-achievement p {
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  margin-top: 5px;
-}
-.profile-achievement__state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-.profile-achievement.is-unlocked .profile-achievement__state {
-  color: var(--color-primary);
-}
-.profile-section-heading .is-rotated {
-  transform: rotate(180deg);
-}
-@media (hover: hover) {
-  .profile-action-row:hover,
-  .profile-calendar__day:not(:disabled):not(.is-selected):hover {
-    background: var(--color-card);
-    color: var(--color-primary);
-  }
-}
-@media (min-width: 1600px) {
-  .profile-workspace {
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 60px;
-  }
-  .profile-calendar__day {
-    min-height: 58px;
-  }
-}
-@media (max-width: 1199px) {
-  .profile-workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .profile-side-column {
-    border-left: 0;
-    border-top: 1px solid var(--color-border);
-    padding: 28px 0 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 30px;
-    align-items: start;
-  }
-  .profile-collection-section {
-    border-top: 0;
-    padding-top: 0;
-  }
-}
-@media (max-width: 767px) {
-  .profile-page {
-    gap: 24px;
-  }
-  .profile-identity {
-    padding-bottom: 24px;
-    gap: 18px;
-  }
-  .profile-avatar {
-    width: 52px;
-    height: 52px;
-  }
-  .profile-identity h2 {
-    font-size: 20px;
-  }
-  .profile-continue {
-    width: 100%;
-  }
-  .profile-metric-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
-  }
-  .profile-metric__value {
-    margin-top: 10px;
-  }
-  .profile-metric__value strong {
-    font-size: 32px;
-  }
-  .profile-metric p {
-    margin-top: 7px;
-  }
-  .profile-workspace {
-    gap: 24px;
-  }
-  .profile-month-picker {
-    width: 100%;
-    justify-content: space-between;
-    border-top: 1px solid var(--color-border);
-    padding-top: 8px;
-  }
-  .profile-calendar {
-    gap: 4px;
-  }
-  .profile-calendar__day {
-    min-height: 44px;
-  }
-  .profile-side-column {
-    display: flex;
-    gap: 24px;
-  }
-  .profile-collection-section {
-    border-top: 1px solid var(--color-border);
-    padding-top: 24px;
-  }
-  .profile-section-heading {
-    margin-bottom: 16px;
-  }
-  .profile-section-heading p {
-    line-height: 1.6;
-  }
-}
-
-/* 成就进度条 */
-.profile-achievement__bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 9px;
-}
-.profile-achievement__bar .track {
-  flex: 1;
-  min-width: 60px;
-}
-.profile-achievement__num {
-  font-size: 12px;
+.profile-hero__stat p {
+  font-size: 12.5px;
+  line-height: 1.6;
   color: var(--color-text-hint);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+}
+.profile-hero__cta {
+  min-height: 48px;
+  align-self: flex-start;
 }
 
 /* 实时口语对话入口 */
@@ -539,4 +124,127 @@
 .profile-conversation-entry > svg {
   flex: none;
   color: var(--color-primary);
+}
+
+/* 成就墙入口 */
+.profile-wall__entry {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: clamp(18px, 3vw, 26px);
+  border: 2px solid var(--color-outline);
+  border-radius: var(--r-card);
+  background: var(--color-surface);
+  box-shadow: 3px 3px 0 var(--color-shadow);
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+.profile-wall__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.profile-wall__title {
+  font-size: 18px;
+  font-weight: 650;
+}
+.profile-wall__count {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+.profile-wall__count strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+.profile-wall__count--error {
+  color: var(--color-text-hint);
+}
+.profile-wall__arrow {
+  align-self: center;
+  flex: none;
+  color: var(--color-text-hint);
+}
+.profile-wall__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: clamp(8px, 2vw, 16px);
+}
+.profile-wall__badges .achievement-badge {
+  width: clamp(48px, 8vw, 64px);
+  height: clamp(48px, 8vw, 64px);
+}
+.profile-wall__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: var(--r-round);
+  border: 1px dashed var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.profile-wall__badge-skeleton {
+  width: clamp(48px, 8vw, 64px);
+  height: clamp(48px, 8vw, 64px);
+  border-radius: 50%;
+  background: var(--color-card);
+  animation: wallBadgePulse 1.4s ease-in-out infinite alternate;
+}
+.profile-wall__badge-skeleton:nth-child(2) { animation-delay: 0.2s; }
+.profile-wall__badge-skeleton:nth-child(3) { animation-delay: 0.4s; }
+.profile-wall__badge-skeleton:nth-child(4) { animation-delay: 0.6s; }
+@keyframes wallBadgePulse {
+  to { opacity: 0.35; }
+}
+.profile-wall__hint {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+@media (hover: hover) {
+  .profile-wall__entry:hover,
+  .profile-conversation-entry:hover {
+    border-color: var(--color-border-strong);
+  }
+}
+
+/* 桌面端：内容收拢居中，阅读宽度舒适 */
+@media (min-width: 768px) {
+  .profile-page {
+    max-width: 880px;
+    margin-inline: auto;
+    gap: 26px;
+  }
+  .profile-hero__stat p {
+    font-size: 13px;
+  }
+  .profile-wall__entry:active {
+    transform: scale(0.99);
+  }
+}
+@media (max-width: 389px) {
+  .profile-hero__value strong { font-size: 30px; }
+  .profile-hero__stat--streak .profile-hero__value strong { font-size: 34px; }
+  .profile-hero__stats {
+    gap: 6px 10px;
+  }
+  .profile-hero__stat + .profile-hero__stat {
+    padding-left: 10px;
+  }
+  .profile-wall__badges .achievement-badge {
+    width: 46px;
+    height: 46px;
+  }
 }

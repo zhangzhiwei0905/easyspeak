@@ -6,7 +6,8 @@ import type { DailyContent } from '../types/api'
 import { todayCN } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import Navbar from '../components/Navbar'
-import { themeImage } from '../lib/themeImage'
+import ThemeCover from '../components/ThemeCover'
+import { resolveLearnEntry } from '../lib/learningPersistence'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
 
@@ -38,7 +39,7 @@ export default function Detail() {
       <Navbar title={data.theme_zh} />
 
       <section className="push-card">
-        <img className="theme-cover" src={themeImage(data.theme_zh, data.category)} alt="" />
+        <ThemeCover className="theme-cover" theme={data.theme_zh} category={data.category} imageUrl={data.image_url} />
         <div className="push-card__zh">{data.theme_zh}</div>
         <div className="push-card__en">{data.theme_en}</div>
         {data.introduction && <div className="push-card__intro">{data.introduction}</div>}
@@ -60,7 +61,7 @@ export default function Detail() {
           <div className="push-card__btns">
             <button
               className="push-card__btn"
-              onClick={() => navigate(`/learn/${data.id}/${data.phrases.length ? 'phrase' : 'word'}`)}
+              onClick={() => navigate(`/learn/${data.id}/${resolveLearnEntry(data.id, data.phrases.length, null).type}`)}
               disabled={data.phrases.length === 0 && data.words.length === 0}
             >
               开始学习

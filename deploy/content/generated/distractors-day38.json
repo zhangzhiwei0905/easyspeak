@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "talk amongst yourselves",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "大家安静听我讲。",
+   "两人一组交换笔记。",
+   "把作业交上来。"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "talk amongst yourselves",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "大家安静听我讲。",
+   "两人一组交换笔记。",
+   "把作业交上来。"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "talk amongst yourselves",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Let me walk you through it.",
+   "Pair up and share notes.",
+   "Turn in your homework now."
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "talk amongst yourselves",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Let me walk you through it.",
+   "Pair up and share notes.",
+   "Turn in your homework now."
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "the high ground",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "地理上的制高点",
+   "道德败坏的表现",
+   "辩论中的弱势方"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "the high ground",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "地理上的制高点",
+   "道德败坏的表现",
+   "辩论中的弱势方"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "the high ground",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "the low road",
+   "a moral low",
+   "a weak spot"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "the high ground",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "the low road",
+   "a moral low",
+   "a weak spot"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "let it go",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "抓紧这件事不放",
+   "再次提起旧事",
+   "大声宣布出来"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "let it go",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "抓紧这件事不放",
+   "再次提起旧事",
+   "大声宣布出来"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "let it go",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Hold on to it tightly.",
+   "Bring it up again.",
+   "Speak up about it."
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "let it go",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Hold on to it tightly.",
+   "Bring it up again.",
+   "Speak up about it."
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "be a goldfish",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "在水里养条金鱼",
+   "把仇记一辈子",
+   "长时间发呆走神"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "be a goldfish",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "在水里养条金鱼",
+   "把仇记一辈子",
+   "长时间发呆走神"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "be a goldfish",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Be an elephant.",
+   "Hold a lifelong grudge.",
+   "Daydream for hours."
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "be a goldfish",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Be an elephant.",
+   "Hold a lifelong grudge.",
+   "Daydream for hours."
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "all ears",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "完全没在听",
+   "忙着埋头记笔记",
+   "心不在焉"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "all ears",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "完全没在听",
+   "忙着埋头记笔记",
+   "心不在焉"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "all ears",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "tuning out",
+   "swamped with notes",
+   "lost in thought"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "all ears",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "tuning out",
+   "swamped with notes",
+   "lost in thought"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "chime in",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "全程保持沉默",
+   "粗鲁打断训斥",
+   "突然转移话题"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "chime in",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "全程保持沉默",
+   "粗鲁打断训斥",
+   "突然转移话题"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "chime in",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "stay quiet",
+   "cut in rudely",
+   "change the subject"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "chime in",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "stay quiet",
+   "cut in rudely",
+   "change the subject"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "piggyback on that",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "坚决反对那个观点",
+   "完全无视那个说法",
+   "重犯那个错误"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "piggyback on that",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "坚决反对那个观点",
+   "完全无视那个说法",
+   "重犯那个错误"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "piggyback on that",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "push back on that",
+   "tune that out",
+   "repeat that mistake"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "piggyback on that",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "push back on that",
+   "tune that out",
+   "repeat that mistake"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "back up your claim",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "收回你的主张",
+   "夸大你的主张",
+   "隐瞒你的数据"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "back up your claim",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "收回你的主张",
+   "夸大你的主张",
+   "隐瞒你的数据"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "back up your claim",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "walk back your claim",
+   "inflate your claim",
+   "withhold your data"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "back up your claim",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "walk back your claim",
+   "inflate your claim",
+   "withhold your data"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "up for debate",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "已经一锤定音",
+   "禁止任何讨论",
+   "纯属小道谣言"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "up for debate",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "已经一锤定音",
+   "禁止任何讨论",
+   "纯属小道谣言"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "up for debate",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "settled for good",
+   "off the table",
+   "pure rumor"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "up for debate",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "settled for good",
+   "off the table",
+   "pure rumor"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "agree to disagree",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "强行达成一致",
+   "争到对方认输",
+   "宣布对方全错"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "agree to disagree",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "强行达成一致",
+   "争到对方认输",
+   "宣布对方全错"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "agree to disagree",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "force a consensus",
+   "argue until you win",
+   "declare the other side wrong"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "phrase",
+  "item": "agree to disagree",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "force a consensus",
+   "argue until you win",
+   "declare the other side wrong"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "articulate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "含糊其辞地表达",
+   "拒绝公开发言",
+   "频繁打断他人"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "articulate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "含糊其辞地表达",
+   "拒绝公开发言",
+   "频繁打断他人"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "articulate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "mumble",
+   "decline to speak",
+   "interrupt"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "articulate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "mumble",
+   "decline to speak",
+   "interrupt"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "concede",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "坚决否认到底",
+   "发起全面反攻",
+   "重申原立场"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "concede",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "坚决否认到底",
+   "发起全面反攻",
+   "重申原立场"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "concede",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "deny flatly",
+   "counterattack",
+   "restate"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "concede",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "deny flatly",
+   "counterattack",
+   "restate"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "rebut",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "点头附和",
+   "巧妙回避",
+   "公开撤回"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "rebut",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "点头附和",
+   "巧妙回避",
+   "公开撤回"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "rebut",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "concur with",
+   "dodge",
+   "retract"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "rebut",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "concur with",
+   "dodge",
+   "retract"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "substantiate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "凭空臆测",
+   "断然否认",
+   "刻意夸大"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "substantiate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "凭空臆测",
+   "断然否认",
+   "刻意夸大"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "substantiate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "speculate",
+   "contradict",
+   "exaggerate"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "substantiate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "speculate",
+   "contradict",
+   "exaggerate"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "premise",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "最终结论",
+   "实证数据",
+   "反驳论点"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "premise",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "最终结论",
+   "实证数据",
+   "反驳论点"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "premise",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "conclusion",
+   "evidence",
+   "rebuttal"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "premise",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "conclusion",
+   "evidence",
+   "rebuttal"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "assertion",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "疑问句式",
+   "假设条件",
+   "页边旁注"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "assertion",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "疑问句式",
+   "假设条件",
+   "页边旁注"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "assertion",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "a question",
+   "a hypothesis",
+   "a footnote"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "assertion",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "a question",
+   "a hypothesis",
+   "a footnote"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "中心论点",
+   "原始数据",
+   "开场致辞"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "中心论点",
+   "原始数据",
+   "开场致辞"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "thesis statement",
+   "raw data",
+   "opening remark"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "thesis statement",
+   "raw data",
+   "opening remark"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "consensus",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "明显分歧",
+   "举手表决程序",
+   "集体弃权"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "consensus",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "明显分歧",
+   "举手表决程序",
+   "集体弃权"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "consensus",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "split",
+   "a show of hands",
+   "an abstention"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "consensus",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "split",
+   "a show of hands",
+   "an abstention"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "dissent",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "全体一致通过",
+   "集体保持沉默",
+   "热烈争相附和"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "dissent",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "全体一致通过",
+   "集体保持沉默",
+   "热烈争相附和"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "dissent",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "unanimity",
+   "group silence",
+   "loud agreement"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "dissent",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "unanimity",
+   "group silence",
+   "loud agreement"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "facilitate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "从中阻挠",
+   "袖手旁观",
+   "故意拖延"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "facilitate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "从中阻挠",
+   "袖手旁观",
+   "故意拖延"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "facilitate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "obstruct",
+   "stand by",
+   "stall"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "facilitate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "obstruct",
+   "stand by",
+   "stall"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "moderate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "火上浇油",
+   "临时缺席",
+   "一人独断"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "moderate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "火上浇油",
+   "临时缺席",
+   "一人独断"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "moderate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "inflame",
+   "skip",
+   "dominate"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "moderate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "inflame",
+   "skip",
+   "dominate"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "digress",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "紧扣主题展开",
+   "收尾总结",
+   "让出发言权"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "digress",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "紧扣主题展开",
+   "收尾总结",
+   "让出发言权"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "digress",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "stay on point",
+   "wrap up",
+   "yield the floor"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "digress",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "stay on point",
+   "wrap up",
+   "yield the floor"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "clarify",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "故意混淆",
+   "严格保密",
+   "当场撤销"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "clarify",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "故意混淆",
+   "严格保密",
+   "当场撤销"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "clarify",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "muddle up",
+   "withhold",
+   "revoke"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "clarify",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "muddle up",
+   "withhold",
+   "revoke"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "elaborate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "一笔带过",
+   "拒绝解释",
+   "压缩篇幅"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "elaborate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "一笔带过",
+   "拒绝解释",
+   "压缩篇幅"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "elaborate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "gloss over",
+   "refuse to explain",
+   "cut short"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "elaborate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "gloss over",
+   "refuse to explain",
+   "cut short"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "paraphrase",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "逐字逐句引用",
+   "原文照搬抄袭",
+   "直接整段删除"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "paraphrase",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "逐字逐句引用",
+   "原文照搬抄袭",
+   "直接整段删除"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "paraphrase",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "quote verbatim",
+   "copy word for word",
+   "delete outright"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "paraphrase",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "quote verbatim",
+   "copy word for word",
+   "delete outright"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "synthesize",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "逐条拆解分析",
+   "简单罗列堆砌",
+   "原样重复一遍"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "synthesize",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "逐条拆解分析",
+   "简单罗列堆砌",
+   "原样重复一遍"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "synthesize",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "break down",
+   "list one by one",
+   "simply repeat"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "synthesize",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "break down",
+   "list one by one",
+   "simply repeat"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "critique",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "无条件点赞",
+   "照单全收",
+   "投放商业广告"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "critique",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "无条件点赞",
+   "照单全收",
+   "投放商业广告"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "critique",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "praise blindly",
+   "accept wholesale",
+   "run an advert"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "critique",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "praise blindly",
+   "accept wholesale",
+   "run an advert"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "nuance",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "天壤之别",
+   "核心结论",
+   "明显硬伤"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "nuance",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "天壤之别",
+   "核心结论",
+   "明显硬伤"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "nuance",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "a world of difference",
+   "the main takeaway",
+   "a blatant error"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "nuance",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "a world of difference",
+   "the main takeaway",
+   "a blatant error"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "implication",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "字面表层意思",
+   "词典释义条目",
+   "语法拼写错误"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "implication",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "字面表层意思",
+   "词典释义条目",
+   "语法拼写错误"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "implication",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "the literal wording",
+   "a dictionary entry",
+   "a grammar slip"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "implication",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "the literal wording",
+   "a dictionary entry",
+   "a grammar slip"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "perspective",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "唯一标准答案",
+   "官方统计数据",
+   "既定不变结论"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "perspective",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "唯一标准答案",
+   "官方统计数据",
+   "既定不变结论"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "perspective",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "the sole truth",
+   "official statistics",
+   "a fixed answer"
+  ]
+ },
+ {
+  "date": "2026-12-03",
+  "item_type": "word",
+  "item": "perspective",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "the sole truth",
+   "official statistics",
+   "a fixed answer"
+  ]
+ }
+]

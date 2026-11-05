@@ -34,7 +34,7 @@
 .tabbar__item:active,
 .cal__navs button:active,
 .cal__day:active {
-  scale: 0.96;
+  scale: 1;
 }
 /* 大面积卡片：更克制的按压幅度 */
 .theme-tile:active,
@@ -122,7 +122,8 @@
   width: min(720px, calc(100vw - 40px));
   z-index: 45;
   align-items: flex-start;
-  border-radius: 12px;
+  border: 2px solid var(--color-outline);
+  border-radius: 8px;
   padding: 13px 16px;
   box-shadow: var(--shadow-float);
   transform: translateX(-50%);

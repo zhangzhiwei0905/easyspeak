@@ -1,0 +1,105 @@
+"""手机号短信验证码登录/注册（阿里云号码认证服务，移植自 forjing saas）。
+
+老用户直接登录；新用户验证通过即自动注册（openid = "sms:{phone}"，
+复用现有 User.openid 唯一键，无 schema 变更）。频控双层：按 IP 与按手机号。
+"""
+import logging
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.database import get_db
+from app.models.user import User
+from app.schemas.user import (
+    SmsLoginRequest,
+    SmsLoginResponse,
+    SmsSendRequest,
+    SmsSendResponse,
+)
+from app.utils import aliyun_sms
+from app.utils.ratelimit import rate_limited
+
+from .auth import create_token
+
+logger = logging.getLogger("easyspeak.sms")
+
+router = APIRouter()
+settings = get_settings()
+
+PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _sms_openid(phone: str) -> str:
+    return f"sms:{phone}"
+
+
+@router.post("/sms/send", response_model=SmsSendResponse)
+async def sms_send(request: Request, body: SmsSendRequest, db: Session = Depends(get_db)):
+    """发送短信验证码。响应带 registered：老用户直接发码，新号发码即预备注册。"""
+    if rate_limited(f"sms-send:{_client_ip(request)}", 10, 3600_000):
+        raise HTTPException(status_code=429, detail="发送太频繁了，稍后再试")
+
+    phone = body.phone.strip()
+    if not PHONE_RE.match(phone):
+        raise HTTPException(status_code=400, detail="手机号格式不对")
+    if rate_limited(f"sms-target:{phone}", 8, 24 * 3600_000):
+        raise HTTPException(status_code=429, detail="今天这个手机号收的验证码有点多了，明天再试")
+
+    known = db.query(User).filter(User.openid == _sms_openid(phone)).first()
+    sent = await aliyun_sms.send_otp_sms(phone)
+    if not sent.get("ok"):
+        error = sent.get("error", "发送失败")
+        # 频控类给 429，其他失败给 503（从状态码就能分辨原因）
+        raise HTTPException(status_code=429 if "频繁" in error else 503, detail=error)
+
+    return SmsSendResponse(ok=True, registered=known is not None, dev_code=sent.get("dev_code"))
+
+
+@router.post("/sms/login", response_model=SmsLoginResponse)
+async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depends(get_db)):
+    """验证码一键登录/注册：核验通过后老用户发 token，新用户自动建号。"""
+    if rate_limited(f"sms-login:{_client_ip(request)}", 20, 15 * 60_000):
+        raise HTTPException(status_code=429, detail="试的次数有点多，稍后再来")
+
+    phone = body.phone.strip()
+    code = body.code.strip()
+    if not phone or not code:
+        raise HTTPException(status_code=400, detail="请填手机号和验证码")
+    if not PHONE_RE.match(phone):
+        raise HTTPException(status_code=400, detail="手机号格式不对")
+
+    # 万能验证码（OTP_MASTER_CODE）：只放行已注册账号，不触发注册；
+    # 每次使用记日志，环境变量一删就彻底关闭
+    master = settings.OTP_MASTER_CODE.strip()
+    master_hit = bool(master and code == master)
+    passed = master_hit or await aliyun_sms.verify_otp_sms(phone, code)
+    if not passed:
+        raise HTTPException(status_code=401, detail="验证码不对或已过期")
+    if master_hit:
+        logger.warning("[otp] 万能验证码登录：%s", phone[:3] + "****" + phone[-4:])
+
+    openid = _sms_openid(phone)
+    user = db.query(User).filter(User.openid == openid).first()
+    is_new = user is None
+    if is_new:
+        if master_hit:
+            raise HTTPException(
+                status_code=403,
+                detail="万能验证码只能登录已注册的账号，这个手机号还没注册",
+            )
+        user = User(openid=openid)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    token = create_token(openid)
+    return SmsLoginResponse(token=token, openid=openid, phone=phone, is_new_user=is_new)

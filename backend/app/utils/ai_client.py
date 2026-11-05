@@ -1,14 +1,23 @@
-"""DeepSeek AI client for generating quiz distractors."""
+"""LLM client for generating quiz distractors / word enrichments.
+
+Provider (base_url / api_key / model / temperature) 与 hard 干扰项提示词
+支持后台管理页在 DB 里覆盖，env 只是兜底，详见 app/utils/provider.py。
+"""
 
 import asyncio
 import json
 import logging
+import time
 import httpx
 from typing import Optional
 
-from app.config import get_settings
-
 logger = logging.getLogger(__name__)
+
+HARD_DISTRACTOR_PROMPT_KEY = "prompt.hard_distractor"
+
+# 进程内配置快照（DB 读一次，30s 复用，避免每次出题都查一遍 app_settings）
+_CFG_TTL_SECONDS = 30.0
+_cfg_cache: dict = {"ts": 0.0, "cfg": None, "hard_prompt": None}
 
 _SHARED_CLIENT: Optional[httpx.AsyncClient] = None
 _SEMAPHORE = asyncio.Semaphore(10)  # Max 10 concurrent AI requests
@@ -56,8 +65,10 @@ _WORD_ENRICHMENT_SYSTEM_PROMPT = """你是一个英语学习助手。用户会�
 1. usage_note 用中文，最多35个汉字，说明常见用法或搭配
 2. context_meanings 最多2条，每条包含 context、meaning、example
 3. context 用中文短场景标签，如“电话沟通”“邮件表达”“酒店场景”；meaning 用中文，example 用英文短句
-4. 不要编造冷僻含义，优先常见生活语境
-5. 直接返回JSON对象，key为单词本身，不要任何其他文字
+4. meaning 必须是与单词中文释义同风格的自然短语（如“冲泡咖啡或茶”），
+   不得以「指」「指的是」开头——正确答案的释义风格不能和干扰项有明显差异
+5. 不要编造冷僻含义，优先常见生活语境
+6. 直接返回JSON对象，key为单词本身，不要任何其他文字
 
 示例：
 {
@@ -79,8 +90,14 @@ _HARD_DISTRACTOR_SYSTEM_PROMPT = """你是一个英语学习测验出题助手�
 1. 干扰项要和正确答案处在相同语义场景、词性、搭配或表达结构中，让学习者需要认真区分
 2. 干扰项必须和正确答案不同，不能包含正确答案，也不能只是正确答案的同义复述
 3. 如果 target_language 是 zh，只返回自然中文；如果是 en，只返回自然英文
-4. 优先生成常见、真实、适合口语学习的选项，不要冷僻或明显无关
-5. 直接返回JSON数组，不要解释，不要Markdown
+4. 干扰项必须与正确答案同形态：正确答案是单个英文单词（meaning_to_word_choice / word_phonetic_choice），
+   干扰项也必须是单个英文单词，禁止短语、禁止含空格；正确答案是英语短语（meaning_to_phrase_choice / phrase_fill_input），
+   干扰项也必须是词数相近（±2词以内）的真实英语短语
+5. word_phonetic_choice（音标题）的干扰项必须是发音或拼写易混的真实单词：音节数相近、
+   元音相近或首音相近、长度相近；不要用一眼就能排除的完全不搭的词
+6. 中文释义类干扰项要与正确答案长度相近（±4字内）、句式一致；不得以「指」「指的是」开头
+7. 优先生成常见、真实、适合口语学习的选项，不要冷僻或明显无关
+8. 直接返回JSON数组，不要解释，不要Markdown
 
 示例：
 ["确认预订", "更改行程", "办理入住"]"""
@@ -108,56 +125,85 @@ def _get_client() -> httpx.AsyncClient:
     return _SHARED_CLIENT
 
 
+def _current_config() -> tuple[object, Optional[str]]:
+    """(ProviderConfig, hard 干扰项提示词覆盖)；DB 不可用时回退 env-only。"""
+    from app.utils.provider import resolve_provider, get_setting
+
+    now = time.monotonic()
+    if _cfg_cache["cfg"] is not None and now - _cfg_cache["ts"] < _CFG_TTL_SECONDS:
+        return _cfg_cache["cfg"], _cfg_cache["hard_prompt"]
+
+    cfg = None
+    hard_prompt = None
+    try:
+        from app.database import SessionLocal
+        db = SessionLocal()
+        try:
+            cfg = resolve_provider(db)
+            raw = get_setting(db, HARD_DISTRACTOR_PROMPT_KEY)
+            hard_prompt = (raw or "").strip() or None
+        finally:
+            db.close()
+    except Exception as exc:  # noqa: BLE001 — DB 异常时退回 env 配置
+        logger.warning("read provider settings from DB failed: %s", exc)
+        cfg = resolve_provider(None)
+
+    _cfg_cache.update(ts=now, cfg=cfg, hard_prompt=hard_prompt)
+    return cfg, hard_prompt
+
+
+def reset_config_cache() -> None:
+    """后台保存配置后调用，立即生效。"""
+    _cfg_cache.update(ts=0.0, cfg=None, hard_prompt=None)
+
+
 async def _call_deepseek(
     system_prompt: str,
     user_message: str,
     max_tokens: int = 100,
     read_timeout: float = 8.0,
 ) -> Optional[str]:
-    """Make a rate-limited DeepSeek API call. Returns response content or None."""
-    settings = get_settings()
-    api_key = getattr(settings, "DEEPSEEK_API_KEY", "")
-    api_url = getattr(settings, "DEEPSEEK_API_URL", "https://api.deepseek.com/v1")
-
-    if not api_key:
+    """Rate-limited chat/completions call. Returns response content or None."""
+    cfg, _ = _current_config()
+    if not cfg.api_key:
         return None
 
     async with _SEMAPHORE:
         try:
             client = _get_client()
             response = await client.post(
-                f"{api_url}/chat/completions",
+                f"{cfg.base_url}/chat/completions",
                 headers={
-                    "Authorization": f"Bearer {api_key}",
+                    "Authorization": f"Bearer {cfg.api_key}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": "deepseek-v4-flash",
+                    "model": cfg.model,
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_message},
                     ],
-                    "temperature": 0.8,
+                    "temperature": cfg.temperature,
                     "max_tokens": max_tokens,
                 },
                 timeout=httpx.Timeout(connect=5.0, read=read_timeout, write=5.0, pool=5.0),
             )
 
             if response.status_code != 200:
-                logger.warning("DeepSeek API returned status %d: %s", response.status_code, response.text[:200])
+                logger.warning("LLM API returned status %d: %s", response.status_code, response.text[:200])
                 return None
 
             data = response.json()
             return data["choices"][0]["message"]["content"].strip()
 
         except (httpx.TimeoutException, httpx.ConnectError) as e:
-            logger.warning("DeepSeek API connection error: %s", e)
+            logger.warning("LLM API connection error: %s", e)
             return None
         except (KeyError, IndexError) as e:
-            logger.warning("DeepSeek API response parse error: %s", e)
+            logger.warning("LLM API response parse error: %s", e)
             return None
         except Exception as e:
-            logger.warning("DeepSeek API unexpected error: %s", e)
+            logger.warning("LLM API unexpected error: %s", e)
             return None
 
 
@@ -286,8 +332,9 @@ async def generate_hard_distractors(
     count: int = 3,
 ) -> Optional[list[str]]:
     """Generate moderately challenging distractors for learn and quiz flows."""
+    _, prompt_override = _current_config()
     content = await _call_deepseek(
-        _HARD_DISTRACTOR_SYSTEM_PROMPT,
+        prompt_override or _HARD_DISTRACTOR_SYSTEM_PROMPT,
         _HARD_DISTRACTOR_USER_TEMPLATE.format(
             question_type=question_type,
             target_language=target_language,

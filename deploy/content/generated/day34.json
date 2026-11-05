@@ -1,0 +1,413 @@
+{
+ "date": "2026-11-29",
+ "theme_zh": "聚会邀约",
+ "theme_en": "Parties & Invitations",
+ "category": "social",
+ "category_zh": "社交关系",
+ "introduction": "聚会第二轮：携伴赴约、自带酒水、代驾与门禁，派对动物的完整生存指南。",
+ "practice_tips": "酒局三宝背熟：designated driver 代驾、sober 清醒、hungover 宿醉，一条龙表达。",
+ "phrases": [
+  {
+   "phrase": "What happens in Vegas stays in Vegas.",
+   "meaning": "拉斯维加斯发生的事，就留在拉斯维加斯。",
+   "explanation": "《宿醉》点题名句：疯玩的事出了门就别外传，聚会守则第一名。",
+   "examples": [
+    {
+     "en": "Loose lips, guys — what happens in Vegas stays in Vegas.",
+     "cn": "都把好门——赌城的事不许外传。"
+    }
+   ],
+   "source": "《宿醉》"
+  },
+  {
+   "phrase": "On Wednesdays we wear pink.",
+   "meaning": "周三我们穿粉色。",
+   "explanation": "《贱女孩》Plastics 团体的着装铁律，聊圈子规矩时的国民梗。",
+   "examples": [
+    {
+     "en": "Rule one: on Wednesdays we wear pink.",
+     "cn": "规矩第一条：周三必须穿粉色。"
+    }
+   ],
+   "source": "《贱女孩》"
+  },
+  {
+   "phrase": "PIVOT!",
+   "meaning": "转！转个角度！",
+   "explanation": "《老友记》Ross 搬沙发上楼梯的名场面喊话，帮朋友搬家时的万能玩梗。",
+   "examples": [
+    {
+     "en": "PIVOT! PIVOT! — The couch is stuck again.",
+     "cn": "转！转！——沙发又卡住了。"
+    }
+   ],
+   "source": "《老友记》·Ross"
+  },
+  {
+   "phrase": "It's a BYOB party.",
+   "meaning": "这是自带酒水的派对。",
+   "explanation": "BYOB＝Bring Your Own Bottle/Booze，欧美家庭派对常规操作。",
+   "examples": [
+    {
+     "en": "No drinks provided — it's a BYOB party.",
+     "cn": "主人不备酒——是自带酒水的局。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Save me a seat, will you?",
+   "meaning": "帮我占个座，行吗？",
+   "explanation": "save sb a seat 占座标准句，尾句 will you? 更口语。",
+   "examples": [
+    {
+     "en": "I'm grabbing drinks — save me a seat, will you?",
+     "cn": "我去拿点喝的——帮我占个座呗？"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Don't be a stranger.",
+   "meaning": "别这么见外，常来啊。",
+   "explanation": "送客时的暖心收尾：欢迎以后常来，别变成陌生人。",
+   "examples": [
+    {
+     "en": "Come again soon — don't be a stranger.",
+     "cn": "常来玩啊——别见外。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "You can crash here tonight.",
+   "meaning": "今晚你就睡我这吧。",
+   "explanation": "crash 借宿、睡一晚（临时打地铺也算），美剧高频用法。",
+   "examples": [
+    {
+     "en": "It's two a.m. — you can crash here tonight.",
+     "cn": "都凌晨两点了，今晚睡我这吧。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Let's take a group photo.",
+   "meaning": "我们拍张合影吧。",
+   "explanation": "group photo 合影；喊拍照前的标准召集句。",
+   "examples": [
+    {
+     "en": "Everyone in — let's take a group photo.",
+     "cn": "都靠拢——来张合影。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "The party's winding down.",
+   "meaning": "派对快散了。",
+   "explanation": "wind down 逐渐收尾，形容活动接近尾声的地道动词。",
+   "examples": [
+    {
+     "en": "The party's winding down — time to call it a night.",
+     "cn": "场子快散了——差不多该收工了。"
+    }
+   ],
+   "source": "场景编写"
+  },
+  {
+   "phrase": "Thanks for the invite.",
+   "meaning": "谢谢你邀请我。",
+   "explanation": "赴约见面第一句或事后致谢都行，比 thank you for inviting 简洁。",
+   "examples": [
+    {
+     "en": "Thanks for the invite — I almost missed it!",
+     "cn": "谢谢拉我进来——差点错过！"
+    }
+   ],
+   "source": "场景编写"
+  }
+ ],
+ "words": [
+  {
+   "word": "plus-one",
+   "phonetic": "/plʌs wʌn/",
+   "part_of_speech": "n.",
+   "meaning": "携伴名额",
+   "example": "The invite says plus-one allowed.",
+   "usage_note": "请柬上的 +1 就是它。",
+   "context_meanings": [
+    {
+     "context": "请柬",
+     "meaning": "+1 名额"
+    }
+   ]
+  },
+  {
+   "word": "housewarming",
+   "phonetic": "/ˈhaʊsˌwɔːrmɪŋ/",
+   "part_of_speech": "n.",
+   "meaning": "乔迁派对",
+   "example": "Their housewarming is on Saturday.",
+   "usage_note": "常带小礼物赴乔迁局。",
+   "context_meanings": [
+    {
+     "context": "派对类型",
+     "meaning": "暖房聚会"
+    }
+   ]
+  },
+  {
+   "word": "afterparty",
+   "phonetic": "/ˈæftərpɑːrti/",
+   "part_of_speech": "n.",
+   "meaning": "余兴派对",
+   "example": "The real fun is at the afterparty.",
+   "usage_note": "正式场散后的第二场。",
+   "context_meanings": [
+    {
+     "context": "夜生活",
+     "meaning": "散场后局"
+    }
+   ]
+  },
+  {
+   "word": "mixer",
+   "phonetic": "/ˈmɪksər/",
+   "part_of_speech": "n.",
+   "meaning": "联谊会",
+   "example": "A alumni mixer on Friday.",
+   "usage_note": "社交破冰场合。",
+   "context_meanings": [
+    {
+     "context": "社交",
+     "meaning": "联谊活动"
+    }
+   ]
+  },
+  {
+   "word": "centerpiece",
+   "phonetic": "/ˈsentərpiːs/",
+   "part_of_speech": "n.",
+   "meaning": "餐桌中央装饰",
+   "example": "The floral centerpiece stole the show.",
+   "usage_note": "派对布置的灵魂。",
+   "context_meanings": [
+    {
+     "context": "布置",
+     "meaning": "桌花主饰"
+    }
+   ]
+  },
+  {
+   "word": "canapé",
+   "phonetic": "/ˈkænəpeɪ/",
+   "part_of_speech": "n.",
+   "meaning": "手指小点",
+   "example": "Trays of canapés went around.",
+   "usage_note": "法语借词，尾音 pei。",
+   "context_meanings": [
+    {
+     "context": "餐点",
+     "meaning": "一口小食"
+    }
+   ]
+  },
+  {
+   "word": "hors d'oeuvre",
+   "phonetic": "/ɔːr ˈdɜːrv/",
+   "part_of_speech": "n.",
+   "meaning": "开胃小食",
+   "example": "Hors d'oeuvres before the main course.",
+   "usage_note": "法语借词，拼写是难点。",
+   "context_meanings": [
+    {
+     "context": "餐点",
+     "meaning": "餐前小食"
+    }
+   ]
+  },
+  {
+   "word": "punch",
+   "phonetic": "/pʌntʃ/",
+   "part_of_speech": "n.",
+   "meaning": "宾治饮料",
+   "example": "Ladle some punch for yourself.",
+   "usage_note": "大碗调制的派对饮料（可能含酒精）。",
+   "context_meanings": [
+    {
+     "context": "饮品",
+     "meaning": "潘趣碗"
+    }
+   ]
+  },
+  {
+   "word": "playlist",
+   "phonetic": "/ˈpleɪlɪst/",
+   "part_of_speech": "n.",
+   "meaning": "歌单",
+   "example": "Who's controlling the playlist?",
+   "usage_note": "派对权力巅峰：控歌权。",
+   "context_meanings": [
+    {
+     "context": "音乐",
+     "meaning": "选歌列表"
+    }
+   ]
+  },
+  {
+   "word": "photobomb",
+   "phonetic": "/ˈfoʊtoʊbɑːm/",
+   "part_of_speech": "v./n.",
+   "meaning": "照相抢镜",
+   "example": "A dog photobombed our group photo.",
+   "usage_note": "照片梗文化词。",
+   "context_meanings": [
+    {
+     "context": "拍照",
+     "meaning": "乱入镜头"
+    }
+   ]
+  },
+  {
+   "word": "wallflower",
+   "phonetic": "/ˈwɔːlflaʊər/",
+   "part_of_speech": "n.",
+   "meaning": "舞会壁花",
+   "example": "Don't be a wallflower — go dance.",
+   "usage_note": "靠墙站着的害羞人。",
+   "context_meanings": [
+    {
+     "context": "舞会",
+     "meaning": "局外人"
+    }
+   ]
+  },
+  {
+   "word": "banquet",
+   "phonetic": "/ˈbæŋkwɪt/",
+   "part_of_speech": "n.",
+   "meaning": "宴会",
+   "example": "A formal banquet at the hotel.",
+   "usage_note": "比 party 正式的宴请。",
+   "context_meanings": [
+    {
+     "context": "宴请",
+     "meaning": "正式宴会"
+    }
+   ]
+  },
+  {
+   "word": "get-together",
+   "phonetic": "/ˈɡet təɡeðər/",
+   "part_of_speech": "n.",
+   "meaning": "小聚",
+   "example": "A casual get-together this weekend.",
+   "usage_note": "轻松版 gathering。",
+   "context_meanings": [
+    {
+     "context": "聚会",
+     "meaning": "随便聚聚"
+    }
+   ]
+  },
+  {
+   "word": "underage",
+   "phonetic": "/ˌʌndərˈeɪdʒ/",
+   "part_of_speech": "adj.",
+   "meaning": "未成年的",
+   "example": "They carded him — underage drinking is illegal.",
+   "usage_note": "carded＝查证件。",
+   "context_meanings": [
+    {
+     "context": "酒局",
+     "meaning": "未到饮酒年龄"
+    }
+   ]
+  },
+  {
+   "word": "designated driver",
+   "phonetic": "/ˈdezɪɡneɪtɪd ˈdraɪvər/",
+   "part_of_speech": "n.",
+   "meaning": "指定驾车人（代驾）",
+   "example": "I'm the designated driver tonight.",
+   "usage_note": "酒局人生赢家词。",
+   "context_meanings": [
+    {
+     "context": "酒局",
+     "meaning": "今晚不开喝的人"
+    }
+   ]
+  },
+  {
+   "word": "curfew",
+   "phonetic": "/ˈkɜːrfjuː/",
+   "part_of_speech": "n.",
+   "meaning": "门禁时间",
+   "example": "My curfew was midnight as a teen.",
+   "usage_note": "青少年的回家死线。",
+   "context_meanings": [
+    {
+     "context": "夜归",
+     "meaning": "回家时限"
+    }
+   ]
+  },
+  {
+   "word": "noise complaint",
+   "phonetic": "/nɔɪz kəmˈpleɪnt/",
+   "part_of_speech": "n.",
+   "meaning": "噪音投诉",
+   "example": "The neighbors filed a noise complaint.",
+   "usage_note": "派对翻车的标准结局。",
+   "context_meanings": [
+    {
+     "context": "邻里",
+     "meaning": "扰民警告"
+    }
+   ]
+  },
+  {
+   "word": "sober",
+   "phonetic": "/ˈsoʊbər/",
+   "part_of_speech": "adj.",
+   "meaning": "清醒的（未饮酒）",
+   "example": "Someone should stay sober tonight.",
+   "usage_note": "sober up 醒酒。",
+   "context_meanings": [
+    {
+     "context": "酒局",
+     "meaning": "没喝醉"
+    }
+   ]
+  },
+  {
+   "word": "hungover",
+   "phonetic": "/ˈhʌŋoʊvər/",
+   "part_of_speech": "adj.",
+   "meaning": "宿醉的",
+   "example": "So hungover I skipped brunch.",
+   "usage_note": "hungover vs drunk：事后 vs 当场。",
+   "context_meanings": [
+    {
+     "context": "第二天",
+     "meaning": "宿醉状态"
+    }
+   ]
+  },
+  {
+   "word": "bouncer",
+   "phonetic": "/ˈbaʊnsər/",
+   "part_of_speech": "n.",
+   "meaning": "（酒吧）保安",
+   "example": "The bouncer checked our IDs.",
+   "usage_note": "夜店门口的守门人。",
+   "context_meanings": [
+    {
+     "context": "夜店",
+     "meaning": "门卫"
+    }
+   ]
+  }
+ ]
+}

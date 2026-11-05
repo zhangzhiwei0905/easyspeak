@@ -30,7 +30,7 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
       await expect(page.locator('.skeleton')).toHaveCount(0)
       await expect(page.locator('.app-main')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy()
-      for (const image of await page.locator('img').all()) {
+      for (const image of await page.locator('img:visible').all()) {
         await image.scrollIntoViewIfNeeded()
         await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy()
       }
@@ -77,6 +77,37 @@ test('favorites search includes later pages and mobile details support Back', as
   await expect(page.locator('.vocab-list-pane')).toBeVisible()
   await page.getByRole('button', { name: '取消收藏' }).first().click()
   await expect(page.getByText('没有匹配的收藏')).toBeVisible()
+})
+
+test('vocabulary search keeps IME composition from duplicating prior text', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/vocab?type=word')
+  const input = page.getByRole('textbox', { name: '搜索收藏的内容' })
+  await input.fill('coffee')
+  await input.evaluate((node) => node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '咖' })))
+  await input.fill('coffee咖啡')
+  expect(new URL(await page.url()).searchParams.get('q')).toBe('coffee')
+  await input.evaluate((node) => node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '咖啡' })))
+  await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('coffee咖啡')
+  await expect(input).toHaveValue('coffee咖啡')
+})
+
+test('expanded phrase examples support single-word lookup', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '展开', exact: true }).first().click()
+  await page.locator('.word-lookup').first().click()
+  await expect(page.getByRole('dialog', { name: /词典 for/i })).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('咖啡师')
+})
+
+test('learning content does not open dictionary lookup from English text', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/learn/1/phrase')
+  await expect(page.locator('.learn-card__en')).toBeVisible()
+  await page.locator('.learn-card__en').dblclick()
+  await expect(page.locator('.dict-pop')).toHaveCount(0)
+  await expect(page.locator('.dict-hint')).toHaveCount(0)
 })
 
 test('word learning resumes and failed reports survive reload without resaving progress', async ({ page }) => {
@@ -150,11 +181,30 @@ test('empty quiz shows a useful empty state', async ({ page }) => {
   await expect(page.getByText('暂无错题', { exact: true })).toBeVisible()
 })
 
+test('phone SMS login sends a code, registers and enters the app', async ({ page }) => {
+  const calls = await mockApp(page, { auth: false })
+  await page.goto('/')
+  await page.getByLabel('手机号').fill('13800001234')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  await expect(page.getByText('验证码已发送，验证后自动注册')).toBeVisible()
+  // 倒计时期间按钮不可再点
+  await expect(page.getByRole('button', { name: '60s' })).toBeDisabled()
+  await page.getByLabel('短信验证码').fill('123456')
+  await page.getByRole('button', { name: '登录 / 注册' }).click()
+  await expect(page.getByRole('heading', { name: '今日学习', exact: true })).toBeVisible()
+  expect(calls.some((c) => c.path === '/auth/sms/send' && c.body?.phone === '13800001234')).toBeTruthy()
+  expect(calls.some((c) => c.path === '/auth/sms/login' && c.body?.code === '123456')).toBeTruthy()
+})
+
 test('login, offline status, text zoom and keyboard focus', async ({ page }) => {
   await mockApp(page, { auth: false })
   await page.goto('/')
-  await page.getByLabel('访问码').fill('demo-code')
-  await page.getByRole('button', { name: '进入' }).click()
+  // 登录仅手机验证码一种方式
+  await expect(page.getByRole('button', { name: '使用访问码登录' })).toHaveCount(0)
+  await page.getByLabel('手机号').fill('13800001234')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  await page.getByLabel('短信验证码').fill('123456')
+  await page.getByRole('button', { name: '登录 / 注册' }).click()
   await expect(page.getByRole('heading', { name: '今日学习', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.locator('meta[name="viewport"]').getAttribute('content')).not.toContain('user-scalable=no')
@@ -257,16 +307,13 @@ test('PWA installation icons are actual PNG assets at every required size', asyn
   }
 })
 
-test('double-click lookup during word learning saves the word to the vocab book', async ({ page }) => {
+test('single-tap lookup from an expanded phrase saves the word to the vocab book', async ({ page }) => {
   await mockApp(page)
-  await page.goto('/learn/1/word')
-
-  // 单词例句可以播放（曝光卡）
-  await expect(page.locator('.learn-card__ex .speak-btn').first()).toBeVisible()
-
-  // 双击单词 → 查词弹层出现释义
-  await page.locator('.learn-card__en').dblclick()
-  const dialog = page.getByRole('dialog', { name: '词典 barista' })
+  await page.goto('/detail/1')
+  const phrase = page.locator('.phrase-card').first()
+  await phrase.getByRole('button', { name: '展开', exact: true }).click()
+  await phrase.locator('.word-lookup').filter({ hasText: /^For$/ }).first().click()
+  const dialog = page.getByRole('dialog', { name: '词典 for', exact: true })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('n. 咖啡师')).toBeVisible()
 
@@ -278,10 +325,10 @@ test('double-click lookup during word learning saves the word to the vocab book'
 
   // 生词本单词页：内容词 + 查词条目各一行（重名），点查词那行
   await page.goto('/vocab?type=word')
-  const rows = page.getByRole('button', { name: '查看 barista' })
-  await expect(rows).toHaveCount(2)
-  await rows.last().click()
-  await expect(page.locator('.vocab-detail-pane .word-row__en')).toHaveText('barista')
+  const row = page.getByRole('button', { name: '查看 for', exact: true })
+  await expect(row).toHaveCount(1)
+  await row.click()
+  await expect(page.locator('.vocab-detail-pane .word-row__en')).toHaveText('for')
   await expect(page.locator('.vocab-detail-pane .fav-star.is-active')).toBeVisible()
 })
 
@@ -317,7 +364,7 @@ test('historical content cannot start a new learn session', async ({ page }) => 
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('detail page shows view-only notice for historical content and profile shows achievement progress', async ({ page }) => {
+test('detail page shows view-only notice for historical content and the wall shows remaining progress', async ({ page }) => {
   await mockApp(page)
   // fixtures 内容日期固定为 2026-10-30，相对真实时钟是历史内容 → 仅可查看
   await page.goto('/detail/1')
@@ -325,10 +372,10 @@ test('detail page shows view-only notice for historical content and profile show
   await expect(page.getByRole('button', { name: '回今天学习' })).toBeVisible()
   await expect(page.getByRole('button', { name: '学短语' })).toHaveCount(0)
 
-  await page.goto('/profile')
-  await expect(page.locator('.profile-achievement__bar')).toHaveCount(2)
-  await expect(page.getByText('40词 / 100词')).toBeVisible()
-  await expect(page.getByText('已完成')).toBeVisible()
+  await page.goto('/achievement-wall')
+  await expect(page.locator('.wall-tile')).toHaveCount(2)
+  await expect(page.locator('.wall-tile.is-locked').filter({ hasText: '百词积累' })).toContainText('还差 60词')
+  await expect(page.locator('.wall-tile.is-unlocked')).toContainText('已解锁')
 })
 
 test('home shows a clean check-in complete state instead of learned counts', async ({ page }) => {
@@ -347,6 +394,22 @@ test('home shows a clean check-in complete state instead of learned counts', asy
   await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
 })
 
+test('detail page start button also follows real-time progress', async ({ page }) => {
+  await mockApp(page)
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  await page.route('**/api/v1/daily/content/1', (route) =>
+    route.fulfill({ json: { ...content, date: today } }))
+  // 短语已在本机完成并保存 → 详情页入口也应进单词，而不是回短语
+  await page.addInitScript(() => localStorage.setItem('easyspeak_learn_result:1:phrase', JSON.stringify({
+    progress: { content_id: 1, learn_type: 'phrase', items: [] },
+    report: { content_id: 1, learn_type: 'phrase' },
+    progressSaved: true, reportSaved: true, masteryResults: {}, attemptState: {},
+  })))
+  await page.goto('/detail/1')
+  await page.getByRole('button', { name: '开始学习' }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word/)
+})
+
 test('today detail page offers a single start-learning button', async ({ page }) => {
   await mockApp(page)
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
@@ -356,4 +419,188 @@ test('today detail page offers a single start-learning button', async ({ page })
   await expect(page.getByRole('button', { name: '开始学习' })).toBeVisible()
   await expect(page.getByRole('button', { name: '学短语', exact: false })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
+})
+
+test('start-learning entry follows real-time progress across phrase and word', async ({ page }) => {
+  await mockApp(page)
+  // 1) 短语未学完（4/8）→ 从短语开始
+  await page.goto('/')
+  await page.getByRole('button', { name: '开始学习' }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/phrase/)
+
+  // 2) 短语已完成并保存（服务器进度仍是旧值 4/8）→ 直接进单词。
+  // 真实路径里保存成功会删掉短语草稿，这里同步清掉场景 1 进页时写入的 exposure 草稿
+  await page.addInitScript(() => {
+    localStorage.removeItem('easyspeak_learn_draft:1:phrase')
+    localStorage.setItem('easyspeak_learn_result:1:phrase', JSON.stringify({
+      progress: { content_id: 1, learn_type: 'phrase', items: [] },
+      report: { content_id: 1, learn_type: 'phrase' },
+      progressSaved: true, reportSaved: true, masteryResults: {}, attemptState: {},
+    }))
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '开始学习' }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word/)
+
+  // 3) 单词学到一半退出 → 继续单词
+  await page.addInitScript(() => {
+    localStorage.removeItem('easyspeak_learn_draft:1:phrase')
+    localStorage.setItem('easyspeak_learn_draft:1:word', JSON.stringify({
+    savedAt: Date.now(), startTime: Date.now(), phase: 'exposure', exposureIndex: 0,
+    quizQueue: [{ item: { id: 1 }, stage: 2 }], quizIndex: 0, retryQueue: [],
+      attemptState: {}, recallOrder: [1], recallIndex: 0, masteryResults: {},
+    }))
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '继续上次学习' }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word/)
+  await expect(page.getByText('已恢复上次学习进度')).toBeVisible()
+
+  // 4) 短语已完成（服务器进度 8/8）但残留短语草稿（如报告页「再学一遍」后中途退出）
+  //    → 草稿视为过期，入口指向单词，不再把用户拉回去重学短语
+  await page.route('**/api/v1/daily/today', (route) =>
+    route.fulfill({ json: {
+      content,
+      progress: { phrases_total: 8, phrases_learned: 8, words_total: 16, words_learned: 8 },
+      review: { due_count: 12 }, tomorrow: { theme_zh: '城市漫步', theme_en: 'A Walk in the City', category_zh: '旅行出行' },
+    } }))
+  await page.addInitScript(() => {
+    localStorage.removeItem('easyspeak_learn_draft:1:word')
+    localStorage.setItem('easyspeak_learn_draft:1:phrase', JSON.stringify({
+      savedAt: Date.now(), startTime: Date.now(), phase: 'exposure', exposureIndex: 0,
+      quizQueue: [{ item: { id: 1 }, stage: 2 }], quizIndex: 0, retryQueue: [],
+      attemptState: {}, recallOrder: [1], recallIndex: 0, masteryResults: {},
+    }))
+  })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: '继续上次学习' })).toHaveCount(0)
+  await page.getByRole('button', { name: '开始学习' }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word/)
+})
+
+test('completed learn type shows done state instead of restarting', async ({ page }) => {
+  await mockApp(page, { alreadyCompleted: true })
+  // 入口误判（旧缓存/换设备）把已学完的类型当成新会话 → 提示已学完，不再从头开始
+  await page.goto('/learn/1/phrase')
+  await expect(page.getByText('今天已学完短语')).toBeVisible()
+  // 「再练一遍」带 practice 参数 → 正常开新会话
+  await page.getByRole('button', { name: '再练一遍' }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/phrase\?practice=1/)
+  await expect(page.locator('.learn-card')).toBeVisible()
+})
+
+test('learn exit button sits fixed at the viewport corner on mobile and desktop', async ({ page }) => {
+  await mockApp(page)
+  for (const width of [390, 768, 1280] as const) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto('/learn/1/word')
+    const btn = page.locator('.navbar__back')
+    await expect(btn).toBeVisible()
+    expect(await btn.evaluate((el) => getComputedStyle(el).position)).toBe('fixed')
+    const box = await btn.boundingBox()
+    // 贴近视口左缘，且与标题行垂直对齐（居中于同一行）
+    expect(box!.x).toBeLessThanOrEqual(16)
+    const m = await page.evaluate(() => {
+      const b = document.querySelector('.navbar__back')!.getBoundingClientRect()
+      const t = document.querySelector('.navbar__title')!.getBoundingClientRect()
+      return Math.abs((b.y + b.height / 2) - (t.y + t.height / 2))
+    })
+    expect(m).toBeLessThanOrEqual(2)
+  }
+})
+
+test('spelling correct plays the sfx first and replays the phrase after a pause', async ({ page }) => {
+  await mockApp(page, { phraseStage4: true })
+  await page.addInitScript(() => {
+    const marks: { path: string; t: number }[] = []
+    Object.defineProperty(window, '__audioPlaybackMarks', { value: marks })
+    const originalPlay = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      const path = new URL(this.currentSrc || this.src, location.href).pathname
+      marks.push({ path, t: performance.now() })
+      return originalPlay.call(this)
+    }
+  })
+  const playbackMarks = () => page.evaluate(() =>
+    (window as typeof window & { __audioPlaybackMarks: { path: string; t: number }[] }).__audioPlaybackMarks)
+  await page.goto('/learn/1/phrase')
+  await expect(page.locator('.focus-actions button')).toBeEnabled()
+  await page.locator('.focus-actions button').click()
+  for (let stage = 0; stage < 2; stage++) {
+    await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+    await page.locator('.focus-actions button').click()
+    await page.locator('.focus-actions button').click()
+  }
+  await expect(page.getByText('拼出这个短语')).toBeVisible()
+  for (const w of ['For', 'here', 'or', 'to', 'go?']) {
+    await page.locator('.tiles .tile:not([disabled])', { hasText: w }).click()
+  }
+  await page.locator('.focus-actions button').click()
+  await expect(page.getByText('拼写正确')).toBeVisible()
+  const sfxAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct.mp3').at(-1)!.t
+  // Prefetch and cache hits are not playback: observe actual play() calls.
+  await expect.poll(async () => (await playbackMarks())
+    .filter((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt).length).toBeGreaterThan(0)
+  const speakAt = (await playbackMarks()).find((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt)!.t
+  // Correct sound plus the existing one-second pause must remain sequential.
+  expect(speakAt - sfxAt).toBeGreaterThanOrEqual(1200)
+})
+
+/** 走到单词拼写（第四阶段）的公共路径：曝光 → 2/3 阶段全对 → 回忆 */
+async function gotoWordSpelling(page: import('@playwright/test').Page) {
+  await mockApp(page, { wordStage4: true })
+  await page.goto('/learn/1/word')
+  await page.locator('.focus-actions button').click()
+  for (let stage = 0; stage < 2; stage++) {
+    await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+    await page.locator('.focus-actions button').click()
+    await page.locator('.focus-actions button').click()
+  }
+  await expect(page.getByText('拼出这个单词')).toBeVisible()
+}
+
+test('word spelling accepts keyboard input with backspace and enter', async ({ page }) => {
+  await gotoWordSpelling(page)
+  await expect(page.getByText('支持键盘输入')).toBeVisible()
+  // 打错一个字母（x 是干扰词块）→ 退格删掉 → 补上正确字母 → 回车提交
+  await page.keyboard.type('baristx')
+  await expect(page.locator('.slot').nth(6)).toHaveText('x')
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.slot').nth(6)).toHaveText('')
+  await page.keyboard.type('a')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('拼写正确')).toBeVisible()
+})
+
+test('word spelling hint fills the next correct letter', async ({ page }) => {
+  await gotoWordSpelling(page)
+  await page.getByRole('button', { name: '提示' }).click()
+  await page.getByRole('button', { name: '提示' }).click()
+  await expect(page.locator('.slot').nth(0)).toHaveText('b')
+  await expect(page.locator('.slot').nth(1)).toHaveText('a')
+})
+
+test('word spelling skip behaves like a wrong answer', async ({ page }) => {
+  await gotoWordSpelling(page)
+  await page.getByRole('button', { name: '跳过' }).click()
+  await expect(page.getByText('再看看')).toBeVisible()
+  await expect(page.locator('.feedback .serif')).toHaveText('barista')
+  await page.locator('.focus-actions button').click()
+  // 唯一一项跳过（mastery=0）→ 直接进报告页
+  await expect(page.getByText('学习完成！')).toBeVisible()
+})
+
+test('exposure card prefetches example audio without clicking', async ({ page }) => {
+  await mockApp(page)
+  const requested: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/v1/tts') requested.push(url.searchParams.get('text') ?? '')
+  })
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card__en')).toBeVisible()
+  // 挂载即发生：词条自动发音 + 例句预加载（preload），用户没点任何发音按钮
+  await expect.poll(() => requested).toContain('barista')
+  // cleanTtsText removes trailing periods before constructing the shared URL.
+  await expect.poll(() => requested).toContain('The barista remembers my order')
 })

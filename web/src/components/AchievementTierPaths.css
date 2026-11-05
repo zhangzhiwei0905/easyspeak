@@ -1,0 +1,59 @@
+.achievement-tier-path {
+  padding: 26px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.achievement-tier-path__heading {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+}
+.achievement-tier-path__heading h3 { font-size: 17px; font-weight: 600; }
+.achievement-tier-path__heading p { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary); }
+.achievement-tier-path__selector select {
+  min-height: 44px; max-width: 100%; padding: 8px 30px 8px 12px;
+  border: 1px solid var(--color-border); border-radius: 6px;
+  background: #fff; color: var(--color-text-primary); font: inherit; font-size: 13px;
+}
+.achievement-tier-path__steps {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px; padding: 0; margin: 20px 0 0; list-style: none;
+}
+.achievement-tier-path__steps[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.achievement-tier-path__steps[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.achievement-tier-path__steps li { min-width: 0; }
+.achievement-module .achievement-tier-path__step {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  gap: 5px; width: 100%; min-height: 228px; padding: 14px 8px;
+  border: 1px solid transparent; border-radius: 6px; text-align: center;
+  background: transparent; transition: border-color .18s, background-color .18s;
+}
+.achievement-tier-path__steps [data-next="true"] .achievement-tier-path__step {
+  border-color: #cedcd4; background: #f6faf7;
+}
+.achievement-tier-path .achievement-tier-path__badge {
+  width: 116px; height: 130px; max-width: 100%;
+}
+.achievement-tier-path__stage { font-size: 13px; color: var(--color-text-secondary); }
+.achievement-tier-path__step > strong {
+  font: 500 21px var(--font-mono); color: var(--color-text-primary);
+}
+.achievement-tier-path__step > strong small {
+  font: 400 12px var(--font-sans); margin-left: 4px; color: var(--color-text-secondary);
+}
+.achievement-tier-path__state {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 22px;
+  font-size: 12px; color: var(--color-text-secondary);
+}
+.achievement-tier-path__steps [data-earned="true"] .achievement-tier-path__state { color: var(--color-primary); }
+.achievement-tier-path__steps [data-next="true"] .achievement-tier-path__state { color: #aa4939; }
+@media (hover: hover) {
+  .achievement-module .achievement-tier-path__step:hover { border-color: #b9cec0; background: #f6faf7; }
+}
+@container achievements (max-width: 560px) {
+  .achievement-tier-path__steps,
+  .achievement-tier-path__steps[data-count="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  }
+  .achievement-module .achievement-tier-path__step { min-height: 220px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .achievement-module .achievement-tier-path__step { transition: none; }
+}

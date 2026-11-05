@@ -4,7 +4,7 @@ import path from 'node:path'
 
 const screenshots = path.resolve('../design/ux-references/easyspeak-2026-10-30/screenshots')
 
-test('profile shows real metrics and the active streak does not fall back from zero', async ({ page }) => {
+test('profile leads with hero metrics and the active streak does not fall back from zero', async ({ page }) => {
   await mockApp(page)
   await page.route('**/api/v1/review/progress/summary', (route) => route.fulfill({ json: {
     study_streak: 20, active_streak_days: 0, total_study_days: 24, mastered_phrases: 48,
@@ -17,48 +17,57 @@ test('profile shows real metrics and the active streak does not fall back from z
   await expect(page.getByTestId('profile-streak')).not.toContainText('20')
   await expect(page.getByText('今天还没有学习记录')).toBeVisible()
   await expect(page.getByText('正确率 82%')).toBeVisible()
-  await page.getByRole('button', { name: '口语表达收藏' }).click()
-  await expect(page).toHaveURL(/vocab\?type=phrase/)
+  // 掌握数 = 短语 + 单词 合计
+  await expect(page.getByText('短语 48 · 单词 96')).toBeVisible()
 })
 
-test('profile calendar changes months and selected days disclose the existing records', async ({ page }) => {
-  const calls = await mockApp(page)
+test('profile achievement wall entry opens the wall with lit and grayed badges', async ({ page }) => {
+  await mockApp(page)
   await page.goto('/profile')
-  await expect(page.getByRole('heading', { name: '学习日历' })).toBeVisible()
-  const date = await page.evaluate(() => {
-    const current = new Date()
-    return { year: current.getFullYear(), month: current.getMonth() + 1 }
-  })
-  await expect(page.getByRole('button', { name: '查看下个月记录' })).toBeDisabled()
-  await page.getByRole('button', { name: '查看上个月记录' }).click()
-  await expect(page.getByRole('button', { name: '查看下个月记录' })).toBeEnabled()
-  const expected = new Date(date.year, date.month - 2, 1)
-  await expect(page.getByRole('group', { name: `${expected.getFullYear()}年${expected.getMonth() + 1}月学习记录` })).toBeVisible()
-  await page.getByRole('button', { name: '查看下个月记录' }).click()
-  await expect(page.getByRole('button', { name: '查看下个月记录' })).toBeDisabled()
-  await expect.poll(() => calls.filter((call) => call.path === '/review/overview').length).toBeGreaterThanOrEqual(3)
-  const activeDay = page.locator('.profile-calendar__day.has-activity').first()
-  if (await activeDay.count()) {
-    await activeDay.click()
-    await expect(page.locator('.profile-day-detail')).toContainText('复习 6 项')
-    await expect(page.locator('.profile-day-detail')).toContainText('咖啡馆与寒暄')
-  }
+  const entry = page.getByRole('button', { name: '成就墙', exact: false })
+  await expect(entry).toBeVisible()
+  await expect(entry).toContainText('1 / 2 已点亮')
+  await entry.click()
+  await expect(page).toHaveURL(/achievement-wall/)
+  await expect(page.locator('.wall-tile')).toHaveCount(2)
+  await expect(page.locator('.wall-tile.is-unlocked').filter({ hasText: '持续一周' })).toHaveCount(1)
+  await expect(page.locator('.wall-tile.is-locked').filter({ hasText: '百词积累' })).toContainText('还差 60词')
+  await expect(page.getByRole('progressbar', { name: '成就点亮进度' })).toHaveAttribute('aria-valuenow', '50')
 })
 
-test('profile supports expanding all achievements and settings navigation', async ({ page }) => {
+test('wall tile opens the detail dialog without extra API calls', async ({ page }) => {
+  const calls = await mockApp(page)
+  await page.goto('/achievement-wall')
+  await expect(page.locator('.wall-tile')).toHaveCount(2)
+  // StrictMode 开发模式下挂载请求会发两次，等第二次落定后再取快照
+  await page.waitForTimeout(300)
+  const before = calls.length
+  const trigger = page.getByRole('button', { name: '查看持续一周', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('成就收藏')
+  await expect(dialog).not.toContainText('本次为预览')
+  await expect(dialog.locator('.confetti i')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  expect(calls.length).toBe(before)
+})
+
+test('profile supports settings navigation and wall shows the full catalog', async ({ page }) => {
   await mockApp(page)
   await page.route('**/api/v1/user/achievements', (route) => route.fulfill({ json: { achievements: Array.from({ length: 8 }, (_, i) => ({
     id: `achievement-${i}`, name: `学习足迹 ${i + 1}`, desc: `累计完成 ${i + 1} 次学习`, icon: '',
     category: 'learning', category_zh: '学习成长', unlocked: i < 2, unlocked_at: null,
   })) } }))
   await page.goto('/profile')
-  await expect(page.locator('.profile-achievement')).toHaveCount(3)
-  await page.getByRole('button', { name: '全部成就' }).click()
-  await expect(page.locator('.profile-achievement')).toHaveCount(8)
-  await expect(page.locator('.profile-achievement.is-unlocked')).toHaveCount(2)
-  await page.getByRole('button', { name: '收起', exact: true }).click()
-  await expect(page.locator('.profile-achievement')).toHaveCount(3)
-  await page.getByRole('button', { name: '通用设置' }).click()
+  await expect(page.getByRole('button', { name: '成就墙', exact: false })).toContainText('2 / 8 已点亮')
+  await page.getByRole('button', { name: '成就墙', exact: false }).click()
+  await expect(page.locator('.wall-tile')).toHaveCount(8)
+  await expect(page.locator('.wall-tile.is-unlocked')).toHaveCount(2)
+  await page.goBack()
+  await page.getByRole('button', { name: '打开设置' }).click()
   await expect(page).toHaveURL(/settings/)
 })
 
@@ -77,7 +86,8 @@ test('profile errors remain local and refreshing updates all data sources', asyn
   })
   await page.goto('/profile')
   await expect(page.getByText('统计暂时不可用')).toBeVisible()
-  await expect(page.getByRole('button', { name: '单词收藏' })).toBeVisible()
+  // 统计失败是局部的：成就墙入口仍在
+  await expect(page.getByRole('button', { name: '成就墙', exact: false })).toBeVisible()
   failing = false
   await page.getByRole('button', { name: '重新加载' }).click()
   await expect(page.getByText('尚未测验')).toBeVisible()
@@ -88,18 +98,55 @@ test('profile errors remain local and refreshing updates all data sources', asyn
   await expect(page.getByRole('button', { name: '刷新学习数据' })).toBeEnabled()
 })
 
+test('appearance setting switches the app between light and dark themes', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/settings')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.getByRole('radio', { name: '深色' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#18191d')
+  await page.getByRole('radio', { name: '跟随系统' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+})
+
 for (const width of [360, 390, 768, 1024, 1440, 1920]) {
-  test(`profile is complete and responsive at ${width}px`, async ({ page }) => {
+  test(`profile and wall are complete and responsive at ${width}px`, async ({ page }) => {
     await mockApp(page)
     await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 })
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto('/profile')
     await expect(page.getByRole('button', { name: '刷新学习数据' })).toBeEnabled()
-    await expect(page.getByRole('heading', { name: '成就足迹' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: '学习日历' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '成就墙', exact: false })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+    await page.getByRole('button', { name: '成就墙', exact: false }).click()
+    await expect(page.locator('.wall-tile').first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+    await page.screenshot({ path: path.join(screenshots, `achievement-wall-${width}.png`), animations: 'disabled' })
+    await page.goBack()
     await page.screenshot({ path: path.join(screenshots, `profile-complete-${width}.png`), animations: 'disabled' })
     expect(errors).toEqual([])
   })
 }
+
+test('profile wall preview surfaces unlocked badges first regardless of list order', async ({ page }) => {
+  await mockApp(page)
+  // 已解锁的故意排在接口列表末尾：预览位也必须优先露出已点亮的徽章
+  await page.route('**/api/v1/user/achievements', (route) => route.fulfill({ json: { achievements: [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `locked-${i}`, name: `未解锁 ${i + 1}`, desc: '', icon: '', category: 'learning',
+      category_zh: '学习成长', unlocked: false, unlocked_at: null, progress: i, target: 10, suffix: '次',
+    })),
+    ...Array.from({ length: 2 }, (_, i) => ({
+      id: `unlocked-${i}`, name: `已点亮 ${i + 1}`, desc: '', icon: '', category: 'learning',
+      category_zh: '学习成长', unlocked: true, unlocked_at: null, progress: 10, target: 10, suffix: '次',
+    })),
+  ] } }))
+  await page.goto('/profile')
+  const badges = page.locator('.profile-wall__badges .profile-wall__badge')
+  await expect(badges).toHaveCount(6)
+  await expect(badges.nth(0)).not.toHaveClass(/--locked/)
+  await expect(badges.nth(1)).not.toHaveClass(/--locked/)
+  await expect(badges.nth(2)).toHaveClass(/--locked/)
+  await expect(page.locator('.profile-wall__more')).toHaveText('+2')
+})

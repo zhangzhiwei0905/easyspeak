@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Here's where I stand.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我完全同意你的看法。",
+   "我还没想好站哪边。",
+   "先听听你的立场。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Here's where I stand.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我完全同意你的看法。",
+   "我还没想好站哪边。",
+   "先听听你的立场。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Here's where I stand.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "I couldn't agree with you more.",
+   "I haven't picked a side yet.",
+   "Let's hear your view first."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Here's where I stand.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "I couldn't agree with you more.",
+   "I haven't picked a side yet.",
+   "Let's hear your view first."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Hold on — let me finish that thought.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "你说吧，我听着。",
+   "这个想法到此为止。",
+   "我同意你的后半句。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Hold on — let me finish that thought.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "你说吧，我听着。",
+   "这个想法到此为止。",
+   "我同意你的后半句。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Hold on — let me finish that thought.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Go ahead, I'm all ears.",
+   "Let's drop that thought now.",
+   "I agree with your second half."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Hold on — let me finish that thought.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Go ahead, I'm all ears.",
+   "Let's drop that thought now.",
+   "I agree with your second half."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's not quite what I said.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "你复述得非常准确。",
+   "我收回我说的话。",
+   "请继续替我总结。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's not quite what I said.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "你复述得非常准确。",
+   "我收回我说的话。",
+   "请继续替我总结。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's not quite what I said.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "You summarized me perfectly.",
+   "I take back what I said.",
+   "Please keep summing it up."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's not quite what I said.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "You summarized me perfectly.",
+   "I take back what I said.",
+   "Please keep summing it up."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Granted, but hear me out.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我不同意，你也别说了。",
+   "我同意，而且没有补充。",
+   "我听完了，你继续说。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Granted, but hear me out.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我不同意，你也别说了。",
+   "我同意，而且没有补充。",
+   "我听完了，你继续说。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Granted, but hear me out.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "I disagree, so stop talking.",
+   "I agree and have nothing to add.",
+   "I've heard enough — go on."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Granted, but hear me out.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "I disagree, so stop talking.",
+   "I agree and have nothing to add.",
+   "I've heard enough — go on."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Fair enough, though I'd push back a bit.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "行，就按你说的办。",
+   "不行，完全没有商量余地。",
+   "你的数据确实无懈可击。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Fair enough, though I'd push back a bit.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "行，就按你说的办。",
+   "不行，完全没有商量余地。",
+   "你的数据确实无懈可击。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Fair enough, though I'd push back a bit.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Fine, we'll do it your way.",
+   "No — there's no room to discuss.",
+   "Your data is truly airtight."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Fair enough, though I'd push back a bit.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Fine, we'll do it your way.",
+   "No — there's no room to discuss.",
+   "Your data is truly airtight."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's a bit of a stretch.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "这个说法很严谨。",
+   "这个结论证据充分。",
+   "这次发挥超出预期。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's a bit of a stretch.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "这个说法很严谨。",
+   "这个结论证据充分。",
+   "这次发挥超出预期。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's a bit of a stretch.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "That's a well-supported claim.",
+   "The evidence fully backs that.",
+   "That's beyond expectations."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "That's a bit of a stretch.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "That's a well-supported claim.",
+   "The evidence fully backs that.",
+   "That's beyond expectations."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You're comparing apples to oranges.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "这两者完全可比。",
+   "你的类比很贴切。",
+   "咱们只谈水果价格。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You're comparing apples to oranges.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "这两者完全可比。",
+   "你的类比很贴切。",
+   "咱们只谈水果价格。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You're comparing apples to oranges.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Those two are directly comparable.",
+   "That's a perfect analogy.",
+   "Let's just talk fruit prices."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You're comparing apples to oranges.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Those two are directly comparable.",
+   "That's a perfect analogy.",
+   "Let's just talk fruit prices."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Can we find some common ground?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "能不能各退一步？",
+   "你能不能听我的？",
+   "还要吵多久才行？"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Can we find some common ground?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "能不能各退一步？",
+   "你能不能听我的？",
+   "还要吵多久才行？"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Can we find some common ground?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Can we each give some ground?",
+   "Could you just take my side?",
+   "How much longer will we fight?"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Can we find some common ground?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Can we each give some ground?",
+   "Could you just take my side?",
+   "How much longer will we fight?"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Let's leave it there for now.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "今天就把它彻底解决。",
+   "接着吵，别停下来。",
+   "结论已经达成了。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Let's leave it there for now.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "今天就把它彻底解决。",
+   "接着吵，别停下来。",
+   "结论已经达成了。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Let's leave it there for now.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Let's settle it once and for all.",
+   "Keep arguing, don't stop now.",
+   "We've already reached agreement."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "Let's leave it there for now.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Let's settle it once and for all.",
+   "Keep arguing, don't stop now.",
+   "We've already reached agreement."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You can't handle the truth!",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "真相无关紧要！",
+   "请告诉我真相吧！",
+   "你说的全是真相。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You can't handle the truth!",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "真相无关紧要！",
+   "请告诉我真相吧！",
+   "你说的全是真相。"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You can't handle the truth!",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "The truth doesn't matter here!",
+   "Please just tell me the truth!",
+   "Everything you said is the truth."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "phrase",
+  "item": "You can't handle the truth!",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "The truth doesn't matter here!",
+   "Please just tell me the truth!",
+   "Everything you said is the truth."
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "stance",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "让步",
+   "沉默",
+   "疑问"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "stance",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "让步",
+   "沉默",
+   "疑问"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "stance",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "concession",
+   "silence",
+   "question"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "stance",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "concession",
+   "silence",
+   "question"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "反问句",
+   "总结陈词",
+   "开场白"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "反问句",
+   "总结陈词",
+   "开场白"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "rhetorical question",
+   "closing statement",
+   "opening remark"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "counterargument",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "rhetorical question",
+   "closing statement",
+   "opening remark"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "concession",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "坚持",
+   "指控",
+   "让利券"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "concession",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "坚持",
+   "指控",
+   "让利券"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "concession",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "insistence",
+   "accusation",
+   "discount voucher"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "concession",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "insistence",
+   "accusation",
+   "discount voucher"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "deadlock",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "突破",
+   "休会",
+   "表决"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "deadlock",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "突破",
+   "休会",
+   "表决"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "deadlock",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "breakthrough",
+   "recess",
+   "a vote"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "deadlock",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "breakthrough",
+   "recess",
+   "a vote"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "middle ground",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "中立国",
+   "高地争夺",
+   "共同前线"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "middle ground",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "中立国",
+   "高地争夺",
+   "共同前线"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "middle ground",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "neutral country",
+   "high ground",
+   "united front"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "middle ground",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "neutral country",
+   "high ground",
+   "united front"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "pushback",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "全力支持",
+   "及时反馈",
+   "日程推迟"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "pushback",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "全力支持",
+   "及时反馈",
+   "日程推迟"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "pushback",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "full support",
+   "timely feedback",
+   "schedule delay"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "pushback",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "full support",
+   "timely feedback",
+   "schedule delay"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "objection",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "赞成票",
+   "保留意见",
+   "疑问澄清"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "objection",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "赞成票",
+   "保留意见",
+   "疑问澄清"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "objection",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "a vote in favor",
+   "a reservation",
+   "clarification"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "objection",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "a vote in favor",
+   "a reservation",
+   "clarification"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "overstate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "低估",
+   "如实报告",
+   "隐瞒"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "overstate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "低估",
+   "如实报告",
+   "隐瞒"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "overstate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "understate",
+   "report faithfully",
+   "conceal"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "overstate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "understate",
+   "report faithfully",
+   "conceal"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "cherry-pick",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "随机抽样",
+   "全量分析",
+   "科学筛选"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "cherry-pick",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "随机抽样",
+   "全量分析",
+   "科学筛选"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "cherry-pick",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "random sampling",
+   "full analysis",
+   "systematic screening"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "cherry-pick",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "random sampling",
+   "full analysis",
+   "systematic screening"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "generalization",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "个案分析",
+   "具体数据",
+   "专业术语"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "generalization",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "个案分析",
+   "具体数据",
+   "专业术语"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "generalization",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "case study",
+   "specific data",
+   "technical term"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "generalization",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "case study",
+   "specific data",
+   "technical term"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "straw man",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "稻草人节",
+   "诚实复述",
+   "核心论点"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "straw man",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "稻草人节",
+   "诚实复述",
+   "核心论点"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "straw man",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "scarecrow festival",
+   "faithful summary",
+   "core argument"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "straw man",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "scarecrow festival",
+   "faithful summary",
+   "core argument"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "whataboutism",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "直面问题",
+   "主动担责",
+   "就事论事"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "whataboutism",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "直面问题",
+   "主动担责",
+   "就事论事"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "whataboutism",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "facing the question",
+   "owning the mistake",
+   "staying on topic"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "whataboutism",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "facing the question",
+   "owning the mistake",
+   "staying on topic"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "nitpick",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "宏观把握",
+   "果断拍板",
+   "真诚赞美"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "nitpick",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "宏观把握",
+   "果断拍板",
+   "真诚赞美"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "nitpick",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "big-picture thinking",
+   "decisive call",
+   "sincere praise"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "nitpick",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "big-picture thinking",
+   "decisive call",
+   "sincere praise"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "bicker",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "深度研讨",
+   "正式谈判",
+   "通力合作"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "bicker",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "深度研讨",
+   "正式谈判",
+   "通力合作"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "bicker",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "deep discussion",
+   "formal negotiation",
+   "close collaboration"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "bicker",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "deep discussion",
+   "formal negotiation",
+   "close collaboration"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "feud",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "短暂口角",
+   "一见如故",
+   "健康竞争"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "feud",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "短暂口角",
+   "一见如故",
+   "健康竞争"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "feud",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "a brief spat",
+   "instant rapport",
+   "healthy rivalry"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "feud",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "a brief spat",
+   "instant rapport",
+   "healthy rivalry"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "mediate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "挑拨离间",
+   "选边站队",
+   "袖手旁观"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "mediate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "挑拨离间",
+   "选边站队",
+   "袖手旁观"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "mediate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "stir up trouble",
+   "take sides",
+   "stand by"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "mediate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "stir up trouble",
+   "take sides",
+   "stand by"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "eloquent",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "沉默寡言的",
+   "词不达意的",
+   "结结巴巴的"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "eloquent",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "沉默寡言的",
+   "词不达意的",
+   "结结巴巴的"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "eloquent",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "taciturn",
+   "inarticulate",
+   "tongue-tied"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "eloquent",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "taciturn",
+   "inarticulate",
+   "tongue-tied"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "back down",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "寸步不让",
+   "主动升级",
+   "据理力争"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "back down",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "寸步不让",
+   "主动升级",
+   "据理力争"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "back down",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "stand firm",
+   "escalate further",
+   "argue one's case"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "back down",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "stand firm",
+   "escalate further",
+   "argue one's case"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "entrenched",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "摇摆不定的",
+   "新近形成的",
+   "愿意让步的"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "entrenched",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "摇摆不定的",
+   "新近形成的",
+   "愿意让步的"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "entrenched",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "wavering",
+   "newly formed",
+   "willing to yield"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "entrenched",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "wavering",
+   "newly formed",
+   "willing to yield"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "common sense",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "专业知识",
+   "奇思妙想",
+   "法律条文"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "common sense",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "专业知识",
+   "奇思妙想",
+   "法律条文"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "common sense",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "expertise",
+   "wild imagination",
+   "legal provision"
+  ]
+ },
+ {
+  "date": "2026-12-02",
+  "item_type": "word",
+  "item": "common sense",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "expertise",
+   "wild imagination",
+   "legal provision"
+  ]
+ }
+]

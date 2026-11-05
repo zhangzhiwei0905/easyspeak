@@ -1,0 +1,166 @@
+/* ===== 成就墙：点亮 / 置灰 / 剩余进度 ===== */
+.achievement-wall-page {
+  gap: 24px;
+}
+
+.wall-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wall-summary__count {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.wall-summary__count strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 34px;
+  font-weight: 600;
+  color: var(--color-primary);
+  line-height: 1.1;
+}
+.wall-summary__count > span {
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+.wall-summary__bar {
+  height: 6px;
+  border-radius: var(--r-round);
+  background: var(--color-border);
+  overflow: hidden;
+}
+.wall-summary__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-mint);
+  transition: width 0.4s ease;
+}
+.wall-summary__note {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.wall-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.wall-group__head h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.wall-group__count {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.wall-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+}
+.wall-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 18px 12px 15px;
+  border: 2px solid var(--color-outline);
+  border-radius: var(--r-md);
+  background: var(--color-surface);
+  box-shadow: 2px 2px 0 var(--color-shadow);
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+.wall-tile.is-unlocked {
+  border-color: var(--color-outline);
+  background: var(--tint-success);
+}
+.wall-tile__view {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+}
+.wall-tile .achievement-badge {
+  width: clamp(64px, 10vw, 84px);
+  height: clamp(64px, 10vw, 84px);
+}
+.wall-tile__name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.wall-tile__stage {
+  margin-top: -3px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.wall-tile.is-locked .wall-tile__name {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+.wall-tile.is-locked .wall-tile__stage {
+  color: var(--color-text-hint);
+}
+.wall-tile .achievement-progress {
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  width: 100%;
+}
+.wall-tile .achievement-progress__track {
+  width: 100%;
+  min-width: 0;
+}
+.wall-tile .achievement-progress__number {
+  font-size: 11.5px;
+}
+.wall-tile.is-locked .achievement-progress__fill {
+  background: var(--color-text-hint);
+}
+
+@media (hover: hover) {
+  .wall-tile:hover {
+    border-color: var(--color-border-strong);
+    transform: translateY(-1px);
+  }
+  .wall-tile.is-unlocked:hover {
+    border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  }
+}
+
+/* 桌面端：收拢居中，网格更疏朗 */
+@media (min-width: 768px) {
+  .achievement-wall-page {
+    max-width: 880px;
+    margin-inline: auto;
+  }
+  .wall-grid {
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: 16px;
+  }
+  .wall-tile {
+    padding: 22px 14px 18px;
+  }
+}
+@media (max-width: 389px) {
+  .wall-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,435 @@
+[
+ {
+  "date": "2026-12-02",
+  "theme_zh": "争论反驳",
+  "theme_en": "Making Your Point",
+  "category": "communication",
+  "category_zh": "交流表达",
+  "introduction": "争论第二轮：亮立场、防曲解、让步转折、拆逻辑漏洞、体面收场，有风度的攻防全套。",
+  "practice_tips": "攻防三板斧：先让步（Granted, but）→ 再拆招（a stretch / apples to oranges）→ 后找共识（common ground）。",
+  "phrases": [
+   {
+    "phrase": "Here's where I stand.",
+    "meaning": "我的立场是这样的。",
+    "explanation": "亮明立场开场：先给结论再给理由，比绕来绕去更有说服力。",
+    "examples": [
+     {
+      "en": "Before the debate goes any further, here's where I stand: I support the plan, but only if we move the deadline by two weeks.",
+      "cn": "在讨论继续之前，先亮明我的立场：我支持这个方案，但前提是截止日期推后两周。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Hold on — let me finish that thought.",
+    "meaning": "等一下，让我把话说完。",
+    "explanation": "被打断时的礼貌刹车：hold on 轻而有力，不伤和气地拿回话语权。",
+    "examples": [
+     {
+      "en": "Hold on — let me finish that thought, because the second half of the sentence completely changes what I'm actually proposing here.",
+      "cn": "稍等，让我把话说完——句子的后半部分会完全改变我真正要提议的内容。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "That's not quite what I said.",
+    "meaning": "这和我说的不太一样。",
+    "explanation": "纠正被曲解的标准句：not quite 软化对抗，先纠偏再重申原意。",
+    "examples": [
+     {
+      "en": "When his summary twisted my argument, I corrected him calmly: that's not quite what I said, and the numbers I cited were quarterly, not annual.",
+      "cn": "他的总结歪曲了我的论点，我平静纠正：这和我说的不太一样，我引用的是季度数据，不是年度。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Granted, but hear me out.",
+    "meaning": "你说的我认，但听我说完。",
+    "explanation": "granted 先让步、but 转折、hear me out 请求完整倾听——让步式反驳三件套。",
+    "examples": [
+     {
+      "en": "Granted, but hear me out — the budget works only if we cut the launch event, not the research that feeds the product.",
+      "cn": "你说的成立，但听我说完——预算只有砍发布活动才成立，不能砍支撑产品的研究。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Fair enough, though I'd push back a bit.",
+    "meaning": "有道理，不过我想反驳一点。",
+    "explanation": "push back＝反驳阻力：先认可再施加推力，职场最温和的反对句式。",
+    "examples": [
+     {
+      "en": "Fair enough, though I'd push back a bit: your data covers one city, while my concern is about the national rollout.",
+      "cn": "有道理，不过我想反驳一点：你的数据只覆盖一个城市，而我担心的是全国铺开。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "That's a bit of a stretch.",
+    "meaning": "这就有点牵强了。",
+    "explanation": "a stretch＝过度引申：指出对方结论超出证据支撑范围的礼貌说法。",
+    "examples": [
+     {
+      "en": "When he called the launch a total failure, I pushed back gently: that's a bit of a stretch — two of the three regions actually hit their targets last quarter.",
+      "cn": "他把上线说成彻底失败，我温和反驳：这就有点牵强了——三个区域里有两个上季度其实达标。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "You're comparing apples to oranges.",
+    "meaning": "你这是在拿苹果比橘子。",
+    "explanation": "经典比喻：两类不可比的东西硬放一起比，指出类比不当的国民句。",
+    "examples": [
+     {
+      "en": "You're comparing apples to oranges: a subscription business can't be judged by the same metrics as a one-time retail sale.",
+      "cn": "你这是拿苹果比橘子：订阅业务不能用一次性零售的指标来评判。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Can we find some common ground?",
+    "meaning": "我们能找点共识吗？",
+    "explanation": "common ground＝共识地带：僵局中把辩论从赢输拉回解决问题的提问。",
+    "examples": [
+     {
+      "en": "We've been circling for an hour, so let me ask directly: can we find some common ground on the timeline at least?",
+      "cn": "已经绕了一小时，我直说：至少在时间线上，我们能找点共识吗？"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "Let's leave it there for now.",
+    "meaning": "这事先谈到这里。",
+    "explanation": "得体收尾：承认暂无共识、保留关系，比不欢而散高明得多。",
+    "examples": [
+     {
+      "en": "We clearly won't settle this tonight, so let's leave it there for now and revisit it with fresh data on Monday.",
+      "cn": "今晚显然谈不拢，先到这里，周一带着新数据再议。"
+     }
+    ],
+    "source": "场景编写"
+   },
+   {
+    "phrase": "You can't handle the truth!",
+    "meaning": "你承受不了真相！",
+    "explanation": "《好人寥寥》军事法庭爆发名句，影史最著名台词之一，争论彻底失控的代名词。",
+    "examples": [
+     {
+      "en": "In the courtroom scene, Jessup erupts with the line everyone remembers: you can't handle the truth! — cinema's most famous breakdown.",
+      "cn": "法庭戏里，Jessup 吼出人人记得的那句：你承受不了真相！——影史最著名的失控瞬间。"
+     }
+    ],
+    "source": "《好人寥寥》·Jessup"
+   }
+  ],
+  "words": [
+   {
+    "word": "stance",
+    "phonetic": "/stæns/",
+    "part_of_speech": "n.",
+    "meaning": "立场，姿态",
+    "example": "The senator's stance on the bill hardened after weeks of public pressure.",
+    "example_cn": "数周舆论压力之后，参议员对法案的立场反而更强硬了。",
+    "usage_note": "take a stance on 就……表态。",
+    "context_meanings": [
+     {
+      "context": "辩论",
+      "meaning": "公开立场"
+     }
+    ]
+   },
+   {
+    "word": "counterargument",
+    "phonetic": "/ˈkaʊntərˌɑːrɡjumənt/",
+    "part_of_speech": "n.",
+    "meaning": "反驳论点",
+    "example": "Her strongest counterargument was that the costs had never been independently audited.",
+    "example_cn": "她最有力的反驳论点是：这些成本从未经过独立审计。",
+    "usage_note": "counter- 前缀＝反：counterattack / counteroffer。",
+    "context_meanings": [
+     {
+      "context": "辩论",
+      "meaning": "对立论点"
+     }
+    ]
+   },
+   {
+    "word": "concession",
+    "phonetic": "/kənˈseʃn/",
+    "part_of_speech": "n.",
+    "meaning": "让步",
+    "example": "Making one small concession early often unlocks the rest of the negotiation.",
+    "example_cn": "早先做一个小让步，往往能盘活整场谈判。",
+    "usage_note": "make a concession；动词 concede。",
+    "context_meanings": [
+     {
+      "context": "谈判",
+      "meaning": "妥协让步"
+     }
+    ]
+   },
+   {
+    "word": "deadlock",
+    "phonetic": "/ˈdedlɑːk/",
+    "part_of_speech": "n.",
+    "meaning": "僵局",
+    "example": "Talks reached a deadlock when neither side would move on the price.",
+    "example_cn": "双方在价格上都不松口，谈判陷入僵局。",
+    "usage_note": "reach / break a deadlock。",
+    "context_meanings": [
+     {
+      "context": "谈判",
+      "meaning": "僵持局面"
+     }
+    ]
+   },
+   {
+    "word": "middle ground",
+    "phonetic": "/ˈmɪdl ɡraʊnd/",
+    "part_of_speech": "n.",
+    "meaning": "折中点",
+    "example": "After hours of arguing, they finally met in the middle ground of a phased rollout.",
+    "example_cn": "吵了几个小时后，他们终于折中成分阶段上线。",
+    "usage_note": "meet in the middle ground 达成折中。",
+    "context_meanings": [
+     {
+      "context": "谈判",
+      "meaning": "中间地带"
+     }
+    ]
+   },
+   {
+    "word": "pushback",
+    "phonetic": "/ˈpʊʃbæk/",
+    "part_of_speech": "n.",
+    "meaning": "反对，阻力",
+    "example": "The proposal got immediate pushback from the sales team.",
+    "example_cn": "提案立刻遭到了销售团队的反对。",
+    "usage_note": "get / give pushback；口语高频名词化。",
+    "context_meanings": [
+     {
+      "context": "职场",
+      "meaning": "反弹阻力"
+     }
+    ]
+   },
+   {
+    "word": "objection",
+    "phonetic": "/əbˈdʒekʃn/",
+    "part_of_speech": "n.",
+    "meaning": "反对，异议",
+    "example": "My main objection is timing, not the plan itself.",
+    "example_cn": "我主要反对的是时机，不是方案本身。",
+    "usage_note": "法庭用语 Objection! 日常 raise an objection。",
+    "context_meanings": [
+     {
+      "context": "正式场合",
+      "meaning": "正式异议"
+     }
+    ]
+   },
+   {
+    "word": "overstate",
+    "phonetic": "/ˌoʊvərˈsteɪt/",
+    "part_of_speech": "v.",
+    "meaning": "夸大",
+    "example": "Critics say the report overstates the risks of the new vaccine.",
+    "example_cn": "批评者说报告夸大了新疫苗的风险。",
+    "usage_note": "反义 understate；over- 前缀一族。",
+    "context_meanings": [
+     {
+      "context": "论证",
+      "meaning": "言过其实"
+     }
+    ]
+   },
+   {
+    "word": "cherry-pick",
+    "phonetic": "/ˈtʃeri pɪk/",
+    "part_of_speech": "v.",
+    "meaning": "挑选性引用（数据）",
+    "example": "The article cherry-picked two quarters and ignored five years of data.",
+    "example_cn": "文章只挑了两个季度，无视了五年的数据。",
+    "usage_note": "挑樱桃＝只挑对自己有利的。",
+    "context_meanings": [
+     {
+      "context": "论证",
+      "meaning": "选择性取证"
+     }
+    ]
+   },
+   {
+    "word": "generalization",
+    "phonetic": "/ˌdʒenrələˈzeɪʃn/",
+    "part_of_speech": "n.",
+    "meaning": "以偏概全的概括",
+    "example": "Saying all startups fail fast is a lazy generalization.",
+    "example_cn": "说所有创业公司都死得快，是一种偷懒的以偏概全。",
+    "usage_note": "sweeping generalization 武断概括。",
+    "context_meanings": [
+     {
+      "context": "论证",
+      "meaning": "过度概括"
+     }
+    ]
+   },
+   {
+    "word": "straw man",
+    "phonetic": "/strɔː mæn/",
+    "part_of_speech": "n.",
+    "meaning": "稻草人谬误（曲解对方观点再反驳）",
+    "example": "That's a straw man — nobody in this room proposed banning cars entirely.",
+    "example_cn": "这是稻草人谬误——在座没有人主张全面禁车。",
+    "usage_note": "攻击被歪曲的假想敌，论证课必学。",
+    "context_meanings": [
+     {
+      "context": "论证",
+      "meaning": "树靶子打法"
+     }
+    ]
+   },
+   {
+    "word": "whataboutism",
+    "phonetic": "/ˈwʌtəbaʊtɪzəm/",
+    "part_of_speech": "n.",
+    "meaning": "「那你呢」式转移话题",
+    "example": "Asked about his record, he replied with pure whataboutism about his opponent.",
+    "example_cn": "被问到自己的记录，他用纯粹的「那你呢」话术扯对手。",
+    "usage_note": "现代政论热词；-ism 后缀。",
+    "context_meanings": [
+     {
+      "context": "论辩",
+      "meaning": "反咬一口"
+     }
+    ]
+   },
+   {
+    "word": "nitpick",
+    "phonetic": "/ˈnɪtpɪk/",
+    "part_of_speech": "v./n.",
+    "meaning": "挑刺，吹毛求疵",
+    "example": "Stop nitpicking the font and look at the actual proposal.",
+    "example_cn": "别再挑字体的刺了，看看方案本身。",
+    "usage_note": "nit＋pick，画面感极强。",
+    "context_meanings": [
+     {
+      "context": "评审",
+      "meaning": "纠缠细枝末节"
+     }
+    ]
+   },
+   {
+    "word": "bicker",
+    "phonetic": "/ˈbɪkər/",
+    "part_of_speech": "v.",
+    "meaning": "（为小事）斗嘴",
+    "example": "The two departments bickered over parking spaces for months.",
+    "example_cn": "两个部门为停车位斗了好几个月嘴。",
+    "usage_note": "bicker over trifles；无建设性的小吵。",
+    "context_meanings": [
+     {
+      "context": "日常冲突",
+      "meaning": "拌嘴"
+     }
+    ]
+   },
+   {
+    "word": "feud",
+    "phonetic": "/fjuːd/",
+    "part_of_speech": "n./v.",
+    "meaning": "长期不和，世仇",
+    "example": "The feud between the two families lasted three generations.",
+    "example_cn": "两家的恩怨持续了三代人。",
+    "usage_note": "family feud 家族恩怨；长于 bicker 的对抗。",
+    "context_meanings": [
+     {
+      "context": "长期冲突",
+      "meaning": "宿怨"
+     }
+    ]
+   },
+   {
+    "word": "mediate",
+    "phonetic": "/ˈmiːdieɪt/",
+    "part_of_speech": "v.",
+    "meaning": "调解",
+    "example": "A neutral manager mediated the dispute over the roadmap.",
+    "example_cn": "一位中立的管理者调解了路线图之争。",
+    "usage_note": "mediate between A and B。",
+    "context_meanings": [
+     {
+      "context": "冲突处理",
+      "meaning": "居中调停"
+     }
+    ]
+   },
+   {
+    "word": "eloquent",
+    "phonetic": "/ˈeləkwənt/",
+    "part_of_speech": "adj.",
+    "meaning": "雄辩的，有说服力的",
+    "example": "Her closing remarks were brief but eloquent, and they swayed the room.",
+    "example_cn": "她的结语简短却雄辩，说服了全场。",
+    "usage_note": "eloquence 名词；形容表达而非人也可。",
+    "context_meanings": [
+     {
+      "context": "演讲",
+      "meaning": "有说服力"
+     }
+    ]
+   },
+   {
+    "word": "back down",
+    "phonetic": "/bæk daʊn/",
+    "part_of_speech": "phr.v.",
+    "meaning": "让步，退缩",
+    "example": "Neither side was willing to back down, so the project stalled again.",
+    "example_cn": "双方都不肯让步，项目再度搁置。",
+    "usage_note": "back down from one's position。",
+    "context_meanings": [
+     {
+      "context": "对峙",
+      "meaning": "撤回立场"
+     }
+    ]
+   },
+   {
+    "word": "entrenched",
+    "phonetic": "/ɪnˈtrentʃt/",
+    "part_of_speech": "adj.",
+    "meaning": "根深蒂固的",
+    "example": "Both sides are so entrenched that facts no longer change minds.",
+    "example_cn": "双方立场根深蒂固，事实已经改变不了看法。",
+    "usage_note": "trench 战壕的原义引申。",
+    "context_meanings": [
+     {
+      "context": "立场",
+      "meaning": "固守不化"
+     }
+    ]
+   },
+   {
+    "word": "common sense",
+    "phonetic": "/ˈkɑːmən sens/",
+    "part_of_speech": "n.",
+    "meaning": "常识",
+    "example": "Common sense says test first and launch second, however hot the market is.",
+    "example_cn": "无论市场多热，常识都是先测试后上线。",
+    "usage_note": "appeal to common sense 是常用论据。",
+    "context_meanings": [
+     {
+      "context": "论证",
+      "meaning": "基本判断力"
+     }
+    ]
+   }
+  ]
+ }
+]

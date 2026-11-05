@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "I'd like to reschedule my appointment.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我想确认一下预约。",
+   "我想取消预约。",
+   "我想投诉这次预约。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "I'd like to reschedule my appointment.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我想确认一下预约。",
+   "我想取消预约。",
+   "我想投诉这次预约。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "I'd like to reschedule my appointment.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "I'd like to confirm my appointment.",
+   "I'd like to cancel my appointment.",
+   "I'd like to file a complaint about scheduling."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "I'd like to reschedule my appointment.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "I'd like to confirm my appointment.",
+   "I'd like to cancel my appointment.",
+   "I'd like to file a complaint about scheduling."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It comes and goes.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "它越来越频繁了。",
+   "它一直持续不断。",
+   "它突然消失了。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It comes and goes.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "它越来越频繁了。",
+   "它一直持续不断。",
+   "它突然消失了。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It comes and goes.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "It keeps getting more frequent.",
+   "It's constant and never stops.",
+   "It vanished completely overnight."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It comes and goes.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "It keeps getting more frequent.",
+   "It's constant and never stops.",
+   "It vanished completely overnight."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It's a dull ache, not a sharp pain.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "是刺痛，不是闷痛。",
+   "疼得像针扎且游走。",
+   "完全感觉不到疼。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It's a dull ache, not a sharp pain.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "是刺痛，不是闷痛。",
+   "疼得像针扎且游走。",
+   "完全感觉不到疼。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It's a dull ache, not a sharp pain.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "It's a stabbing pain that moves around.",
+   "I barely feel any pain at all.",
+   "The soreness fades within seconds."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It's a dull ache, not a sharp pain.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "It's a stabbing pain that moves around.",
+   "I barely feel any pain at all.",
+   "The soreness fades within seconds."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It flares up after meals.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "饭后会明显缓解。",
+   "一吃饭就没有胃口。",
+   "饭后需要立刻躺下。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It flares up after meals.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "饭后会明显缓解。",
+   "一吃饭就没有胃口。",
+   "饭后需要立刻躺下。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It flares up after meals.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "It eases off right after meals.",
+   "I lose my appetite at every meal.",
+   "I have to lie down immediately after eating."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "It flares up after meals.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "It eases off right after meals.",
+   "I lose my appetite at every meal.",
+   "I have to lie down immediately after eating."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Do I need to fast before the blood test?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "抽血前需要停药吗？",
+   "抽血要预约住院吗？",
+   "抽血结果准不准？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Do I need to fast before the blood test?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "抽血前需要停药吗？",
+   "抽血要预约住院吗？",
+   "抽血结果准不准？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Do I need to fast before the blood test?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Should I stop my meds before the test?",
+   "Do I need to be hospitalized for the test?",
+   "Are the blood test results reliable?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Do I need to fast before the blood test?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Should I stop my meds before the test?",
+   "Do I need to be hospitalized for the test?",
+   "Are the blood test results reliable?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "How soon will I get the results?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "结果会不会不准？",
+   "结果能寄到家里吗？",
+   "化验要抽多少血？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "How soon will I get the results?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "结果会不会不准？",
+   "结果能寄到家里吗？",
+   "化验要抽多少血？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "How soon will I get the results?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Could the results be inaccurate?",
+   "Will the results be mailed to my home?",
+   "How much blood do they need to draw?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "How soon will I get the results?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Could the results be inaccurate?",
+   "Will the results be mailed to my home?",
+   "How much blood do they need to draw?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "What are my options?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "你们几点下班？",
+   "这个病会传染吗？",
+   "我要住院多久？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "What are my options?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "你们几点下班？",
+   "这个病会传染吗？",
+   "我要住院多久？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "What are my options?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "What time do you close today?",
+   "Is this condition contagious?",
+   "How long would I stay in the hospital?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "What are my options?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "What time do you close today?",
+   "Is this condition contagious?",
+   "How long would I stay in the hospital?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Is it something I should keep an eye on?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "需要马上做手术吗？",
+   "还需要复诊吗？",
+   "会留下疤痕吗？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Is it something I should keep an eye on?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "需要马上做手术吗？",
+   "还需要复诊吗？",
+   "会留下疤痕吗？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Is it something I should keep an eye on?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Do I need surgery right away?",
+   "Should I book a follow-up visit?",
+   "Will this leave a visible scar?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Is it something I should keep an eye on?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Do I need surgery right away?",
+   "Should I book a follow-up visit?",
+   "Will this leave a visible scar?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Will my insurance cover this?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "这药有副作用吗？",
+   "能刷医保卡外的卡吗？",
+   "这个费用含税吗？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Will my insurance cover this?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "这药有副作用吗？",
+   "能刷医保卡外的卡吗？",
+   "这个费用含税吗？"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Will my insurance cover this?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Does this medication have side effects?",
+   "Can I pay with a credit card here?",
+   "Is this price tax-included?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Will my insurance cover this?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Does this medication have side effects?",
+   "Can I pay with a credit card here?",
+   "Is this price tax-included?"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Pick me, choose me, love me.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "放过我，别选我。",
+   "挑一个，选一个，扔一个。",
+   "等等我，等等我。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Pick me, choose me, love me.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "放过我，别选我。",
+   "挑一个，选一个，扔一个。",
+   "等等我，等等我。"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Pick me, choose me, love me.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Pass me over and choose someone else.",
+   "Pick one, drop one, take one.",
+   "Wait for me, wait for me, wait."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "phrase",
+  "item": "Pick me, choose me, love me.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Pass me over and choose someone else.",
+   "Pick one, drop one, take one.",
+   "Wait for me, wait for me, wait."
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "ache",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "剧痛难忍",
+   "麻木无知觉",
+   "一阵刺痒"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "ache",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "剧痛难忍",
+   "麻木无知觉",
+   "一阵刺痒"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "ache",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "stab",
+   "numbness",
+   "a sharp sting"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "ache",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "stab",
+   "numbness",
+   "a sharp sting"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "dull",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "锐利的",
+   "剧烈的",
+   "间歇的"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "dull",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "锐利的",
+   "剧烈的",
+   "间歇的"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "dull",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "sharp",
+   "intense",
+   "intermittent"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "dull",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "sharp",
+   "intense",
+   "intermittent"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "radiate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "集中在一点",
+   "向内收缩",
+   "完全消失"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "radiate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "集中在一点",
+   "向内收缩",
+   "完全消失"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "radiate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "stay in one spot",
+   "shrink inward",
+   "fade away entirely"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "radiate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "stay in one spot",
+   "shrink inward",
+   "fade away entirely"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "onset",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "康复过程",
+   "病因诊断",
+   "家族病史"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "onset",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "康复过程",
+   "病因诊断",
+   "家族病史"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "onset",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "recovery process",
+   "root cause",
+   "family history"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "onset",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "recovery process",
+   "root cause",
+   "family history"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "severity",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "持续长度",
+   "发作频率",
+   "具体位置"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "severity",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "持续长度",
+   "发作频率",
+   "具体位置"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "severity",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "duration",
+   "frequency",
+   "exact location"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "severity",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "duration",
+   "frequency",
+   "exact location"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "triage",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "挂号收费",
+   "手术排期",
+   "病房分配"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "triage",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "挂号收费",
+   "手术排期",
+   "病房分配"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "triage",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "registration fee",
+   "surgery scheduling",
+   "ward assignment"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "triage",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "registration fee",
+   "surgery scheduling",
+   "ward assignment"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "intake",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "每日摄入量",
+   "出院结算",
+   "陪护登记"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "intake",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "每日摄入量",
+   "出院结算",
+   "陪护登记"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "intake",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "daily consumption",
+   "discharge billing",
+   "visitor sign-in"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "intake",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "daily consumption",
+   "discharge billing",
+   "visitor sign-in"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "vitals",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "既往病史",
+   "过敏原清单",
+   "用药记录"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "vitals",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "既往病史",
+   "过敏原清单",
+   "用药记录"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "vitals",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "medical history",
+   "allergen list",
+   "medication log"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "vitals",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "medical history",
+   "allergen list",
+   "medication log"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "fasting",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "低糖饮食",
+   "忌口清单",
+   "流食"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "fasting",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "低糖饮食",
+   "忌口清单",
+   "流食"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "fasting",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "low-sugar diet",
+   "food restrictions",
+   "liquid diet"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "fasting",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "low-sugar diet",
+   "food restrictions",
+   "liquid diet"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "lab work",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "体检报告",
+   "住院手续",
+   "康复训练"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "lab work",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "体检报告",
+   "住院手续",
+   "康复训练"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "lab work",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "checkup report",
+   "admission paperwork",
+   "rehab training"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "lab work",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "checkup report",
+   "admission paperwork",
+   "rehab training"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "referral",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "复诊提醒",
+   "病历复印",
+   "挂号凭证"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "referral",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "复诊提醒",
+   "病历复印",
+   "挂号凭证"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "referral",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "follow-up reminder",
+   "medical records copy",
+   "booking confirmation"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "referral",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "follow-up reminder",
+   "medical records copy",
+   "booking confirmation"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "specialist",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "全科医生",
+   "护理人员",
+   "药剂师"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "specialist",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "全科医生",
+   "护理人员",
+   "药剂师"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "specialist",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "general practitioner",
+   "nursing staff",
+   "pharmacist"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "specialist",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "general practitioner",
+   "nursing staff",
+   "pharmacist"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "deductible",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "报销比例",
+   "保费月缴",
+   "封顶线"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "deductible",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "报销比例",
+   "保费月缴",
+   "封顶线"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "deductible",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "reimbursement rate",
+   "monthly premium",
+   "annual cap"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "deductible",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "reimbursement rate",
+   "monthly premium",
+   "annual cap"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "copay",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "全额报销",
+   "挂号费",
+   "慈善减免"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "copay",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "全额报销",
+   "挂号费",
+   "慈善减免"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "copay",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "full coverage",
+   "registration fee",
+   "charity waiver"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "copay",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "full coverage",
+   "registration fee",
+   "charity waiver"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "coverage",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "免赔额度",
+   "等待期",
+   "除外责任"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "coverage",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "免赔额度",
+   "等待期",
+   "除外责任"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "coverage",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "deductible amount",
+   "waiting period",
+   "exclusion clause"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "coverage",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "deductible amount",
+   "waiting period",
+   "exclusion clause"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "claim",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "体检套餐",
+   "主诉记录",
+   "处方笺"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "claim",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "体检套餐",
+   "主诉记录",
+   "处方笺"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "claim",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "checkup package",
+   "chief complaint",
+   "prescription slip"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "claim",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "checkup package",
+   "chief complaint",
+   "prescription slip"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "checkup",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "急诊抢救",
+   "手术复查",
+   "疫苗接种"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "checkup",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "急诊抢救",
+   "手术复查",
+   "疫苗接种"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "checkup",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "emergency rescue",
+   "post-surgery review",
+   "vaccination shot"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "checkup",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "emergency rescue",
+   "post-surgery review",
+   "vaccination shot"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "asymptomatic",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "症状明显的",
+   "危重的",
+   "慢性的"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "asymptomatic",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "症状明显的",
+   "危重的",
+   "慢性的"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "asymptomatic",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "highly symptomatic",
+   "critical",
+   "chronic"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "asymptomatic",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "highly symptomatic",
+   "critical",
+   "chronic"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "flare-up",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "缓慢好转",
+   "完全痊愈",
+   "持续稳定"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "flare-up",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "缓慢好转",
+   "完全痊愈",
+   "持续稳定"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "flare-up",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "gradual improvement",
+   "full recovery",
+   "stable remission"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "flare-up",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "gradual improvement",
+   "full recovery",
+   "stable remission"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "monitor",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "彻底根治",
+   "紧急处理",
+   "二次感染"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "monitor",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "彻底根治",
+   "紧急处理",
+   "二次感染"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "monitor",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cure completely",
+   "treat urgently",
+   "re-infect"
+  ]
+ },
+ {
+  "date": "2026-12-01",
+  "item_type": "word",
+  "item": "monitor",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cure completely",
+   "treat urgently",
+   "re-infect"
+  ]
+ }
+]

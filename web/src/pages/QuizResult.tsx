@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import type { QuizResult } from '../types/api'
+import { quizTypeMeta } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { EmptyState } from '../components/States'
 import CountUp from '../components/CountUp'
 import Confetti from '../components/Confetti'
+import AchievementCelebration from '../components/AchievementCelebration'
+import { readAchievementFeedback } from '../lib/achievementFeedback'
 
 export default function QuizResult() {
   const navigate = useNavigate()
@@ -94,33 +97,49 @@ export default function QuizResult() {
         </div>
       </div>
 
+      <AchievementCelebration feedback={readAchievementFeedback(result)} />
+
       {wrongs.length > 0 && (
         <>
           <div className="section-title">错题回顾 · {wrongs.length}</div>
-          {wrongs.map((w) => (
-            <div className="wrong-item" key={w.question_id}>
-              <div className="row" style={{ gap: 6, alignItems: 'flex-start' }}>
-                <X size={15} color="var(--color-error)" style={{ marginTop: 2, flex: 'none' }} />
-                <div className="grow">
-                  <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.45 }}>{w.prompt}</div>
-                  <div className="muted serif" style={{ fontSize: 13, marginTop: 4 }}>
-                    你的答案：{w.user_answer || '（未作答）'}
+          {wrongs.map((w, i) => {
+            const meta = quizTypeMeta(w.question_type)
+            const answered = !!w.user_answer
+            return (
+              <div
+                className="wrong-item rise"
+                key={`${w.question_type}:${w.question_id}`}
+                style={{ animationDelay: `${0.3 + i * 0.06}s` }}
+              >
+                <div className="wrong-item__head">
+                  <span
+                    className={`type-badge${meta.tone === 'listen' ? ' type-badge--listen' : ''}${meta.tone === 'reorder' ? ' type-badge--reorder' : ''}`}
+                  >
+                    {meta.label}
+                  </span>
+                  <X size={15} color="var(--color-error)" />
+                </div>
+                <div className="wrong-item__prompt">{w.prompt}</div>
+                <div className="wrong-item__answers">
+                  <div className="ans-chip ans-chip--bad">
+                    <X size={13} />
+                    <span className="ans-chip__label">你的答案</span>
+                    <span className={`ans-chip__text${answered && !hasCJK(w.user_answer) ? ' serif' : ''}${answered ? ' is-miss' : ''}`}>
+                      {w.user_answer || '未作答'}
+                    </span>
                   </div>
-                  <div className="row" style={{ gap: 4, marginTop: 3 }}>
-                    <Check size={13} color="var(--color-success)" />
-                    <span className="serif" style={{ fontSize: 13, color: 'var(--color-success)' }}>
+                  <div className="ans-chip ans-chip--ok">
+                    <Check size={13} />
+                    <span className="ans-chip__label">正确答案</span>
+                    <span className={`ans-chip__text${hasCJK(w.correct_answer) ? '' : ' serif'}`}>
                       {w.correct_answer}
                     </span>
                   </div>
-                  {w.hint && (
-                    <div className="hint" style={{ fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
-                      {w.hint}
-                    </div>
-                  )}
                 </div>
+                {w.hint && <div className="wrong-item__hint hint">{w.hint}</div>}
               </div>
-            </div>
-          ))}
+            )
+          })}
         </>
       )}
 
@@ -145,4 +164,9 @@ export default function QuizResult() {
       </button>
     </div>
   )
+}
+
+/** 英文内容用衬线体展示（与学习卡片一致），中文不套衬线（安卓 CJK 衬线回退不稳） */
+function hasCJK(text: string) {
+  return /[\u3400-\u9fff]/.test(text || '')
 }

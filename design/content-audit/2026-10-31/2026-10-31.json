@@ -1,0 +1,555 @@
+{
+  "source": "https://easyspeak.amazingzz.xyz/api/v1/daily/date/2026-10-31",
+  "retrieved_at": "2026-10-31T03:20:12.906Z",
+  "payload": {
+    "content": {
+      "date": "2026-10-31",
+      "theme_zh": "讨价还价",
+      "theme_en": "Shopping & Bargains",
+      "introduction": "《老爸老妈浪漫史》Barney 的三句人生信条，配齐询价、砍价、争取赠品。",
+      "practice_tips": "砍价三连：Is this on sale? → That's out of my price range. → Can you do any better?",
+      "category": "shopping",
+      "category_zh": "购物消费",
+      "status": "scheduled",
+      "id": 19,
+      "phrases": [
+        {
+          "phrase": "Suit up!",
+          "meaning": "穿上西装！行动起来！",
+          "explanation": "《老爸老妈浪漫史》Barney 的标志性口号：正装上阵，认真搞事情。",
+          "examples": [],
+          "source": "《老爸老妈浪漫史》·Barney",
+          "sort_order": 0,
+          "id": 307,
+          "content_id": 19,
+          "example_1": "It's a big night — suit up!",
+          "example_1_cn": "今晚是大场面，西装穿起来！",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Legen—wait for it—dary!",
+          "meaning": "传——等我说完——奇！",
+          "explanation": "Barney 拖长音造的 legendary，官方粉丝写法就是这句。",
+          "examples": [],
+          "source": "《老爸老妈浪漫史》·Barney",
+          "sort_order": 1,
+          "id": 308,
+          "content_id": 19,
+          "example_1": "Dinner was legen—wait for it—dary. Legendary.",
+          "example_1_cn": "晚餐简直是「传奇」。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "True story.",
+          "meaning": "真事儿（信我）。",
+          "explanation": "Barney 讲完离谱经历后的收尾口头禅，半开玩笑表「真的」。",
+          "examples": [],
+          "source": "《老爸老妈浪漫史》·Barney",
+          "sort_order": 2,
+          "id": 309,
+          "content_id": 19,
+          "example_1": "And that's how I met her. True story.",
+          "example_1_cn": "我就是这样认识她的，真事儿。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Is this on sale?",
+          "meaning": "这个在打折吗？",
+          "explanation": "on sale＝促销中；on sale for 30% off 再加折扣力度。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 3,
+          "id": 310,
+          "content_id": 19,
+          "example_1": "Excuse me, is this on sale this week?",
+          "example_1_cn": "请问这件这周有折扣吗？",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "That's out of my price range.",
+          "meaning": "这超出我预算了。",
+          "explanation": "out of my price range 比太贵了体面，砍价铺垫第一句。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 4,
+          "id": 311,
+          "content_id": 19,
+          "example_1": "I love it, but it's out of my price range.",
+          "example_1_cn": "很喜欢，但超预算了。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Can you do any better on the price?",
+          "meaning": "价格还能再优惠点吗？",
+          "explanation": "do better on the price 是地道砍价句，比 cheaper 得体。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 5,
+          "id": 312,
+          "content_id": 19,
+          "example_1": "I'm ready to buy today — can you do any better on the price?",
+          "example_1_cn": "今天就买，价格还能再谈吗？",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Can you throw in the case?",
+          "meaning": "能送个保护壳吗？",
+          "explanation": "throw in＝附赠；谈妥价格后再争取添头。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 6,
+          "id": 313,
+          "content_id": 19,
+          "example_1": "If I buy two, can you throw in the case?",
+          "example_1_cn": "买两个的话，壳能送吗？",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "It's a steal.",
+          "meaning": "简直是白捡。",
+          "explanation": "steal 名词＝超值好货：白菜价买到好东西的惊叹。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 7,
+          "id": 314,
+          "content_id": 19,
+          "example_1": "At this price, it's a steal.",
+          "example_1_cn": "这价格，简直是白捡。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "I'm just browsing.",
+          "meaning": "我先随便看看。",
+          "explanation": "店员迎上来时的标准回应，browse＝浏览闲逛。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 8,
+          "id": 315,
+          "content_id": 19,
+          "example_1": "Thanks, I'm just browsing for now.",
+          "example_1_cn": "谢谢，我先随便看看。",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        },
+        {
+          "phrase": "Does it come with a warranty?",
+          "meaning": "带保修吗？",
+          "explanation": "come with＝随机附带；保修期 length 常是决策关键。",
+          "examples": [],
+          "source": "场景编写",
+          "sort_order": 9,
+          "id": 316,
+          "content_id": 19,
+          "example_1": "Does it come with a warranty? How long?",
+          "example_1_cn": "带保修吗？多久？",
+          "example_2": null,
+          "example_2_cn": null,
+          "example_3": null,
+          "example_3_cn": null
+        }
+      ],
+      "words": [
+        {
+          "word": "discount",
+          "phonetic": "/ˈdɪskaʊnt/",
+          "part_of_speech": "n.",
+          "meaning": "折扣",
+          "example": "Students get a 20% discount.",
+          "example_cn": null,
+          "usage_note": "a 20% discount 或 20% off。",
+          "context_meanings": [
+            {
+              "context": "促销",
+              "meaning": "折扣"
+            }
+          ],
+          "sort_order": 0,
+          "id": 589,
+          "content_id": 19
+        },
+        {
+          "word": "bargain",
+          "phonetic": "/ˈbɑːrɡən/",
+          "part_of_speech": "n./v.",
+          "meaning": "便宜货；讨价还价",
+          "example": "That jacket was a real bargain.",
+          "example_cn": null,
+          "usage_note": "bargain with sb for sth 讲价。",
+          "context_meanings": [
+            {
+              "context": "交易",
+              "meaning": "捡漏"
+            }
+          ],
+          "sort_order": 1,
+          "id": 590,
+          "content_id": 19
+        },
+        {
+          "word": "clearance",
+          "phonetic": "/ˈklɪrəns/",
+          "part_of_speech": "n.",
+          "meaning": "清仓",
+          "example": "Everything on this rack is clearance.",
+          "example_cn": null,
+          "usage_note": "clearance sale 清仓大促。",
+          "context_meanings": [
+            {
+              "context": "促销",
+              "meaning": "清仓区"
+            }
+          ],
+          "sort_order": 2,
+          "id": 591,
+          "content_id": 19
+        },
+        {
+          "word": "coupon",
+          "phonetic": "/ˈkuːpɑːn/",
+          "part_of_speech": "n.",
+          "meaning": "优惠券",
+          "example": "I have a coupon for 10 off.",
+          "example_cn": null,
+          "usage_note": "promo code 电商兑换码。",
+          "context_meanings": [
+            {
+              "context": "优惠",
+              "meaning": "券"
+            }
+          ],
+          "sort_order": 3,
+          "id": 592,
+          "content_id": 19
+        },
+        {
+          "word": "voucher",
+          "phonetic": "/ˈvaʊtʃər/",
+          "part_of_speech": "n.",
+          "meaning": "代金券",
+          "example": "A meal voucher is included.",
+          "example_cn": null,
+          "usage_note": "meal/gift/travel voucher。",
+          "context_meanings": [
+            {
+              "context": "优惠",
+              "meaning": "代金券"
+            }
+          ],
+          "sort_order": 4,
+          "id": 593,
+          "content_id": 19
+        },
+        {
+          "word": "warranty",
+          "phonetic": "/ˈwɔːrənti/",
+          "part_of_speech": "n.",
+          "meaning": "保修",
+          "example": "It comes with a two-year warranty.",
+          "example_cn": null,
+          "usage_note": "under warranty 在保修期内。",
+          "context_meanings": [
+            {
+              "context": "售后",
+              "meaning": "保修"
+            }
+          ],
+          "sort_order": 5,
+          "id": 594,
+          "content_id": 19
+        },
+        {
+          "word": "receipt",
+          "phonetic": "/rɪˈsiːt/",
+          "part_of_speech": "n.",
+          "meaning": "小票",
+          "example": "Keep the receipt for returns.",
+          "example_cn": null,
+          "usage_note": "p 不发音。",
+          "context_meanings": [
+            {
+              "context": "凭证",
+              "meaning": "收据"
+            }
+          ],
+          "sort_order": 6,
+          "id": 595,
+          "content_id": 19
+        },
+        {
+          "word": "refund",
+          "phonetic": "/ˈriːfʌnd/",
+          "part_of_speech": "n./v.",
+          "meaning": "退款",
+          "example": "I got a full refund in two days.",
+          "example_cn": null,
+          "usage_note": "get/issue a refund。",
+          "context_meanings": [
+            {
+              "context": "售后",
+              "meaning": "退款"
+            }
+          ],
+          "sort_order": 7,
+          "id": 596,
+          "content_id": 19
+        },
+        {
+          "word": "markup",
+          "phonetic": "/ˈmɑːrkʌp/",
+          "part_of_speech": "n.",
+          "meaning": "加价幅度",
+          "example": "The markup on accessories is huge.",
+          "example_cn": null,
+          "usage_note": "a 300% markup 三倍加价。",
+          "context_meanings": [
+            {
+              "context": "商业",
+              "meaning": "加价"
+            }
+          ],
+          "sort_order": 8,
+          "id": 597,
+          "content_id": 19
+        },
+        {
+          "word": "negotiate",
+          "phonetic": "/nɪˈɡoʊʃieɪt/",
+          "part_of_speech": "v.",
+          "meaning": "谈判，协商",
+          "example": "You can negotiate at the flea market.",
+          "example_cn": null,
+          "usage_note": "negotiate with sb over sth。",
+          "context_meanings": [
+            {
+              "context": "砍价",
+              "meaning": "谈价"
+            }
+          ],
+          "sort_order": 9,
+          "id": 598,
+          "content_id": 19
+        },
+        {
+          "word": "haggle",
+          "phonetic": "/ˈhæɡl/",
+          "part_of_speech": "v.",
+          "meaning": "讨价还价",
+          "example": "Tourists haggle over every souvenir.",
+          "example_cn": null,
+          "usage_note": "比 bargain 更「磨价」。",
+          "context_meanings": [
+            {
+              "context": "砍价",
+              "meaning": "磨价"
+            }
+          ],
+          "sort_order": 10,
+          "id": 599,
+          "content_id": 19
+        },
+        {
+          "word": "installment",
+          "phonetic": "/ɪnˈstɔːlmənt/",
+          "part_of_speech": "n.",
+          "meaning": "分期付款",
+          "example": "Pay in 12 monthly installments.",
+          "example_cn": null,
+          "usage_note": "in installments 分期付。",
+          "context_meanings": [
+            {
+              "context": "支付",
+              "meaning": "分期"
+            }
+          ],
+          "sort_order": 11,
+          "id": 600,
+          "content_id": 19
+        },
+        {
+          "word": "splurge",
+          "phonetic": "/splɜːrdʒ/",
+          "part_of_speech": "v./n.",
+          "meaning": "挥霍一把",
+          "example": "I splurged on a new phone.",
+          "example_cn": null,
+          "usage_note": "splurge on sth 为某物奢侈一回。",
+          "context_meanings": [
+            {
+              "context": "消费",
+              "meaning": "剁手"
+            }
+          ],
+          "sort_order": 12,
+          "id": 601,
+          "content_id": 19
+        },
+        {
+          "word": "impulse",
+          "phonetic": "/ˈɪmpʌls/",
+          "part_of_speech": "n.",
+          "meaning": "冲动",
+          "example": "It was an impulse buy.",
+          "example_cn": null,
+          "usage_note": "impulse buying 冲动消费。",
+          "context_meanings": [
+            {
+              "context": "消费心理",
+              "meaning": "冲动购物"
+            }
+          ],
+          "sort_order": 13,
+          "id": 602,
+          "content_id": 19
+        },
+        {
+          "word": "purchase",
+          "phonetic": "/ˈpɜːrtʃəs/",
+          "part_of_speech": "n./v.",
+          "meaning": "购买",
+          "example": "Keep your proof of purchase.",
+          "example_cn": null,
+          "usage_note": "比 buy 正式。",
+          "context_meanings": [
+            {
+              "context": "交易",
+              "meaning": "购买"
+            }
+          ],
+          "sort_order": 14,
+          "id": 603,
+          "content_id": 19
+        },
+        {
+          "word": "affordable",
+          "phonetic": "/əˈfɔːrdəbl/",
+          "part_of_speech": "adj.",
+          "meaning": "买得起的",
+          "example": "Surprisingly affordable for the quality.",
+          "example_cn": null,
+          "usage_note": "价格友好的褒义说法。",
+          "context_meanings": [
+            {
+              "context": "评价",
+              "meaning": "价格友好"
+            }
+          ],
+          "sort_order": 15,
+          "id": 604,
+          "content_id": 19
+        },
+        {
+          "word": "luxurious",
+          "phonetic": "/lʌɡˈʒʊəriəs/",
+          "part_of_speech": "adj.",
+          "meaning": "奢华的",
+          "example": "The leather feels luxurious.",
+          "example_cn": null,
+          "usage_note": "luxury 的形容词，重音后移。",
+          "context_meanings": [
+            {
+              "context": "品质",
+              "meaning": "奢华"
+            }
+          ],
+          "sort_order": 16,
+          "id": 605,
+          "content_id": 19
+        },
+        {
+          "word": "counterfeit",
+          "phonetic": "/ˈkaʊntərfɪt/",
+          "part_of_speech": "n./adj.",
+          "meaning": "假货；假冒的",
+          "example": "Customs seized counterfeit goods.",
+          "example_cn": null,
+          "usage_note": "正式执法语境。",
+          "context_meanings": [
+            {
+              "context": "打假",
+              "meaning": "假冒"
+            }
+          ],
+          "sort_order": 17,
+          "id": 606,
+          "content_id": 19
+        },
+        {
+          "word": "knockoff",
+          "phonetic": "/ˈnɑːkɔːf/",
+          "part_of_speech": "n.",
+          "meaning": "仿品，山寨货",
+          "example": "It's a cheap knockoff.",
+          "example_cn": null,
+          "usage_note": "口语常用。",
+          "context_meanings": [
+            {
+              "context": "打假",
+              "meaning": "山寨"
+            }
+          ],
+          "sort_order": 18,
+          "id": 607,
+          "content_id": 19
+        },
+        {
+          "word": "boutique",
+          "phonetic": "/buːˈtiːk/",
+          "part_of_speech": "n.",
+          "meaning": "精品店",
+          "example": "A little boutique around the corner.",
+          "example_cn": null,
+          "usage_note": "源自法语，重音在后。",
+          "context_meanings": [
+            {
+              "context": "店铺",
+              "meaning": "买手店"
+            }
+          ],
+          "sort_order": 19,
+          "id": 608,
+          "content_id": 19
+        }
+      ]
+    },
+    "progress": {
+      "phrases_learned": 0,
+      "phrases_total": 0,
+      "words_learned": 0,
+      "words_total": 0
+    },
+    "review": {
+      "due_count": 0
+    },
+    "tomorrow": {
+      "theme_zh": "看医生",
+      "theme_en": "Seeing a Doctor",
+      "category_zh": "医疗健康"
+    }
+  }
+}

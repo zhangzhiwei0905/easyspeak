@@ -1,9 +1,11 @@
 /** HTTP 层：Bearer 注入、401 静默重登重放、错误消息抽取 */
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
-import type { LoginResponse } from '../types/api'
+import type { LoginResponse, SmsSendResponse } from '../types/api'
 
+/** Web 构建为同源相对路径；Capacitor 构建注入绝对地址（见根 package.json build:mobile） */
 export const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
+
 const BASE = API_BASE
 
 export class ApiError extends Error {
@@ -113,4 +115,8 @@ export const api = {
     request<LoginResponse>('POST', '/auth/web-login', {
       access_code: accessCode,
     }),
+  sendSmsCode: (phone: string) =>
+    request<SmsSendResponse>('POST', '/auth/sms/send', { phone }),
+  smsLogin: (phone: string, code: string) =>
+    request<LoginResponse>('POST', '/auth/sms/login', { phone, code }),
 }

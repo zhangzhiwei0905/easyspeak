@@ -1,0 +1,353 @@
+{
+ "date": "2026-12-01",
+ "run": "run-20261102-090245",
+ "tv_evidence": [
+  {
+   "item": "Pick me. Choose me. Love me.",
+   "show": "Grey's Anatomy S2",
+   "season": 2,
+   "episode": null,
+   "verification": "台词广为流传、可公开检索；具体集数未核验留空",
+   "accessed": "2026-11"
+  }
+ ],
+ "subtitle_stats": "未做字幕频次统计",
+ "items": [
+  {
+   "item": "I'd like to reschedule my appointment.",
+   "sense": "我想改一下预约时间。",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "It comes and goes.",
+   "sense": "它时有时无。",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "It's a dull ache, not a sharp pain.",
+   "sense": "是钝痛，不是锐痛。",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "It flares up after meals.",
+   "sense": "饭后会突然发作。",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "Do I need to fast before the blood test?",
+   "sense": "抽血前需要空腹吗？",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "How soon will I get the results?",
+   "sense": "结果多久能出来？",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "What are my options?",
+   "sense": "我有哪些治疗选择？",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "Is it something I should keep an eye on?",
+   "sense": "这需要我留心观察吗？",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "Will my insurance cover this?",
+   "sense": "保险会承担这个费用吗？",
+   "cefr": "编辑估计 B2",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "Pick me, choose me, love me.",
+   "sense": "选我，选我，爱我。",
+   "cefr": "编辑估计 B2（该句为文化补充，语用为恳求被选择）",
+   "register": "就诊/职场礼貌",
+   "region": "美式",
+   "evidence": {
+    "show": "实习医生格蕾 Grey's Anatomy",
+    "season": 2,
+    "episode": null,
+    "note": "台词本身广为流传可检索；具体集数未逐帧核验，留空不编造",
+    "time": "2026-11"
+   },
+   "example_match": "目标串恰一次，挖空后由场景可推断",
+   "blind_review": "四选项逐一作答，唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义（确认/取消/投诉等易混意图）；英文干扰为同句位可代入但意图不同的整句，均不与答案互含"
+  },
+  {
+   "item": "ache",
+   "sense": "隐隐作痛",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "dull",
+   "sense": "（疼痛）钝的",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "radiate",
+   "sense": "（疼痛）放射，扩散",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "onset",
+   "sense": "起病，发作开始",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "severity",
+   "sense": "严重程度",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "triage",
+   "sense": "分诊",
+   "cefr": "编辑估计 C1",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "intake",
+   "sense": "问诊登记",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "vitals",
+   "sense": "生命体征",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "fasting",
+   "sense": "空腹",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "lab work",
+   "sense": "化验检查",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "referral",
+   "sense": "转诊（单）",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "specialist",
+   "sense": "专科医生",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "deductible",
+   "sense": "（保险）免赔额",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "copay",
+   "sense": "（每次就诊）自付额",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "coverage",
+   "sense": "保障范围",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "claim",
+   "sense": "理赔（申请）",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "checkup",
+   "sense": "体检",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "asymptomatic",
+   "sense": "无症状的",
+   "cefr": "编辑估计 C1",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "flare-up",
+   "sense": "（病情）突然发作",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  },
+  {
+   "item": "monitor",
+   "sense": "监测",
+   "cefr": "编辑估计 B2",
+   "register": "医疗",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句，语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取诊疗流程邻义；选词/音标题取拼写发音混淆对；语境题干扰为同语境近概念"
+  }
+ ]
+}

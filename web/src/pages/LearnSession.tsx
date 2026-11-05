@@ -3,15 +3,15 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
-import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
+import { speak, stopAudio, prefetchTts, playSfx, sfxCorrect, sfxWrong } from '../lib/audio'
 import { shuffle, durationText, todayCN } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import CountUp from '../components/CountUp'
-import DictPopup from '../components/DictPopup'
 import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
+import AchievementCelebration from '../components/AchievementCelebration'
 import {
   draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult,
   type LearnDraft as Draft, type LearnPhase as Phase, type QuizEntry, type Attempt, type SavedLearningResult,
@@ -64,11 +64,14 @@ export default function LearnSession() {
   const [saved, setSaved] = useState(false)
   const [draftError, setDraftError] = useState(false)
   const [ringOn, setRingOn] = useState(false)
-  const [dictQuery, setDictQuery] = useState<{ word: string; x: number; y: number } | null>(null)
   const [historical, setHistorical] = useState(false)
+  // 服务器端该类型已学完（换设备/旧缓存导致入口误判时的兜底提示）
+  const [alreadyDone, setAlreadyDone] = useState(false)
   const startTime = useRef<number>(Date.now())
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
+  // 回忆项序号：拼对后的「音效→停顿→跟读」链在切到下一项后作废，避免串台
+  const recallSeq = useRef(0)
 
   const items = useMemo(() => session?.items ?? [], [session])
 
@@ -128,6 +131,12 @@ export default function LearnSession() {
           setHistorical(true)
           return
         }
+        // 已学完的类型不开新会话（?practice=1 表示用户主动要求再练一遍）
+        if (res.already_completed && !new URLSearchParams(window.location.search).has('practice')) {
+          setAlreadyDone(true)
+          try { localStorage.removeItem(key) } catch { /* 忽略 */ }
+          return
+        }
         const as: Record<number, Attempt> = {}
         res.items.forEach((it) => (as[it.id] = newAttempt()))
         setAttemptState(as)
@@ -182,27 +191,18 @@ export default function LearnSession() {
     }
   }, [phase])
 
-  /* ===== 双击查词 ===== */
-  const handleDictDblClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement
-    if (target.closest('button, a, input, .dict-pop')) return
-    const sel = (window.getSelection()?.toString() ?? '').trim()
-    if (!/^[A-Za-z][A-Za-z'’-]{0,31}$/.test(sel)) return
-    setDictQuery({ word: sel.toLowerCase().replace(/’/g, "'"), x: e.clientX, y: e.clientY })
-  }
-  useEffect(() => {
-    setDictQuery(null)
-  }, [phase, exposureIndex, quizIndex, recallIndex])
-
   /* ===== 曝光计时 + 自动发音 ===== */
   const exposureItem = items[exposureIndex]
   useEffect(() => {
     if (phase !== 'exposure' || !exposureItem) return
     setExposureReady(false)
     speak(itemText(exposureItem))
+    // 预取下一项的发音：等用户读完当前卡，下一张的自动发音已焐热缓存、几乎零延迟
+    const next = items[exposureIndex + 1]
+    if (next) prefetchTts(itemText(next))
     const t = window.setTimeout(() => setExposureReady(true), MIN_EXPOSURE_MS)
     return () => window.clearTimeout(t)
-  }, [phase, exposureIndex, exposureItem])
+  }, [phase, exposureIndex, exposureItem, items])
 
   /* ===== 阶段 2/3 测验 ===== */
   const activeQuizEntry = quizQueue[quizIndex]
@@ -288,6 +288,7 @@ export default function LearnSession() {
 
   useEffect(() => {
     if (phase !== 'recall' || !recallItem) return
+    recallSeq.current += 1
     setFlipped(false)
     setWordSelectDone(false)
     setWordSelectOk(false)
@@ -307,6 +308,8 @@ export default function LearnSession() {
 
   const rateMastery = (m: number) => {
     if (!recallItem) return
+    // 翻卡发音/跟读可能还在响，切下一项前停掉
+    stopAudio()
     const finalResults = { ...masteryResults, [recallItem.id]: m }
     setMasteryResults(finalResults)
     if (recallIndex + 1 < recallOrder.length) {
@@ -321,10 +324,15 @@ export default function LearnSession() {
     if (tiles[i].used || wordSelectDone) return
     const emptyIdx = slots.findIndex((s) => s === null)
     if (emptyIdx === -1) return
+    fillTileAtIndex(i, emptyIdx)
+  }
+
+  /** 把第 tileIndex 个词块放进第 slotIndex 个槽位（点按与键盘输入共用） */
+  const fillTileAtIndex = (tileIndex: number, slotIndex: number) => {
     const nextSlots = [...slots]
-    nextSlots[emptyIdx] = tiles[i].text
+    nextSlots[slotIndex] = tiles[tileIndex].text
     setSlots(nextSlots)
-    setTiles(tiles.map((t, j) => (j === i ? { ...t, used: true } : t)))
+    setTiles(tiles.map((t, j) => (j === tileIndex ? { ...t, used: true } : t)))
   }
 
   const tapSlot = (i: number) => {
@@ -337,6 +345,114 @@ export default function LearnSession() {
     setTiles(tiles.map((t, index) => index === tileIndex ? { ...t, used: false } : t))
   }
 
+  /** 键盘字母 → 消耗一个未使用的同字母词块；没有可用词块则忽略 */
+  const fillLetter = (letter: string) => {
+    if (wordSelectDone) return
+    const emptyIdx = slots.findIndex((s) => s === null)
+    if (emptyIdx === -1) return
+    const tileIdx = tiles.findIndex((t) => !t.used && t.text.toLowerCase() === letter)
+    if (tileIdx === -1) return
+    fillTileAtIndex(tileIdx, emptyIdx)
+  }
+
+  /** 提示：把第一个空槽的正确词块填进去；若该词块被占在别的槽里，先腾出来 */
+  const giveHint = () => {
+    if (wordSelectDone || !recallItem?.stage4_quiz) return
+    const st4 = recallItem.stage4_quiz
+    const answer = st4.type === 'letter_select'
+      ? [...st4.correct_phrase.replace(/\s+/g, '')]
+      : st4.correct_phrase.split(' ')
+    const emptyIdx = slots.findIndex((s) => s === null)
+    if (emptyIdx === -1 || !answer[emptyIdx]) return
+    const needed = answer[emptyIdx].toLowerCase()
+
+    const nextSlots: (string | null)[] = [...slots]
+    const nextTiles = tiles.map((t) => ({ ...t }))
+    let tileIdx = nextTiles.findIndex((t) => !t.used && t.text.toLowerCase() === needed)
+    if (tileIdx === -1) {
+      // 需要的词块被占在别的槽：从最靠后的占用槽腾出来（同字母词块等价，腾哪个都对）
+      for (let i = nextSlots.length - 1; i >= 0; i--) {
+        if (nextSlots[i] && nextSlots[i]!.toLowerCase() === needed) {
+          const freed = nextTiles.findIndex((t) => t.used && t.text === nextSlots[i])
+          if (freed !== -1) nextTiles[freed] = { ...nextTiles[freed], used: false }
+          nextSlots[i] = null
+          break
+        }
+      }
+      tileIdx = nextTiles.findIndex((t) => !t.used && t.text.toLowerCase() === needed)
+      if (tileIdx === -1) return
+    }
+    const target = nextSlots.findIndex((s) => s === null)
+    nextSlots[target] = nextTiles[tileIdx].text
+    nextTiles[tileIdx] = { ...nextTiles[tileIdx], used: true }
+    setSlots(nextSlots)
+    setTiles(nextTiles)
+  }
+
+  /** 跳过：等同答错——展示正确答案，mastery 归 0 进复习队列 */
+  const skipSpelling = () => {
+    if (wordSelectDone || !recallItem) return
+    setWordSelectDone(true)
+    setWordSelectOk(false)
+    sfxWrong()
+    setMasteryResults((prev) => ({ ...prev, [recallItem.id]: 0 }))
+  }
+
+  /* 单词拼写支持键盘输入：字母填入 / 退格删除最后一位 / 回车提交 */
+  useEffect(() => {
+    if (phase !== 'recall' || !recallItem?.stage4_quiz) return
+    if (recallItem.stage4_quiz.type !== 'letter_select' || wordSelectDone) return
+    const onKey = (e: KeyboardEvent) => {
+      if (confirmExit || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'Backspace') {
+        e.preventDefault()
+        for (let i = slots.length - 1; i >= 0; i--) {
+          if (slots[i]) { tapSlot(i); break }
+        }
+        return
+      }
+      if (e.key === 'Enter') {
+        if (!slots.some((s) => s === null)) {
+          e.preventDefault()
+          checkWordSelect(slots)
+        }
+        return
+      }
+      if (/^[a-zA-Z]$/.test(e.key)) fillLetter(e.key.toLowerCase())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, recallItem, slots, tiles, wordSelectDone, confirmExit])
+
+  /* ===== Web 端回车 = 主按钮：曝光「继续」/ 测验「确认·继续」 =====
+     阶段 4 不接管：拼写已有字母/回车流程，自评四键语义不明确 */
+  useEffect(() => {
+    if (phase !== 'exposure' && phase !== 'quiz') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      if (confirmExit) return
+      e.preventDefault()
+      if (phase === 'exposure') {
+        if (!exposureReady || !exposureItem) return
+        stopAudio()
+        if (exposureIndex + 1 < items.length) setExposureIndex(exposureIndex + 1)
+        else {
+          setPhase('quiz')
+          setQuizIndex(0)
+        }
+      } else if (activeQuizEntry && quiz) {
+        if (submitted) nextQuiz()
+        else if (selectedKey) submitQuiz()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, exposureReady, exposureItem, exposureIndex, items.length, activeQuizEntry, quiz, submitted, selectedKey, confirmExit])
+
   const checkWordSelect = (filled: (string | null)[]) => {
     if (!recallItem || !recallItem.stage4_quiz) return
     const st4 = recallItem.stage4_quiz
@@ -347,8 +463,13 @@ export default function LearnSession() {
     setWordSelectDone(true)
     setWordSelectOk(ok)
     if (ok) {
-      sfxCorrect()
-      speak(itemText(recallItem))
+      // 先答对音效，播完停 1 秒再跟读，避免两个声音重合
+      const seq = recallSeq.current
+      void playSfx('correct').then(() => {
+        window.setTimeout(() => {
+          if (recallSeq.current === seq) speak(itemText(recallItem))
+        }, 1000)
+      })
     } else {
       sfxWrong()
     }
@@ -426,7 +547,7 @@ export default function LearnSession() {
   if (loadErr)
     return (
         <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" />
+        <Navbar title="沉浸学习" fixedBack />
         <ErrorState message={loadErr} onRetry={() => location.reload()} />
       </div>
     )
@@ -439,7 +560,7 @@ export default function LearnSession() {
   if (historical)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" onBack={() => navigate('/')} />
+        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/')} />
         <EmptyState
           title="历史内容不能重复学习"
           desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
@@ -447,6 +568,26 @@ export default function LearnSession() {
             <button className="btn btn-primary" onClick={() => navigate('/')}>
               回今天学习
             </button>
+          }
+        />
+      </div>
+    )
+  if (alreadyDone)
+    return (
+      <div className="page page-full learn-session-page">
+        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/')} />
+        <EmptyState
+          title={`今天已学完${learnType === 'phrase' ? '短语' : '单词'}`}
+          desc="这部分今天已经学习过了，去学剩下的内容吧。"
+          action={
+            <div className="row" style={{ gap: 10 }}>
+              <button className="btn btn-primary" onClick={() => navigate('/')}>
+                回今天学习
+              </button>
+              <button className="btn btn-outline" onClick={() => location.assign(`?practice=1`)}>
+                再练一遍
+              </button>
+            </div>
           }
         />
       </div>
@@ -462,6 +603,7 @@ export default function LearnSession() {
   const header = (
     <Navbar
       title={`${session.theme_zh} · ${learnType === 'phrase' ? '短语' : '单词'}`}
+      fixedBack
       onBack={() => setConfirmExit(true)}
     />
   )
@@ -493,10 +635,10 @@ export default function LearnSession() {
   )
 
   return (
-    <div className="page page-full learn-session-page" onDoubleClick={handleDictDblClick}>
+    <div className="page page-full learn-session-page">
       {header}
       {resumed && phase !== 'report' && <div className="resume-note" role="status">已恢复上次学习进度 <button className="text-action" onClick={() => setResumed(false)}>知道了</button></div>}
-      {draftError && <div className="save-status save-status--error" role="alert">当前浏览器无法保存本地进度，请在离开前完成学习。</div>}
+      {draftError && <div className="save-status save-status--error" role="alert">当前设备无法保存本地进度，请在离开前完成学习。</div>}
       {phase !== 'report' && <ol className="learn-steps" aria-label="学习阶段">
         {['听与看', '理解', '运用', '回忆'].map((label, index) => {
           const active = phase === 'exposure' ? 0 : phase === 'recall' ? 3 : activeQuizEntry?.stage === 2 ? 1 : 2
@@ -511,7 +653,7 @@ export default function LearnSession() {
           <div className="learn-card__en">{itemText(exposureItem)}</div>
           {exposureItem.type === 'word' && <div className="muted">{exposureItem.phonetic} · {exposureItem.part_of_speech}</div>}
           <div className="row" style={{ gap: 12 }}>
-            <SpeakButton text={itemText(exposureItem)} size={22} />
+            <SpeakButton text={itemText(exposureItem)} size={16} preload />
             <FavoriteStar itemType={exposureItem.type} itemId={exposureItem.id} size={20} />
           </div>
           <div className="learn-card__zh">{exposureItem.meaning}</div>
@@ -520,21 +662,21 @@ export default function LearnSession() {
               <summary>语境例句</summary>
               <div className="serif">{exposureItem.example_en}</div>
               <div className="muted">{exposureItem.example_cn}</div>
-              <SpeakButton text={exposureItem.example_en} />
+              <SpeakButton text={exposureItem.example_en} source="fish" preload />
             </details>
           )}
           {exposureItem.type === 'word' && exposureItem.example && (
             <div className="learn-card__ex">
               <div className="serif">{exposureItem.example}</div>
               {exposureItem.example_cn && <div className="muted">{exposureItem.example_cn}</div>}
-              <SpeakButton text={exposureItem.example} />
+              <SpeakButton text={exposureItem.example} source="fish" preload />
             </div>
           )}
-          <div className="hint dict-hint">双击任意英文单词，随时查词加入生词本</div>
           <div className="focus-actions"><button
             className="btn btn-primary btn-block btn-lg"
             disabled={!exposureReady}
             onClick={() => {
+              stopAudio()
               if (exposureIndex + 1 < items.length) setExposureIndex(exposureIndex + 1)
               else {
                 setPhase('quiz')
@@ -618,12 +760,12 @@ export default function LearnSession() {
                 <div className="learn-card__en">{itemText(recallItem)}</div>
                 {recallItem.type === 'word' && <div className="muted">{recallItem.phonetic} · {recallItem.part_of_speech}</div>}
                 <div className="learn-card__zh">{recallItem.meaning}</div>
-                <SpeakButton text={itemText(recallItem)} size={22} />
+                <SpeakButton text={itemText(recallItem)} size={16} preload />
                 {recallItem.type === 'word' && recallItem.example && (
                   <div className="learn-card__ex">
                     <div className="serif">{recallItem.example}</div>
                     {recallItem.example_cn && <div className="muted">{recallItem.example_cn}</div>}
-                    <SpeakButton text={recallItem.example} />
+                    <SpeakButton text={recallItem.example} source="fish" preload />
                   </div>
                 )}
                 <div className="focus-actions"><div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
@@ -666,6 +808,25 @@ export default function LearnSession() {
                   </button>
                 ))}
               </div>
+              {!wordSelectDone && (
+                <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
+                  <button
+                    className="btn btn-outline"
+                    disabled={!slots.some((s) => s === null)}
+                    onClick={giveHint}
+                  >
+                    提示
+                  </button>
+                  <button className="btn btn-outline" onClick={skipSpelling}>
+                    跳过
+                  </button>
+                </div>
+              )}
+              {recallItem.stage4_quiz?.type === 'letter_select' && !wordSelectDone && (
+                <div className="hint" style={{ textAlign: 'center' }}>
+                  支持键盘输入：字母填入 · 退格删除 · 回车提交
+                </div>
+              )}
               {wordSelectDone && (
                 <div className={`feedback ${wordSelectOk ? 'feedback--ok' : 'feedback--bad'}`}>
                   <span className="feedback__ic">
@@ -746,6 +907,7 @@ export default function LearnSession() {
               </div>
             ))}
           </div>
+          {saved && <AchievementCelebration feedback={pendingSave.current?.achievementFeedback} />}
           <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
             去复习
           </button>
@@ -755,7 +917,7 @@ export default function LearnSession() {
             disabled={!saved}
             onClick={() => {
               if (contentId && learnType) localStorage.removeItem(draftKey(contentId, learnType))
-              location.reload()
+              location.assign('?practice=1')
             }}
           >
             再学一遍
@@ -766,18 +928,10 @@ export default function LearnSession() {
       {confirmExit && (
         <Confirm
           title="退出学习？"
-          desc={draftError ? '当前浏览器无法保存草稿，退出将丢失进度。' : '进度已保存在当前浏览器，下次可以继续。'}
+          desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已保存在此设备，下次可以继续。'}
           confirmText="退出"
           onConfirm={() => navigate('/')}
           onCancel={() => setConfirmExit(false)}
-        />
-      )}
-      {dictQuery && (
-        <DictPopup
-          word={dictQuery.word}
-          x={dictQuery.x}
-          y={dictQuery.y}
-          onClose={() => setDictQuery(null)}
         />
       )}
       {submitting && <div className="save-status hint" role="status">正在保存学习记录…</div>}

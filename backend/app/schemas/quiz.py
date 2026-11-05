@@ -1,6 +1,7 @@
 """Pydantic schemas for quiz."""
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
+from app.schemas.achievement import AchievementFeedback
 
 
 class QuizOption(BaseModel):
@@ -56,6 +57,7 @@ class QuizResult(BaseModel):
     correct: int
     accuracy: float
     details: list[QuizResultItem]
+    achievement_feedback: AchievementFeedback = Field(default_factory=AchievementFeedback)
 
 
 class QuizStats(BaseModel):

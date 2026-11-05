@@ -1,0 +1,3 @@
+{"file": ".trellis/tasks/07-08-natural-organic-redesign/design.md", "reason": "Token mapping table (light+dark), migration strategy (token-first then literal cleanup), and tabBar icon regeneration approach — required reading before touching any wxss file."}
+{"file": ".trellis/tasks/07-08-natural-organic-redesign/prd.md", "reason": "Confirmed decisions (accent color, dark mode palette, heading font treatment, tabBar icon scope) and per-requirement acceptance criteria."}
+{"file": "miniprogram/app.wxss", "reason": "Central design-token source of truth (page selector CSS variables) that Step 1 rewrites; all other files inherit from these tokens where they use var(...)."}

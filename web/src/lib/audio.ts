@@ -10,16 +10,18 @@ import { toast } from './toast'
 import { API_BASE } from './api'
 
 export type Accent = 1 | 2
-interface AudioState { text: string; accent: Accent; playing: boolean }
-let audioState: AudioState = { text: '', accent: 2, playing: false }
+/** dict = 有道词典源（单词/短语，重音标准）；fish = Fish Audio 合成（例句，带语气） */
+export type TtsSource = 'dict' | 'fish'
+interface AudioState { text: string; accent: Accent; playing: boolean; loading: boolean }
+let audioState: AudioState = { text: '', accent: 2, playing: false, loading: false }
 const audioListeners = new Set<() => void>()
 export const getAudioState = () => audioState
 export const subscribeAudio = (listener: () => void) => {
   audioListeners.add(listener)
   return () => { audioListeners.delete(listener) }
 }
-function updateAudio(playing: boolean) {
-  audioState = { ...audioState, playing }
+function patchAudio(patch: Partial<AudioState>) {
+  audioState = { ...audioState, ...patch }
   audioListeners.forEach((listener) => listener())
 }
 
@@ -33,11 +35,13 @@ function getTtsEl(): HTMLAudioElement {
   if (!ttsEl) {
     ttsEl = new Audio()
     ttsEl.preload = 'auto'
-    ttsEl.addEventListener('playing', () => updateAudio(true))
-    ttsEl.addEventListener('ended', () => updateAudio(false))
-    ttsEl.addEventListener('pause', () => updateAudio(false))
+    // playing 前可能有 1-3s 的 Fish 合成等待；loading 由 speak()/stopAudio() 显式管理，
+    // 'pause' 事件不碰 loading（旧一次播放的 pause 事件晚到时不能清掉新一次的加载态）
+    ttsEl.addEventListener('playing', () => patchAudio({ playing: true, loading: false }))
+    ttsEl.addEventListener('ended', () => patchAudio({ playing: false, loading: false }))
+    ttsEl.addEventListener('pause', () => patchAudio({ playing: false }))
     ttsEl.addEventListener('error', () => {
-      updateAudio(false)
+      patchAudio({ playing: false, loading: false })
       if (audioState.text) toast('发音暂时不可用，请检查网络后重试')
     })
     const unlock = () => {
@@ -62,11 +66,17 @@ const sfxPool: Record<'correct' | 'wrong', HTMLAudioElement[]> = {
   wrong: [],
 }
 
+/** 音效文件名与语义名不一致（wrong 对应 error.mp3），集中映射 */
+const SFX_SRC: Record<'correct' | 'wrong', string> = {
+  correct: '/audio/correct.mp3',
+  wrong: '/audio/error.mp3',
+}
+
 function sfx(name: 'correct' | 'wrong') {
   const pool = sfxPool[name]
   if (pool.length === 0) {
     for (let i = 0; i < 2; i++) {
-      const a = new Audio(`/audio/${name}.wav`)
+      const a = new Audio(SFX_SRC[name])
       a.preload = 'auto'
       pool.push(a)
     }
@@ -76,13 +86,31 @@ function sfx(name: 'correct' | 'wrong') {
     idle.currentTime = 0
     idle.play().catch(() => {})
   } else {
-    const a = new Audio(`/audio/${name}.wav`)
+    const a = new Audio(SFX_SRC[name])
     a.play().catch(() => {})
   }
 }
 
 export const sfxCorrect = () => sfx('correct')
 export const sfxWrong = () => sfx('wrong')
+
+/** 顺序播放：等音效真正结束后再 resolve（ended/error/3s 兜底）。
+ * 用于「答对音效 → 停顿 → 跟读发音」这类需要错开的组合。 */
+export function playSfx(name: 'correct' | 'wrong'): Promise<void> {
+  return new Promise((resolve) => {
+    const a = new Audio(SFX_SRC[name])
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve()
+    }
+    a.addEventListener('ended', finish)
+    a.addEventListener('error', finish)
+    a.play().catch(finish)
+    window.setTimeout(finish, 3000)
+  })
+}
 
 /* ===== TTS ===== */
 
@@ -93,19 +121,40 @@ export function cleanTtsText(text: string): string {
   return t
 }
 
-/** 播放单词/短语发音；accent: 1 英式 / 2 美式
- * 走后端 /tts 代理（同源 + 服务器端换源兜底 + SW 可缓存） */
-export function speak(text: string, accent: Accent = 2): HTMLAudioElement {
+/** 播放/预取共用的 URL 构造：两边 URL 必须逐字符一致，预取才能命中同一份缓存 */
+export function ttsUrl(text: string, accent: Accent = 2, source?: TtsSource): string {
+  const t = cleanTtsText(text)
+  if (!t) return ''
+  return `${API_BASE}/tts?text=${encodeURIComponent(t)}&type=${accent}${source ? `&source=${source}` : ''}`
+}
+
+/** 播放单词/短语/例句发音；accent: 1 英式 / 2 美式
+ * 走后端 /tts 代理（同源 + 服务器端换源兜底 + SW 可缓存）。
+ * source 省略 = 后端自动判定（单词→词典源，短语/句子→Fish）；
+ * 例句传 'fish' 强制合成（单词例句也想走 TTS）
+ * 点击即进入 loading 态（按钮转圈），真正出声后翻转为 playing。 */
+export function speak(text: string, accent: Accent = 2, source?: TtsSource): HTMLAudioElement {
   const el = getTtsEl()
   el.pause()
   const t = cleanTtsText(text)
   if (!t) return el
-  audioState = { text: t, accent, playing: false }
-  updateAudio(false)
-  el.src = `${API_BASE}/tts?text=${encodeURIComponent(t)}&type=${accent}`
+  audioState = { text: t, accent, playing: false, loading: true }
+  audioListeners.forEach((listener) => listener())
+  const url = ttsUrl(text, accent, source)
+  el.src = url
+  // 网络挂死兜底：15s 仍未出声就解除 loading，别让按钮永远转圈
+  window.setTimeout(() => {
+    if (audioState.text === t && audioState.accent === accent && audioState.loading) {
+      patchAudio({ loading: false })
+    }
+  }, 15000)
   el.play().catch((error: unknown) => {
-    updateAudio(false)
-    if (error instanceof DOMException && error.name === 'AbortError') return
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      // 被新的播放/暂停打断：清掉本次加载态
+      if (audioState.text === t && audioState.accent === accent) patchAudio({ loading: false })
+      return
+    }
+    patchAudio({ playing: false, loading: false })
     toast(error instanceof DOMException && error.name === 'NotAllowedError'
       ? '轻触发音按钮开始播放' : '发音播放失败，请重试')
   })
@@ -114,4 +163,46 @@ export function speak(text: string, accent: Accent = 2): HTMLAudioElement {
 
 export function stopAudio() {
   ttsEl?.pause()
+  patchAudio({ playing: false, loading: false })
+}
+
+/* ===== TTS 预取 =====
+ * 每个文本的首次播放要等 Fish 在线合成（1-3s），之后才有服务端 LRU /
+ * HTTP 30 天 / SW 三层缓存。预取 = 在用户点击前先 fetch 一次把三层缓存焐热，
+ * 点击时 el.src 直接命中缓存，几乎零延迟出声。
+ */
+
+const prefetchDone = new Set<string>()
+const prefetchInflight = new Map<string, Promise<void>>()
+const prefetchQueue: Array<() => void> = []
+let prefetchActive = 0
+const PREFETCH_CONCURRENCY = 2
+
+function pumpPrefetch() {
+  while (prefetchActive < PREFETCH_CONCURRENCY && prefetchQueue.length > 0) {
+    const task = prefetchQueue.shift()!
+    prefetchActive += 1
+    task()
+  }
+}
+
+/** 预取一条发音（fire-and-forget）：同 URL 去重，最多 2 路并发，失败静默 */
+export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource): void {
+  const url = ttsUrl(text, accent, source)
+  if (!url || prefetchDone.has(url) || prefetchInflight.has(url)) return
+  const task = () => {
+    const promise = fetch(url)
+      .then((response) => {
+        if (response.ok) prefetchDone.add(url)
+      })
+      .catch(() => { /* 预取失败不影响正常点击播放 */ })
+      .finally(() => {
+        prefetchInflight.delete(url)
+        prefetchActive -= 1
+        pumpPrefetch()
+      })
+    prefetchInflight.set(url, promise)
+  }
+  prefetchQueue.push(task)
+  pumpPrefetch()
 }

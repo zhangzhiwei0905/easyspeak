@@ -9,8 +9,8 @@ import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
 
-import { readDraft, readLearningResult } from '../lib/learningPersistence'
-import { themeImage } from '../lib/themeImage'
+import { resolveLearnEntry } from '../lib/learningPersistence'
+import ThemeCover from '../components/ThemeCover'
 
 export default function Home() {
   const navigate = useNavigate()
@@ -37,23 +37,23 @@ export default function Home() {
   const content = data?.content
   const isTodayView = isToday(date)
   const p = data?.progress
-  const phraseLearnedAll = p && p.phrases_total > 0 && p.phrases_learned >= p.phrases_total
-  const wordLearnedAll = p && p.words_total > 0 && p.words_learned >= p.words_total
   const phraseProgress = p?.phrases_total ? (p.phrases_learned / p.phrases_total) * 100 : 0
   const wordProgress = p?.words_total ? (p.words_learned / p.words_total) * 100 : 0
-  const drafts = content ? (['phrase', 'word'] as const)
-    .map((type) => ({ type, draft: readDraft(content.id, type), result: readLearningResult(content.id, type) }))
-    .filter(({ draft, result }) => draft || (result && (!result.progressSaved || !result.reportSaved))) : []
-  const recentDraft = drafts.sort((a, b) => (b.draft?.savedAt ?? Infinity) - (a.draft?.savedAt ?? Infinity))[0]
-  const allLearned = !!p && (p.phrases_total === 0 || phraseLearnedAll) && (p.words_total === 0 || wordLearnedAll)
-  const nextLearnType = recentDraft?.type ?? (!phraseLearnedAll && content?.phrases.length ? 'phrase' : 'word')
-  const nextReview = !recentDraft && allLearned && (data?.review.due_count ?? 0) > 0
+  // 入口进度与首页/详情页共用（learningPersistence.resolveLearnEntry）：
+  // 未完草稿优先续学；短语已完成（服务器进度或本地已保存记录）则进单词
+  const entry = content
+    ? resolveLearnEntry(content.id, content.phrases.length, p)
+    : null
+  const hasActiveSession = !!entry && (entry.resumable || entry.pendingSave)
+  const allLearned = !!entry?.allDone
+  const nextLearnType = entry?.type ?? 'phrase'
+  const nextReview = !hasActiveSession && allLearned && (data?.review.due_count ?? 0) > 0
   const progressTotal = (p?.phrases_total ?? 0) + (p?.words_total ?? 0)
   const completed = (p?.phrases_learned ?? 0) + (p?.words_learned ?? 0)
-  const hasPendingResult = recentDraft?.result && (!recentDraft.result.progressSaved || !recentDraft.result.reportSaved)
-  const primaryLabel = hasPendingResult ? '保存学习结果' : recentDraft ? '继续上次学习' : nextReview ? '开始复习' : allLearned ? '再练一遍' : '开始学习'
+  const primaryLabel = entry?.pendingSave ? '保存学习结果' : entry?.resumable ? '继续上次学习' : nextReview ? '开始复习' : allLearned ? '再练一遍' : '开始学习'
   // 今日打卡完成：主区换成完成卡，不再展示数字进度
-  const todayDone = isTodayView && progressTotal > 0 && completed >= progressTotal && !recentDraft && !hasPendingResult
+  const todayDone = isTodayView && !hasActiveSession
+    && (allLearned || (progressTotal > 0 && completed >= progressTotal))
 
   return (
     <div className="page home-page">
@@ -101,7 +101,7 @@ export default function Home() {
         <div className="home-layout">
           <div className="home-main">
             <section className="push-card anim-in stagger-in" key={content.id}>
-              <img className="theme-cover" src={themeImage(content.theme_zh, content.category)} alt={content.theme_zh.includes('咖啡') ? '咖啡馆的饮品与点单柜台' : '日常城市街景'} />
+              <ThemeCover className="theme-cover" theme={content.theme_zh} category={content.category} imageUrl={content.image_url} />
               <div className="push-card__eyebrow">DAILY THEME · {content.category_zh || '日常表达'}</div>
               <div className="push-card__zh">{content.theme_zh}</div>
               <div className="push-card__en">{content.theme_en}</div>
@@ -158,7 +158,7 @@ export default function Home() {
                   )}
                   <button
                     className="push-card__btn push-card__btn--ghost"
-                    onClick={() => navigate(`/learn/${content.id}/${nextLearnType}`)}
+                    onClick={() => navigate(`/learn/${content.id}/${nextLearnType}?practice=1`)}
                   >
                     再练一遍
                   </button>
@@ -210,7 +210,7 @@ export default function Home() {
                     <div className="eyebrow">YOUR PROGRESS</div>
                     <h2>今天的节奏</h2>
                   </div>
-                  {phraseLearnedAll && wordLearnedAll && <CircleCheck size={19} color="var(--color-primary)" />}
+                  {entry?.phraseDone && entry.wordDone && <CircleCheck size={19} color="var(--color-primary)" />}
                 </div>
                 <div className="progress-summary">
                   <span className="progress-summary__value">{progressTotal ? Math.min(100, Math.round(completed / progressTotal * 100)) : 0}%</span>

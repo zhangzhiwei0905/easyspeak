@@ -335,6 +335,53 @@ class CrossEndpointRegressionSmokeTest(unittest.TestCase):
         first_item = body["items"][0]
         self.assertIn("stage2_quiz", first_item)
         self.assertIn("stage3_quiz", first_item)
+        # 未学过 → already_completed=False
+        self.assertFalse(body["already_completed"])
+
+    def test_learn_session_flags_already_completed(self):
+        """POST /learn/session: 全部条目已有学习记录时返回 already_completed=True.
+
+        覆盖换设备/旧缓存把已学完类型当成新会话的兜底。
+        用 content_id=3 隔离：不影响其他用例对 content 1 的进度断言。
+        """
+        session_resp = self.client.post(
+            "/api/v1/learn/session",
+            headers=self.auth_headers,
+            json={"content_id": 3, "learn_type": "phrase"},
+        )
+        self.assertEqual(session_resp.status_code, 200)
+        item_ids = [item["id"] for item in session_resp.json()["items"]]
+
+        progress_resp = self.client.post(
+            "/api/v1/learn/progress",
+            headers=self.auth_headers,
+            json={
+                "content_id": 3,
+                "learn_type": "phrase",
+                "items": [
+                    {"item_id": item_id, "item_type": "phrase", "mastery": 3}
+                    for item_id in item_ids
+                ],
+            },
+        )
+        self.assertEqual(progress_resp.status_code, 200)
+
+        again = self.client.post(
+            "/api/v1/learn/session",
+            headers=self.auth_headers,
+            json={"content_id": 3, "learn_type": "phrase"},
+        )
+        self.assertEqual(again.status_code, 200)
+        self.assertTrue(again.json()["already_completed"])
+
+        # 同一内容的另一类型未学 → 仍为 False
+        word_session = self.client.post(
+            "/api/v1/learn/session",
+            headers=self.auth_headers,
+            json={"content_id": 3, "learn_type": "word"},
+        )
+        self.assertEqual(word_session.status_code, 200)
+        self.assertFalse(word_session.json()["already_completed"])
 
     def test_learn_progress_accepts_update(self):
         """POST /learn/progress: submit mastery progress update.

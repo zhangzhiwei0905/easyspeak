@@ -1,4 +1,5 @@
 """EasySpeak - English Oral Practice Mini Program Backend"""
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +39,22 @@ def _ensure_word_enrichment_columns():
                     raise exc
 
 
+def _ensure_daily_image_column():
+    inspector = inspect(engine)
+    if "daily_content" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("daily_content")}
+    if "image_path" in existing:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE daily_content ADD COLUMN image_path VARCHAR(255)"))
+    except SQLAlchemyError:
+        refreshed = {col["name"] for col in inspect(engine).get_columns("daily_content")}
+        if "image_path" not in refreshed:
+            raise
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: create all tables if they don't exist."""
@@ -45,7 +62,12 @@ async def lifespan(app: FastAPI):
     import app.models  # noqa: F401
     Base.metadata.create_all(bind=engine)
     _ensure_word_enrichment_columns()
+    _ensure_daily_image_column()
+    # 内容自动补货（替代服务器 cron，生成走后台管理的提示词与模型）
+    from app.utils.autofill import autofill_loop
+    autofill_task = asyncio.ensure_future(autofill_loop())
     yield
+    autofill_task.cancel()
 
 
 def create_app() -> FastAPI:
@@ -67,10 +89,11 @@ def create_app() -> FastAPI:
     )
 
     # Register routers
-    from app.routers import daily, auth, review, quiz, admin, learn, user, tts, favorites, dictionary, conversation
+    from app.routers import daily, auth, review, quiz, admin, learn, user, tts, favorites, dictionary, sms_auth, conversation
 
     app.include_router(daily.router, prefix="/api/v1/daily", tags=["daily"])
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+    app.include_router(sms_auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(review.router, prefix="/api/v1/review", tags=["review"])
     app.include_router(quiz.router, prefix="/api/v1/quiz", tags=["quiz"])
     app.include_router(learn.router, prefix="/api/v1/learn", tags=["learn"])

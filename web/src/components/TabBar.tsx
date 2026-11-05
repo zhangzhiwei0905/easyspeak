@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { BookOpen, Home, Library, NotebookTabs, User } from 'lucide-react'
 
 const TABS = [
@@ -6,17 +6,17 @@ const TABS = [
   { to: '/library', label: '内容库', desktop: '内容库', icon: Library },
   { to: '/practice/review', label: '练习', desktop: '练习中心', icon: BookOpen },
   { to: '/vocab', label: '生词本', desktop: '生词本', icon: NotebookTabs },
-  { to: '/profile', label: '我的', desktop: '我的进度', icon: User },
+  { to: '/profile', label: '我的', desktop: '我的', icon: User },
 ]
 
 export default function TabBar() {
   const { pathname } = useLocation()
   return (
     <nav className="tabbar" aria-label="主导航">
-      <div className="tabbar__brand">
-        <span className="tabbar__logo">E</span>
+      <Link className="tabbar__brand" to="/" aria-label="EasySpeak 今日学习">
+        <img className="tabbar__logo" src="/icons/app-20261103-192.png" width="32" height="32" alt="" />
         <span className="tabbar__brand-name">EasySpeak</span>
-      </div>
+      </Link>
       <div className="tabbar__links">
       {TABS.map(({ to, label, desktop, icon: Icon }) => (
         <NavLink

@@ -10,7 +10,7 @@ class QuizRecord(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     openid = Column(String(64), ForeignKey("users.openid"), nullable=False, index=True)
-    quiz_type = Column(String(20), nullable=False)  # 'phrase_meaning', 'word_phonetic', 'fill_blank'
+    quiz_type = Column(String(64), nullable=False)  # 'phrase_context_choice' 等新题型名超 20 字符，线上列已 ALTER 到 varchar(64)
     question_id = Column(Integer, nullable=False)  # phrase.id or word.id
     correct = Column(Boolean, nullable=False)
     answered_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

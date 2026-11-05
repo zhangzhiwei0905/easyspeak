@@ -1,0 +1,79 @@
+"""Exercise the release image against an isolated database, never production."""
+
+from datetime import date
+import json
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.models
+from app.database import Base, get_db
+from app.models.daily import DailyContent
+from app.models.user import User, UserAchievement
+from app.models.word import Word
+from app.routers import learn, quiz, review, user
+from app.routers.auth import get_current_user
+
+engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+Base.metadata.create_all(engine)
+sessions = sessionmaker(bind=engine, autoflush=False)
+with sessions() as db:
+    db.add(User(openid="isolated-release-smoke"))
+    db.add(DailyContent(id=1, date=date.today(), theme_zh="test", theme_en="test", category="life", category_zh="test"))
+    db.flush()
+    db.add(Word(id=1, content_id=1, word="hello", meaning="hello"))
+    db.commit()
+
+app = FastAPI()
+for name, router in (("learn", learn), ("quiz", quiz), ("review", review), ("user", user)):
+    app.include_router(router.router, prefix=f"/{name}")
+
+
+def database():
+    with sessions() as db:
+        try:
+            yield db
+        except Exception:
+            db.rollback()
+            raise
+
+
+def current_user():
+    with sessions() as db:
+        return db.get(User, "isolated-release-smoke")
+
+
+app.dependency_overrides[get_db] = database
+app.dependency_overrides[get_current_user] = current_user
+client = TestClient(app)
+progress = client.post("/learn/progress", json={
+    "content_id": 1, "learn_type": "word",
+    "items": [{"item_id": 1, "item_type": "word", "mastery": 4}],
+})
+assert progress.status_code == 200, progress.text
+assert "achievement_feedback" in progress.json()
+report_body = {
+    "content_id": 1, "learn_type": "word", "total_items": 1,
+    "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 10,
+    "mastery_distribution": {"solid": 1},
+}
+report = client.post("/learn/report", json=report_body)
+assert report.status_code == 200, report.text
+feedback = report.json()["achievement_feedback"]
+assert [item["id"] for item in feedback["newly_unlocked"]] == ["first_learn"], feedback
+assert feedback["daily_completed"] is True and feedback["active_streak_days"] == 1
+assert client.post("/learn/report", json=report_body).json()["achievement_feedback"]["newly_unlocked"] == []
+assert client.post("/learn/report", json={**report_body, "total_items": 0}).status_code == 422
+collection = client.get("/user/achievements").json()["achievements"]
+assert len(collection) == 17
+first = next(item for item in collection if item["id"] == "first_learn")
+assert first["name"] == "翻开第一页" and first["unlocked"]
+assert first["unlocked_at"].endswith("+00:00"), first
+assert client.get("/review/progress/summary").json()["active_streak_days"] == 1
+assert client.post("/quiz/submit", json={"answers": []}).json()["achievement_feedback"]["newly_unlocked"] == []
+with sessions() as db:
+    assert db.query(UserAchievement).count() == 1
+print(json.dumps({"isolated_release_smoke": "passed", "awards": len(collection), "production_database_touched": False}))

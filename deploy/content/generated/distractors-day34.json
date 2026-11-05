@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "What happens in Vegas stays in Vegas.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "拉斯维加斯什么都有。",
+   "赌城的故事很精彩。",
+   "去维加斯要玩个痛快。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "What happens in Vegas stays in Vegas.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "拉斯维加斯什么都有。",
+   "赌城的故事很精彩。",
+   "去维加斯要玩个痛快。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "What happens in Vegas stays in Vegas.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Everything is cheaper in Vegas.",
+   "Vegas never sleeps at night.",
+   "You must visit Vegas once."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "What happens in Vegas stays in Vegas.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Everything is cheaper in Vegas.",
+   "Vegas never sleeps at night.",
+   "You must visit Vegas once."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "On Wednesdays we wear pink.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "周三穿粉色最显白。",
+   "周三电影半价。",
+   "粉色每周都过时。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "On Wednesdays we wear pink.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "周三穿粉色最显白。",
+   "周三电影半价。",
+   "粉色每周都过时。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "On Wednesdays we wear pink.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Pink is this season's color.",
+   "Wednesday is movie night.",
+   "Pink went out of style."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "On Wednesdays we wear pink.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Pink is this season's color.",
+   "Wednesday is movie night.",
+   "Pink went out of style."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "PIVOT!",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "停下！",
+   "抬起来！",
+   "往左搬！"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "PIVOT!",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "停下！",
+   "抬起来！",
+   "往左搬！"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "PIVOT!",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Freeze!",
+   "Lift it higher!",
+   "Push it left!"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "PIVOT!",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Freeze!",
+   "Lift it higher!",
+   "Push it left!"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "It's a BYOB party.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "主人管够酒水。",
+   "这是场正式晚宴。",
+   "派对禁止带酒。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "It's a BYOB party.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "主人管够酒水。",
+   "这是场正式晚宴。",
+   "派对禁止带酒。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "It's a BYOB party.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Drinks are on the host.",
+   "It's a formal dinner party.",
+   "No outside drinks allowed."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "It's a BYOB party.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Drinks are on the host.",
+   "It's a formal dinner party.",
+   "No outside drinks allowed."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Save me a seat, will you?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "帮我点杯喝的行吗？",
+   "帮我看下包行吗？",
+   "帮我拿个号行吗？"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Save me a seat, will you?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "帮我点杯喝的行吗？",
+   "帮我看下包行吗？",
+   "帮我拿个号行吗？"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Save me a seat, will you?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Grab me a drink, will you?",
+   "Watch my bag for a sec?",
+   "Hold my spot in line?"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Save me a seat, will you?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Grab me a drink, will you?",
+   "Watch my bag for a sec?",
+   "Hold my spot in line?"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Don't be a stranger.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "别装不认识我。",
+   "别一个人待着。",
+   "别客气，随便坐。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Don't be a stranger.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "别装不认识我。",
+   "别一个人待着。",
+   "别客气，随便坐。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Don't be a stranger.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Pretend you don't know me.",
+   "Don't sit alone all night.",
+   "Make yourself comfortable."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Don't be a stranger.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Pretend you don't know me.",
+   "Don't sit alone all night.",
+   "Make yourself comfortable."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "You can crash here tonight.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "今晚在这打游戏吧。",
+   "今晚加个班吧。",
+   "车今晚停这吧。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "You can crash here tonight.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "今晚在这打游戏吧。",
+   "今晚加个班吧。",
+   "车今晚停这吧。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "You can crash here tonight.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Game here all night tonight.",
+   "Stay late and work tonight.",
+   "Park your car here tonight."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "You can crash here tonight.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Game here all night tonight.",
+   "Stay late and work tonight.",
+   "Park your car here tonight."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Let's take a group photo.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "拍张我的独照吧。",
+   "录段视频吧。",
+   "拍下菜单吧。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Let's take a group photo.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "拍张我的独照吧。",
+   "录段视频吧。",
+   "拍下菜单吧。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Let's take a group photo.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Let me take a solo shot.",
+   "Let's record a quick video.",
+   "Someone snap the menu."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Let's take a group photo.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Let me take a solo shot.",
+   "Let's record a quick video.",
+   "Someone snap the menu."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "The party's winding down.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "派对正到高潮。",
+   "派对还没开始。",
+   "派对改期了。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "The party's winding down.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "派对正到高潮。",
+   "派对还没开始。",
+   "派对改期了。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "The party's winding down.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "The party's peaking now.",
+   "The party hasn't started.",
+   "The party got postponed."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "The party's winding down.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "The party's peaking now.",
+   "The party hasn't started.",
+   "The party got postponed."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Thanks for the invite.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "谢谢你送我回家。",
+   "谢谢你的礼物。",
+   "谢谢请客吃饭。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Thanks for the invite.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "谢谢你送我回家。",
+   "谢谢你的礼物。",
+   "谢谢请客吃饭。"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Thanks for the invite.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Thanks for walking me home.",
+   "Thanks for the lovely gift.",
+   "Thanks for picking up the tab."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "phrase",
+  "item": "Thanks for the invite.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Thanks for walking me home.",
+   "Thanks for the lovely gift.",
+   "Thanks for picking up the tab."
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "plus-one",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "单人入场",
+   "嘉宾致辞",
+   "加急通道"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "plus-one",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "单人入场",
+   "嘉宾致辞",
+   "加急通道"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "plus-one",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "solo entry",
+   "guest speech",
+   "fast track"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "plus-one",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "solo entry",
+   "guest speech",
+   "fast track"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "housewarming",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "暖风机",
+   "看房预约",
+   "房屋保险"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "housewarming",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "暖风机",
+   "看房预约",
+   "房屋保险"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "housewarming",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "heater",
+   "open house",
+   "home insurance"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "housewarming",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "heater",
+   "open house",
+   "home insurance"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "afterparty",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "预热派对",
+   "生日派对",
+   "告别派对"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "afterparty",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "预热派对",
+   "生日派对",
+   "告别派对"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "afterparty",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "pregame",
+   "birthday party",
+   "farewell party"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "afterparty",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "pregame",
+   "birthday party",
+   "farewell party"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "mixer",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "搅拌机",
+   "调音台",
+   "快递分拣员"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "mixer",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "搅拌机",
+   "调音台",
+   "快递分拣员"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "mixer",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "blender",
+   "soundboard",
+   "sorter"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "mixer",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "blender",
+   "soundboard",
+   "sorter"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "centerpiece",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "餐桌主菜",
+   "餐具套件",
+   "餐垫"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "centerpiece",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "餐桌主菜",
+   "餐具套件",
+   "餐垫"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "centerpiece",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "main course",
+   "cutlery set",
+   "placemat"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "centerpiece",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "main course",
+   "cutlery set",
+   "placemat"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "canapé",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "主菜牛排",
+   "汤品",
+   "自助大餐"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "canapé",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "主菜牛排",
+   "汤品",
+   "自助大餐"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "canapé",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "steak entree",
+   "soup course",
+   "buffet feast"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "canapé",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "steak entree",
+   "soup course",
+   "buffet feast"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hors d'oeuvre",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "餐后甜点",
+   "正餐主菜",
+   "咖啡续杯"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hors d'oeuvre",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "餐后甜点",
+   "正餐主菜",
+   "咖啡续杯"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hors d'oeuvre",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "dessert",
+   "main dish",
+   "coffee refill"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hors d'oeuvre",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "dessert",
+   "main dish",
+   "coffee refill"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "punch",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "打孔机",
+   "果汁软糖",
+   "一记重拳"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "punch",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "打孔机",
+   "果汁软糖",
+   "一记重拳"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "punch",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "hole puncher",
+   "gummy candy",
+   "a hard blow"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "punch",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "hole puncher",
+   "gummy candy",
+   "a hard blow"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "playlist",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "播放器",
+   "黑胶唱片",
+   "耳机"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "playlist",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "播放器",
+   "黑胶唱片",
+   "耳机"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "playlist",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "player",
+   "vinyl record",
+   "headphones"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "playlist",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "player",
+   "vinyl record",
+   "headphones"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "photobomb",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "精修照片",
+   "连拍模式",
+   "自拍杆"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "photobomb",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "精修照片",
+   "连拍模式",
+   "自拍杆"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "photobomb",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "retouched photo",
+   "burst mode",
+   "selfie stick"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "photobomb",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "retouched photo",
+   "burst mode",
+   "selfie stick"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "wallflower",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "墙纸花纹",
+   "花艺师",
+   "舞池中心"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "wallflower",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "墙纸花纹",
+   "花艺师",
+   "舞池中心"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "wallflower",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "wallpaper pattern",
+   "florist",
+   "center of the floor"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "wallflower",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "wallpaper pattern",
+   "florist",
+   "center of the floor"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "banquet",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "自助餐车",
+   "食堂",
+   "野餐"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "banquet",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "自助餐车",
+   "食堂",
+   "野餐"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "banquet",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "buffet cart",
+   "canteen",
+   "picnic"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "banquet",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "buffet cart",
+   "canteen",
+   "picnic"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "get-together",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "掰手腕比赛",
+   "团队会议",
+   "吵架"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "get-together",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "掰手腕比赛",
+   "团队会议",
+   "吵架"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "get-together",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "arm wrestling",
+   "team meeting",
+   "an argument"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "get-together",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "arm wrestling",
+   "team meeting",
+   "an argument"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "underage",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "超龄的",
+   "成年的",
+   "适驾龄的"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "underage",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "超龄的",
+   "成年的",
+   "适驾龄的"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "underage",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "overage",
+   "of age",
+   "driving-age"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "underage",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "overage",
+   "of age",
+   "driving-age"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "designated driver",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "代驾司机公司",
+   "驾校教练",
+   "专车司机"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "designated driver",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "代驾司机公司",
+   "驾校教练",
+   "专车司机"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "designated driver",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "driver service",
+   "driving instructor",
+   "chauffeur"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "designated driver",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "driver service",
+   "driving instructor",
+   "chauffeur"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "curfew",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "宵禁解除",
+   "加班时段",
+   "午休时间"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "curfew",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "宵禁解除",
+   "加班时段",
+   "午休时间"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "curfew",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "curfew lift",
+   "overtime hours",
+   "lunch break"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "curfew",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "curfew lift",
+   "overtime hours",
+   "lunch break"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "noise complaint",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "噪音投诉已撤销",
+   "装修申请",
+   "音乐邀约"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "noise complaint",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "噪音投诉已撤销",
+   "装修申请",
+   "音乐邀约"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "noise complaint",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "complaint withdrawn",
+   "renovation permit",
+   "music invitation"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "noise complaint",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "complaint withdrawn",
+   "renovation permit",
+   "music invitation"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "sober",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "微醺的",
+   "烂醉的",
+   "兴奋的"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "sober",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "微醺的",
+   "烂醉的",
+   "兴奋的"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "sober",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "tipsy",
+   "wasted",
+   "hyper"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "sober",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "tipsy",
+   "wasted",
+   "hyper"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hungover",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "正在喝酒的",
+   "戒酒中的",
+   "清醒的"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hungover",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "正在喝酒的",
+   "戒酒中的",
+   "清醒的"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hungover",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "currently drinking",
+   "on the wagon",
+   "wide awake"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "hungover",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "currently drinking",
+   "on the wagon",
+   "wide awake"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "bouncer",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "蹦床",
+   "篮球运动员",
+   "弹力球"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "bouncer",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "蹦床",
+   "篮球运动员",
+   "弹力球"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "bouncer",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "trampoline",
+   "hooper",
+   "bouncy ball"
+  ]
+ },
+ {
+  "date": "2026-11-29",
+  "item_type": "word",
+  "item": "bouncer",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "trampoline",
+   "hooper",
+   "bouncy ball"
+  ]
+ }
+]

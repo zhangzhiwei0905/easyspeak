@@ -48,6 +48,7 @@ export interface DailyContent {
   category: string
   category_zh: string
   status: string
+  image_url?: string | null
   phrases: PhraseOut[]
   words: WordOut[]
 }
@@ -61,6 +62,7 @@ export interface DailyListItem {
   category_zh: string
   phrase_count: number
   word_count: number
+  image_url?: string | null
 }
 
 export interface TodayResponse {
@@ -172,6 +174,7 @@ export interface QuizResult {
   correct: number
   accuracy: number
   details: QuizResultItem[]
+  achievement_feedback?: AchievementFeedback
 }
 
 export interface QuizStats {
@@ -250,6 +253,8 @@ export interface LearnSessionResponse {
   total_items: number
   batch_size: number
   content_date?: string | null
+  /** 服务器端该类型已全部有学习记录（换设备/旧缓存兜底） */
+  already_completed?: boolean
 }
 
 export interface LearnReportResponse {
@@ -340,10 +345,22 @@ export interface Achievement {
   suffix?: string
 }
 
+export interface AchievementFeedback {
+  newly_unlocked: Achievement[]
+  daily_completed: boolean
+  active_streak_days: number
+}
+
 export interface LoginResponse {
   token: string
   openid: string
   is_new_user: boolean
+}
+
+export interface SmsSendResponse {
+  ok: boolean
+  registered: boolean
+  dev_code?: string
 }
 
 export interface DictLookup {

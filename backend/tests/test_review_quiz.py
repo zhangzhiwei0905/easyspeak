@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -62,6 +63,10 @@ class ReviewQuizApiTest(unittest.TestCase):
         Base.metadata.drop_all(bind=cls.engine)
 
     def setUp(self):
+        # Progress tests should not change behavior before the daily release time.
+        visibility = patch.object(daily, "_visible_before_date", return_value=date.today())
+        visibility.start()
+        self.addCleanup(visibility.stop)
         Base.metadata.drop_all(bind=self.engine)
         Base.metadata.create_all(bind=self.engine)
         self._seed_data()
@@ -331,12 +336,15 @@ class ReviewQuizApiTest(unittest.TestCase):
         self.assertEqual(overview.status_code, 200)
         calendar = {item["date"]: item for item in overview.json()["calendar_dates"]}
 
-        earlier = calendar[(today - timedelta(days=2)).isoformat()]
+        earlier_date = (today - timedelta(days=2)).isoformat()
+        if earlier_date in calendar:
+            # 月初 1/2 号时 today-2 落在上个月，不在本月日历里
+            earlier = calendar[earlier_date]
+            self.assertEqual(earlier["reviewed_count"], 1)
+            self.assertEqual(earlier["review_phrase_count"], 1)
+            self.assertEqual(earlier["review_word_count"], 0)
+            self.assertEqual(earlier["fuzzy_count"], 1)
         current = calendar[today.isoformat()]
-        self.assertEqual(earlier["reviewed_count"], 1)
-        self.assertEqual(earlier["review_phrase_count"], 1)
-        self.assertEqual(earlier["review_word_count"], 0)
-        self.assertEqual(earlier["fuzzy_count"], 1)
         self.assertEqual(current["reviewed_count"], 2)
         self.assertEqual(current["review_phrase_count"], 1)
         self.assertEqual(current["review_word_count"], 1)
@@ -659,7 +667,10 @@ class ReviewQuizApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["streak_days"], 3)
 
-    def test_default_quiz_types_exclude_listening_and_keep_eight_core_types(self):
+    def test_default_quiz_types_cover_all_nine_types_including_listening(self):
+        from app.routers import quiz as quiz_router
+        self.assertEqual(len(quiz_router.DEFAULT_QUESTION_TYPES), 9)
+        self.assertIn("phrase_listening_choice", quiz_router.DEFAULT_QUESTION_TYPES)
         generated = self.client.post("/api/v1/quiz/generate", json={
             "mode": "theme",
             "question_count": 12,
@@ -668,17 +679,7 @@ class ReviewQuizApiTest(unittest.TestCase):
         self.assertEqual(generated.status_code, 200)
         questions = generated.json()
         question_types = {item["question_type"] for item in questions}
-        self.assertNotIn("phrase_listening_choice", question_types)
-        self.assertTrue(question_types.issubset({
-            "phrase_meaning_choice",
-            "word_meaning_choice",
-            "word_phonetic_choice",
-            "meaning_to_word_choice",
-            "word_context_choice",
-            "phrase_fill_input",
-            "meaning_to_phrase_choice",
-            "phrase_reorder",
-        }))
+        self.assertTrue(question_types.issubset(set(quiz_router.DEFAULT_QUESTION_TYPES)))
 
     def test_meaning_to_word_question_hides_hint(self):
         generated = self.client.post("/api/v1/quiz/generate", json={

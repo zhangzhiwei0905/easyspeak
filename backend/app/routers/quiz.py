@@ -36,8 +36,9 @@ from app.utils.phrase_meaning import (
     get_phrase_short_meaning,
 )
 from app.utils.word_enrichment import parse_context_meanings
-from app.utils.distractors import get_challenging_distractors
+from app.utils.distractors import get_challenging_distractors, text_similarity
 from app.utils.spaced_repetition import today_review_cutoff
+from app.utils.achievements import AchievementEvent
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ DEFAULT_QUESTION_TYPES = [
     "meaning_to_word_choice",
     "word_context_choice",
     "phrase_fill_input",
+    "phrase_listening_choice",
     "meaning_to_phrase_choice",
     "phrase_reorder",
 ]
@@ -214,8 +216,22 @@ def _build_phrase_meaning_question(phrase: Phrase, phrase_pool: list[Phrase], ai
     )
 
 
-def _build_word_phonetic_question(word: Word, word_pool: list[Word]) -> Optional[QuizQuestion]:
-    distractors = _get_distractors(word.word, [item.word for item in word_pool if item.word])
+def _build_word_phonetic_question(word: Word, word_pool: list[Word], ai_distractors: Optional[list[str]] = None) -> Optional[QuizQuestion]:
+    if ai_distractors and len(ai_distractors) >= 3:
+        distractors = ai_distractors[:3]
+    else:
+        # 兜底不再随机取词：按音标串相近度排序，挑发音/长度易混的候选，
+        # 随机词与目标音标毫无关系时一眼就能排除
+        target = (word.phonetic or word.word or "").strip()
+        scored = [
+            (text_similarity(target, (item.phonetic or item.word or "").strip()), item.word)
+            for item in word_pool
+            if item.word and item.id != word.id
+        ]
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        top = [w for _, w in scored[:9]]
+        random.shuffle(top)
+        distractors = _get_distractors(word.word, top)
     options = _make_choice_options(word.word, distractors)
     if not options:
         return None
@@ -285,7 +301,15 @@ def _build_word_context_question(word: Word, word_pool: list[Word], ai_distracto
     if not correct:
         return None
 
+    # 干扰池混入其他词的语境释义：正确答案来自语境释义，干扰项若只有常规释义，
+    # 句式/风格差异（如统一的开头词）会让答案不用读题就能认出
     fallback_pool = [item.meaning for item in word_pool if item.meaning]
+    fallback_pool += [
+        m for m in (
+            (parse_context_meanings(item.context_meanings) or [{}])[0].get("meaning")
+            for item in word_pool
+        ) if m
+    ]
     distractors = ai_distractors[:3] if ai_distractors and len(ai_distractors) >= 3 else _get_distractors(correct, fallback_pool)
     options = _make_choice_options(correct, distractors)
     if not options:
@@ -564,7 +588,15 @@ def _fallback_pool_for_question(question_type: str, phrase_pool: list[Phrase], w
     if question_type in {"meaning_to_phrase_choice", "phrase_fill_input"}:
         return [item.phrase for item in phrase_pool if item.phrase]
     if question_type in {"word_meaning_choice", "word_context_choice"}:
-        return [item.meaning for item in word_pool if item.meaning]
+        # 语境释义混入干扰池，让 word_context_choice 的选项风格一致
+        pool = [item.meaning for item in word_pool if item.meaning]
+        pool += [
+            m for m in (
+                (parse_context_meanings(item.context_meanings) or [{}])[0].get("meaning")
+                for item in word_pool
+            ) if m
+        ]
+        return pool
     if question_type in {"word_phonetic_choice", "meaning_to_word_choice"}:
         return [item.word for item in word_pool if item.word]
     return []
@@ -616,6 +648,9 @@ def _rebuild_with_distractors(question: QuizQuestion, distractors: list[str], db
         return _build_meaning_to_word_question(word, word_pool, distractors)
     if question.question_type == "word_context_choice":
         return _build_word_context_question(word, word_pool, distractors)
+    # 音标题此前没接重建，AI 生成的近音干扰项被白白丢弃、题目一直用随机兜底
+    if question.question_type == "word_phonetic_choice":
+        return _build_word_phonetic_question(word, word_pool, distractors)
     return None
 
 
@@ -1160,10 +1195,19 @@ async def submit_quiz(
     db: Session = Depends(get_db),
 ):
     """Submit one or more quiz answers and persist the records."""
+    now = datetime.now(timezone.utc)
+    event = AchievementEvent.begin(user, db, now)
+    user = event.user
     details = []
     correct_count = 0
 
     for answer in request.answers:
+        item_type, _ = _quiz_type_to_item_info(answer.question_type)
+        if item_type is None:
+            raise HTTPException(status_code=422, detail="不支持的题目类型")
+        model = Phrase if item_type == "phrase" else Word
+        if db.get(model, answer.question_id) is None:
+            raise HTTPException(status_code=404, detail="题目不存在")
         meta = _get_question_meta(answer.question_id, answer.question_type, db)
         normalized_user_answer = _normalize_answer(answer.answer)
         normalized_correct_answer = _normalize_answer(meta["correct_answer"])
@@ -1180,6 +1224,7 @@ async def submit_quiz(
                 quiz_type=answer.question_type,
                 question_id=answer.question_id,
                 correct=is_correct,
+                answered_at=now,
             )
         )
 
@@ -1195,6 +1240,7 @@ async def submit_quiz(
             )
         )
 
+    feedback = event.finish(db, applied=bool(request.answers))
     db.commit()
 
     return QuizResult(
@@ -1202,6 +1248,7 @@ async def submit_quiz(
         correct=correct_count,
         accuracy=_accuracy_percent(correct_count, len(request.answers)),
         details=details,
+        achievement_feedback=feedback,
     )
 
 

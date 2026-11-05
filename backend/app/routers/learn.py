@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, timezone
 from app.database import get_db
 from app.models.user import User, UserProgress
 from app.models.phrase import Phrase
@@ -39,10 +39,20 @@ from app.utils.phrase_meaning import (
 from app.utils.spaced_repetition import calculate_next_review_at
 from app.utils.word_enrichment import ensure_word_enrichments, parse_context_meanings
 from app.utils.distractors import get_challenging_distractors
+from app.utils.achievements import AchievementEvent
+from app.utils.activity import update_legacy_study_day
 
 router = APIRouter()
 
 CHINESE_DISTRACTOR_FALLBACKS = ["不太符合", "暂不确定", "无法判断"]
+# 兜底也要与正确答案同形：单词题配单词，避免「三个词 + 一句话」一眼假的选项
+ENGLISH_SENTENCE_FALLBACKS = [
+    "Sounds like a plan.",
+    "Maybe some other time.",
+    "That works for me.",
+    "Not a big deal.",
+]
+ENGLISH_WORD_FALLBACKS = ["gather", "arrange", "observe", "manage"]
 
 
 def _normalize_text(text: str) -> str:
@@ -95,14 +105,11 @@ def _make_quiz(question: str, correct_text: str, distractors: list[str], hint: O
     if _contains_cjk(correct_text):
         distractors = [item for item in distractors if _contains_cjk(item)]
         fallback_pool = CHINESE_DISTRACTOR_FALLBACKS
+    elif re.fullmatch(r"[A-Za-z][A-Za-z'’-]*", correct_text.strip()):
+        # 正确答案是单个英文单词（单词题）：兜底也用单词，保持选项同形
+        fallback_pool = ENGLISH_WORD_FALLBACKS
     else:
-        # 占位符改为自然英文短句：兜底也不露出「(无可用)」这种一眼假的选项
-        fallback_pool = [
-            "Sounds like a plan.",
-            "Maybe some other time.",
-            "That works for me.",
-            "Not a big deal.",
-        ]
+        fallback_pool = ENGLISH_SENTENCE_FALLBACKS
 
     distractors = distractors[:3]
     while len(distractors) < 3:
@@ -152,6 +159,16 @@ async def create_learn_session(
     if not items:
         raise HTTPException(status_code=404, detail="没有可学习的内容")
 
+    # 该类型是否已全部有学习记录（防旧缓存/换设备把已学完的类型当成新会话）
+    item_ids = [it.id for it in items]
+    progress_col = UserProgress.phrase_id if request.learn_type == "phrase" else UserProgress.word_id
+    learned = (
+        db.query(func.count(UserProgress.id))
+        .filter(UserProgress.openid == user.openid, progress_col.in_(item_ids))
+        .scalar()
+        or 0
+    )
+
     return LearnSessionResponse(
         session_id=session_id,
         learn_type=request.learn_type,
@@ -161,6 +178,7 @@ async def create_learn_session(
         total_items=len(items),
         batch_size=5,
         content_date=str(content.date),
+        already_completed=learned >= len(item_ids),
     )
 
 
@@ -275,7 +293,7 @@ async def _build_phrase_items(content: DailyContent, db: Session) -> list[LearnP
     return items
 
 
-# 学习题型 → 同形 quiz 题型。inject_distractors.py 写入 quiz_hard:v1:{题型}:{词条主键}，
+# 学习题型 → 同形 quiz 题型。inject_distractors.py 写入 quiz_hard:v2:{题型}:{词条主键}，
 # 学习题的 item_id 同为词条主键、选项语言与正确答案形态一致，可直接复用该高质量缓存；
 # 未映射的题型维持 learn 作用域（不存在的键，照旧走池内候选）。
 LEARN_TO_QUIZ_QUESTION_TYPE = {
@@ -420,6 +438,12 @@ async def _phrase_stage3_quiz(p: Phrase, idx: int, meaning: str, all_phrase_text
 # Word quiz builders — multiple quiz types
 # ---------------------------------------------------------------------------
 
+def _first_context_meaning(w: Word) -> str:
+    """单词第一条语境释义（已剥「指」前缀），混入中文释义干扰池让选项风格一致。"""
+    contexts = parse_context_meanings(w.context_meanings)
+    return contexts[0]["meaning"] if contexts else ""
+
+
 async def _build_word_items(content: DailyContent, db: Session) -> list[LearnWordItem]:
     """Build word learning items with foundation and usage-focused quizzes."""
     words = content.words
@@ -429,7 +453,10 @@ async def _build_word_items(content: DailyContent, db: Session) -> list[LearnWor
     all_words_db = db.query(Word).all()
     content_meanings = [w.meaning for w in words if w.meaning]
     content_word_texts = [w.word for w in words if w.word]
-    all_meanings = content_meanings + [w.meaning for w in all_words_db if w.meaning]
+    # 语境释义与常规释义混在一个池：语境题的正确答案来自语境释义，
+    # 干扰项若只有常规释义，风格差异（如统一的开头句式）会让答案一眼可辨。
+    all_context_meanings = [m for m in map(_first_context_meaning, all_words_db) if m]
+    all_meanings = content_meanings + all_context_meanings + [w.meaning for w in all_words_db if w.meaning]
     all_word_texts = content_word_texts + [w.word for w in all_words_db if w.word]
 
     items = []
@@ -554,11 +581,20 @@ async def update_learn_progress(
 ):
     """Batch update mastery levels after a learning session."""
     now = datetime.now(timezone.utc)
+    event = AchievementEvent.begin(user, db, now)
+    user = event.user
     created = 0
     updated = 0
 
-    for item in request.items:
-        if item.mastery < 0 or item.mastery > 5:
+    # Apply each item once; the last valid update wins even with autoflush disabled.
+    items_by_key = {
+        (item.item_type, item.item_id): item
+        for item in request.items
+        if item.item_type in ("phrase", "word") and 0 <= item.mastery <= 5
+    }
+    for item in items_by_key.values():
+        model = Phrase if item.item_type == "phrase" else Word
+        if db.get(model, item.item_id) is None:
             continue
 
         # Find or create progress record
@@ -599,8 +635,9 @@ async def update_learn_progress(
         record.next_review = calculate_next_review_at(item.mastery, record.review_count, now)
         updated += 1
 
+    feedback = event.finish(db, applied=bool(updated))
     db.commit()
-    return {"created": created, "updated": updated}
+    return {"created": created, "updated": updated, "achievement_feedback": feedback}
 
 
 # ---------------------------------------------------------------------------
@@ -614,15 +651,17 @@ async def submit_learn_report(
     db: Session = Depends(get_db),
 ):
     """Submit learning session report and update user streak."""
-    today = date.today()
+    content = db.get(DailyContent, request.content_id)
+    if content is None:
+        raise HTTPException(status_code=404, detail="推送内容不存在")
+    model = Phrase if request.learn_type == "phrase" else Word
+    if db.query(model.id).filter(model.content_id == content.id).first() is None:
+        raise HTTPException(status_code=422, detail="没有对应类型的可学习内容")
 
-    if user.last_study_date != today:
-        if user.last_study_date == today - timedelta(days=1):
-            user.study_streak = (user.study_streak or 0) + 1
-        else:
-            user.study_streak = 1
-        user.total_study_days = (user.total_study_days or 0) + 1
-        user.last_study_date = today
+    now = datetime.now(timezone.utc)
+    event = AchievementEvent.begin(user, db, now)
+    user = event.user
+    update_legacy_study_day(user, now)
 
     import json as _json
     session_record = LearnSession(
@@ -634,13 +673,16 @@ async def submit_learn_report(
         retry_correct=request.retry_correct,
         duration_seconds=request.duration_seconds,
         mastery_distribution=_json.dumps(request.mastery_distribution),
+        created_at=now,
     )
     db.add(session_record)
 
+    feedback = event.finish(db, applied=True)
     db.commit()
 
     return LearnReportResponse(
         study_streak=user.study_streak or 0,
         total_study_days=user.total_study_days or 0,
         message="学习记录已保存",
+        achievement_feedback=feedback,
     )

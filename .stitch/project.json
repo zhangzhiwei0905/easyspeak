@@ -1,0 +1,15 @@
+{
+  "content": [
+    {
+      "text": "{\"name\":\"projects/17623883642454773285\",\"title\":\"EasySpeak · Playful Geometric Demo\",\"visibility\":\"PRIVATE\",\"projectType\":\"PROJECT_DESIGN\",\"origin\":\"STITCH\"}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "name": "projects/17623883642454773285",
+    "origin": "STITCH",
+    "projectType": "PROJECT_DESIGN",
+    "title": "EasySpeak · Playful Geometric Demo",
+    "visibility": "PRIVATE"
+  }
+}

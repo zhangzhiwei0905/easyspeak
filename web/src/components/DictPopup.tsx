@@ -1,4 +1,4 @@
-/** 双击查词弹层：定位在点击处附近，含音标、释义、发音与「加入生词本」 */
+/** 单词查词弹层：含音标、释义、发音与收藏。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Star, X } from 'lucide-react'
 import SpeakButton from './SpeakButton'

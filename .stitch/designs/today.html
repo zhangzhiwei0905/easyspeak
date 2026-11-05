@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+
+<html class="h-full bg-paper-white" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
+<title>EasySpeak - 今日学习</title>
+<!-- Google Fonts: Instrument Sans & Hanken Grotesk -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@600;700;800&amp;family=Instrument+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<!-- Material Symbols Outlined -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-lowest": "#ffffff",
+            "tertiary-container": "#974200",
+            "soft-selection": "#F1EBFF",
+            "graphite-ink": "#253044",
+            "surface-container-highest": "#e6e0ee",
+            "primary-fixed": "#e7deff",
+            "primary": "#4c02c8",
+            "outline": "#7a7487",
+            "secondary-fixed": "#d7e3fd",
+            "on-secondary-fixed-variant": "#3c475c",
+            "on-primary-fixed-variant": "#4f0dca",
+            "tertiary-fixed-dim": "#ffb68f",
+            "reading-white": "#FFFFFF",
+            "tertiary-fixed": "#ffdbca",
+            "on-tertiary": "#ffffff",
+            "on-surface": "#1d1a24",
+            "on-background": "#1d1a24",
+            "surface-container-low": "#f8f1ff",
+            "on-tertiary-fixed-variant": "#773200",
+            "on-primary": "#ffffff",
+            "secondary-container": "#d5e0fa",
+            "mint": "#9BF1CD",
+            "surface-tint": "#6738e2",
+            "surface-container": "#f2ebf9",
+            "surface-variant": "#e6e0ee",
+            "on-surface-variant": "#494455",
+            "surface-container-high": "#ece6f4",
+            "error": "#ba1a1a",
+            "action-violet": "#6434DF",
+            "inverse-on-surface": "#f5eefc",
+            "primary-fixed-dim": "#cdbdff",
+            "quiet-mint": "#E9FFF5",
+            "muted-rule": "#B8B6C5",
+            "background": "#fdf7ff",
+            "outline-variant": "#cac3d8",
+            "on-primary-fixed": "#20005f",
+            "on-secondary-fixed": "#101c2f",
+            "inverse-surface": "#322f39",
+            "on-primary-container": "#d9cdff",
+            "amber": "#FFD05B",
+            "on-error-container": "#93000a",
+            "tertiary": "#723000",
+            "paper-white": "#FFFDF5",
+            "on-error": "#ffffff",
+            "secondary": "#545f75",
+            "surface-bright": "#fdf7ff",
+            "on-tertiary-container": "#ffc8ac",
+            "surface-dim": "#ded7e5",
+            "secondary-fixed-dim": "#bbc7e0",
+            "primary-container": "#6434df",
+            "inverse-primary": "#cdbdff",
+            "surface": "#fdf7ff",
+            "error-container": "#ffdad6",
+            "outline-ink": "#252B3A",
+            "on-tertiary-fixed": "#331200",
+            "on-secondary-container": "#586379",
+            "on-secondary": "#ffffff",
+            "pink": "#FF78C5"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "space-lg": "1rem",
+            "space-xs": "0.25rem",
+            "space-xl": "1.5rem",
+            "gutter": "1.25rem",
+            "space-md": "0.75rem",
+            "margin": "1.25rem"
+          },
+          "fontFamily": {
+            "expression-lg-mobile": ["Hanken Grotesk", "PingFang SC", "sans-serif"],
+            "metadata": ["Instrument Sans", "PingFang SC", "sans-serif"],
+            "headline-md": ["Hanken Grotesk", "PingFang SC", "sans-serif"],
+            "headline-lg": ["Hanken Grotesk", "PingFang SC", "sans-serif"],
+            "label": ["Instrument Sans", "PingFang SC", "sans-serif"],
+            "expression-lg": ["Hanken Grotesk", "PingFang SC", "sans-serif"],
+            "headline-lg-mobile": ["Hanken Grotesk", "PingFang SC", "sans-serif"],
+            "expression-md": ["Hanken Grotesk", "PingFang SC", "sans-serif"],
+            "body": ["Instrument Sans", "PingFang SC", "sans-serif"]
+          },
+          "fontSize": {
+            "expression-lg-mobile": ["32px", { "lineHeight": "40px", "fontWeight": "700" }],
+            "metadata": ["13px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "700" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "700" }],
+            "label": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "expression-lg": ["40px", { "lineHeight": "48px", "fontWeight": "700" }],
+            "headline-lg-mobile": ["28px", { "lineHeight": "36px", "fontWeight": "700" }],
+            "expression-md": ["28px", { "lineHeight": "36px", "fontWeight": "600" }],
+            "body": ["16px", { "lineHeight": "26.4px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 600, 'GRAD' 0, 'opsz' 24;
+      display: inline-block;
+      vertical-align: middle;
+      line-height: 1;
+    }
+    body {
+      -webkit-font-smoothing: antialiased;
+      background-color: #FFFDF5;
+      color: #253044;
+    }
+  </style>
+</head>
+<body class="bg-paper-white text-graphite-ink min-h-screen flex flex-col font-body text-body selection:bg-mint selection:text-outline-ink">
+<!-- TopAppBar (Execution from Shared Components JSON) -->
+<header class="fixed top-0 left-0 w-full z-40 flex justify-between items-center px-gutter py-space-sm bg-paper-white dark:bg-inverse-surface border-b-2 border-outline-ink dark:border-outline shadow-[0px_3px_0px_0px_#252B3A] dark:shadow-none">
+<div class="flex items-center gap-space-sm">
+<button aria-label="查看日历" class="w-10 h-10 rounded-xl bg-reading-white border-2 border-outline-ink flex items-center justify-center text-outline-ink shadow-[1px_2px_0px_0px_#252B3A] active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="calendar_today">calendar_today</span>
+</button>
+<div class="flex items-baseline gap-space-xs">
+<span class="font-headline-lg-mobile text-headline-lg-mobile text-outline-ink dark:text-inverse-on-surface tracking-tight">EasySpeak</span>
+<span class="font-label text-label text-action-violet font-bold px-1.5 py-0.5 rounded bg-soft-selection border border-outline-ink">今日</span>
+</div>
+</div>
+<div class="flex items-center gap-space-sm">
+<button aria-label="消息通知" class="w-10 h-10 rounded-xl bg-reading-white border-2 border-outline-ink flex items-center justify-center text-outline-ink shadow-[1px_2px_0px_0px_#252B3A] active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" type="button">
+<span class="material-symbols-outlined text-[22px]" data-icon="notifications">notifications</span>
+</button>
+</div>
+</header>
+<!-- Main Scrollable Canvas -->
+<main class="flex-1 w-full max-w-xl mx-auto pt-[74px] pb-28 px-gutter flex flex-col gap-space-lg">
+<!-- 1. Ergonomic Date Navigator Strip -->
+<section class="mt-space-sm flex items-center justify-between bg-reading-white border-2 border-outline-ink rounded-xl p-space-xs shadow-[0px_3px_0px_0px_#252B3A]">
+<button aria-label="前一天" class="w-9 h-9 rounded-lg border-2 border-outline-ink bg-paper-white flex items-center justify-center active:translate-x-[1px] active:translate-y-[1px] transition-transform" type="button">
+<span class="material-symbols-outlined text-outline-ink" data-icon="chevron_left">chevron_left</span>
+</button>
+<div class="flex items-center gap-space-sm">
+<span class="w-2.5 h-2.5 rounded-full bg-mint border border-outline-ink"></span>
+<span class="font-label text-label font-bold text-graphite-ink tracking-wide">
+          11月4日 周二 · 今天
+        </span>
+</div>
+<button aria-label="后一天" class="w-9 h-9 rounded-lg border-2 border-outline-ink bg-paper-white flex items-center justify-center active:translate-x-[1px] active:translate-y-[1px] transition-transform" type="button">
+<span class="material-symbols-outlined text-outline-ink" data-icon="chevron_right">chevron_right</span>
+</button>
+</section>
+<!-- 2. Daily Theme Area (Activity Book Card) -->
+<section class="bg-reading-white border-2 border-outline-ink rounded-xl p-space-md shadow-[0px_3px_0px_0px_#252B3A] flex flex-col gap-space-md">
+<!-- Restrained Theme Card with Contextual Image -->
+<div class="relative w-full h-44 rounded-xl border-2 border-outline-ink overflow-hidden bg-surface-container">
+<img alt="Friends chatting naturally over coffee while reviewing movie tickets" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD1dZAHHTBURkWHVkXFuj8r93mLIqWDbiQpwMFoVT6sxqmxF6L99bAWYVs88pOEMVLsPjSeUF2DHxL6doo_ccSLqQcW6qgdNtCHjIdUN__TIBSHVnNhe8AEcXirPhoge0hOozujMOtA45kF_5M8iJ7Jc5yzo1Z66Pz96J0Hj-2vYBqSb7FYBB7LaKKKu0QRFKpnkXhQc6Hf6az4E4FZaaAfpEwZd14NDcaOWLNbXTr_-t2SCNu3QW49ckqG8vNcML92gV9NYAbMBDDB"/>
+<!-- Tag / Badge in Amber (#FFD05B) -->
+<div class="absolute top-2.5 left-2.5">
+<span class="inline-flex items-center gap-1 bg-amber text-outline-ink font-label text-label font-bold px-space-sm py-0.5 rounded-lg border-2 border-outline-ink shadow-[1px_2px_0px_0px_#252B3A]">
+<span class="material-symbols-outlined text-[16px]" data-icon="movie">movie</span>
+            今日主题
+          </span>
+</div>
+<div class="absolute bottom-2.5 right-2.5">
+<span class="bg-paper-white/95 text-outline-ink font-metadata text-metadata font-bold px-2 py-0.5 rounded border border-outline-ink">
+            A2 - B1 进阶
+          </span>
+</div>
+</div>
+<!-- Topic Heading & Intro -->
+<div class="flex flex-col gap-1">
+<h1 class="font-headline-md text-headline-md text-outline-ink">
+          电影讨论 / Movies &amp; TV Shows
+        </h1>
+<p class="font-body text-body text-secondary text-sm leading-snug">
+          学会自然表达观影感受、剧情转折与推荐理由，告别只会说 “It was good”。
+        </p>
+</div>
+<!-- Metadata Chips -->
+<div class="flex flex-wrap items-center gap-2 pt-1 border-t border-muted-rule/40">
+<span class="inline-flex items-center gap-1 font-metadata text-metadata text-graphite-ink bg-soft-selection px-2.5 py-1 rounded-lg border border-outline-ink">
+<span class="material-symbols-outlined text-[14px]" data-icon="format_quote">format_quote</span>
+          4 组实用句型
+        </span>
+<span class="inline-flex items-center gap-1 font-metadata text-metadata text-graphite-ink bg-soft-selection px-2.5 py-1 rounded-lg border border-outline-ink">
+<span class="material-symbols-outlined text-[14px]" data-icon="spellcheck">spellcheck</span>
+          12 个核心词汇
+        </span>
+<span class="inline-flex items-center gap-1 font-metadata text-metadata text-graphite-ink bg-soft-selection px-2.5 py-1 rounded-lg border border-outline-ink">
+<span class="material-symbols-outlined text-[14px]" data-icon="schedule">schedule</span>
+          约需 8 分钟
+        </span>
+</div>
+<!-- Visible Progress Bar with Mint Fill & Ink Outline -->
+<div class="flex flex-col gap-1.5 pt-1">
+<div class="flex justify-between items-center font-metadata text-metadata">
+<span class="font-bold text-outline-ink">今日进度 35%</span>
+<span class="text-secondary font-medium">已完成 1/3 个模块</span>
+</div>
+<div class="w-full h-3.5 bg-paper-white border-2 border-outline-ink rounded-full overflow-hidden p-[1px]">
+<div class="h-full bg-mint border-r-2 border-outline-ink rounded-full" style="width: 35%;"></div>
+</div>
+</div>
+<!-- 3. Primary Actions (Tactile activity-book buttons) -->
+<div class="grid grid-cols-5 gap-space-sm pt-2">
+<button class="col-span-3 h-12 bg-action-violet text-reading-white font-label text-label font-bold rounded-xl border-2 border-outline-ink shadow-[0px_3px_0px_0px_#252B3A] flex items-center justify-center gap-2 active:translate-x-[1px] active:translate-y-[1px] active:shadow-[0px_1px_0px_0px_#252B3A] transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="play_arrow">play_arrow</span>
+          继续上次学习
+        </button>
+<button class="col-span-2 h-12 bg-reading-white text-graphite-ink font-label text-label font-bold rounded-xl border-2 border-outline-ink shadow-[0px_3px_0px_0px_#252B3A] flex items-center justify-center gap-1 active:translate-x-[1px] active:translate-y-[1px] active:shadow-[0px_1px_0px_0px_#252B3A] transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="visibility">visibility</span>
+          查看主题
+        </button>
+</div>
+</section>
+<!-- 4. Supporting Content: Review Reminder Card -->
+<section class="bg-quiet-mint border-2 border-outline-ink rounded-xl p-space-md shadow-[0px_3px_0px_0px_#252B3A] flex items-center justify-between gap-space-sm">
+<div class="flex items-center gap- space-sm">
+<div class="w-10 h-10 rounded-xl bg-amber border-2 border-outline-ink flex items-center justify-center text-outline-ink flex-shrink-0">
+<span class="material-symbols-outlined text-[22px]" data-icon="auto_stories">auto_stories</span>
+</div>
+<div class="flex flex-col ml-3">
+<span class="font-label text-label font-bold text-outline-ink">待复习词汇: 12 个</span>
+<span class="font-metadata text-metadata text-secondary">遗忘曲线黄金复习期</span>
+</div>
+</div>
+<button class="px-space-md h-9 bg-reading-white text-outline-ink font-metadata text-metadata font-bold rounded-xl border-2 border-outline-ink shadow-[1px_2px_0px_0px_#252B3A] flex items-center justify-center flex-shrink-0 active:translate-x-[1px] active:translate-y-[1px] transition-all" type="button">
+        开始复习 (约3分)
+      </button>
+</section>
+<!-- 5. Supporting Content: Expressions Preview -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<h2 class="font-headline-md text-headline-md text-outline-ink text-xl flex items-center gap-2">
+<span class="material-symbols-outlined text-action-violet" data-icon="record_voice_over">record_voice_over</span>
+          今天会用到的表达
+        </h2>
+<span class="font-metadata text-metadata text-secondary">精选 2 条</span>
+</div>
+<!-- Expression Row 1 -->
+<article class="bg-reading-white border-2 border-outline-ink rounded-xl p-space-md shadow-[0px_3px_0px_0px_#252B3A] flex flex-col gap-2">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex-1">
+<p class="font-headline-md text-base text-outline-ink font-bold leading-snug">
+              “The plot twist at the end really caught me off guard.”
+            </p>
+<p class="font-body text-sm text-secondary mt-1">
+              结尾的剧情反转真的让我始料未及。
+            </p>
+</div>
+<button aria-label="朗读第一句" class="w-9 h-9 rounded-xl bg-soft-selection text-action-violet border-2 border-outline-ink flex items-center justify-center flex-shrink-0 shadow-[1px_2px_0px_0px_#252B3A] active:translate-x-[1px] active:translate-y-[1px] transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="volume_up">volume_up</span>
+</button>
+</div>
+<div class="flex items-center gap-2 pt-1 border-t border-muted-rule/30">
+<span class="font-metadata text-[12px] bg-paper-white px-2 py-0.5 rounded border border-outline-ink text-secondary font-medium">
+            生动口语 · catch someone off guard
+          </span>
+</div>
+</article>
+<!-- Expression Row 2 -->
+<article class="bg-reading-white border-2 border-outline-ink rounded-xl p-space-md shadow-[0px_3px_0px_0px_#252B3A] flex flex-col gap-2">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex-1">
+<p class="font-headline-md text-base text-outline-ink font-bold leading-snug">
+              “It totally lived up to the hype, especially the cinematography.”
+            </p>
+<p class="font-body text-sm text-secondary mt-1">
+              完全名副其实，尤其是画面摄影绝了。
+            </p>
+</div>
+<button aria-label="朗读第二句" class="w-9 h-9 rounded-xl bg-soft-selection text-action-violet border-2 border-outline-ink flex items-center justify-center flex-shrink-0 shadow-[1px_2px_0px_0px_#252B3A] active:translate-x-[1px] active:translate-y-[1px] transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="volume_up">volume_up</span>
+</button>
+</div>
+<div class="flex items-center gap-2 pt-1 border-t border-muted-rule/30">
+<span class="font-metadata text-[12px] bg-paper-white px-2 py-0.5 rounded border border-outline-ink text-secondary font-medium">
+            高频赞美 · live up to the hype
+          </span>
+</div>
+</article>
+</section>
+<!-- 6. Next-day Preview Strip -->
+<section class="bg-paper-white border-2 border-outline-ink rounded-xl p-space-sm flex items-center gap-space-sm shadow-[0px_2px_0px_0px_#252B3A]">
+<span class="w-7 h-7 rounded-lg bg-pink border-2 border-outline-ink flex items-center justify-center text-outline-ink flex-shrink-0">
+<span class="material-symbols-outlined text-[16px]" data-icon="event_upcoming">event_upcoming</span>
+</span>
+<div class="flex-1 min-w-0">
+<p class="font-metadata text-metadata text-graphite-ink truncate">
+<strong class="font-bold">明日预告:</strong> 咖啡馆点单与客制化要求 (Coffee Orders &amp; Preferences)
+        </p>
+</div>
+<span class="material-symbols-outlined text-secondary text-[18px]" data-icon="arrow_forward">arrow_forward</span>
+</section>
+</main>
+<!-- BottomNavBar (Docked bottom execution from Shared Components JSON) -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-space-xs py-space-xs bg-paper-white dark:bg-inverse-surface border-t-2 border-outline-ink dark:border-outline shadow-[0px_-2px_0px_0px_#252B3A] dark:shadow-none pb-safe">
+<!-- Tab 1: 今日 (ACTIVE MATCH) -->
+<a class="flex flex-col items-center justify-center bg-soft-selection dark:bg-primary-container text-action-violet dark:text-on-primary rounded-xl border-2 border-outline-ink px-space-sm py-space-xs shadow-[1px_2px_0px_0px_#252B3A] active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100" href="#today">
+<span class="material-symbols-outlined text-[20px]" data-icon="today" style="font-variation-settings: 'FILL' 1;">today</span>
+<span class="font-label text-label font-bold text-[11px] leading-tight mt-0.5">今日</span>
+</a>
+<!-- Tab 2: 内容库 -->
+<a class="flex flex-col items-center justify-center text-secondary dark:text-outline-variant px-space-sm py-space-xs hover:bg-surface-container dark:hover:bg-graphite-ink active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100 rounded-lg" href="#library">
+<span class="material-symbols-outlined text-[20px]" data-icon="local_library">local_library</span>
+<span class="font-label text-label text-[11px] leading-tight mt-0.5">内容库</span>
+</a>
+<!-- Tab 3: 练习 -->
+<a class="flex flex-col items-center justify-center text-secondary dark:text-outline-variant px-space-sm py-space-xs hover:bg-surface-container dark:hover:bg-graphite-ink active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100 rounded-lg" href="#practice">
+<span class="material-symbols-outlined text-[20px]" data-icon="fitness_center">fitness_center</span>
+<span class="font-label text-label text-[11px] leading-tight mt-0.5">练习</span>
+</a>
+<!-- Tab 4: 生词本 -->
+<a class="flex flex-col items-center justify-center text-secondary dark:text-outline-variant px-space-sm py-space-xs hover:bg-surface-container dark:hover:bg-graphite-ink active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100 rounded-lg" href="#vocab">
+<span class="material-symbols-outlined text-[20px]" data-icon="book">book</span>
+<span class="font-label text-label text-[11px] leading-tight mt-0.5">生词本</span>
+</a>
+<!-- Tab 5: 我的 -->
+<a class="flex flex-col items-center justify-center text-secondary dark:text-outline-variant px-space-sm py-space-xs hover:bg-surface-container dark:hover:bg-graphite-ink active:translate-x-[1px] active:translate-y-[1px] transition-transform duration-100 rounded-lg" href="#profile">
+<span class="material-symbols-outlined text-[20px]" data-icon="person">person</span>
+<span class="font-label text-label text-[11px] leading-tight mt-0.5">我的</span>
+</a>
+</nav>
+<!-- Tactile micro-interaction feedback handler -->
+<script>
+    document.querySelectorAll('button, a').forEach(elem => {
+      elem.addEventListener('click', () => {
+        // Subtle haptic response simulation if supported
+        if (window.navigator && window.navigator.vibrate) {
+          window.navigator.vibrate(10);
+        }
+      });
+    });
+  </script>
+</body></html>

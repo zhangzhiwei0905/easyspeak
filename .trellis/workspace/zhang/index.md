@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 1
+- **Total Sessions**: 3
 - **Last Active**: 2026-11-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~71 | Active |
+| `journal-1.md` | ~133 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,8 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 3 | 2026-11-05 | Deploy 0.2.0 to production (quiz coverage + UX polish + changelog) | - | `main` |
+| 2 | 2026-11-05 | Quiz coverage & UX polish (task 11-05-quiz-coverage-ux-polish) | - | `main` |
 | 1 | 2026-11-05 | Commit and archive ElevenLabs voice with iOS wiring | `7c20993`, `8d2e8e3` | `main` |
 <!-- @@@/auto:session-history -->
 

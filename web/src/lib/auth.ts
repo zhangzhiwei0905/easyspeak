@@ -44,6 +44,26 @@ export async function loginWithCode(code: string) {
   return res
 }
 
+/** 手机验证码登录/注册（用户输入）。手机号留存用于下次预填。
+ * closeGate: false 时登录成功后不立即关闭登录门，由调用方展示成功反馈后手动调 closeGate()。 */
+export async function loginWithPhone(phone: string, code: string, opts: { closeGate?: boolean } = {}) {
+  const res = await api.smsLogin(phone, code)
+  storage.setPhone(phone)
+  storage.setToken(res.token)
+  if (opts.closeGate !== false) notify(false)
+  return res
+}
+
+/** 手动关闭登录门（配合 loginWithPhone 的延迟关闭） */
+export function closeGate() {
+  notify(false)
+}
+
+/** 发送短信验证码，返回 {ok, registered, dev_code?} */
+export async function sendSmsCode(phone: string) {
+  return api.sendSmsCode(phone)
+}
+
 export function logout() {
   storage.clearToken()
   notify(true)

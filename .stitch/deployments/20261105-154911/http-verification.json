@@ -1,0 +1,97 @@
+{
+  "release": "20261105-154911",
+  "verified_file_count": 63,
+  "routes_and_cache": [
+    {
+      "path": "/",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/library",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/vocab",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/profile",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/settings",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/practice/review",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/practice/quiz",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/learn/1/phrase",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/fonts/playful/HostGrotesk-OFL.txt",
+      "status": 200,
+      "cache": null,
+      "type": "text/plain"
+    },
+    {
+      "path": "/fonts/playful/InstrumentSans-OFL.txt",
+      "status": 200,
+      "cache": null,
+      "type": "text/plain"
+    },
+    {
+      "path": "/fonts/playful/host-grotesk.ttf",
+      "status": 200,
+      "cache": null,
+      "type": "font/ttf"
+    },
+    {
+      "path": "/fonts/playful/instrument-sans.ttf",
+      "status": 200,
+      "cache": null,
+      "type": "font/ttf"
+    },
+    {
+      "path": "/manifest.webmanifest",
+      "status": 200,
+      "cache": null,
+      "type": "application/manifest+json"
+    },
+    {
+      "path": "/sw.js",
+      "status": 200,
+      "cache": "no-cache",
+      "type": "text/javascript"
+    },
+    {
+      "path": "/assets/index-BNQAyhJk.js",
+      "status": 200,
+      "type": "text/javascript"
+    },
+    {
+      "path": "/assets/index-BJ0t29vV.css",
+      "status": 200,
+      "type": "text/css"
+    }
+  ],
+  "api_health": {
+    "status": "ok",
+    "version": "0.1.0"
+  },
+  "errors": []
+}

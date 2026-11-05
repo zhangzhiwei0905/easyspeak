@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">EasySpeak</string>
+    <string name="title_activity_main">EasySpeak</string>
+    <string name="package_name">xyz.amazingzz.easyspeak</string>
+    <string name="custom_url_scheme">xyz.amazingzz.easyspeak</string>
+</resources>

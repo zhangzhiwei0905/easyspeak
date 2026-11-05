@@ -1,0 +1,58 @@
+[
+  {
+    "width": 390,
+    "theme": "light",
+    "primary": "#6434df",
+    "overflow": false,
+    "displayFont": true,
+    "readingFont": true,
+    "themeColor": "#fffdf5",
+    "errors": [],
+    "failedAssets": []
+  },
+  {
+    "width": 390,
+    "theme": "dark",
+    "primary": "#c6aeff",
+    "overflow": false,
+    "displayFont": true,
+    "readingFont": true,
+    "themeColor": "#18191d",
+    "errors": [],
+    "failedAssets": []
+  },
+  {
+    "width": 1440,
+    "theme": "light",
+    "primary": "#6434df",
+    "overflow": false,
+    "displayFont": true,
+    "readingFont": true,
+    "themeColor": "#fffdf5",
+    "errors": [],
+    "failedAssets": []
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "primary": "#c6aeff",
+    "overflow": false,
+    "displayFont": true,
+    "readingFont": true,
+    "themeColor": "#18191d",
+    "errors": [],
+    "failedAssets": []
+  },
+  {
+    "pwa": {
+      "active": "activated",
+      "script": "https://easyspeak.amazingzz.xyz/sw.js",
+      "controller": "activated",
+      "cacheNames": [
+        "workbox-precache-v2-https://easyspeak.amazingzz.xyz/"
+      ],
+      "cachedFiles": 57,
+      "fontsCached": 2
+    }
+  }
+]

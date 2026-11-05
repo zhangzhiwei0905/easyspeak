@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Sell me this pen.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "买下这支笔吧。",
+   "这支笔卖光了吗？",
+   "送我一支笔呗。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Sell me this pen.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "买下这支笔吧。",
+   "这支笔卖光了吗？",
+   "送我一支笔呗。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Sell me this pen.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Buy this pen from me.",
+   "Are these pens sold out?",
+   "Can I get a free pen?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Sell me this pen.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Buy this pen from me.",
+   "Are these pens sold out?",
+   "Can I get a free pen?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Coffee's for closers.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "咖啡时间到了。",
+   "咖啡免费自取。",
+   "咖啡刚好卖完。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Coffee's for closers.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "咖啡时间到了。",
+   "咖啡免费自取。",
+   "咖啡刚好卖完。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Coffee's for closers.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "It's coffee break time.",
+   "Help yourself to coffee.",
+   "We're out of coffee now."
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Coffee's for closers.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "It's coffee break time.",
+   "Help yourself to coffee.",
+   "We're out of coffee now."
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "As if!",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "当然可以！",
+   "非常同意！",
+   "那当然啦。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "As if!",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "当然可以！",
+   "非常同意！",
+   "那当然啦。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "As if!",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Absolutely!",
+   "I totally agree!",
+   "For sure, yes!"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "As if!",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Absolutely!",
+   "I totally agree!",
+   "For sure, yes!"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Is the price negotiable?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "这是最终价了吗？",
+   "价格标错了吧？",
+   "能开发票吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Is the price negotiable?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "这是最终价了吗？",
+   "价格标错了吧？",
+   "能开发票吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Is the price negotiable?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Is this the final price?",
+   "Is the tag misprinted?",
+   "Can I get an invoice here?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Is the price negotiable?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Is this the final price?",
+   "Is the tag misprinted?",
+   "Can I get an invoice here?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "That's a bit steep, isn't it?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "这价格挺划算，对吧？",
+   "这坡有点陡，是吗？",
+   "这茶有点浓，是吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "That's a bit steep, isn't it?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "这价格挺划算，对吧？",
+   "这坡有点陡，是吗？",
+   "这茶有点浓，是吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "That's a bit steep, isn't it?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "That's a fair deal, right?",
+   "That hill's quite steep, huh?",
+   "This tea's a bit strong, right?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "That's a bit steep, isn't it?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "That's a fair deal, right?",
+   "That hill's quite steep, huh?",
+   "This tea's a bit strong, right?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Can you meet me halfway?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "能送我回家吗？",
+   "能便宜一半吗？",
+   "能见面谈谈吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Can you meet me halfway?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "能送我回家吗？",
+   "能便宜一半吗？",
+   "能见面谈谈吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Can you meet me halfway?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Could you drop me off home?",
+   "Can you cut it in half then?",
+   "Could we meet up to talk?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Can you meet me halfway?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Could you drop me off home?",
+   "Can you cut it in half then?",
+   "Could we meet up to talk?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Do you price match?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "你们支持议价吗？",
+   "你们送货上门吗？",
+   "你们分期免息吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Do you price match?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "你们支持议价吗？",
+   "你们送货上门吗？",
+   "你们分期免息吗？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Do you price match?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Do you allow bargaining here?",
+   "Do you offer home delivery?",
+   "Do you have interest-free plans?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "Do you price match?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Do you allow bargaining here?",
+   "Do you offer home delivery?",
+   "Do you have interest-free plans?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "When does this sale end?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "促销什么时候开始？",
+   "新品什么时候到货？",
+   "店铺几点关门？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "When does this sale end?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "促销什么时候开始？",
+   "新品什么时候到货？",
+   "店铺几点关门？"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "When does this sale end?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "When does the sale start?",
+   "When will new stock arrive?",
+   "What time do you close today?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "When does this sale end?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "When does the sale start?",
+   "When will new stock arrive?",
+   "What time do you close today?"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'm comparing a few options.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我已经决定买了。",
+   "我只看这一家。",
+   "我预算无上限。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'm comparing a few options.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我已经决定买了。",
+   "我只看这一家。",
+   "我预算无上限。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'm comparing a few options.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "I've made up my mind.",
+   "This is my only option.",
+   "Money is no object here."
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'm comparing a few options.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "I've made up my mind.",
+   "This is my only option.",
+   "Money is no object here."
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'll take it if shipping's on you.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "退货的话运费你出。",
+   "包邮的话我再看看。",
+   "运费到付就行。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'll take it if shipping's on you.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "退货的话运费你出。",
+   "包邮的话我再看看。",
+   "运费到付就行。"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'll take it if shipping's on you.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "If I return it, you cover shipping.",
+   "I'll think about free shipping later.",
+   "I'll pay shipping on delivery."
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "phrase",
+  "item": "I'll take it if shipping's on you.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "If I return it, you cover shipping.",
+   "I'll think about free shipping later.",
+   "I'll pay shipping on delivery."
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "negotiable",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "一口价的",
+   "免费的",
+   "限量的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "negotiable",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "一口价的",
+   "免费的",
+   "限量的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "negotiable",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "fixed-price",
+   "free of charge",
+   "limited edition"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "negotiable",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "fixed-price",
+   "free of charge",
+   "limited edition"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "steep",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "平缓的",
+   "便宜的",
+   "合理的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "steep",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "平缓的",
+   "便宜的",
+   "合理的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "steep",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "gentle",
+   "cheap",
+   "reasonable"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "steep",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "gentle",
+   "cheap",
+   "reasonable"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "price match",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "价格翻倍赔偿",
+   "积分兑换",
+   "会员折扣"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "price match",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "价格翻倍赔偿",
+   "积分兑换",
+   "会员折扣"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "price match",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "double the price",
+   "points redemption",
+   "member discount"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "price match",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "double the price",
+   "points redemption",
+   "member discount"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "barter",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "现金交易",
+   "拍卖",
+   "捐赠"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "barter",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "现金交易",
+   "拍卖",
+   "捐赠"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "barter",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cash payment",
+   "auction",
+   "donation"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "barter",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cash payment",
+   "auction",
+   "donation"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "vendor",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "顾客",
+   "收银员",
+   "批发市场"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "vendor",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "顾客",
+   "收银员",
+   "批发市场"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "vendor",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "customer",
+   "cashier",
+   "wholesale market"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "vendor",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "customer",
+   "cashier",
+   "wholesale market"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "flea market",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "免税店",
+   "古董拍卖行",
+   "超市生鲜区"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "flea market",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "免税店",
+   "古董拍卖行",
+   "超市生鲜区"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "flea market",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "duty-free shop",
+   "auction house",
+   "grocery aisle"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "flea market",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "duty-free shop",
+   "auction house",
+   "grocery aisle"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "hawk",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "偷窃",
+   "购买",
+   "收藏"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "hawk",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "偷窃",
+   "购买",
+   "收藏"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "hawk",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "steal",
+   "purchase",
+   "collect"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "hawk",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "steal",
+   "purchase",
+   "collect"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "pitch",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "音高",
+   "棒球场",
+   "沥青"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "pitch",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "音高",
+   "棒球场",
+   "沥青"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "pitch",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "tone",
+   "ballpark",
+   "tar"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "pitch",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "tone",
+   "ballpark",
+   "tar"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "upsell",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "清仓甩卖",
+   "退货退款",
+   "免费赠送"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "upsell",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "清仓甩卖",
+   "退货退款",
+   "免费赠送"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "upsell",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "clearance sale",
+   "full refund",
+   "free giveaway"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "upsell",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "clearance sale",
+   "full refund",
+   "free giveaway"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "layaway",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "货到付款",
+   "先到先得",
+   "现买现提"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "layaway",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "货到付款",
+   "先到先得",
+   "现买现提"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "layaway",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cash on delivery",
+   "first come first served",
+   "buy now take now"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "layaway",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cash on delivery",
+   "first come first served",
+   "buy now take now"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "financing",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "全额付款",
+   "账户冻结",
+   "税费减免"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "financing",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "全额付款",
+   "账户冻结",
+   "税费减免"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "financing",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "paying in full",
+   "account freeze",
+   "tax exemption"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "financing",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "paying in full",
+   "account freeze",
+   "tax exemption"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "down payment",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "尾款",
+   "月供",
+   "押金退款"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "down payment",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "尾款",
+   "月供",
+   "押金退款"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "down payment",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "final payment",
+   "monthly installment",
+   "deposit refund"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "down payment",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "final payment",
+   "monthly installment",
+   "deposit refund"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "sticker price",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "会员价",
+   "折后价",
+   "含税价"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "sticker price",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "会员价",
+   "折后价",
+   "含税价"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "sticker price",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "member price",
+   "discounted price",
+   "tax-included price"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "sticker price",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "member price",
+   "discounted price",
+   "tax-included price"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "wholesale",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "零售",
+   "拍卖",
+   "二手"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "wholesale",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "零售",
+   "拍卖",
+   "二手"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "wholesale",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "retail",
+   "auction",
+   "secondhand"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "wholesale",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "retail",
+   "auction",
+   "secondhand"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "retail",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "批发",
+   "团购",
+   "代购"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "retail",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "批发",
+   "团购",
+   "代购"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "retail",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "wholesale",
+   "group buying",
+   "overseas buying"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "retail",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "wholesale",
+   "group buying",
+   "overseas buying"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "rip-off",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "超值好货",
+   "免费赠品",
+   "限量精品"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "rip-off",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "超值好货",
+   "免费赠品",
+   "限量精品"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "rip-off",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "a great bargain",
+   "a free gift",
+   "a limited gem"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "rip-off",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "a great bargain",
+   "a free gift",
+   "a limited gem"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "frugal",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "挥霍的",
+   "大方的",
+   "缺钱的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "frugal",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "挥霍的",
+   "大方的",
+   "缺钱的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "frugal",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "lavish",
+   "generous",
+   "broke"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "frugal",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "lavish",
+   "generous",
+   "broke"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "thrifty",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "吝啬的",
+   "浪费的",
+   "富有的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "thrifty",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "吝啬的",
+   "浪费的",
+   "富有的"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "thrifty",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "stingy",
+   "wasteful",
+   "wealthy"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "thrifty",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "stingy",
+   "wasteful",
+   "wealthy"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "window-shopper",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "代购",
+   "收银员",
+   "橱窗清洁工"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "window-shopper",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "代购",
+   "收银员",
+   "橱窗清洁工"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "window-shopper",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "personal shopper",
+   "cashier",
+   "window cleaner"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "window-shopper",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "personal shopper",
+   "cashier",
+   "window cleaner"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "store card",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "储值礼品卡",
+   "会员积分卡",
+   "银行卡"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "store card",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "储值礼品卡",
+   "会员积分卡",
+   "银行卡"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "store card",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "gift card",
+   "loyalty points card",
+   "bank debit card"
+  ]
+ },
+ {
+  "date": "2026-11-30",
+  "item_type": "word",
+  "item": "store card",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "gift card",
+   "loyalty points card",
+   "bank debit card"
+  ]
+ }
+]

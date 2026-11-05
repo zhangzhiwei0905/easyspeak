@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EasySpeak · UX 设计与实际界面</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#fff;color:#202623;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}
+    header,main{max-width:1440px;margin:auto;padding:32px}
+    header{border-bottom:1px solid #e1e6e2}
+    h1{font-size:30px;margin:0}h2{font-size:23px;margin:36px 0 16px}
+    p{color:#5e6862;max-width:78ch;margin:10px 0}
+    a{color:#24664f;text-underline-offset:4px}
+    nav{display:flex;gap:24px;flex-wrap:wrap}
+    .gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+    .mobile{grid-template-columns:repeat(3,minmax(0,1fr))}
+    figure{margin:0;border:1px solid #e1e6e2;border-radius:8px;overflow:hidden;align-self:start}
+    figure img{display:block;width:100%;height:auto;background:#f5f6f5}
+    figcaption{padding:16px;font-size:15px}
+    .actual-mobile img{max-height:780px;object-fit:contain}
+    .note{padding:18px 0;border-top:1px solid #e1e6e2;margin-top:32px;font-size:14px}
+    @media(max-width:800px){header,main{padding:20px}.gallery,.mobile{grid-template-columns:minmax(0,1fr)}h1{font-size:25px}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>EasySpeak · 全屏学习体验</h1>
+    <p>清透白、石墨黑、松绿。桌面使用侧栏和分栏布局，手机网页与 PWA 使用同一套学习体验。</p>
+    <nav><a href="#actual">实际界面</a><a href="#desktop">桌面参考图</a><a href="#mobile">手机参考图</a><a href="prompts.jsonl">生成提示词</a></nav>
+  </header>
+  <main>
+    <section id="actual">
+      <h2>实际界面截图</h2>
+      <p>以下为本地 React 应用的浏览器截图，使用隔离测试中的演示数据，不代表你的真实学习记录。点击图片查看原尺寸。</p>
+      <div class="gallery">
+        <figure><a href="screenshots/today-viewport-1440.png"><img src="screenshots/today-viewport-1440.png" alt="实际桌面端今日学习截图"></a><figcaption>桌面 · 今日学习 · 1440px</figcaption></figure>
+        <figure class="actual-mobile"><a href="screenshots/today-viewport-390.png"><img src="screenshots/today-viewport-390.png" alt="实际手机端今日学习截图"></a><figcaption>手机 · 今日学习 · 390px</figcaption></figure>
+        <figure><a href="screenshots/-practice-review-1440.png"><img src="screenshots/-practice-review-1440.png" alt="实际桌面端练习中心截图"></a><figcaption>桌面 · 练习中心</figcaption></figure>
+        <figure><a href="screenshots/-vocab-1440.png"><img src="screenshots/-vocab-1440.png" alt="实际桌面端生词本截图"></a><figcaption>桌面 · 生词本</figcaption></figure>
+        <figure><a href="screenshots/profile-complete-1440.png"><img src="screenshots/profile-complete-1440.png" alt="完整个人中心桌面截图"></a><figcaption>桌面 · 我的 · 学习日历与记录</figcaption></figure>
+        <figure class="actual-mobile"><a href="screenshots/profile-complete-390.png"><img src="screenshots/profile-complete-390.png" alt="完整个人中心手机截图"></a><figcaption>手机 · 我的 · 学习概览</figcaption></figure>
+      </div>
+    </section>
+    <section id="desktop">
+      <h2>桌面 UX 参考图</h2>
+      <p>CLI 模式，模型 gpt-image-2.5-sunburst。生成图用于确认视觉方向，文字、日期、设备边框及统计可能存在模型偏差，最终以实际界面和业务数据为准。</p>
+      <div class="gallery">
+        <figure><a href="01-desktop-today.png"><img src="01-desktop-today.png" alt="桌面今日学习 UX 参考图" loading="lazy"></a><figcaption>01 · 今日学习</figcaption></figure>
+        <figure><a href="02-desktop-speaking.png"><img src="02-desktop-speaking.png" alt="桌面口语学习 UX 参考图" loading="lazy"></a><figcaption>02 · 口语学习</figcaption></figure>
+        <figure><a href="03-desktop-vocabulary.png"><img src="03-desktop-vocabulary.png" alt="桌面生词本 UX 参考图" loading="lazy"></a><figcaption>03 · 生词本</figcaption></figure>
+      </div>
+    </section>
+    <section id="mobile">
+      <h2>手机 UX 参考图</h2>
+      <div class="gallery mobile">
+        <figure><a href="04-mobile-today.png"><img src="04-mobile-today.png" alt="手机今日学习 UX 参考图" loading="lazy"></a><figcaption>04 · 今日学习</figcaption></figure>
+        <figure><a href="05-mobile-speaking.png"><img src="05-mobile-speaking.png" alt="手机口语学习 UX 参考图" loading="lazy"></a><figcaption>05 · 口语学习</figcaption></figure>
+        <figure><a href="06-mobile-word-recall.png"><img src="06-mobile-word-recall.png" alt="手机单词回忆 UX 参考图" loading="lazy"></a><figcaption>06 · 单词回忆</figcaption></figure>
+        <figure><a href="07-mobile-practice.png"><img src="07-mobile-practice.png" alt="手机练习中心 UX 参考图" loading="lazy"></a><figcaption>07 · 练习中心</figcaption></figure>
+        <figure><a href="08-mobile-vocabulary.png"><img src="08-mobile-vocabulary.png" alt="手机生词本 UX 参考图" loading="lazy"></a><figcaption>08 · 生词本</figcaption></figure>
+      </div>
+    </section>
+    <p class="note">正式界面保留现有发音、收藏、学习、复习和测验能力，不包含录音评分或 AI 对话。</p>
+  </main>
+</body>
+</html>

@@ -29,7 +29,7 @@ export default function Quiz() {
   }
 
   return (
-    <div className="page">
+    <div className="page quiz-page">
       <PageHeader title="练习" subtitle="把今天学到的，变成自己的。" />
       <PracticeTabs />
 
@@ -39,7 +39,7 @@ export default function Quiz() {
       )}
 
       {s && (
-        <div className="card" style={{ padding: '13px 16px' }}>
+        <div className="quiz-summary">
           <div className="quiz-sum">
             <div className="quiz-sum__cell">
               <div className="quiz-sum__metric">
@@ -61,14 +61,14 @@ export default function Quiz() {
               <div className="quiz-sum__label">累计完成</div>
             </div>
             <span className="quiz-sum__sep" />
-            <div style={{ flex: 1.2 }}>
-              <div className="quiz-sum__metric" style={{ justifyContent: 'space-between' }}>
+            <div className="quiz-sum__goal">
+              <div className="quiz-sum__metric">
                 <span className="quiz-sum__label">本周目标</span>
-                <span className="quiz-sum__val" style={{ fontSize: 13 }}>
+                <span className="quiz-sum__val">
                   {s.weekly_answered}/{s.weekly_goal}
                 </span>
               </div>
-              <div className="track" style={{ height: 5, marginTop: 5 }}>
+              <div className="track" role="progressbar" aria-label="本周答题目标" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, s.weekly_percent))}>
                 <div className="fill" style={{ width: `${Math.min(100, s.weekly_percent)}%` }} />
               </div>
             </div>
@@ -87,9 +87,9 @@ export default function Quiz() {
           </div>
           <div className="quiz-card__desc">10 道混合题 · 3 分钟限时</div>
           <div className="quiz-card__tags">
-            <span>短语英选中</span>
-            <span>单词音标</span>
-            <span>语境选择</span>
+            <span>9 种题型随机</span>
+            <span>听音选义</span>
+            <span>短语排序</span>
           </div>
         </div>
         <span className="quiz-card__arrow">›</span>

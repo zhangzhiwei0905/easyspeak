@@ -61,6 +61,10 @@ class LearnWordEnrichmentTest(unittest.TestCase):
         cls.client = TestClient(app)
 
     def setUp(self):
+        # Enrichment behavior is independent of the 09:00 publication gate.
+        visibility = patch.object(daily, "_visible_before_date", return_value=date.today())
+        visibility.start()
+        self.addCleanup(visibility.stop)
         Base.metadata.drop_all(bind=self.engine)
         Base.metadata.create_all(bind=self.engine)
         self._seed_data()

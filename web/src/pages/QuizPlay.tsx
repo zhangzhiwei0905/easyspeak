@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, X, Timer, Volume2, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { QuizQuestion, QuizResult } from '../types/api'
-import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
+import { speak, stopAudio, sfxCorrect, sfxWrong } from '../lib/audio'
 import { shuffle, quizTypeMeta } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
@@ -138,6 +138,7 @@ export default function QuizPlay() {
   const finish = async () => {
     if (!questions || finished.current) return
     finished.current = true
+    stopAudio()
     setSaving(true)
     setSaveError(null)
     try {
@@ -156,6 +157,8 @@ export default function QuizPlay() {
 
   const next = () => {
     if (!questions || saving) return
+    // 听力题提交后会在朗读原文，切题时必须停掉，别让声音串到下一题
+    stopAudio()
     if (idx + 1 >= questions.length) {
       void finish()
       return
@@ -167,6 +170,31 @@ export default function QuizPlay() {
       setIdx(idx + 1)
     }
   }
+
+  /* Web 端回车 = 主按钮：未作答→确认答案，已提交→下一题，交卷失败/时间到→重试交卷 */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      if (confirmExit) return
+      if (saveError || remaining === 0) {
+        e.preventDefault()
+        void finish()
+        return
+      }
+      if (!q || finished.current || saving) return
+      e.preventDefault()
+      if (!submitted) {
+        if (isReorder ? reorderDone : !!selectedKey) submit()
+      } else {
+        next()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
 
   if (loadErr)
     return (

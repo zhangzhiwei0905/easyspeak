@@ -1,0 +1,1322 @@
+[
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "That's what she said.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "她就是这么说的。",
+   "她说她知道了。",
+   "转告她的话如下。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "That's what she said.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "她就是这么说的。",
+   "她说她知道了。",
+   "转告她的话如下。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "That's what she said.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "She said so herself.",
+   "She told me the same.",
+   "She'll confirm later."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "That's what she said.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "She said so herself.",
+   "She told me the same.",
+   "She'll confirm later."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sounds like somebody's got a case of the Mondays.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "听起来有人周一迟到了。",
+   "有人周一请了病假。",
+   "周一的新案子来了。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sounds like somebody's got a case of the Mondays.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "听起来有人周一迟到了。",
+   "有人周一请了病假。",
+   "周一的新案子来了。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sounds like somebody's got a case of the Mondays.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Someone's late again this Monday.",
+   "Sounds like a Monday sick leave.",
+   "A new case landed on Monday."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sounds like somebody's got a case of the Mondays.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Someone's late again this Monday.",
+   "Sounds like a Monday sick leave.",
+   "A new case landed on Monday."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Greed is good.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "贪婪有害无益。",
+   "感恩才是美德。",
+   "绿色代表环保。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Greed is good.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "贪婪有害无益。",
+   "感恩才是美德。",
+   "绿色代表环保。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Greed is good.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Greed is bad.",
+   "Green is the new black.",
+   "Grief is hard."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Greed is good.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Greed is bad.",
+   "Green is the new black.",
+   "Grief is hard."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "You're on mute.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "你的麦有杂音。",
+   "你掉线了。",
+   "你说得太小声了。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "You're on mute.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "你的麦有杂音。",
+   "你掉线了。",
+   "你说得太小声了。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "You're on mute.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Your mic is crackling.",
+   "You're cutting out badly.",
+   "You're speaking too softly."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "You're on mute.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Your mic is crackling.",
+   "You're cutting out badly.",
+   "You're speaking too softly."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Can everyone see my screen?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "大家能听到我吗？",
+   "我该共享哪个文件？",
+   "我的屏幕坏了吗？"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Can everyone see my screen?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "大家能听到我吗？",
+   "我该共享哪个文件？",
+   "我的屏幕坏了吗？"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Can everyone see my screen?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Can everyone hear me okay?",
+   "Which file should I open?",
+   "Is my screen frozen?"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Can everyone see my screen?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Can everyone hear me okay?",
+   "Which file should I open?",
+   "Is my screen frozen?"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's table this discussion.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "把这条记到表格里。",
+   "现在开始讨论这条。",
+   "这条已经定下来了。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's table this discussion.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "把这条记到表格里。",
+   "现在开始讨论这条。",
+   "这条已经定下来了。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's table this discussion.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Let's write this into the doc.",
+   "Let's dive into this right now.",
+   "This item is already settled."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's table this discussion.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Let's write this into the doc.",
+   "Let's dive into this right now.",
+   "This item is already settled."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Could you send out the recap?",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "能重发一遍邀请吗？",
+   "会议能改期吗？",
+   "能拉我进会议吗？"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Could you send out the recap?",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "能重发一遍邀请吗？",
+   "会议能改期吗？",
+   "能拉我进会议吗？"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Could you send out the recap?",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Could you resend the invite?",
+   "Could we move the meeting?",
+   "Could you add me to the call?"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Could you send out the recap?",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Could you resend the invite?",
+   "Could we move the meeting?",
+   "Could you add me to the call?"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "We're running behind schedule.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "我们进度超前了。",
+   "会议会按时结束。",
+   "日程还没排定。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "We're running behind schedule.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "我们进度超前了。",
+   "会议会按时结束。",
+   "日程还没排定。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "We're running behind schedule.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "We're ahead of schedule.",
+   "We're right on time.",
+   "The schedule isn't set yet."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "We're running behind schedule.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "We're ahead of schedule.",
+   "We're right on time.",
+   "The schedule isn't set yet."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's put a pin in it.",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "把这条钉在墙上。",
+   "给会议定个闹钟。",
+   "这条彻底取消吧。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's put a pin in it.",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "把这条钉在墙上。",
+   "给会议定个闹钟。",
+   "这条彻底取消吧。"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's put a pin in it.",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Let's pin the note on the wall.",
+   "Let's set a reminder for it.",
+   "Let's scrap the whole idea."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Let's put a pin in it.",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Let's pin the note on the wall.",
+   "Let's set a reminder for it.",
+   "Let's scrap the whole idea."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sorry to jump in, but...",
+  "question_type": "phrase_meaning_choice",
+  "distractors": [
+   "抱歉要离会一下……",
+   "抱歉迟到了……",
+   "抱歉没听清……"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sorry to jump in, but...",
+  "question_type": "phrase_listening_choice",
+  "distractors": [
+   "抱歉要离会一下……",
+   "抱歉迟到了……",
+   "抱歉没听清……"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sorry to jump in, but...",
+  "question_type": "meaning_to_phrase_choice",
+  "distractors": [
+   "Sorry to drop off, but...",
+   "Sorry I'm late to the call...",
+   "Sorry, I didn't catch that..."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "phrase",
+  "item": "Sorry to jump in, but...",
+  "question_type": "phrase_fill_input",
+  "distractors": [
+   "Sorry to drop off, but...",
+   "Sorry I'm late to the call...",
+   "Sorry, I didn't catch that..."
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "recap",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "议程表",
+   "签到表",
+   "会前材料"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "recap",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "议程表",
+   "签到表",
+   "会前材料"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "recap",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "agenda",
+   "sign-in sheet",
+   "briefing"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "recap",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "agenda",
+   "sign-in sheet",
+   "briefing"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "minutes",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "分钟",
+   "分钟数",
+   "会间休息"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "minutes",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "分钟",
+   "分钟数",
+   "会间休息"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "minutes",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "moments",
+   "seconds",
+   "break"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "minutes",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "moments",
+   "seconds",
+   "break"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "postpone",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "取消",
+   "提前",
+   "主持"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "postpone",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "取消",
+   "提前",
+   "主持"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "postpone",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cancel",
+   "advance",
+   "moderate"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "postpone",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cancel",
+   "advance",
+   "moderate"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "defer",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "拒绝",
+   "记录",
+   "反驳"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "defer",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "拒绝",
+   "记录",
+   "反驳"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "defer",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "decline",
+   "record",
+   "rebut"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "defer",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "decline",
+   "record",
+   "rebut"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "mute",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "录音",
+   "扩音",
+   "字幕"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "mute",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "录音",
+   "扩音",
+   "字幕"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "mute",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "record",
+   "amplify",
+   "caption"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "mute",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "record",
+   "amplify",
+   "caption"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "breakout room",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "主会议室",
+   "休息室",
+   "会场大门"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "breakout room",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "主会议室",
+   "休息室",
+   "会场大门"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "breakout room",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "main room",
+   "rest room",
+   "conference hall"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "breakout room",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "main room",
+   "rest room",
+   "conference hall"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "hybrid",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "纯远程",
+   "全职坐班",
+   "小时工"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "hybrid",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "纯远程",
+   "全职坐班",
+   "小时工"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "hybrid",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "remote-only",
+   "full-time office",
+   "part-time"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "hybrid",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "remote-only",
+   "full-time office",
+   "part-time"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "async",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "实时的",
+   "同步的",
+   "离线的"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "async",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "实时的",
+   "同步的",
+   "离线的"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "async",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "real-time",
+   "live",
+   "offline"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "async",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "real-time",
+   "live",
+   "offline"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "standup",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "坐谈会",
+   "双周会",
+   "全员大会"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "standup",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "坐谈会",
+   "双周会",
+   "全员大会"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "standup",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "sit-down",
+   "biweekly",
+   "all-hands"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "standup",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "sit-down",
+   "biweekly",
+   "all-hands"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "sprint",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "马拉松项目",
+   "季度规划",
+   "停工期"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "sprint",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "马拉松项目",
+   "季度规划",
+   "停工期"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "sprint",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "marathon",
+   "quarter plan",
+   "downtime"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "sprint",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "marathon",
+   "quarter plan",
+   "downtime"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "backlog",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "已完成清单",
+   "会议记录",
+   "归档文件"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "backlog",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "已完成清单",
+   "会议记录",
+   "归档文件"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "backlog",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "to-done list",
+   "minutes",
+   "archive"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "backlog",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "to-done list",
+   "minutes",
+   "archive"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "scope",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "预算",
+   "利润",
+   "预算外收入"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "scope",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "预算",
+   "利润",
+   "预算外收入"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "scope",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "budget",
+   "profit",
+   "revenue"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "scope",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "budget",
+   "profit",
+   "revenue"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "blocker",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "助推器",
+   "旁观者",
+   "审批人"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "blocker",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "助推器",
+   "旁观者",
+   "审批人"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "blocker",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "booster",
+   "bystander",
+   "approver"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "blocker",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "booster",
+   "bystander",
+   "approver"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "estimate",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "精确报价",
+   "最终账单",
+   "成本上限"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "estimate",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "精确报价",
+   "最终账单",
+   "成本上限"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "estimate",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "quote",
+   "invoice",
+   "ceiling"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "estimate",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "quote",
+   "invoice",
+   "ceiling"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "buffer",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "截止日",
+   "加班时间",
+   "休息日"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "buffer",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "截止日",
+   "加班时间",
+   "休息日"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "buffer",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "cutoff",
+   "overtime",
+   "day off"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "buffer",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "cutoff",
+   "overtime",
+   "day off"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "headcount",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "离职人数",
+   "面试轮次",
+   "工资总额"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "headcount",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "离职人数",
+   "面试轮次",
+   "工资总额"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "headcount",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "turnover",
+   "interview rounds",
+   "payroll"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "headcount",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "turnover",
+   "interview rounds",
+   "payroll"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "attrition",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "晋升率",
+   "招聘量",
+   "满编率"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "attrition",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "晋升率",
+   "招聘量",
+   "满编率"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "attrition",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "promotion rate",
+   "hiring volume",
+   "full staffing"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "attrition",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "promotion rate",
+   "hiring volume",
+   "full staffing"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "offsite",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "远程办公",
+   "加班夜",
+   "视频会议"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "offsite",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "远程办公",
+   "加班夜",
+   "视频会议"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "offsite",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "work from home",
+   "late night",
+   "video call"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "offsite",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "work from home",
+   "late night",
+   "video call"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "morale",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "道德规范",
+   "疲惫感",
+   "加班费"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "morale",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "道德规范",
+   "疲惫感",
+   "加班费"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "morale",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "ethics",
+   "fatigue",
+   "overtime pay"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "morale",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "ethics",
+   "fatigue",
+   "overtime pay"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "transparent",
+  "question_type": "word_meaning_choice",
+  "distractors": [
+   "保密的",
+   "模糊的",
+   "灵活的"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "transparent",
+  "question_type": "word_context_choice",
+  "distractors": [
+   "保密的",
+   "模糊的",
+   "灵活的"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "transparent",
+  "question_type": "meaning_to_word_choice",
+  "distractors": [
+   "confidential",
+   "ambiguous",
+   "flexible"
+  ]
+ },
+ {
+  "date": "2026-11-28",
+  "item_type": "word",
+  "item": "transparent",
+  "question_type": "word_phonetic_choice",
+  "distractors": [
+   "confidential",
+   "ambiguous",
+   "flexible"
+  ]
+ }
+]

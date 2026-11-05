@@ -1,0 +1,350 @@
+{
+ "date": "2026-12-02",
+ "run": "run-20261102-090245",
+ "tv_evidence": [
+  {
+   "item": "You can't handle the truth!",
+   "show": "A Few Good Men 好人寥寥（1992 电影）",
+   "season": null,
+   "episode": null,
+   "verification": "影史公认名句，剧名/角色/台词均可公开检索核实（军事法庭戏，Jessup 上校）",
+   "accessed": "2026-11"
+  }
+ ],
+ "subtitle_stats": "未做字幕频次统计",
+ "items": [
+  {
+   "item": "Here's where I stand.",
+   "sense": "我的立场是这样的。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "Hold on — let me finish that thought.",
+   "sense": "等一下，让我把话说完。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "That's not quite what I said.",
+   "sense": "这和我说的不太一样。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "Granted, but hear me out.",
+   "sense": "你说的我认，但听我说完。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "Fair enough, though I'd push back a bit.",
+   "sense": "有道理，不过我想反驳一点。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "That's a bit of a stretch.",
+   "sense": "这就有点牵强了。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "You're comparing apples to oranges.",
+   "sense": "你这是在拿苹果比橘子。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "Can we find some common ground?",
+   "sense": "我们能找点共识吗？",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "Let's leave it there for now.",
+   "sense": "这事先谈到这里。",
+   "cefr": "编辑估计 B2",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "You can't handle the truth!",
+   "sense": "你承受不了真相！",
+   "cefr": "编辑估计 B2-C1（文化补充：失控辩驳的名场面）",
+   "register": "职场/正式讨论",
+   "region": "美式",
+   "evidence": {
+    "show": "A Few Good Men (1992)",
+    "note": "电影名+角色+台词可公开核实"
+   },
+   "example_match": "目标串 normalize 后恰一次，挖空后可由场景推断",
+   "blind_review": "逐题盲答唯一合理",
+   "distractor_rationale": "中文干扰为同场景邻义意图（同意/坚持/复述等），英文干扰为同句位可代入但意图相反的整句"
+  },
+  {
+   "item": "stance",
+   "sense": "立场，姿态",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "counterargument",
+   "sense": "反驳论点",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "concession",
+   "sense": "让步",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "deadlock",
+   "sense": "僵局",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "middle ground",
+   "sense": "折中点",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "pushback",
+   "sense": "反对，阻力",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "objection",
+   "sense": "反对，异议",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "overstate",
+   "sense": "夸大",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "cherry-pick",
+   "sense": "挑选性引用（数据）",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "generalization",
+   "sense": "以偏概全的概括",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "straw man",
+   "sense": "稻草人谬误（曲解对方观点再反驳）",
+   "cefr": "编辑估计 C1",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "whataboutism",
+   "sense": "「那你呢」式转移话题",
+   "cefr": "编辑估计 C1",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "nitpick",
+   "sense": "挑刺，吹毛求疵",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "bicker",
+   "sense": "（为小事）斗嘴",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "feud",
+   "sense": "长期不和，世仇",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "mediate",
+   "sense": "调解",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "eloquent",
+   "sense": "雄辩的，有说服力的",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "back down",
+   "sense": "让步，退缩",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "entrenched",
+   "sense": "根深蒂固的",
+   "cefr": "编辑估计 C1",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  },
+  {
+   "item": "common sense",
+   "sense": "常识",
+   "cefr": "编辑估计 B2",
+   "register": "论辩/职场",
+   "region": "美式",
+   "evidence": null,
+   "example_match": "目标词在例句且语义线索充分",
+   "blind_review": "唯一合理",
+   "distractor_rationale": "词义题取论证流程邻概念；选词/音标题取拼写或近义混淆；语境题干扰为同语境可辨近义"
+  }
+ ]
+}

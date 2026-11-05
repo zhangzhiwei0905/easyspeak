@@ -3,7 +3,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 import random
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
@@ -28,7 +27,6 @@ from app.schemas.user import (
     ReviewItem,
     ReviewMemorySummary,
     ReviewOverviewResponse,
-    TodayActivity,
 )
 from app.utils.spaced_repetition import (
     calculate_next_review_at,
@@ -38,130 +36,19 @@ from app.utils.spaced_repetition import (
 from app.utils.phrase_meaning import get_phrase_short_meaning
 from app.routers.learn import _get_distractors, _make_quiz
 from app.routers import quiz as quiz_router
+from app.utils.achievements import AchievementEvent
+from app.utils.activity import (
+    SHANGHAI_TZ,
+    _activity_summary,
+    _as_utc_datetime,
+    _calculate_active_streak_days,
+    _latest_activity_sources,
+    _shanghai_date,
+    _shanghai_day_range,
+    update_legacy_study_day,
+)
 
 router = APIRouter()
-
-SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
-
-
-def _as_utc_datetime(value: datetime) -> datetime:
-    """Treat naive stored datetimes as UTC, then normalize all values to UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
-def _shanghai_date(value: datetime) -> date:
-    return _as_utc_datetime(value).astimezone(SHANGHAI_TZ).date()
-
-
-def _shanghai_day_range(day: date) -> tuple[datetime, datetime]:
-    start = datetime.combine(day, time.min, tzinfo=SHANGHAI_TZ)
-    end = start + timedelta(days=1)
-    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
-
-
-def _calculate_active_streak_days(active_dates: set[date], now: datetime) -> int:
-    today = now.astimezone(SHANGHAI_TZ).date()
-    yesterday = today - timedelta(days=1)
-
-    if today in active_dates:
-        cursor = today
-    elif yesterday in active_dates:
-        cursor = yesterday
-    else:
-        return 0
-
-    streak = 0
-    while cursor in active_dates:
-        streak += 1
-        cursor -= timedelta(days=1)
-    return streak
-
-
-def _latest_activity_sources(
-    latest_date: Optional[date],
-    source_dates: dict[str, set[date]],
-) -> list[str]:
-    if not latest_date:
-        return []
-    return [source for source in ("learn", "review", "quiz") if latest_date in source_dates[source]]
-
-
-def _activity_summary(
-    openid: str,
-    db: Session,
-    now: datetime,
-) -> tuple[int, Optional[date], TodayActivity, list[str]]:
-    learn_times = [
-        row[0] for row in
-        db.query(LearnSession.created_at)
-        .filter(LearnSession.openid == openid, LearnSession.created_at.isnot(None))
-        .all()
-    ]
-    review_times = [
-        row[0] for row in
-        db.query(ReviewLog.reviewed_at)
-        .filter(ReviewLog.openid == openid, ReviewLog.reviewed_at.isnot(None))
-        .all()
-    ]
-    quiz_times = [
-        row[0] for row in
-        db.query(QuizRecord.answered_at)
-        .filter(QuizRecord.openid == openid, QuizRecord.answered_at.isnot(None))
-        .all()
-    ]
-
-    source_dates = {
-        "learn": {_shanghai_date(value) for value in learn_times},
-        "review": {_shanghai_date(value) for value in review_times},
-        "quiz": {_shanghai_date(value) for value in quiz_times},
-    }
-    active_dates = set().union(*source_dates.values())
-    latest_date = max(active_dates) if active_dates else None
-
-    today = now.astimezone(SHANGHAI_TZ).date()
-    today_start, today_end = _shanghai_day_range(today)
-    today_activity = TodayActivity(
-        learn_sessions=(
-            db.query(func.count(LearnSession.id))
-            .filter(
-                LearnSession.openid == openid,
-                LearnSession.created_at >= today_start,
-                LearnSession.created_at < today_end,
-            )
-            .scalar()
-            or 0
-        ),
-        review_items=(
-            db.query(func.count(ReviewLog.id))
-            .filter(
-                ReviewLog.openid == openid,
-                ReviewLog.reviewed_at >= today_start,
-                ReviewLog.reviewed_at < today_end,
-            )
-            .scalar()
-            or 0
-        ),
-        quiz_answers=(
-            db.query(func.count(QuizRecord.id))
-            .filter(
-                QuizRecord.openid == openid,
-                QuizRecord.answered_at >= today_start,
-                QuizRecord.answered_at < today_end,
-            )
-            .scalar()
-            or 0
-        ),
-    )
-
-    return (
-        _calculate_active_streak_days(active_dates, now),
-        latest_date,
-        today_activity,
-        _latest_activity_sources(latest_date, source_dates),
-    )
-
 
 def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
     start_date = date(year, month, 1)
@@ -784,6 +671,8 @@ async def complete_review(
 ):
     """Mark one review item as completed and reschedule it."""
     now = datetime.now(timezone.utc)
+    event = AchievementEvent.begin(user, db, now)
+    user = event.user
 
     if update.item_type == "phrase":
         record = (
@@ -794,7 +683,7 @@ async def complete_review(
             )
             .first()
         )
-    else:
+    elif update.item_type == "word":
         record = (
             db.query(UserProgress)
             .filter(
@@ -803,10 +692,13 @@ async def complete_review(
             )
             .first()
         )
+    else:
+        record = None
 
     next_review_at = None
     updated = 0
-    if record and 0 <= update.mastery <= 5:
+    model = Phrase if update.item_type == "phrase" else Word
+    if record and 0 <= update.mastery <= 5 and db.get(model, update.item_id) is not None:
         record.mastery = update.mastery
         record.review_count = (record.review_count or 0) + 1
         record.last_review = now
@@ -823,20 +715,16 @@ async def complete_review(
         )
         updated = 1
 
-    today = date.today()
-    if user.last_study_date != today:
-        if user.last_study_date == today - timedelta(days=1):
-            user.study_streak = (user.study_streak or 0) + 1
-        else:
-            user.study_streak = 1
-        user.total_study_days = (user.total_study_days or 0) + 1
-        user.last_study_date = today
+    if updated:
+        update_legacy_study_day(user, now)
 
+    feedback = event.finish(db, applied=bool(updated))
     db.commit()
     return ReviewCompleteResponse(
         updated=updated,
         next_review_at=next_review_at,
         study_streak=user.study_streak or 0,
+        achievement_feedback=feedback,
     )
 
 

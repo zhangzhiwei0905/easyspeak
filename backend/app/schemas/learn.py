@@ -1,7 +1,8 @@
 """Pydantic schemas for immersive learning sessions."""
 from pydantic import BaseModel, Field
-from typing import Optional, Union
+from typing import Literal, Optional, Union
 from datetime import datetime
+from app.schemas.achievement import AchievementFeedback
 
 
 class LearnQuizOption(BaseModel):
@@ -75,6 +76,9 @@ class LearnSessionResponse(BaseModel):
     total_items: int
     batch_size: int = 5
     content_date: Optional[str] = None  # 业务日期；前端据此拦截历史内容的新学习
+    # 该类型在服务器端已全部有学习记录。换设备或旧缓存让入口误判时，
+    # 前端据此提示「今天已学完」，而不是让用户从头再学一遍
+    already_completed: bool = False
 
 
 class LearnProgressItem(BaseModel):
@@ -94,8 +98,8 @@ class LearnProgressRequest(BaseModel):
 class LearnReportRequest(BaseModel):
     """Submit learning report with stats."""
     content_id: int
-    learn_type: str  # 'phrase' or 'word'
-    total_items: int
+    learn_type: Literal["phrase", "word"]
+    total_items: int = Field(ge=1)
     first_pass_correct: int  # items correct on first try in stage 2+3
     retry_correct: int  # items correct after retry
     duration_seconds: int  # total learning time
@@ -107,3 +111,4 @@ class LearnReportResponse(BaseModel):
     study_streak: int
     total_study_days: int
     message: str = "学习记录已保存"
+    achievement_feedback: AchievementFeedback = Field(default_factory=AchievementFeedback)

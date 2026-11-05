@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_API_URL: str = "https://api.deepseek.com/v1"
 
+    # ElevenLabs Conversational AI
+    ELEVENLABS_API_KEY: str = ""
+    ELEVENLABS_AGENT_ID: str = ""
+    ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

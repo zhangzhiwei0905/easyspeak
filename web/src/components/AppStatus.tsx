@@ -18,7 +18,7 @@ export default function AppStatus() {
       window.removeEventListener('offline', sync)
     }
   }, [])
-  const practicing = pathname.startsWith('/learn/') || pathname === '/quiz-play' || pathname.startsWith('/practice')
+  const practicing = pathname.startsWith('/learn/') || pathname === '/quiz-play' || pathname.startsWith('/practice') || pathname === '/conversation'
   if (!online) return <div className="app-notice" role="status"><WifiOff size={18} /><span>当前离线，已缓存内容可供查看</span></div>
   if (!needsUpdate || practicing) return null
   return (

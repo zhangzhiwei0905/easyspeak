@@ -3,6 +3,9 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  define: {
+    __CONVERSATION_ENABLED__: JSON.stringify(process.env.EASYSPEAK_CONVERSATION !== '0'),
+  },
   plugins: [
     react(),
     VitePWA({
@@ -45,6 +48,11 @@ export default defineConfig({
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [200] },
             },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/conversation/'),
+            handler: 'NetworkOnly',
+            options: { fetchOptions: { cache: 'no-store' } },
           },
           {
             urlPattern: ({ url, request }) =>

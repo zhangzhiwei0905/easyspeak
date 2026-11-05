@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowRight, Award, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Flame, Headphones, Languages, LockKeyhole, MessageCircle,
+  ChevronRight, Flame, Headphones, Languages, LockKeyhole, MessageCircle, Mic,
   NotebookTabs, RefreshCw, Settings, Target, UserRound,
   type LucideIcon,
 } from 'lucide-react'
@@ -198,6 +198,15 @@ export default function Profile() {
           </div>
         ) : <EmptyState title="暂无学习统计" />}
       </section>
+
+      {__CONVERSATION_ENABLED__ && <button className="profile-conversation-entry" type="button" onClick={() => navigate('/conversation')}>
+        <span className="profile-conversation-entry__icon"><Mic size={20} aria-hidden /></span>
+        <span className="profile-conversation-entry__copy">
+          <strong>开始口语对话</strong>
+          <span>和 AI 用英语聊几分钟，随时可以打断。</span>
+        </span>
+        <ArrowRight size={18} aria-hidden />
+      </button>}
 
       <div className="profile-workspace">
         <div className="profile-history-column">

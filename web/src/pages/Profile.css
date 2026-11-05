@@ -496,3 +496,47 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* 实时口语对话入口 */
+.profile-conversation-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: var(--r-card);
+  background: var(--tint-primary);
+  box-shadow: 3px 3px 0 var(--color-shadow, transparent);
+  text-align: left;
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+.profile-conversation-entry__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: 8px;
+  color: #253044;
+  background: var(--color-mint, var(--tint-success));
+}
+.profile-conversation-entry__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.profile-conversation-entry__copy strong {
+  font-size: 14px;
+}
+.profile-conversation-entry__copy span {
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+}
+.profile-conversation-entry > svg {
+  flex: none;
+  color: var(--color-primary);
+}

@@ -18,6 +18,7 @@ import QuizResult from './pages/QuizResult'
 import LearnSession from './pages/LearnSession'
 import Vocab from './pages/Vocab'
 import Settings from './pages/Settings'
+import Conversation from './pages/Conversation'
 import { stopAudio } from './lib/audio'
 import AppStatus from './components/AppStatus'
 
@@ -67,6 +68,7 @@ function Shell() {
         <Route path="/words/:contentId" element={<WordList />} />
         <Route path="/search" element={<Search />} />
         <Route path="/settings" element={<Settings />} />
+        {__CONVERSATION_ENABLED__ && <Route path="/conversation" element={<Conversation />} />}
       </Route>
       <Route path="/quiz-play" element={<QuizPlay />} />
       <Route path="/quiz-result" element={<QuizResult />} />

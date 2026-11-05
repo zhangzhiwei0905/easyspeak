@@ -1,0 +1,6 @@
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Verify frontend lint/build/test expectations and avoid forbidden patterns."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Verify responsive PWA, navigation cleanup, accessibility, and real-browser acceptance expectations."}
+{"file":".trellis/spec/frontend/realtime-conversation.md","reason":"Verify retry from SDK error, late-token cancellation, no-store/NetworkOnly, privacy, and the distinction between mocked lifecycle and real audio tests."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Verify safe handling of missing credentials and ElevenLabs upstream failures."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Verify backend test and quality expectations for the token proxy."}
+{"file":".trellis/tasks/11-04-elevenlabs-realtime-voice/research/elevenlabs.md","reason":"Verify implementation against official ElevenLabs SDK and WebRTC token behavior."}

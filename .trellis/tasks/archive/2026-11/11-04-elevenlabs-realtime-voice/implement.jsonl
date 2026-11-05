@@ -1,0 +1,7 @@
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Follow existing React page/component composition and UI conventions for the new conversation page."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Follow PWA navigation, responsive layout, accessibility, and browser verification conventions."}
+{"file":".trellis/spec/frontend/realtime-conversation.md","reason":"Follow installed SDK error/retry semantics, stale-token cancellation, credential caching and actual-audio validation boundaries."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Apply frontend linting, testing, and forbidden-pattern guidance."}
+{"file":".trellis/spec/backend/error-handling.md","reason":"Match existing FastAPI upstream error mapping and user-safe error behavior."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Apply backend quality and testing conventions to the ElevenLabs proxy route."}
+{"file":".trellis/tasks/11-04-elevenlabs-realtime-voice/research/elevenlabs.md","reason":"Use researched official SDK, token, transcript, interruption, and Agent configuration facts."}

@@ -14,6 +14,14 @@ Agent 的系统提示词。
 
 ## Acceptance Criteria
 
-- [ ] 已有转写测试继续通过，并覆盖用户消息展示。
-- [ ] 系统提示词包含角色、语言、纠错、话题和结束行为。
-- [ ] 明确需要在 ElevenLabs 控制台配置的 Agent 选项。
+- [x] 已有转写测试继续通过，并覆盖用户消息展示。
+- [x] 系统提示词包含角色、语言、纠错、话题和结束行为。
+- [x] 明确需要在 ElevenLabs 控制台配置的 Agent 选项。
+
+## Verification
+
+- `web/tests/conversation.spec.ts` passed, including 360–1920px layouts.
+- User and agent messages with the same numeric event ID remain separate.
+- Operator prompt: `docs/elevenlabs-conversation-prompt.md`.
+- No changes to the live Agent or paid microphone session were made. Physical
+  speech recognition, interruption and native audio still require device QA.

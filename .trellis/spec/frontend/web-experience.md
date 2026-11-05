@@ -49,6 +49,19 @@ learning persistence, development proxies or PWA behavior.
   with `progressSaved` and `reportSaved` acknowledgement flags.
 - Favorite search loads every page, then filters locally. Ignore stale
   requests when changing type; preserve the selected item in URL query state.
+- Vocabulary input owns local text during IME composition. Do not write URL
+  query parameters until `compositionend`; then commit once. Keep clear/tab/
+  Back state synchronized. Tests must bubble composition events to React.
+- Global search ignores Enter while composing (including native key code 229),
+  invalidates stale requests when input is edited/cleared, and treats persisted
+  history as optional, untrusted data.
+- Dictionary lookup is single-tap and keyboard accessible only in expanded
+  phrase content. Active learning English must not open the dictionary.
+  Use `WordLookupText` and the existing word-length contract (1–32 characters).
+  `DictPopup` is portalled to `document.body`; keeping it inside animated cards
+  can let content intercept its buttons despite its high z-index.
+- Theme images share `ThemeCover`: generated lesson image, generated category
+  asset if present, then legacy cafe/city image. Native API URLs use `API_BASE`.
 - Profile combines existing progress summary, review overview, favorites IDs
   and achievements APIs. Monthly calendar dots mean learning or review, not
   quiz-only activity. Preserve an explicit zero `active_streak_days`; use a

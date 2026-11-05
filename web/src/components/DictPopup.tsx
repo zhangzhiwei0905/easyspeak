@@ -1,5 +1,6 @@
 /** 单词查词弹层：含音标、释义、发音与收藏。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Star, X } from 'lucide-react'
 import SpeakButton from './SpeakButton'
 import { useDictFavorite } from '../hooks/useFavorite'
@@ -74,7 +75,7 @@ export default function DictPopup({
     setPos({ left, top })
   }, [x, y, phase])
 
-  return (
+  return createPortal(
     <div
       ref={ref}
       className="dict-pop"
@@ -115,6 +116,7 @@ export default function DictPopup({
           </button>
         </>
       )}
-    </div>
+    </div>,
+    document.body,
   )
 }

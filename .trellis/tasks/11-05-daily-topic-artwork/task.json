@@ -3,7 +3,7 @@
   "name": "daily-topic-artwork",
   "title": "每日主题配图方案",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -21,6 +21,8 @@
   "children": [],
   "parent": "11-05-mobile-learning-quality",
   "relatedFiles": [],
-  "notes": "",
-  "meta": {}
+  "notes": "Deferred by explicit user request on 2026-11-05. Archive is scope deferral, not proof of generated artwork. Existing account returned 402 paid_plan_required; no paid calls; image generation stays disabled.",
+  "meta": {
+    "outcome": "deferred_by_user"
+  }
 }

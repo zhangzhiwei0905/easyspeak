@@ -14,7 +14,7 @@ export default function WordLookupText({
   const parts = text.split(TOKEN_RE)
   return (
     <span className={className}>
-      {parts.map((part, index) => /^[A-Za-z][A-Za-z'’-]*$/.test(part)
+      {parts.map((part, index) => /^[A-Za-z][A-Za-z'’-]{0,31}$/.test(part)
         ? (
           <button
             key={`${part}-${index}`}

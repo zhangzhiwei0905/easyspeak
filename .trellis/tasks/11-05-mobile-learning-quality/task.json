@@ -26,6 +26,6 @@
   ],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "Frontend deployed as 20261105-212542 and verified over public HTTPS (63 assets, mobile/desktop isolated UI). Search, transcript, lookup and copy complete. User explicitly deferred real artwork and authorized commit/archive; image generation remains disabled.",
   "meta": {}
 }

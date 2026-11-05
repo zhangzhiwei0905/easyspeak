@@ -1,0 +1,15 @@
+{
+  "origin": "https://easyspeak.amazingzz.xyz",
+  "release": "20261105-212542",
+  "production_writes": 0,
+  "paid_calls": 0,
+  "verified_resources": 63,
+  "health": "ok",
+  "invalid_voice_auth_rejected": true,
+  "browser_widths": [
+    390,
+    1440
+  ],
+  "page_errors": [],
+  "authenticated_ui": "isolated mocked API; real deployed bundle"
+}

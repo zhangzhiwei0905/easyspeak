@@ -32,7 +32,7 @@ export function SpeakButton({ text, rate = 1 }: { text: string; rate?: number })
   return <span className="playful-speak">
     <IconButton label="播放发音" onClick={() => {
       if (!('speechSynthesis' in window)) {
-        setError('当前浏览器不支持发音')
+        setError('当前设备不支持发音')
         return
       }
       setError('')

@@ -3,7 +3,7 @@
   "name": "touch-dictionary-copy",
   "title": "移动端查词与跨平台文案",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": null,
+  "parent": "11-05-mobile-learning-quality",
   "relatedFiles": [],
   "notes": "",
   "meta": {}

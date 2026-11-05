@@ -1,16 +1,25 @@
 # Implementation Plan
 
-1. Add the optional daily image field and a persistent image-serving route.
-2. Add the configurable ElevenLabs image adapter, background job integration,
-   category fallback generation notes, and mocked backend tests.
-3. Update frontend API types and image selection to prefer generated artwork.
-4. Fix IME-safe search behavior and add composition regression tests.
-5. Replace page-level double-click dictionary lookup with expanded-content
-   single-tap word actions and tests.
-6. Remove user-visible browser wording and update conversation practice copy.
-7. Document the ElevenLabs conversation system prompt and settings.
-8. Run backend tests plus `npm run lint`, `npm run build`, and Playwright.
-9. Run the Trellis quality check and inspect the final diff for unrelated files.
+- [x] Add optional daily image field and a persistent image-serving route.
+- [x] Add the documented asynchronous ElevenLabs Flows adapter, deduplicated
+  background jobs, category CLI, permission preflight and mocked backend tests.
+- [x] Update frontend types and shared image fallback, including native API URLs.
+- [x] Fix IME-safe vocabulary/global search; cover clear/history/stale results.
+- [x] Replace page-level double-click lookup with expanded-content single tap.
+- [x] Portal the dictionary popup out of the animated cards; verify actual
+  favorite-button clickability, not only popup visibility.
+- [x] Remove user-visible browser wording, including standalone style demo.
+- [x] Document the English conversation prompt and transcript/retention settings.
+- [x] Backend full suite: 175 passed. Frontend lint/build passed.
+- [x] Final full Playwright rerun after fixing popup pointer interception:
+  138 passed, including real favorite click/tap coverage.
+- [x] Remove actual artwork generation from release scope at the user's
+  explicit request; archive as deferred, without claiming generated assets.
+- [x] Publish frontend release `20261105-212542`; validate all 63 public
+  resources and isolated mobile/desktop UI, preserving API and database.
+- [x] Complete final task records and specifications.
+- [ ] Commit the remaining source/docs changes, archive this task tree and
+  record the session journal as explicitly requested.
 
 Validation:
 

@@ -131,3 +131,36 @@ Ran ./deploy.sh --backend to ssh aliyun (~/apps/easyspeak). Deployed the full wo
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: Finish quiz-coverage-ux-polish: v0.2.0 deployed and archived
+
+**Date**: 2026-11-05
+**Task**: Finish quiz-coverage-ux-polish: v0.2.0 deployed and archived
+**Branch**: `main`
+
+### Summary
+
+Archived 11-05-quiz-coverage-ux-polish after deploying v0.2.0 to production (./deploy.sh --backend; health verified 0.2.0, 9 quiz types live, image_path migration applied, site 200). Checkpoint commit d203f60 captures the full deployed working tree, including the still-in-flight 11-05-mobile-learning-quality work (user-approved so the deployed state is reproducible). Task artifacts in archive/2026-11/.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d203f60` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

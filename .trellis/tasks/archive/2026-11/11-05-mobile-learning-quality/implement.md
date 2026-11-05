@@ -18,8 +18,9 @@
 - [x] Publish frontend release `20261105-212542`; validate all 63 public
   resources and isolated mobile/desktop UI, preserving API and database.
 - [x] Complete final task records and specifications.
-- [ ] Commit the remaining source/docs changes, archive this task tree and
-  record the session journal as explicitly requested.
+- [x] Commit remaining source/docs and deployment evidence as `27b6bb8`.
+- [x] Hand off the verified task tree to the requested archive/journal
+  closeout; artwork is explicitly deferred, not generated.
 
 Validation:
 

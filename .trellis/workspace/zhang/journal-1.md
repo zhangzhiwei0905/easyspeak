@@ -420,3 +420,36 @@ Committed the confirmed feature, release tooling and task-document batches; arch
 ### Next Steps
 
 - None - task complete
+
+
+## Session 13: Deploy v0.3.4 learning experience and quiz publication
+
+**Date**: 2026-11-06
+**Task**: Deploy v0.3.4 learning experience and quiz publication
+**Branch**: `main`
+
+### Summary
+
+Shipped 09:00 unlock messaging and late-response refresh, public-only quiz distractors and correct word grading, default light/refined dark appearance, fixed transcript scrolling, and unified vocabulary cards with collapsed examples. API release 20261106-152605 and static follow-up 20261106-154123 are live at v0.3.4. PostgreSQL backup/new+compat clone smoke passed; backend 206 and release helpers 16 passed; frontend broad 212 plus 14 origin rechecks; final published bundle 17 tests and 64 hashes passed. Settings changelog matches health. No production learner writes or paid calls. Task archived; design PNG diffs intentionally left uncommitted; no Git push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7c27bd0` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -522,3 +522,14 @@
   .admin-issue-row { align-items: flex-start; flex-direction: column; gap: 12px; }
   .admin-issue-row__actions { align-self: flex-end; }
 }
+
+/* 单日管理：当前封面缩略图（生成或上传后可见） */
+.admin-day__cover {
+  display: block;
+  width: 180px;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  margin-top: 10px;
+}

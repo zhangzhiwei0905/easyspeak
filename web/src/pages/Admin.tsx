@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, Loader2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
 import { LoadingDots, ErrorState } from '../components/States'
@@ -154,6 +154,12 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
   const [waited, setWaited] = useState(0)
   const [section, setSection] = useState<'phrase' | 'word' | 'distractor'>('phrase')
   const [generatingImage, setGeneratingImage] = useState(false)
+  const [uploadingImage, setUploadingImage] = useState(false)
+
+  /** 后端返回的 image_url 是 /api/v1/... 相对路径，展示时拼上 API 基地址 */
+  const coverSrc = day?.image_url?.startsWith('/api/v1/')
+    ? (import.meta.env.VITE_API_BASE || '/api/v1').replace(/\/$/, '') + day.image_url.slice('/api/v1'.length)
+    : day?.image_url ?? null
 
   const generateImage = async () => {
     setGeneratingImage(true)
@@ -166,6 +172,19 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
       showToast(error instanceof Error ? error.message : '配图失败')
     } finally {
       setGeneratingImage(false)
+    }
+  }
+
+  const uploadImage = async (file: File) => {
+    setUploadingImage(true)
+    try {
+      await adminApi.upload<{ status: string }>(`/admin/content/day/${dateStr}/image/upload`, file)
+      showToast('封面已更新')
+      refresh()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '上传失败')
+    } finally {
+      setUploadingImage(false)
     }
   }
 
@@ -229,6 +248,7 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
           <span className="src-badge">{day.category_zh}</span>
           {day.publication_state && <span className={`admin-status is-${day.publication_state}`}>{PUBLICATION_LABELS[day.publication_state]}</span>}
           {day.publication_state === 'approved' && <div className="admin-release-time">定时开放：{formatDateTime(day.release_at)}（上海时间）</div>}
+          {coverSrc && <img className="admin-day__cover" src={coverSrc} alt="当前封面" loading="lazy" />}
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-outline" onClick={onBack}><ArrowLeft size={14} />返回</button>
@@ -236,6 +256,21 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
             {generatingImage ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
             {generatingImage ? '配图中' : day.image_url ? '检查配图' : '生成配图'}
           </button>
+          <label className={`btn btn-outline${uploadingImage ? ' is-disabled' : ''}`} style={{ cursor: uploadingImage ? 'default' : 'pointer' }}>
+            {uploadingImage ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+            {uploadingImage ? '上传中' : '上传封面'}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              style={{ display: 'none' }}
+              disabled={uploadingImage}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = '' // 允许重复选择同一文件
+                if (file) void uploadImage(file)
+              }}
+            />
+          </label>
           <button className="btn btn-primary" disabled={modal?.phase === 'running'} onClick={startPreview}>
             {modal?.phase === 'running' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
             AI 重新生成
@@ -892,6 +927,11 @@ interface SettingsDraft {
   temperature?: string
   api_key?: string
   prompts?: Record<string, string>
+  image_base_url?: string
+  image_model?: string
+  image_size?: string
+  image_api_key?: string
+  image_enabled?: boolean
 }
 
 function AISettingsPanel() {
@@ -902,11 +942,18 @@ function AISettingsPanel() {
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<AITestResult | null>(null)
+  const [imgTesting, setImgTesting] = useState(false)
+  const [imgTestResult, setImgTestResult] = useState<AITestResult | null>(null)
 
   const baseUrl = draft.base_url ?? cfg?.base_url ?? ''
   const model = draft.model ?? cfg?.model ?? ''
   const temperature = draft.temperature ?? (cfg ? String(cfg.temperature) : '0.8')
   const apiKey = draft.api_key ?? ''
+  const imgBaseUrl = draft.image_base_url ?? cfg?.image?.base_url ?? ''
+  const imgModel = draft.image_model ?? cfg?.image?.model ?? ''
+  const imgSize = draft.image_size ?? cfg?.image?.size ?? ''
+  const imgApiKey = draft.image_api_key ?? ''
+  const imgEnabled = draft.image_enabled ?? cfg?.image?.enabled ?? false
   const promptValue = (key: string) =>
     draft.prompts?.[key] ?? cfg?.prompts.find((p) => p.key === key)?.value ?? ''
 
@@ -927,6 +974,23 @@ function AISettingsPanel() {
     }
   }
 
+  const testImage = async () => {
+    setImgTesting(true)
+    setImgTestResult(null)
+    try {
+      setImgTestResult(await adminApi.post<AITestResult>('/admin/ai/image-test', {
+        base_url: imgBaseUrl.trim() || undefined,
+        model: imgModel.trim() || undefined,
+        size: imgSize.trim() || undefined,
+        api_key: imgApiKey.trim() || undefined,
+      }))
+    } catch (e) {
+      setImgTestResult({ ok: false, latency_ms: 0, model: imgModel, reply: '', error: e instanceof Error ? e.message : '测试失败' })
+    } finally {
+      setImgTesting(false)
+    }
+  }
+
   const save = async () => {
     setSaving(true)
     try {
@@ -939,6 +1003,11 @@ function AISettingsPanel() {
         temperature: Number(temperature) || 0.8,
         api_key: apiKey.trim() || undefined,
         prompts,
+        image_base_url: imgBaseUrl,
+        image_model: imgModel,
+        image_size: imgSize,
+        image_api_key: imgApiKey.trim() || undefined,
+        image_enabled: imgEnabled,
       })
       showToast('已保存，立即生效')
       setDraft({})
@@ -954,7 +1023,7 @@ function AISettingsPanel() {
   if (error) return <ErrorState message={error} onRetry={refresh} />
   if (!cfg) return null
 
-  const sourceLabel: Record<string, string> = { db: '后台保存', env: '环境变量', default: '内置默认' }
+  const sourceLabel: Record<string, string> = { db: '后台保存', env: '环境变量', default: '内置默认', inherit: '继承文本模型' }
 
   return (
     <div className="admin-settings">
@@ -983,6 +1052,49 @@ function AISettingsPanel() {
             {testResult.ok
               ? `✓ 连接成功 · ${testResult.model} · ${testResult.latency_ms}ms · 回复「${testResult.reply}」`
               : `✗ ${testResult.error}`}
+          </div>
+        )}
+      </div>
+
+      <div className="card card--md admin-form">
+        <div className="admin-form__head">
+          <span>图像生成（OpenAI 兼容 /images/generations）</span>
+          <label className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={imgEnabled}
+              onChange={(e) => setDraft({ ...draft, image_enabled: e.target.checked })}
+            />
+            启用主题配图生成
+          </label>
+        </div>
+        <Field
+          label={`Base URL${cfg.image.sources.base_url === 'inherit' ? `（留空继承文本模型：${cfg.image.base_url}）` : `（来源：${sourceLabel[cfg.image.sources.base_url] ?? cfg.image.sources.base_url}）`}`}
+          value={imgBaseUrl}
+          onChange={(v) => setDraft({ ...draft, image_base_url: v })}
+        />
+        <Field label="模型名（如 wan2.7-image-pro、cogview-4）" value={imgModel} onChange={(v) => setDraft({ ...draft, image_model: v })} />
+        <Field
+          label={`API Key${cfg.image.api_key_set ? `（已保存 ${cfg.image.api_key_preview}，来源：${sourceLabel[cfg.image.sources.api_key] ?? cfg.image.sources.api_key}；留空保持不变）` : '（留空继承文本模型的 Key）'}`}
+          value={imgApiKey}
+          onChange={(v) => setDraft({ ...draft, image_api_key: v })}
+          type="password"
+          placeholder={cfg.image.api_key_set ? '••••••••' : '继承文本模型'}
+        />
+        <Field label={`尺寸（当前 ${cfg.image.size || '模型默认'}；宽幅封面可填 1792x1024，留空用默认）`} value={imgSize} onChange={(v) => setDraft({ ...draft, image_size: v })} />
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn btn-outline" disabled={imgTesting} onClick={() => void testImage()}>
+            {imgTesting ? <Loader2 size={14} className="spin" /> : '🎨'}测试生图（真实生成一张，产生少量费用）
+          </button>
+          <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+            {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}保存配置
+          </button>
+        </div>
+        {imgTestResult && (
+          <div className={`admin-test-result${imgTestResult.ok ? ' is-ok' : ' is-bad'}`}>
+            {imgTestResult.ok
+              ? `✓ 生成成功 · ${imgTestResult.model} · ${imgTestResult.latency_ms}ms · ${imgTestResult.reply}`
+              : `✗ ${imgTestResult.error}`}
           </div>
         )}
       </div>

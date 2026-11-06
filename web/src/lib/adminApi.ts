@@ -54,4 +54,31 @@ export const adminApi = {
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
+  /** multipart 文件上传（自定义封面等） */
+  upload: async <T>(path: string, file: File): Promise<T> => {
+    const form = new FormData()
+    form.append('file', file)
+    let resp: Response
+    try {
+      resp = await fetch(BASE + path, {
+        method: 'POST',
+        headers: { 'X-API-Key': adminStorage.get() ?? '' },
+        body: form,
+      })
+    } catch {
+      throw new Error('网络连接失败，请检查网络')
+    }
+    if (resp.status === 403) throw new AdminKeyError()
+    if (!resp.ok) {
+      let detail = `请求失败（${resp.status}）`
+      try {
+        const data = await resp.json()
+        if (typeof data.detail === 'string') detail = data.detail
+      } catch {
+        /* ignore parse error */
+      }
+      throw new Error(detail)
+    }
+    return (await resp.json()) as T
+  },
 }

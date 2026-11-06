@@ -119,6 +119,16 @@ export interface PromptInfo {
   is_default: boolean
 }
 
+export interface AIImageConfig {
+  base_url: string
+  model: string
+  size: string
+  api_key_set: boolean
+  api_key_preview: string
+  enabled: boolean
+  sources: Record<string, string>
+}
+
 export interface AIConfig {
   base_url: string
   model: string
@@ -127,6 +137,7 @@ export interface AIConfig {
   api_key_preview: string
   sources: Record<string, string>
   prompts: PromptInfo[]
+  image: AIImageConfig
 }
 
 export interface AITestResult {

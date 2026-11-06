@@ -2,7 +2,8 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from app.utils import image_gen, oss
 from app.utils.image_gen import IMAGE_NAME
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
@@ -322,11 +323,32 @@ async def get_content_image(content_id: int, filename: str, db: Session = Depend
     image_root = Path(settings.DAILY_IMAGE_DIR).resolve()
     image_path = (image_root / filename).resolve()
     if image_root not in image_path.parents or not image_path.is_file():
+        # 本地未命中（新部署/OSS 模式生成的图）→ 302 到 OSS 签名 URL（1h 有效，重定向可短缓存）
+        if oss.oss_configured() and oss.oss_exists(oss.daily_key(filename)):
+            return RedirectResponse(
+                oss.oss_get_url(oss.daily_key(filename)),
+                status_code=302,
+                headers={"Cache-Control": "public, max-age=600"},
+            )
         raise HTTPException(status_code=404, detail="Image not found")
     return FileResponse(
         image_path,
         headers={"Cache-Control": "public, max-age=31536000"},
     )
+
+
+@router.get("/category-image/{category}")
+async def get_category_image(category: str):
+    """大类默认封面（无每日配图时的兜底）。通用素材，公开可读；本地优先，OSS 302。"""
+    if category not in CATEGORY_LABELS:
+        raise HTTPException(status_code=404, detail="Category not found")
+    found = image_gen.find_category_image(category)
+    if not found:
+        raise HTTPException(status_code=404, detail="Image not found")
+    source, location = found
+    if source == "local":
+        return FileResponse(location, headers={"Cache-Control": "public, max-age=31536000"})
+    return RedirectResponse(location, status_code=302, headers={"Cache-Control": "public, max-age=600"})
 
 
 @router.get("/search")

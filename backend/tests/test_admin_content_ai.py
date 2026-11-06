@@ -1,8 +1,10 @@
 import json
 import os
+import tempfile
 import threading
 import time
 import unittest
+import base64
 from datetime import date, timedelta
 from pathlib import Path
 import sys
@@ -30,6 +32,9 @@ from app.routers import admin  # noqa: E402
 from app.utils import gen_jobs  # noqa: E402
 
 ADMIN_KEY = {"X-API-Key": "change-me-in-production"}
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO1QAAAAASUVORK5CYII="
+)
 
 
 def make_day_payload(target: date, phrase_text: str = "make your point") -> dict:
@@ -192,6 +197,95 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertIn(self.client.get("/api/v1/admin/ai/config").status_code, (403, 422))
         self.assertEqual(
             self.client.get("/api/v1/admin/ai/config", headers={"X-API-Key": "wrong"}).status_code, 403)
+
+    # ---------- 图像生成配置 / 封面管理 ----------
+
+    def test_ai_config_image_section_inherits_and_roundtrips(self):
+        resp = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY)
+        image = resp.json()["image"]
+        self.assertEqual(image["model"], "wan2.7-image-pro")
+        self.assertFalse(image["enabled"])
+        self.assertEqual(image["sources"]["base_url"], "inherit")
+
+        # 配置文本模型 key → 图像配置继承同一个 key；再显式配置图像模型并启用
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "api_key": "sk-chat-1234567890",
+            "image_model": "cogview-4",
+            "image_size": "1792*1024",
+            "image_enabled": True,
+        })
+        image = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()["image"]
+        self.assertEqual(image["model"], "cogview-4")
+        self.assertEqual(image["size"], "1792x1024")
+        self.assertTrue(image["enabled"])
+        self.assertTrue(image["api_key_set"])
+        self.assertEqual(image["api_key_preview"], "sk-c****7890")  # 继承的文本模型 key
+        self.assertEqual(image["sources"]["api_key"], "inherit")
+        self.assertEqual(image["sources"]["model"], "db")
+
+        # 图像 key 独立覆盖后不再继承；空串清除回退
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY,
+                        json={"image_api_key": "sk-image-abcdef123456"})
+        image = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()["image"]
+        self.assertEqual((image["api_key_preview"], image["sources"]["api_key"]),
+                         ("sk-i****3456", "db"))
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={"image_api_key": ""})
+        image = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()["image"]
+        self.assertEqual(image["sources"]["api_key"], "inherit")
+
+    def test_ai_image_test_reports_provider_errors(self):
+        saved = type("Cfg", (), {"base_url": "https://x/v1", "api_key": "k", "model": "wan2.7-image-pro",
+                                 "size": "", "enabled": True, "sources": {}})()
+        with patch("app.routers.admin.resolve_image_provider", return_value=saved), \
+             patch("app.routers.admin.generate_image",
+                   new=AsyncMock(side_effect=Exception("图像服务返回 402"))):
+            resp = self.client.post("/api/v1/admin/ai/image-test", headers=ADMIN_KEY, json={})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertFalse(data["ok"])
+        self.assertIn("402", data["error"])
+        self.assertEqual(data["model"], "wan2.7-image-pro")
+
+    def test_day_image_generate_returns_503_when_disabled(self):
+        target = str(date.today() + timedelta(days=1))
+        resp = self.client.post(f"/api/v1/admin/content/day/{target}/image",
+                                headers=ADMIN_KEY, json={})
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("AI 设置", resp.json()["detail"])
+
+    def test_day_image_upload_replaces_cover(self):
+        from app.utils import image_gen as image_gen_module
+        target = str(date.today() + timedelta(days=1))
+        with tempfile.TemporaryDirectory() as tempdir:
+            fake = type("S", (), {"DAILY_IMAGE_DIR": tempdir,
+                                  "OSS_BUCKET": "", "OSS_ENDPOINT": "",
+                                  "OSS_ACCESS_KEY_ID": "", "OSS_ACCESS_KEY_SECRET": ""})()
+            with patch.object(image_gen_module, "get_settings", return_value=fake):
+                resp = self.client.post(
+                    f"/api/v1/admin/content/day/{target}/image/upload",
+                    headers=ADMIN_KEY,
+                    files={"file": ("cover.png", PNG_BYTES, "image/png")},
+                )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            filename = resp.json()["filename"]
+            self.assertRegex(filename, r"^[a-f0-9]{64}\.png$")
+            self.assertTrue((Path(tempdir) / filename).is_file())
+            self.assertIn(filename, resp.json()["image_url"])
+
+        db = self.SessionLocal()
+        try:
+            content = db.query(DailyContent).filter_by(date=date.today() + timedelta(days=1)).first()
+            self.assertEqual(content.image_path, filename)
+        finally:
+            db.close()
+
+        # 类型不符被拒
+        resp = self.client.post(
+            f"/api/v1/admin/content/day/{target}/image/upload",
+            headers=ADMIN_KEY,
+            files={"file": ("fake.png", b"not-a-png", "image/png")},
+        )
+        self.assertEqual(resp.status_code, 415)
 
     # ---------- 按日生成（异步任务） ----------
 

@@ -1,3 +1,7 @@
+"""Tests for theme image generation via an OpenAI-compatible /images/generations provider.
+
+No real paid call is made: the provider transport is mocked throughout.
+"""
 import asyncio
 import base64
 import os
@@ -23,30 +27,43 @@ if str(ROOT) not in sys.path:
 
 import app.models  # noqa: F401,E402
 from app.database import Base, get_db  # noqa: E402
+from app.models.app_setting import AppSetting  # noqa: E402
 from app.models.daily import DailyContent  # noqa: E402
 from app.routers import daily  # noqa: E402
 from app.schemas.daily import ContentImport, DailyContentOut  # noqa: E402
-from app.utils import gen_jobs, image_gen  # noqa: E402
+from app.utils import gen_jobs, image_gen, oss  # noqa: E402
 from app.utils.content_store import upsert_day_content  # noqa: E402
+from app.utils.provider import resolve_image_provider  # noqa: E402
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO1QAAAAASUVORK5CYII="
 )
+PNG_B64 = base64.b64encode(PNG).decode("ascii")
+
+
+def _settings(tempdir: str, **overrides) -> SimpleNamespace:
+    values = dict(
+        GLM_API_KEY="", GLM_API_BASE="https://chat.example/v1", GLM_MODEL="glm-4.7",
+        DEEPSEEK_API_KEY="", DEEPSEEK_API_URL="https://api.deepseek.com/v1",
+        IMAGE_API_BASE="", IMAGE_API_KEY="", IMAGE_MODEL="wan2.7-image-pro",
+        IMAGE_SIZE="", IMAGE_ENABLED=False,
+        DAILY_IMAGE_DIR=tempdir,
+        OSS_BUCKET="", OSS_ENDPOINT="", OSS_ACCESS_KEY_ID="", OSS_ACCESS_KEY_SECRET="",
+    )
+    values.update(overrides)
+    return SimpleNamespace(**values)
 
 
 class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.settings = SimpleNamespace(
-            ELEVENLABS_API_KEY="private-test-key", ELEVENLABS_API_BASE="https://provider.example",
-            ELEVENLABS_IMAGE_ENABLED=True, ELEVENLABS_IMAGE_MODEL="gemini-3.1-flash-lite-image",
-            ELEVENLABS_IMAGE_TIMEOUT=1, ELEVENLABS_IMAGE_DOWNLOAD_HOSTS="storage.googleapis.com",
-            DAILY_IMAGE_DIR=self.directory.name,
-        )
-        self.config = patch("app.utils.image_gen.get_settings", return_value=self.settings)
-        self.config.start()
-        self.addCleanup(self.config.stop)
+        # provider/oss 与 image_gen 各自 import 了 get_settings，统一替换
+        self.settings = _settings(self.directory.name)
+        for module in ("app.utils.provider", "app.utils.image_gen", "app.utils.oss"):
+            patcher = patch(f"{module}.get_settings", return_value=self.settings)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                                     poolclass=StaticPool)
         self.addCleanup(self.engine.dispose)
@@ -59,6 +76,12 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         self.db.add(self.content)
         self.db.commit()
 
+    def _enable_image(self, **overrides):
+        for key, value in overrides.items():
+            setattr(self.settings, key, value)
+        self.settings.IMAGE_ENABLED = True
+        self.settings.IMAGE_API_KEY = "private-image-key"
+
     def test_prompt_keeps_topic_and_category_scenes_distinct(self):
         prompt = image_gen.build_prompt("点咖啡", "Ordering at a Cafe", "life")
         self.assertIn("Ordering at a Cafe", prompt)
@@ -66,73 +89,152 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         scenes = {image_gen.build_prompt("", "", key, fallback=True) for key in image_gen.CATEGORY_SCENES}
         self.assertEqual(len(scenes), 10)
 
-    def test_request_only_uses_supported_model_fields(self):
-        request = image_gen.image_request("cafe")
-        self.assertEqual(request, {"model_id": "gemini-3.1-flash-lite-image", "prompt": "cafe",
-                                   "aspect_ratio": "3:2", "resolution": "1K"})
-        self.settings.ELEVENLABS_IMAGE_MODEL = "gpt-image-1"
-        self.assertEqual(image_gen.image_request("cafe")["quality"], "low")
-        self.assertNotIn("resolution", image_gen.image_request("cafe"))
-        self.settings.ELEVENLABS_IMAGE_MODEL = "recraft-v4.1-flash"
-        with self.assertRaises(image_gen.ImageGenerationError):
-            image_gen.image_request("cafe")
+    def test_image_provider_inherits_chat_credentials_by_default(self):
+        self.settings.GLM_API_KEY = "chat-key"
+        cfg = resolve_image_provider(self.db)
+        self.assertEqual(cfg.api_key, "chat-key")
+        self.assertEqual(cfg.base_url, "https://chat.example/v1")
+        self.assertEqual(cfg.model, "wan2.7-image-pro")
+        self.assertFalse(cfg.enabled)
+        self.assertEqual(cfg.sources["api_key"], "inherit")
+        self.assertEqual(cfg.sources["enabled"], "default")
+        # env 显式配置优先于继承；DB 覆盖优先于 env
+        self.settings.IMAGE_API_KEY = "image-key"
+        self.settings.IMAGE_ENABLED = True
+        cfg = resolve_image_provider(self.db)
+        self.assertEqual((cfg.api_key, cfg.sources["api_key"]), ("image-key", "env"))
+        self.assertTrue(cfg.enabled)
+        self.db.add(AppSetting(key="image.model", value="cogview-4"))
+        self.db.commit()
+        cfg = resolve_image_provider(self.db)
+        self.assertEqual((cfg.model, cfg.sources["model"]), ("cogview-4", "db"))
+        self.assertTrue(image_gen.image_generation_enabled(self.db))
 
-    async def test_submit_poll_download_without_leaking_key(self):
+    async def test_images_generations_request_shape_and_url_download(self):
+        self._enable_image()
         requests = []
-        statuses = iter(["generating", "completed"])
 
         def handle(request):
             requests.append(request)
-            if request.method == "POST":
-                return httpx.Response(200, json={"id": "job-1", "status": "pending"})
-            if request.url.host == "storage.googleapis.com":
-                self.assertNotIn("xi-api-key", request.headers)
-                return httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"})
-            status = next(statuses)
-            return httpx.Response(200, json={
-                "id": "job-1", "status": status, "content_mime_type": "image/png",
-                "content_url": "https://storage.googleapis.com/generations/test?signature=private",
-            })
+            if request.url.path.endswith("/images/generations"):
+                self.assertEqual(request.headers["authorization"], "Bearer private-image-key")
+                return httpx.Response(200, json={
+                    "data": [{"url": "https://cdn.example/images/test.png?sig=signed"}],
+                })
+            self.assertNotIn("authorization", request.headers)
+            return httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"})
 
         factory = httpx.AsyncClient
         with patch.object(image_gen.httpx, "AsyncClient",
-                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)), \
-             patch.object(image_gen.asyncio, "sleep", new=AsyncMock()):
-            self.assertEqual(await image_gen.generate_image("cafe"), (PNG, "image/png"))
-        self.assertEqual(requests[0].url.path, "/v1/flows/image")
-        self.assertEqual(requests[1].url.path, "/v1/flows/image/job-1")
-        self.assertEqual(len(requests), 4)
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):
+            data, media_type = await image_gen.generate_image("cafe")
+        self.assertEqual((data, media_type), (PNG, "image/png"))
+        self.assertEqual(len(requests), 2)
+        body = requests[0].read()
+        self.assertIn(b'"model": "wan2.7-image-pro"', body)
+        self.assertIn(b'"prompt": "cafe"', body)
+        self.assertNotIn(b'"size"', body)  # size 未配置时不传
+
+    async def test_b64_response_path_and_size_parameter(self):
+        self._enable_image(IMAGE_SIZE="1792*1024")
+        seen = {}
+
+        def handle(request):
+            seen["body"] = request.read()
+            return httpx.Response(200, json={"data": [{"b64_json": PNG_B64}]})
+
+        factory = httpx.AsyncClient
+        with patch.object(image_gen.httpx, "AsyncClient",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):
+            data, media_type = await image_gen.generate_image("cafe")
+        self.assertEqual((data, media_type), (PNG, "image/png"))
+        self.assertIn(b'"size": "1792x1024"', seen["body"])  # 「*」归一化为「x」
 
     async def test_payment_error_is_sanitized_and_not_retried(self):
-        request = httpx.Request("POST", "https://provider.example/v1/flows/image")
-        response = httpx.Response(402, request=request, text="private-test-key")
-        with patch.object(image_gen, "_generate", new=AsyncMock(
-            side_effect=httpx.HTTPStatusError("private-test-key", request=request, response=response),
-        )) as generate:
-            with self.assertRaisesRegex(image_gen.ImageGenerationError, r"Pro\+"):
-                await image_gen.generate_image("cafe")
-        self.assertEqual(generate.await_count, 1)
+        self._enable_image()
 
-    async def test_signed_download_rejects_private_hosts_and_large_files(self):
+        def handle(request):
+            return httpx.Response(402, text="private-image-key balance issue")
+
+        factory = httpx.AsyncClient
+        with patch.object(image_gen.httpx, "AsyncClient",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)) as _:
+            with self.assertRaisesRegex(image_gen.ImageGenerationError, "额度/权限"):
+                await image_gen.generate_image("cafe")
+
+    async def test_dashscope_native_protocol_for_wan_models(self):
+        """dashscope 域名自动走百炼原生 multimodal-generation（万相系列的实际端点）。"""
+        self._enable_image()
+        self.settings.GLM_API_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        seen = {}
+
+        def handle(request):
+            if request.method == "POST":
+                seen["url"] = str(request.url)
+                seen["body"] = request.read()
+                return httpx.Response(200, json={
+                    "output": {"choices": [{"finish_reason": "stop", "message": {
+                        "content": [{"image": "https://dashscope-result.example/ok.png", "type": "image"}],
+                    }}]},
+                    "usage": {"image_count": 1},
+                })
+            return httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"})
+
+        factory = httpx.AsyncClient
+        with patch.object(image_gen.httpx, "AsyncClient",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):
+            data, media_type = await image_gen.generate_image("cafe")
+        self.assertEqual((data, media_type), (PNG, "image/png"))
+        self.assertTrue(seen["url"].startswith(
+            "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"))
+        self.assertIn(b'"watermark": false', seen["body"])
+        self.assertIn(b'"model": "wan2.7-image-pro"', seen["body"])
+        self.assertIn(b'"text": "cafe"', seen["body"])
+        self.assertNotIn(b'"size"', seen["body"])  # 未配置尺寸时不传（用默认 2K）
+
+    async def test_dashscope_size_uses_native_separator(self):
+        self._enable_image()
+        self.settings.GLM_API_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        self.settings.IMAGE_SIZE = "1792x1024"
+        seen = {}
+
+        def handle(request):
+            if request.method == "POST":
+                seen["body"] = request.read()
+                return httpx.Response(200, json={
+                    "output": {"choices": [{"message": {"content": [
+                        {"image": "https://dashscope-result.example/ok.png", "type": "image"}]}}]}})
+            return httpx.Response(200, content=PNG, headers={"Content-Type": "image/png"})
+
+        factory = httpx.AsyncClient
+        with patch.object(image_gen.httpx, "AsyncClient",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):
+            await image_gen.generate_image("cafe")
+        # 原生 API 像素分隔符是 *
+        self.assertIn(b'"size": "1792*1024"', seen["body"])
+
+    async def test_download_rejects_non_https_and_large_files(self):
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=PNG))) as client:
-            with self.assertRaisesRegex(image_gen.ImageGenerationError, "host"):
-                await image_gen._download(client, "https://127.0.0.1/private", "image/png")
+            with self.assertRaisesRegex(image_gen.ImageGenerationError, "https"):
+                await image_gen._download(client, "http://cdn.example/images/test.png")
             with patch.object(image_gen, "MAX_IMAGE_BYTES", 4):
                 with self.assertRaisesRegex(image_gen.ImageGenerationError, "size"):
-                    await image_gen._download(client, "https://storage.googleapis.com/large", "image/png")
+                    await image_gen._download(client, "https://cdn.example/large.png")
 
     async def test_timeout_is_bounded(self):
+        self._enable_image()
         with patch.object(image_gen, "_generate", new=AsyncMock(side_effect=asyncio.TimeoutError())):
             with self.assertRaisesRegex(image_gen.ImageGenerationError, "timed out"):
                 await image_gen.generate_image("cafe")
 
     async def test_disabled_generation_never_touches_provider_or_db(self):
-        self.settings.ELEVENLABS_IMAGE_ENABLED = False
+        self.settings.IMAGE_ENABLED = False
         with patch.object(image_gen, "generate_image", new=AsyncMock()) as request:
-            self.assertFalse(await image_gen.generate_content_image(object(), self.content))
+            self.assertFalse(await image_gen.generate_content_image(self.db, self.content))
         request.assert_not_awaited()
 
     async def test_persists_versioned_image_and_skips_duplicate_generation(self):
+        self._enable_image()
         with patch.object(image_gen, "generate_image", new=AsyncMock(return_value=(PNG, "image/png"))) as request:
             self.assertTrue(await image_gen.generate_content_image(self.db, self.content))
             self.db.refresh(self.content)
@@ -142,7 +244,9 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.await_count, 1)
 
     async def test_old_theme_response_cannot_overwrite_changed_content(self):
-        async def change_theme(_prompt):
+        self._enable_image()
+
+        async def change_theme(_prompt, _cfg=None):
             other = self.sessions()
             other.query(DailyContent).filter_by(id=7).update({"theme_en": "New theme"})
             other.commit()
@@ -155,6 +259,7 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.content.image_path)
 
     async def test_failed_generation_keeps_content_usable(self):
+        self._enable_image()
         with patch.object(image_gen, "generate_image", new=AsyncMock(
             side_effect=image_gen.ImageGenerationError("provider failure"),
         )):
@@ -175,7 +280,7 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.content.image_path)
 
     def test_serves_only_visible_content_and_matching_image_filename(self):
-        filename = image_gen.store_image(Path(self.directory.name), PNG, "image/png")
+        filename = image_gen.store_image(PNG, "image/png", kind="daily")
         self.content.image_path = filename
         self.db.commit()
         app = FastAPI()
@@ -192,6 +297,48 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             self.db.commit()
             self.assertEqual(client.get(url).status_code, 404)
 
+    def test_category_image_endpoint_local_oss_and_404(self):
+        image_gen.store_image(PNG, "image/png", kind="category", name="travel")
+        app = FastAPI()
+        app.include_router(daily.router, prefix="/api/v1/daily")
+        app.dependency_overrides[get_db] = lambda: self.db
+        with TestClient(app) as client:
+            resp = client.get("/api/v1/daily/category-image/travel")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.content, PNG)
+            self.assertEqual(client.get("/api/v1/daily/category-image/life").status_code, 404)
+            self.assertEqual(client.get("/api/v1/daily/category-image/unknown").status_code, 404)
+
+    def test_category_image_endpoint_redirects_to_signed_oss_url(self):
+        oss_settings = _settings(self.directory.name,
+                                 OSS_BUCKET="forjing", OSS_ENDPOINT="oss.example",
+                                 OSS_ACCESS_KEY_ID="ak", OSS_ACCESS_KEY_SECRET="sk")
+        with patch("app.utils.oss.get_settings", return_value=oss_settings), \
+             patch("app.utils.oss.oss_exists", return_value=True) as exists, \
+             patch("app.utils.oss.oss_get_url", return_value="https://signed.example/travel.png") as get_url:
+            app = FastAPI()
+            app.include_router(daily.router, prefix="/api/v1/daily")
+            app.dependency_overrides[get_db] = lambda: self.db
+            with TestClient(app) as client:
+                resp = client.get("/api/v1/daily/category-image/travel", follow_redirects=False)
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.headers["location"], "https://signed.example/travel.png")
+        exists.assert_called()
+        get_url.assert_called_once()
+
+    async def test_generate_category_image_is_idempotent_and_gated(self):
+        self.settings.IMAGE_ENABLED = False
+        with self.assertRaisesRegex(image_gen.ImageGenerationError, "未启用"):
+            await image_gen.generate_category_image(self.db, "travel")
+        self._enable_image()
+        with patch.object(image_gen, "generate_image", new=AsyncMock(return_value=(PNG, "image/png"))) as gen:
+            self.assertTrue(await image_gen.generate_category_image(self.db, "travel"))
+            self.assertFalse(await image_gen.generate_category_image(self.db, "travel"))  # 已存在，跳过
+        self.assertEqual(gen.await_count, 1)
+        self.assertTrue((Path(self.directory.name) / "categories" / "travel.png").is_file())
+        with self.assertRaisesRegex(image_gen.ImageGenerationError, "未知大类"):
+            await image_gen.generate_category_image(self.db, "nope")
+
     def test_daily_image_migration_is_idempotent(self):
         from app import main
         engine = create_engine("sqlite://")
@@ -205,3 +352,6 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         finally:
             engine.dispose()
 
+
+if __name__ == "__main__":
+    unittest.main()

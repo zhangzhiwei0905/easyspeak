@@ -1,6 +1,11 @@
-"""Bounded ElevenLabs Flows jobs; provider failures never discard content."""
+"""Theme image generation via an OpenAI-compatible /images/generations endpoint.
+
+Provider failures never discard content. Paid generation is opt-in
+(image.enabled / IMAGE_ENABLED) and never auto-retried.
+"""
 
 import asyncio
+import base64
 import hashlib
 import logging
 import re
@@ -14,10 +19,14 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models.daily import DailyContent
+from app.utils import oss
+from app.utils.provider import ImageProviderConfig, resolve_image_provider
 
 logger = logging.getLogger("easyspeak.image_gen")
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 IMAGE_NAME = re.compile(r"^[a-f0-9]{64}\.(png|jpg|webp)$")
+IMAGE_SUFFIXES = (".png", ".jpg", ".webp")
+GENERATION_TIMEOUT = 240.0
 CATEGORY_SCENES = {
     "life": "A neighborhood cafe counter, coffee and a friendly everyday exchange",
     "travel": "A traveler with a suitcase asking directions at a city transit stop",
@@ -44,9 +53,9 @@ class ImageGenerationError(Exception):
     """Sanitized provider failure, safe for operator output."""
 
 
-def image_generation_enabled() -> bool:
-    settings = get_settings()
-    return bool(settings.ELEVENLABS_IMAGE_ENABLED and settings.ELEVENLABS_API_KEY)
+def image_generation_enabled(db: Optional[Session] = None) -> bool:
+    cfg = resolve_image_provider(db)
+    return cfg.enabled and bool(cfg.api_key)
 
 
 def build_prompt(theme_zh: str, theme_en: str, category: str, fallback: bool = False) -> str:
@@ -58,47 +67,31 @@ def theme_fingerprint(content: DailyContent) -> tuple[str, str, str]:
     return content.theme_zh, content.theme_en, content.category
 
 
-def image_request(prompt: str) -> dict:
-    model = get_settings().ELEVENLABS_IMAGE_MODEL
-    body = {"model_id": model, "prompt": prompt, "aspect_ratio": "3:2"}
-    if model in {"gpt-image-1", "gpt-image-1.5"}:
-        body["quality"] = "low"
-    elif model == "gemini-2.5-flash-image":
-        pass
-    elif model in {"gemini-3.1-flash-lite-image", "gemini-3.1-flash-image", "gemini-3-pro-image"}:
-        body["resolution"] = "1K"
-    else:
-        raise ImageGenerationError("Unsupported model; use a documented low-cost Flows image model.")
-    return body
+def sniff_image_type(data: bytes) -> Optional[str]:
+    """按魔数判定图片类型；不信任上游 content-type。"""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
-def _payload(response: httpx.Response) -> dict:
-    response.raise_for_status()
-    data = response.json()
-    if not isinstance(data, dict):
-        raise ImageGenerationError("Invalid image job response.")
-    return data
+def _suffix_for(media_type: str) -> str:
+    try:
+        return {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[media_type]
+    except KeyError:
+        raise ImageGenerationError(f"不支持的图片类型：{media_type}") from None
 
 
-def _image_type(data: bytes, media_type: str) -> str:
-    signatures = {
-        "image/png": data.startswith(b"\x89PNG\r\n\x1a\n"),
-        "image/jpeg": data.startswith(b"\xff\xd8\xff"),
-        "image/webp": data.startswith(b"RIFF") and data[8:12] == b"WEBP",
-    }
-    if not signatures.get(media_type):
-        raise ImageGenerationError("Image output format does not match its content.")
-    return media_type
-
-
-async def _download(client: httpx.AsyncClient, url: str, media_type: str) -> bytes:
+async def _download(client: httpx.AsyncClient, url: str) -> tuple[bytes, str]:
     parsed = urlsplit(url)
-    allowed = {host.strip().lower() for host in get_settings().ELEVENLABS_IMAGE_DOWNLOAD_HOSTS.split(",")}
-    if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password:
-        raise ImageGenerationError("Image download host is not allowed.")
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        raise ImageGenerationError("Image URL is not a plain https address.")
     chunks = []
     size = 0
-    # Never forward the API key to the signed storage URL or follow redirects.
+    # Provider result URLs are pre-signed; do not attach credentials or follow redirects.
     async with client.stream("GET", url, follow_redirects=False) as response:
         response.raise_for_status()
         async for chunk in response.aiter_bytes():
@@ -107,54 +100,143 @@ async def _download(client: httpx.AsyncClient, url: str, media_type: str) -> byt
                 raise ImageGenerationError("Image exceeds the download size limit.")
             chunks.append(chunk)
     data = b"".join(chunks)
-    _image_type(data, media_type)
-    return data
+    media_type = sniff_image_type(data)
+    if not media_type:
+        raise ImageGenerationError("Image output format does not match its content.")
+    return data, media_type
 
 
-async def _generate(prompt: str) -> tuple[bytes, str]:
-    settings = get_settings()
-    if not image_generation_enabled():
-        raise ImageGenerationError("ElevenLabs image generation is disabled or unconfigured.")
-    url = f"{settings.ELEVENLABS_API_BASE.rstrip('/')}/v1/flows/image"
-    headers = {"xi-api-key": settings.ELEVENLABS_API_KEY}
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
-        job = _payload(await client.post(url, headers=headers, json=image_request(prompt)))
-        generation_id = job.get("id")
-        if not isinstance(generation_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", generation_id):
-            raise ImageGenerationError("Invalid image job ID.")
-        interval = 2.0
-        while True:
-            await asyncio.sleep(interval)
-            result = _payload(await client.get(f"{url}/{generation_id}", headers=headers))
-            status = result.get("status")
-            if status == "failed":
-                raise ImageGenerationError("ElevenLabs image generation failed.")
-            if status == "completed":
-                output_url = result.get("content_url")
-                media_type = result.get("content_mime_type")
-                if not isinstance(output_url, str) or media_type not in {"image/png", "image/jpeg", "image/webp"}:
-                    raise ImageGenerationError("Invalid image output.")
-                return await _download(client, output_url, media_type), media_type
-            if status not in {"pending", "generating"}:
-                raise ImageGenerationError("Unknown image job state.")
-            interval = min(interval * 1.5, 15.0)
+def _is_dashscope(base_url: str) -> bool:
+    return "dashscope.aliyuncs.com" in base_url
 
 
-async def generate_image(prompt: str) -> tuple[bytes, str]:
+def _first_image_url_or_b64(item: dict) -> tuple[Optional[str], Optional[str]]:
+    url = item.get("url") if isinstance(item.get("url"), str) else None
+    b64 = item.get("b64_json") if isinstance(item.get("b64_json"), str) else None
+    return url, b64
+
+
+async def _generate_openai(client: httpx.AsyncClient, cfg: ImageProviderConfig, prompt: str) -> tuple[bytes, str]:
+    """通用 OpenAI 兼容：POST {base_url}/images/generations，data[0].url / b64_json。"""
+    body: dict = {"model": cfg.model, "prompt": prompt, "n": 1}
+    if cfg.size:
+        body["size"] = cfg.size
+    resp = await client.post(
+        f"{cfg.base_url}/images/generations",
+        headers={"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"},
+        json=body,
+    )
+    if resp.status_code != 200:
+        # 401/402/403 的响应体可能回显凭证，只给脱敏信息
+        if resp.status_code in (401, 402, 403):
+            raise ImageGenerationError("图像服务拒绝该请求（额度/权限），请检查 API Key 与模型权限")
+        raise ImageGenerationError(f"图像服务返回 {resp.status_code}：{resp.text[:200]}")
     try:
-        return await asyncio.wait_for(_generate(prompt), timeout=get_settings().ELEVENLABS_IMAGE_TIMEOUT)
+        data = resp.json()
+    except ValueError:
+        raise ImageGenerationError("图像服务返回的不是 JSON") from None
+    items = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+        raise ImageGenerationError(f"图像响应缺少 data：{str(data)[:200]}")
+    url, b64 = _first_image_url_or_b64(items[0])
+    if b64:
+        return _decode_b64(b64)
+    if not url:
+        raise ImageGenerationError("图像响应既没有 url 也没有 b64_json")
+    return await _download(client, url)
+
+
+async def _generate_dashscope(client: httpx.AsyncClient, cfg: ImageProviderConfig, prompt: str) -> tuple[bytes, str]:
+    """阿里云百炼原生 multimodal-generation（wan2.x 系列的实际端点，compatible-mode
+    的 /images/generations 不承载万相模型）。同步调用，单轮 user 消息。"""
+    parsed = urlsplit(cfg.base_url)
+    endpoint = f"{parsed.scheme}://{parsed.netloc}/api/v1/services/aigc/multimodal-generation/generation"
+    parameters: dict = {"n": 1, "watermark": False}
+    if cfg.size:
+        parameters["size"] = cfg.size.replace("x", "*")  # 原生 API 像素分隔符是 *
+    resp = await client.post(
+        endpoint,
+        headers={"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"},
+        json={
+            "model": cfg.model,
+            "input": {"messages": [{"role": "user", "content": [{"text": prompt}]}]},
+            "parameters": parameters,
+        },
+    )
+    if resp.status_code != 200:
+        if resp.status_code in (401, 402, 403):
+            raise ImageGenerationError("图像服务拒绝该请求（额度/权限），请检查 API Key 与模型权限")
+        raise ImageGenerationError(f"图像服务返回 {resp.status_code}：{resp.text[:200]}")
+    try:
+        data = resp.json()
+    except ValueError:
+        raise ImageGenerationError("图像服务返回的不是 JSON") from None
+    try:
+        contents = data["output"]["choices"][0]["message"]["content"]
+        url = next(piece["image"] for piece in contents if isinstance(piece, dict) and piece.get("image"))
+    except (KeyError, IndexError, TypeError, StopIteration):
+        raise ImageGenerationError(f"万相响应缺少图片：{str(data)[:200]}") from None
+    if not isinstance(url, str) or not url:
+        raise ImageGenerationError("万相响应的 image 字段无效")
+    return await _download(client, url)
+
+
+def _decode_b64(b64: str) -> tuple[bytes, str]:
+    try:
+        raw = base64.b64decode(b64)
+    except (ValueError, TypeError):
+        raise ImageGenerationError("图像 b64_json 解码失败") from None
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ImageGenerationError("Image exceeds the download size limit.")
+    media_type = sniff_image_type(raw)
+    if not media_type:
+        raise ImageGenerationError("Image output format does not match its content.")
+    return raw, media_type
+
+
+async def _generate(cfg: ImageProviderConfig, prompt: str) -> tuple[bytes, str]:
+    async with httpx.AsyncClient(timeout=120.0, follow_redirects=False) as client:
+        if _is_dashscope(cfg.base_url):
+            return await _generate_dashscope(client, cfg, prompt)
+        return await _generate_openai(client, cfg, prompt)
+
+
+async def generate_image(prompt: str, cfg: Optional[ImageProviderConfig] = None) -> tuple[bytes, str]:
+    """生成一张图，返回 (bytes, media_type)。按 base_url 自动选择协议：
+    dashscope.aliyuncs.com → 百炼原生 multimodal-generation；其余 → OpenAI 兼容
+    /images/generations。单次请求、不自动重试（付费操作）；URL 结果立即下载转存。
+    """
+    if cfg is None:
+        cfg = resolve_image_provider()
+    if not cfg.api_key:
+        raise ImageGenerationError("未配置图像 API Key（后台「AI 设置」，或留空继承文本模型配置）")
+    try:
+        return await asyncio.wait_for(_generate(cfg, prompt), timeout=GENERATION_TIMEOUT)
+    except ImageGenerationError:
+        raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
-        message = "ElevenLabs images require Pro+ and Flows permission." if status == 402 else f"Image provider rejected the request (HTTP {status})."
+        message = "图像服务拒绝该请求（额度/权限）" if status in (401, 402, 403) else f"Image provider rejected the request (HTTP {status})."
         raise ImageGenerationError(message) from None
     except (httpx.HTTPError, asyncio.TimeoutError, ValueError):
         raise ImageGenerationError("Image provider returned invalid data or timed out.") from None
 
 
-def store_image(root: Path, data: bytes, media_type: str) -> str:
-    _image_type(data, media_type)
-    suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[media_type]
-    filename = hashlib.sha256(data).hexdigest() + suffix
+def store_image(data: bytes, media_type: str, *, kind: str = "daily", name: Optional[str] = None) -> str:
+    """落盘（OSS 优先，未配置则本地目录），返回裸文件名（入库 image_path）。
+
+    daily：sha256 内容寻址；category：确定性 {name}{suffix}。
+    """
+    sniffed = sniff_image_type(data)
+    if sniffed != media_type:
+        raise ImageGenerationError("Image bytes do not match the declared type.")
+    suffix = _suffix_for(media_type)
+    filename = (name or hashlib.sha256(data).hexdigest()) + suffix
+    if oss.oss_configured():
+        key = oss.daily_key(filename) if kind == "daily" else oss.category_key(filename)
+        oss.oss_put(key, data, media_type)
+        return filename
+    root = Path(get_settings().DAILY_IMAGE_DIR) if kind == "daily" else Path(get_settings().DAILY_IMAGE_DIR) / "categories"
     root.mkdir(parents=True, exist_ok=True)
     temporary = root / f".{uuid.uuid4().hex}.tmp"
     try:
@@ -165,24 +247,48 @@ def store_image(root: Path, data: bytes, media_type: str) -> str:
     return filename
 
 
+def _daily_image_exists(filename: str) -> bool:
+    if (Path(get_settings().DAILY_IMAGE_DIR) / filename).is_file():
+        return True
+    return oss.oss_configured() and oss.oss_exists(oss.daily_key(filename))
+
+
+def category_image_filenames(category: str) -> list[str]:
+    return [f"{category}{suffix}" for suffix in IMAGE_SUFFIXES]
+
+
+def find_category_image(category: str) -> Optional[tuple[str, str]]:
+    """定位大类默认图：本地文件优先，其次 OSS。返回 ("local", 绝对路径) 或 ("oss", 签名URL)。"""
+    root = (Path(get_settings().DAILY_IMAGE_DIR) / "categories").resolve()
+    for filename in category_image_filenames(category):
+        candidate = (root / filename).resolve()
+        if root in candidate.parents and candidate.is_file():
+            return "local", str(candidate)
+    if oss.oss_configured():
+        for filename in category_image_filenames(category):
+            key = oss.category_key(filename)
+            if oss.oss_exists(key):
+                return "oss", oss.oss_get_url(key)
+    return None
+
+
 async def generate_content_image(
     db: Session, content: DailyContent, expected_theme: Optional[tuple[str, str, str]] = None,
 ) -> bool:
-    if not image_generation_enabled():
+    if not image_generation_enabled(db):
         return False
     content_id = content.id
     snapshot = theme_fingerprint(content)
     if expected_theme is not None and snapshot != expected_theme:
         return False
-    root = Path(get_settings().DAILY_IMAGE_DIR)
     previous_image = content.image_path
-    if previous_image and (root / previous_image).is_file():
+    if previous_image and _daily_image_exists(previous_image):
         return True
     try:
         prompt = build_prompt(*snapshot)
         db.rollback()  # Release the read transaction while waiting for the provider.
-        data, media_type = await generate_image(prompt)
-        filename = store_image(root, data, media_type)
+        data, media_type = await generate_image(prompt, resolve_image_provider(db))
+        filename = store_image(data, media_type, kind="daily")
         updated = db.query(DailyContent).filter(
             DailyContent.id == content_id,
             DailyContent.theme_zh == snapshot[0],
@@ -192,7 +298,24 @@ async def generate_content_image(
         ).update({DailyContent.image_path: filename}, synchronize_session=False)
         db.commit()
         return bool(updated)
-    except (ImageGenerationError, OSError):
+    except (ImageGenerationError, oss.OssError, OSError):
         db.rollback()
         logger.warning("daily image generation unavailable for content %s", content_id)
         return False
+
+
+async def generate_category_image(
+    db: Session, category: str, *, force: bool = False,
+) -> bool:
+    """生成大类默认图（幂等：已存在则跳过返回 False）。显式 CLI/管理端调用，费用由调用方知晓。"""
+    if category not in CATEGORY_SCENES:
+        raise ImageGenerationError(f"未知大类：{category}")
+    if not force and find_category_image(category):
+        return False
+    cfg = resolve_image_provider(db)
+    if not (cfg.enabled and cfg.api_key):
+        raise ImageGenerationError("图像生成未启用：请在后台「AI 设置」打开图像生成开关（或设置 IMAGE_ENABLED）")
+    prompt = build_prompt("", "", category, fallback=True)
+    data, media_type = await generate_image(prompt, cfg)
+    store_image(data, media_type, kind="category", name=category)
+    return True

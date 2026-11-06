@@ -3,7 +3,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from app.utils.activity import shanghai_today, utc_iso
-from fastapi import APIRouter, Depends, HTTPException, Header, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, cast, func, or_, String
 from app.database import get_db
@@ -14,18 +14,26 @@ from app.models.word import Word
 from app.models.content_revision import ContentRevision
 from app.utils.publication import content_payload, stage_content, revision_outputs, review_revision, release_due_content
 from app.schemas.admin import (
-    AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AutofillUpdate, DayApplyRequest,
+    AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
+    AutofillUpdate, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
     WordCreate, WordUpdate, AdminUserList, AdminUserOut,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
 from app.utils.provider import (
-    ProviderConfig, chat_completion, mask_secret, normalize_base_url, prompt_defaults,
-    resolve_provider, set_setting, API_KEY_KEY, BASE_URL_KEY, MODEL_KEY, TEMPERATURE_KEY,
+    ProviderConfig, ImageProviderConfig, chat_completion, mask_secret, normalize_base_url,
+    prompt_defaults, resolve_provider, resolve_image_provider, set_setting,
+    API_KEY_KEY, BASE_URL_KEY, MODEL_KEY, TEMPERATURE_KEY,
+    IMAGE_API_KEY_KEY, IMAGE_BASE_URL_KEY, IMAGE_ENABLED_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY,
+)
+from app.utils.image_gen import (
+    MAX_IMAGE_BYTES, ImageGenerationError, sniff_image_type, generate_image, store_image,
 )
 from app.utils.ai_client import reset_config_cache
+from app.utils.oss import OssError
 from app.utils import gen_jobs
+from app.routers.auth import mask_openid
 from app.routers.daily import CATEGORY_LABELS
 from app.utils.publication import public_filters, publication_state_expression, content_publication_metadata
 from app.utils.content_gen import PROMPT_KEY as DAILY_PROMPT_KEY
@@ -276,6 +284,7 @@ async def get_ai_config(
     from app.models.app_setting import AppSetting
 
     cfg = resolve_provider(db)
+    img = resolve_image_provider(db)
     prompts = []
     for key, default in prompt_defaults().items():
         row = db.query(AppSetting).filter(AppSetting.key == key).first()
@@ -290,6 +299,15 @@ async def get_ai_config(
         api_key_preview=mask_secret(cfg.api_key),
         sources=cfg.sources,
         prompts=prompts,
+        image=AIImageConfigOut(
+            base_url=img.base_url,
+            model=img.model,
+            size=img.size,
+            api_key_set=bool(img.api_key),
+            api_key_preview=mask_secret(img.api_key),
+            enabled=img.enabled,
+            sources=img.sources,
+        ),
     )
 
 
@@ -299,7 +317,7 @@ async def update_ai_config(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """保存供应商配置 / 提示词。空串表示清除覆盖、回退 env / 默认。"""
+    """保存供应商配置 / 提示词。空串表示清除覆盖、回退 env / 默认（图像项回退继承文本模型）。"""
     if payload.base_url is not None:
         set_setting(db, BASE_URL_KEY, normalize_base_url(payload.base_url))
     if payload.api_key is not None:
@@ -308,6 +326,16 @@ async def update_ai_config(
         set_setting(db, MODEL_KEY, payload.model.strip())
     if payload.temperature is not None:
         set_setting(db, TEMPERATURE_KEY, str(payload.temperature))
+    if payload.image_base_url is not None:
+        set_setting(db, IMAGE_BASE_URL_KEY, normalize_base_url(payload.image_base_url))
+    if payload.image_api_key is not None:
+        set_setting(db, IMAGE_API_KEY_KEY, payload.image_api_key.strip())
+    if payload.image_model is not None:
+        set_setting(db, IMAGE_MODEL_KEY, payload.image_model.strip())
+    if payload.image_size is not None:
+        set_setting(db, IMAGE_SIZE_KEY, payload.image_size.strip())
+    if payload.image_enabled is not None:
+        set_setting(db, IMAGE_ENABLED_KEY, "true" if payload.image_enabled else "false")
     if payload.prompts is not None:
         known = prompt_defaults()
         for key, value in payload.prompts.items():
@@ -317,6 +345,37 @@ async def update_ai_config(
     db.commit()
     reset_config_cache()
     return await get_ai_config(db=db, _=_)
+
+
+@router.post("/ai/image-test", response_model=AITestResult)
+async def test_image_connection(
+    payload: AIImageTestRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """用已保存（或请求里临时指定）的图像配置真实生成一张小图，验证连通性。
+
+    注意：这是付费操作（一张图费用）。"""
+    saved = resolve_image_provider(db)
+    cfg = ImageProviderConfig(
+        base_url=normalize_base_url(payload.base_url or saved.base_url),
+        api_key=(payload.api_key or "").strip() or saved.api_key,
+        model=(payload.model or saved.model).strip(),
+        size=(payload.size if payload.size is not None else saved.size).replace("*", "x"),
+        enabled=True,
+    )
+    started = datetime.now()
+    try:
+        data, media_type = await generate_image(
+            "A tiny flat cut-paper icon of a coffee cup on a mint background, "
+            "simple geometric shapes, no text",
+            cfg,
+        )
+    except Exception as exc:  # noqa: BLE001 — 测试接口把错误原样带给管理页
+        return AITestResult(ok=False, latency_ms=int((datetime.now() - started).total_seconds() * 1000),
+                            model=cfg.model, error=str(exc))
+    return AITestResult(ok=True, latency_ms=int((datetime.now() - started).total_seconds() * 1000),
+                        model=cfg.model, reply=f"{len(data) // 1024}KB {media_type}")
 
 
 @router.post("/ai/test", response_model=AITestResult)
@@ -376,8 +435,36 @@ async def generate_day_image(
     content = _content_or_404(db, target)
     job = gen_jobs.start_image_job(content.id, target)
     if not job:
-        raise HTTPException(status_code=503, detail="主题配图尚未启用，请配置 ElevenLabs Pro 套餐与图像权限")
+        raise HTTPException(status_code=503, detail="主题配图未启用：请在后台「AI 设置」打开图像生成开关")
     return {"job_id": job["id"], "status": job["status"]}
+
+
+@router.post("/content/day/{target}/image/upload")
+async def upload_day_image(
+    target: date,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """上传自定义封面图（人工意图明确，不做主题指纹校验，直接替换 image_path）。"""
+    content = _content_or_404(db, target)
+    data = await file.read()
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="图片超过 10MiB 上限")
+    media_type = (file.content_type or "").split(";")[0].strip().lower()
+    if media_type == "image/jpg":
+        media_type = "image/jpeg"
+    if media_type not in ("image/png", "image/jpeg", "image/webp"):
+        raise HTTPException(status_code=415, detail="仅支持 PNG / JPEG / WebP")
+    if sniff_image_type(data) != media_type:
+        raise HTTPException(status_code=415, detail="图片内容与声明类型不一致")
+    try:
+        filename = store_image(data, media_type, kind="daily")
+    except (ImageGenerationError, OssError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    content.image_path = filename
+    db.commit()
+    return {"status": "ok", "filename": filename, "image_url": content.image_url}
 
 
 @router.get("/generate/job/{job_id}")
@@ -772,12 +859,6 @@ async def add_word(
 
 # ==================== 用户记录 ====================
 
-def _mask_openid(openid: str) -> str:
-    """手机号账号打码（sms:181****8678），其余原样。"""
-    if openid.startswith("sms:") and len(openid) >= 12:
-        return f"{openid[:7]}****{openid[-4:]}"
-    return openid
-
 
 @router.get("/users", response_model=AdminUserList)
 async def list_users(
@@ -821,7 +902,7 @@ async def list_users(
 
     items = [
         AdminUserOut(
-            openid=_mask_openid(u.openid),
+            openid=mask_openid(u.openid),
             nickname=u.nickname or "",
             created_at=_iso(u.created_at),
             study_streak=u.study_streak or 0,

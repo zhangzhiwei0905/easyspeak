@@ -18,13 +18,13 @@ from typing import Optional
 from app.database import SessionLocal  # 测试里替换为测试库
 from app.config import get_settings
 from app.utils.content_gen import generate_day_content
-from app.utils.provider import resolve_provider
+from app.utils.provider import resolve_provider, resolve_image_provider
 from app.schemas.daily import ContentImport
 from app.models.daily import DailyContent
 from app.models.content_revision import GenerationJob
 from app.utils.publication import content_hash, stage_content
 import json
-from app.utils.image_gen import generate_content_image, image_generation_enabled
+from app.utils.image_gen import generate_content_image
 
 logger = logging.getLogger("easyspeak.gen_jobs")
 
@@ -212,13 +212,15 @@ def _spawn(job_id: str, run) -> None:
 
 def start_image_job(content_id: int, target_date: Optional[date] = None) -> Optional[dict]:
     """Generate artwork after content commit without delaying the API request."""
-    if not image_generation_enabled():
+    with SessionLocal() as db:
+        cfg = resolve_image_provider(db)
+    if not (cfg.enabled and cfg.api_key):
         return None
     with _lock:
         existing = _image_running.get(content_id)
         if existing:
             return existing
-        job = new_job("image", str(target_date or content_id), get_settings().ELEVENLABS_IMAGE_MODEL)
+        job = new_job("image", str(target_date or content_id), cfg.model)
         _image_running[content_id] = job
 
     def run():
@@ -229,9 +231,9 @@ def start_image_job(content_id: int, target_date: Optional[date] = None) -> Opti
                 ok = asyncio.run(generate_content_image(db, content))
                 if ok:
                     record_done(job, {"content_id": content_id}, "主题配图已就绪",
-                                model=get_settings().ELEVENLABS_IMAGE_MODEL)
+                                model=resolve_image_provider(db).model)
                 else:
-                    record_fail(job, "配图不可用，请检查 ElevenLabs Pro 套餐与图像权限；已保留兜底图")
+                    record_fail(job, "配图不可用，请检查后台 AI 设置的图像生成配置；已保留兜底图")
             else:
                 record_fail(job, "内容已移除")
         except Exception:

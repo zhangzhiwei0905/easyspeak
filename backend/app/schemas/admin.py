@@ -14,6 +14,16 @@ class PromptOut(BaseModel):
     is_default: bool
 
 
+class AIImageConfigOut(BaseModel):
+    base_url: str
+    model: str
+    size: str
+    api_key_set: bool
+    api_key_preview: str
+    enabled: bool
+    sources: dict[str, str]
+
+
 class AIConfigOut(BaseModel):
     base_url: str
     model: str
@@ -22,6 +32,7 @@ class AIConfigOut(BaseModel):
     api_key_preview: str
     sources: dict[str, str]
     prompts: list[PromptOut]
+    image: AIImageConfigOut
 
 
 class AIConfigUpdate(BaseModel):
@@ -30,12 +41,25 @@ class AIConfigUpdate(BaseModel):
     model: Optional[str] = None
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
     prompts: Optional[dict[str, str]] = None  # key → 模板；空串 = 恢复默认
+    # 图像生成（OpenAI 兼容 images/generations）；base_url/api_key 空串 = 清除覆盖、回退继承文本模型
+    image_base_url: Optional[str] = None
+    image_api_key: Optional[str] = None
+    image_model: Optional[str] = None
+    image_size: Optional[str] = None
+    image_enabled: Optional[bool] = None  # 付费开关，显式 true/false
 
 
 class AITestRequest(BaseModel):
     base_url: Optional[str] = None
     api_key: Optional[str] = None  # None = 用已保存的；传明文则只测试不保存
     model: Optional[str] = None
+
+
+class AIImageTestRequest(BaseModel):
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+    size: Optional[str] = None
 
 
 class AITestResult(BaseModel):

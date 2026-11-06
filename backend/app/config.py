@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.3.4"
+    APP_VERSION: str = "0.3.5"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)
@@ -72,15 +72,26 @@ class Settings(BaseSettings):
     GLM_API_BASE: str = "https://open.bigmodel.cn/api/paas/v4"
     GLM_MODEL: str = "glm-4.7"
 
+    # 主题配图（OpenAI 兼容 images/generations；后台 AI 设置的 DB 配置优先于这些 env；
+    # base_url/api_key 留空 = 继承上方文本模型的配置。付费操作，IMAGE_ENABLED 默认关闭）
+    IMAGE_API_BASE: str = ""
+    IMAGE_API_KEY: str = ""
+    IMAGE_MODEL: str = "wan2.7-image-pro"
+    IMAGE_SIZE: str = ""  # 空 = 不传 size，用模型默认分辨率
+    IMAGE_ENABLED: bool = False
+    DAILY_IMAGE_DIR: str = "data/daily-images"
+
+    # 阿里云 OSS（可选；四项都填了图片就存 OSS，留空存本地 DAILY_IMAGE_DIR）。
+    # 复用 forjing 项目的私有桶（RAM 子账号仅授该桶 Put/Get/Delete），独立 easyspeak/ 前缀。
+    OSS_BUCKET: str = ""
+    OSS_ENDPOINT: str = ""  # 如 oss-cn-shenzhen.aliyuncs.com（不带 bucket 前缀、不带 https://）
+    OSS_ACCESS_KEY_ID: str = ""
+    OSS_ACCESS_KEY_SECRET: str = ""
+
     # ElevenLabs Conversational AI
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
-    ELEVENLABS_IMAGE_ENABLED: bool = False
-    ELEVENLABS_IMAGE_MODEL: str = "gemini-3.1-flash-lite-image"
-    ELEVENLABS_IMAGE_TIMEOUT: float = 120.0
-    ELEVENLABS_IMAGE_DOWNLOAD_HOSTS: str = "storage.googleapis.com"
-    DAILY_IMAGE_DIR: str = "data/daily-images"
 
     class Config:
         env_file = ".env"

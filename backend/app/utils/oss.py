@@ -1,0 +1,103 @@
+"""阿里云 OSS 存储：零依赖手写 V1 签名（移植自 forjing src/lib/storage.ts）。
+
+四项 OSS_* env 齐全才启用（oss_configured），否则调用方回退本地目录。
+桶为私有读写，读取走签名 URL（默认 1 小时有效），由后端 302 给客户端。
+所有对象统一放在 easyspeak/ 前缀下（daily/ 每日封面、categories/ 大类默认图），
+与 forjing 的 media/ 前缀互不影响。
+"""
+
+import base64
+import hashlib
+import hmac
+import logging
+import time
+from urllib.parse import quote
+
+import httpx
+
+from app.config import get_settings
+
+logger = logging.getLogger("easyspeak.oss")
+
+PREFIX = "easyspeak"
+_REQUEST_TIMEOUT = 30.0
+
+
+class OssError(Exception):
+    """OSS 上传/删除失败（信息可直接展示给管理页）。"""
+
+
+def oss_configured() -> bool:
+    s = get_settings()
+    return bool(s.OSS_BUCKET and s.OSS_ENDPOINT and s.OSS_ACCESS_KEY_ID and s.OSS_ACCESS_KEY_SECRET)
+
+
+def daily_key(filename: str) -> str:
+    """每日封面对象键；image_path 列里存的是裸文件名。"""
+    return f"{PREFIX}/daily/{filename}"
+
+
+def category_key(filename: str) -> str:
+    """大类默认图对象键；filename 形如 life.png（确定性文件名，重新生成即覆盖）。"""
+    return f"{PREFIX}/categories/{filename}"
+
+
+def _signature(verb: str, content_type: str, expires: int, key: str) -> str:
+    s = get_settings()
+    payload = f"{verb}\n\n{content_type}\n{expires}\n/{s.OSS_BUCKET}/{key}"
+    digest = hmac.new(
+        s.OSS_ACCESS_KEY_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha1,
+    ).digest()
+    return base64.b64encode(digest).decode("utf-8")
+
+
+def _host() -> str:
+    s = get_settings()
+    return f"https://{s.OSS_BUCKET}.{s.OSS_ENDPOINT}"
+
+
+def _authed_url(verb: str, key: str, content_type: str, expires: int) -> str:
+    s = get_settings()
+    signature = quote(_signature(verb, content_type, expires, key), safe="")
+    return (
+        f"{_host()}/{key}"
+        f"?OSSAccessKeyId={quote(s.OSS_ACCESS_KEY_ID, safe='')}"
+        f"&Expires={expires}&Signature={signature}"
+    )
+
+
+def oss_get_url(key: str, expires_sec: int = 3600) -> str:
+    """签名 GET URL（浏览器 <img> 直接加载，无需 CORS）。"""
+    return _authed_url("GET", key, "", int(time.time()) + expires_sec)
+
+
+def oss_put(key: str, data: bytes, content_type: str) -> None:
+    """服务端直传（PUT 签名 URL）。失败抛 OssError。"""
+    url = _authed_url("PUT", key, content_type, int(time.time()) + 300)
+    try:
+        with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
+            resp = client.put(url, content=data, headers={"Content-Type": content_type})
+    except httpx.HTTPError as exc:
+        raise OssError(f"OSS 上传连接失败：{exc}") from exc
+    if resp.status_code != 200:
+        raise OssError(f"OSS 上传失败（HTTP {resp.status_code}）：{resp.text[:200]}")
+
+
+def oss_exists(key: str) -> bool:
+    """HEAD 确认对象是否存在；网络/权限异常按不存在处理（调用方回退 404）。"""
+    url = _authed_url("HEAD", key, "", int(time.time()) + 60)
+    try:
+        with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
+            return client.head(url).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def oss_delete(key: str) -> None:
+    """尽力删除；失败只记日志（对象留存不影响正确性，可手动清理）。"""
+    url = _authed_url("DELETE", key, "", int(time.time()) + 60)
+    try:
+        with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
+            client.delete(url)
+    except httpx.HTTPError:
+        logger.warning("oss delete failed for %s", key)

@@ -7,7 +7,15 @@ export function legacyThemeImage(theme: string, category = '') {
     : '/images/scene-city.jpg'
 }
 
+/** 大类默认封面（后端生成并存 OSS/本地；未生成时端点 404，ThemeCover 会继续回退） */
+export function categoryImage(category: string) {
+  return `${API_BASE.replace(/\/$/, '')}/daily/category-image/${encodeURIComponent(category)}`
+}
+
 export function themeImage(theme: string, category = '', imageUrl?: string | null) {
   if (imageUrl?.startsWith('/api/v1/')) return API_BASE.replace(/\/$/, '') + imageUrl.slice('/api/v1'.length)
-  return (fallbacks as Record<string, string>)[category] || legacyThemeImage(theme, category)
+  const local = (fallbacks as Record<string, string>)[category]
+  if (local) return local
+  if (category) return categoryImage(category)
+  return legacyThemeImage(theme, category)
 }

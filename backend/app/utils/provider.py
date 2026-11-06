@@ -19,7 +19,19 @@ API_KEY_KEY = "ai.api_key"
 MODEL_KEY = "ai.model"
 TEMPERATURE_KEY = "ai.temperature"
 
-_PROVIDER_KEYS = (BASE_URL_KEY, API_KEY_KEY, MODEL_KEY, TEMPERATURE_KEY)
+# 图像生成（OpenAI 兼容 images/generations）：base_url/api_key 默认继承文本模型
+IMAGE_BASE_URL_KEY = "image.base_url"
+IMAGE_API_KEY_KEY = "image.api_key"
+IMAGE_MODEL_KEY = "image.model"
+IMAGE_SIZE_KEY = "image.size"
+IMAGE_ENABLED_KEY = "image.enabled"
+
+_PROVIDER_KEYS = (
+    BASE_URL_KEY, API_KEY_KEY, MODEL_KEY, TEMPERATURE_KEY,
+    IMAGE_BASE_URL_KEY, IMAGE_API_KEY_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY, IMAGE_ENABLED_KEY,
+)
+
+DEFAULT_IMAGE_MODEL = "wan2.7-image-pro"
 
 
 class ProviderError(RuntimeError):
@@ -33,6 +45,17 @@ class ProviderConfig:
     model: str
     temperature: float
     # 每个字段实际来源："db" | "env" | "default"
+    sources: dict = field(default_factory=dict)
+
+
+@dataclass
+class ImageProviderConfig:
+    base_url: str
+    api_key: str
+    model: str
+    size: str
+    enabled: bool
+    # 每个字段实际来源："db" | "env" | "default" | "inherit"（继承文本模型）
     sources: dict = field(default_factory=dict)
 
 
@@ -70,7 +93,7 @@ def normalize_base_url(url: str) -> str:
     不处理的话实际请求会变成 …/chat/completions/chat/completions → 404。
     """
     url = (url or "").strip().rstrip("/")
-    for suffix in ("/chat/completions", "/completions", "/responses"):
+    for suffix in ("/chat/completions", "/images/generations", "/completions", "/responses"):
         if url.lower().endswith(suffix):
             url = url[: -len(suffix)].rstrip("/")
     return url
@@ -123,6 +146,54 @@ def mask_secret(value: str) -> str:
     if len(value) <= 8:
         return "****"
     return f"{value[:4]}****{value[-4:]}"
+
+
+def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
+    """图像生成配置：DB(image.*) > env(IMAGE_*) > 继承文本模型(ai.*/GLM_*) + 内置默认。
+
+    生产中文本模型已是阿里云百炼 compatible-mode（同一个 API Key 可调
+    images/generations），因此 base_url/api_key 留空继承即可直接使用；
+    默认模型 wan2.7-image-pro。enabled 是付费开关，默认关（opt-in）。
+    """
+    env = get_settings()
+    stored = _stored_settings(db)
+    chat = resolve_provider(db)
+
+    def pick(key: str, env_value: str, default: str, default_source: str) -> tuple[str, str]:
+        if stored.get(key):
+            return stored[key], "db"
+        env_value = (env_value or "").strip()
+        if env_value:
+            return env_value, "env"
+        return default, default_source
+
+    base_url, base_src = pick(IMAGE_BASE_URL_KEY, env.IMAGE_API_BASE, chat.base_url, "inherit")
+    api_key, key_src = pick(IMAGE_API_KEY_KEY, env.IMAGE_API_KEY, chat.api_key, "inherit")
+    model, model_src = pick(IMAGE_MODEL_KEY, env.IMAGE_MODEL, DEFAULT_IMAGE_MODEL, "default")
+    size, size_src = pick(IMAGE_SIZE_KEY, env.IMAGE_SIZE, "", "default")
+    if size:
+        # 兼容「*」分隔写法（百炼原生 API 用 768*768，OpenAI 兼容层用 768x768）
+        size = size.replace("*", "x")
+
+    enabled = False
+    enabled_src = "default"
+    raw_enabled = stored.get(IMAGE_ENABLED_KEY)
+    if raw_enabled:
+        enabled = raw_enabled.strip().lower() == "true"
+        enabled_src = "db"
+    elif env.IMAGE_ENABLED:
+        enabled = True
+        enabled_src = "env"
+
+    return ImageProviderConfig(
+        base_url=normalize_base_url(base_url).rstrip("/"),
+        api_key=api_key,
+        model=model,
+        size=size,
+        enabled=enabled,
+        sources={"base_url": base_src, "api_key": key_src, "model": model_src,
+                 "size": size_src, "enabled": enabled_src},
+    )
 
 
 def prompt_defaults() -> dict[str, str]:

@@ -10,3 +10,4 @@ from app.models.distractor_cache import DistractorCache
 from app.models.dict_word import DictWord
 from app.models.favorite import Favorite
 from app.models.app_setting import AppSetting
+from app.models.content_revision import ContentRevision, GenerationJob

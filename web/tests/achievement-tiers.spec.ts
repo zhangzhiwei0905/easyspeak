@@ -8,7 +8,7 @@ import {
 import { scenarioAchievements } from '../src/demo/achievementScenarios'
 import { mockApp } from './fixtures'
 
-const screenshots = path.resolve('../design/achievement-redesign/screenshots')
+const screenshots = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/achievement-redesign/screenshots')
 test.beforeAll(() => mkdir(screenshots, { recursive: true }).then(() => undefined))
 
 test('fresh collection follows real goals with family-specific stages, not competitive ranks', () => {

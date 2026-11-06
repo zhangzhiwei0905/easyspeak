@@ -22,7 +22,7 @@ export default function WordRow({
         {word.part_of_speech && <span className="word-row__pos">{word.part_of_speech}</span>}
         {word.source === 'dict'
           ? <DictFavoriteStar word={word.word} size={14} />
-          : <FavoriteStar itemType="word" itemId={word.id} size={14} />}
+          : <FavoriteStar itemType="word" itemId={word.id} word={word.word} size={14} />}
         <span style={{ marginLeft: 2 }}>
           <SpeakButton text={word.word} size={14} />
         </span>

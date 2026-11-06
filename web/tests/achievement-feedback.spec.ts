@@ -161,7 +161,7 @@ test('new app icons are correctly sized across web, iOS, and Android', async () 
 })
 
 test('EasySpeak branding uses the app artwork instead of the letter E on sign-in and navigation', async ({ page }) => {
-  const directory = path.resolve('../design/achievement-redesign/screenshots')
+  const directory = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/achievement-redesign/screenshots')
   await mkdir(directory, { recursive: true })
   await mockApp(page, { auth: false })
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -190,7 +190,7 @@ for (const width of [360, 1440]) {
     await mockApp(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width, height: width === 360 ? 640 : 1000 })
-    const screenshotDirectory = path.resolve('../design/achievement-redesign/screenshots')
+    const screenshotDirectory = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/achievement-redesign/screenshots')
     await mkdir(screenshotDirectory, { recursive: true })
     await page.route('**/api/v1/review/complete', (route) => route.fulfill({
       json: { updated: 1, achievement_feedback: { ...feedback, newly_unlocked: [award, wordAward] } },

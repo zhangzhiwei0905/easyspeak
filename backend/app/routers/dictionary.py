@@ -13,12 +13,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from jose import jwt
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.config import get_settings
 from app.database import get_db
 from app.models.dict_word import DictWord
 from app.models.favorite import Favorite
 from app.models.user import User
+from app.models.word import Word
 
 router = APIRouter()
 logger = logging.getLogger("easyspeak.dict")
@@ -123,12 +125,20 @@ async def lookup_word_entry(db: Session, word: str) -> DictWord:
 
 
 def is_dict_favorited(db: Session, openid: str, dict_word_id: int) -> bool:
-    return (
+    direct = (
         db.query(Favorite)
         .filter(Favorite.openid == openid, Favorite.dict_word_id == dict_word_id)
         .first()
         is not None
     )
+    if direct:
+        return True
+    entry = db.get(DictWord, dict_word_id)
+    if not entry:
+        return False
+    return db.query(Favorite.id).join(Word, Favorite.word_id == Word.id).filter(
+        Favorite.openid == openid, func.lower(func.trim(Word.word)) == normalize_word(entry.word),
+    ).first() is not None
 
 
 class DictLookupOut(BaseModel):

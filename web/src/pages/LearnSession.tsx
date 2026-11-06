@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
-import { speak, stopAudio, prefetchTts, playSfx, sfxCorrect, sfxWrong } from '../lib/audio'
+import { speak, stopAudio, prefetchTts } from '../lib/audio'
+import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { shuffle, durationText, todayCN } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
@@ -70,8 +71,7 @@ export default function LearnSession() {
   const startTime = useRef<number>(Date.now())
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
-  // 回忆项序号：拼对后的「音效→停顿→跟读」链在切到下一项后作废，避免串台
-  const recallSeq = useRef(0)
+  const answerAudio = useAnswerAudio(`${phase}:${quizIndex}:${recallIndex}`)
 
   const items = useMemo(() => session?.items ?? [], [session])
 
@@ -215,9 +215,8 @@ export default function LearnSession() {
   const submitQuiz = () => {
     if (!selectedKey || !quiz || !activeQuizEntry) return
     const ok = selectedKey === quiz.answer
+    if (!answerAudio.start(ok, itemText(activeQuizEntry.item))) return
     setSubmitted(true)
-    if (ok) sfxCorrect()
-    else sfxWrong()
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     const itemId = activeQuizEntry.item.id
     const stageKey = activeQuizEntry.stage === 2 ? 'stage2' : 'stage3'
@@ -288,7 +287,7 @@ export default function LearnSession() {
 
   useEffect(() => {
     if (phase !== 'recall' || !recallItem) return
-    recallSeq.current += 1
+    prefetchTts(itemText(recallItem))
     setFlipped(false)
     setWordSelectDone(false)
     setWordSelectOk(false)
@@ -394,7 +393,7 @@ export default function LearnSession() {
     if (wordSelectDone || !recallItem) return
     setWordSelectDone(true)
     setWordSelectOk(false)
-    sfxWrong()
+    answerAudio.start(false, itemText(recallItem))
     setMasteryResults((prev) => ({ ...prev, [recallItem.id]: 0 }))
   }
 
@@ -444,7 +443,7 @@ export default function LearnSession() {
           setQuizIndex(0)
         }
       } else if (activeQuizEntry && quiz) {
-        if (submitted) nextQuiz()
+        if (submitted) void answerAudio.advance(nextQuiz)
         else if (selectedKey) submitQuiz()
       }
     }
@@ -460,19 +459,9 @@ export default function LearnSession() {
       ? [...st4.correct_phrase.replace(/\s+/g, '')]
       : st4.correct_phrase.split(' ')
     const ok = filled.every((s, i) => (s ?? '').toLowerCase() === (answer[i] ?? '').toLowerCase())
+    if (!answerAudio.start(ok, itemText(recallItem))) return
     setWordSelectDone(true)
     setWordSelectOk(ok)
-    if (ok) {
-      // 先答对音效，播完停 1 秒再跟读，避免两个声音重合
-      const seq = recallSeq.current
-      void playSfx('correct').then(() => {
-        window.setTimeout(() => {
-          if (recallSeq.current === seq) speak(itemText(recallItem))
-        }, 1000)
-      })
-    } else {
-      sfxWrong()
-    }
     setMasteryResults((prev) => ({ ...prev, [recallItem.id]: ok ? 4 : 0 }))
   }
 
@@ -654,7 +643,8 @@ export default function LearnSession() {
           {exposureItem.type === 'word' && <div className="muted">{exposureItem.phonetic} · {exposureItem.part_of_speech}</div>}
           <div className="row" style={{ gap: 12 }}>
             <SpeakButton text={itemText(exposureItem)} size={16} preload />
-            <FavoriteStar itemType={exposureItem.type} itemId={exposureItem.id} size={20} />
+            <FavoriteStar itemType={exposureItem.type} itemId={exposureItem.id}
+              word={exposureItem.type === 'word' ? exposureItem.word : undefined} size={20} />
           </div>
           <div className="learn-card__zh">{exposureItem.meaning}</div>
           {exposureItem.type === 'phrase' && exposureItem.example_en && (
@@ -740,7 +730,7 @@ export default function LearnSession() {
           <div className="focus-actions"><button
             className={`btn btn-primary btn-block${submitted ? ' btn-wiggle' : ''}`}
             disabled={!selectedKey}
-            onClick={() => (submitted ? nextQuiz() : submitQuiz())}
+            onClick={() => { if (submitted) void answerAudio.advance(nextQuiz); else submitQuiz() }}
           >
             {submitted ? '继续' : '确认'}
           </button></div>
@@ -769,10 +759,10 @@ export default function LearnSession() {
                   </div>
                 )}
                 <div className="focus-actions"><div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
-                  <button className="mastery-btn mastery-btn--0" onClick={() => rateMastery(0)}>忘了</button>
-                  <button className="mastery-btn mastery-btn--1" onClick={() => rateMastery(1)}>模糊</button>
-                  <button className="mastery-btn mastery-btn--3" onClick={() => rateMastery(3)}>记住了</button>
-                  <button className="mastery-btn mastery-btn--4" onClick={() => rateMastery(4)}>牢固</button>
+                  <button className="mastery-btn mastery-btn--0" onClick={() => void answerAudio.advance(() => rateMastery(0))}>忘了</button>
+                  <button className="mastery-btn mastery-btn--1" onClick={() => void answerAudio.advance(() => rateMastery(1))}>模糊</button>
+                  <button className="mastery-btn mastery-btn--3" onClick={() => void answerAudio.advance(() => rateMastery(3))}>记住了</button>
+                  <button className="mastery-btn mastery-btn--4" onClick={() => void answerAudio.advance(() => rateMastery(4))}>牢固</button>
                 </div></div>
               </>
             ) : (
@@ -790,6 +780,7 @@ export default function LearnSession() {
               <div className="learn-card__zh" style={{ fontSize: 18, fontWeight: 600 }}>
                 {recallItem.meaning}
               </div>
+              <SpeakButton text={itemText(recallItem)} size={18} preload />
               <div className="slots" onClick={(e) => e.stopPropagation()}>
                 {slots.map((s, i) => (
                   <button
@@ -847,7 +838,7 @@ export default function LearnSession() {
                 disabled={!wordSelectDone && slots.some((s) => s === null)}
                 onClick={() => {
                   if (!wordSelectDone) checkWordSelect(slots)
-                  else rateMastery(wordSelectOk ? 4 : 0)
+                  else void answerAudio.advance(() => rateMastery(wordSelectOk ? 4 : 0))
                 }}
               >
                 {wordSelectDone ? '继续' : '确认答案'}
@@ -855,7 +846,10 @@ export default function LearnSession() {
             </>
           )}
           {slots.length === 0 && !flipped && (
-            <div className="focus-actions"><button className="btn btn-primary btn-block" onClick={() => setFlipped(true)}>
+            <div className="focus-actions"><button className="btn btn-primary btn-block" onClick={() => {
+              answerAudio.start(null, itemText(recallItem))
+              setFlipped(true)
+            }}>
               揭示答案
             </button></div>
           )}

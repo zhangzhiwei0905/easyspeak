@@ -249,7 +249,12 @@ img { display: block; max-width: 100%; }
 .focus-actions { position: fixed; bottom: 0; left: 0; right: 0; z-index: 40; border-top: 2px solid var(--color-outline); padding: 16px max(20px, calc((100vw - 720px) / 2)) calc(var(--sab) + 16px); background: var(--color-bg); display: flex; gap: 12px; justify-content: center; }
 .focus-actions > .btn { width: 100%; min-height: 50px; }
 .mastery-btns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.mastery-btn { min-height: 50px; padding: 10px 4px; }
+.mastery-btn { min-height: 50px; padding: 10px 4px; border: 2px solid var(--color-outline); border-radius: 8px; box-shadow: 2px 2px 0 var(--color-shadow); font-weight: 600; }
+.mastery-btn--0 { background: var(--tint-error); color: var(--color-text-primary); }
+.mastery-btn--1 { background: var(--color-amber); color: #253044; }
+.mastery-btn--3 { background: var(--tint-success); color: var(--color-text-primary); }
+.mastery-btn--4 { background: var(--color-primary); color: var(--color-on-primary); }
+.mastery-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 4px; }
 .resume-note { padding: 10px 16px; background: var(--color-card); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
 .save-status { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 14px; padding: 14px; text-align: center; }
 .save-status--error { color: var(--color-error); background: var(--tint-error); border-radius: 8px; }
@@ -262,7 +267,9 @@ img { display: block; max-width: 100%; }
 .type-badge { font-size: 13px; border-radius: 4px; }
 .slots { min-height: 70px; border-radius: 8px; }
 .slot, .tile { min-width: 44px; min-height: 44px; border: 2px solid var(--color-outline); border-radius: 6px; box-shadow: 2px 2px 0 var(--color-shadow); font-size: 17px; }
-.feedback { border-radius: 8px; align-items: flex-start; }
+.feedback { border-radius: 8px; align-items: flex-start; justify-content: flex-start; gap: 10px; text-align: left; }
+.feedback > div { min-width: 0; flex: 1; }
+.feedback__ic { flex: 0 0 25px; margin-top: 1px; }
 .feedback__text { font-size: 16px; }
 .feedback__sub { font-size: 14px; line-height: 1.7; margin-top: 8px; }
 .audio-btn { box-shadow: none; width: 64px; height: 64px; }

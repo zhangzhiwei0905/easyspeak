@@ -4,8 +4,9 @@ import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { AchievementFeedback, ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
-import { shuffle, todayStr } from '../lib/format'
-import { speak, sfxCorrect, sfxWrong } from '../lib/audio'
+import { shuffle, todayStr, parseDate } from '../lib/format'
+import { speak, stopAudio } from '../lib/audio'
+import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { LoadingDots, ErrorState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
@@ -49,7 +50,7 @@ export default function Review() {
   }, [mode])
 
   /* ===== 总览 ===== */
-  const now = new Date()
+  const now = parseDate(todayStr())
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 })
   const [dayDetail, setDayDetail] = useState<CalendarDayDetail | null>(null)
 
@@ -121,6 +122,7 @@ export default function Review() {
 
   const current = entries[entryIdx]
   const quiz = current?.quiz
+  const answerAudio = useAnswerAudio(`${mode}:${entryIdx}`, current?.item.text ?? '')
 
   // 交互题的槽位状态（reorder / word_select）
   const answerText = useMemo(() => {
@@ -168,6 +170,7 @@ export default function Review() {
   /* 提交当前题并推进 */
   const advance = async () => {
     if (!current || !submitted || saving.current) return
+    stopAudio()
     const itemId = current.item.id
     const itemKey = `${current.item.item_type}:${itemId}`
     const stat = itemStats[itemKey]
@@ -492,6 +495,9 @@ export default function Review() {
                   </div>
                 )}
                 {quiz.explanation && <div className="feedback__sub">{quiz.explanation}</div>}
+                {quiz.question_type === 'word_phonetic_choice' && quiz.hint && (
+                  <div className="feedback__sub">{quiz.hint}</div>
+                )}
               </div>
             </div>
           )}
@@ -504,9 +510,8 @@ export default function Review() {
               disabled={isChoice ? !selectedKey : !slotsFilled}
               onClick={() => {
                 const ok = quizTypeCorrect()
+                if (!answerAudio.start(ok)) return
                 setSubmitted(true)
-                if (ok) sfxCorrect()
-                else sfxWrong()
                 if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
               }}
             >
@@ -517,7 +522,7 @@ export default function Review() {
             <button
               className={`btn btn-primary btn-block${submitting ? '' : ' btn-wiggle'}`}
               disabled={submitting}
-              onClick={advance}
+              onClick={() => void answerAudio.advance(advance)}
             >
               {submitting ? '保存中…' : sessionErr ? '重试保存' : '继续'}
             </button>

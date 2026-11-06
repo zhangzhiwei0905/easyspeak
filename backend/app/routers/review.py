@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.daily import DailyContent
+from app.utils.publication import public_filters, public_item, public_progress
 from app.models.learn_session import LearnSession
 from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
@@ -57,8 +58,8 @@ def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
     else:
         end_date = date(year, month + 1, 1)
 
-    start = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
-    end = datetime.combine(end_date, time.min, tzinfo=timezone.utc)
+    start = datetime.combine(start_date, time.min, tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+    end = datetime.combine(end_date, time.min, tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
     return start, end
 
 
@@ -424,8 +425,8 @@ async def get_review_overview(
     """Get review overview data for the requested month."""
     now = datetime.now(timezone.utc)
     start, end = _month_range(year, month)
-    start_date = start.date()
-    end_date = end.date()
+    start_date = _shanghai_date(start)
+    end_date = _shanghai_date(end)
 
     today_start, today_end = today_review_range(now)
     review_cutoff = today_end
@@ -435,6 +436,7 @@ async def get_review_overview(
             UserProgress.openid == user.openid,
             UserProgress.next_review.isnot(None),
             UserProgress.next_review <= review_cutoff,
+            public_progress(),
         )
         .all()
     )
@@ -460,7 +462,7 @@ async def get_review_overview(
     # --- Build rich calendar data ---
     # 1. DailyContent for the month
     daily_contents = (
-        db.query(DailyContent)
+        db.query(DailyContent).filter(*public_filters())
         .filter(DailyContent.date >= start_date, DailyContent.date < end_date)
         .all()
     )
@@ -521,7 +523,7 @@ async def get_review_overview(
             stats["solid_count"] += 1
 
     for log in review_logs:
-        ds = log.reviewed_at.date().isoformat()
+        ds = _shanghai_date(log.reviewed_at).isoformat()
         logged_item_keys.add((log.item_type, log.item_id))
         add_review_stat(ds, log.item_type, log.item_id, log.mastery or 0)
 
@@ -542,7 +544,7 @@ async def get_review_overview(
         item_id = rec.phrase_id or rec.word_id
         if not item_id or (item_type, item_id) in logged_item_keys:
             continue
-        add_review_stat(rec.last_review.date().isoformat(), item_type, item_id, rec.mastery or 0)
+        add_review_stat(_shanghai_date(rec.last_review).isoformat(), item_type, item_id, rec.mastery or 0)
 
     # 3. UserProgress.created_at in this month (for learned flag)
     learned_records = (
@@ -555,7 +557,7 @@ async def get_review_overview(
         )
         .all()
     )
-    learned_dates = {rec[0].date().isoformat() for rec in learned_records}
+    learned_dates = {_shanghai_date(rec[0]).isoformat() for rec in learned_records}
 
     # 4. LearnSession records for first_pass_rate
     learn_sessions = (
@@ -569,7 +571,7 @@ async def get_review_overview(
     )
     sessions_by_date = {}
     for ls in learn_sessions:
-        ds = ls[0].date().isoformat()
+        ds = _shanghai_date(ls[0]).isoformat()
         sessions_by_date.setdefault(ds, []).append((ls[1], ls[2]))
 
     # Build day list
@@ -639,6 +641,7 @@ async def get_due_reviews(
             UserProgress.openid == user.openid,
             UserProgress.next_review.isnot(None),
             UserProgress.next_review <= review_cutoff,
+            public_progress(),
         )
         .order_by(UserProgress.next_review.asc())
         .limit(50)
@@ -646,8 +649,8 @@ async def get_due_reviews(
     )
 
     items: list[ReviewItem] = []
-    phrase_pool = db.query(Phrase).all()
-    word_pool = db.query(Word).all()
+    phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
+    word_pool = db.query(Word).filter(public_item(Word)).all()
     for record in due_records:
         phrase = None
         word = None
@@ -698,7 +701,7 @@ async def complete_review(
     next_review_at = None
     updated = 0
     model = Phrase if update.item_type == "phrase" else Word
-    if record and 0 <= update.mastery <= 5 and db.get(model, update.item_id) is not None:
+    if record and 0 <= update.mastery <= 5 and db.query(model.id).filter(model.id == update.item_id, public_item(model)).first() is not None:
         record.mastery = update.mastery
         record.review_count = (record.review_count or 0) + 1
         record.last_review = now

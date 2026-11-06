@@ -208,7 +208,10 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertGreater(job["duration_ms"], 0)
         self.assertLess(job["duration_ms"], 60_000)
 
-        day = self.client.get(f"/api/v1/admin/content/day/{target.isoformat()}", headers=ADMIN_KEY).json()
+        self.assertEqual(self.client.get(f"/api/v1/admin/content/day/{target.isoformat()}", headers=ADMIN_KEY).status_code, 404)
+        revision = self.client.get(f"/api/v1/admin/content/revisions/{job['revision_id']}", headers=ADMIN_KEY).json()
+        self.assertEqual(revision["status"], "pending")
+        day = revision["content"]
         self.assertEqual(day["phrases"][0]["phrase"], "make your point")
         self.assertEqual(day["phrases"][0]["examples"][0]["en"], "Try to make your point clearly.")
 
@@ -360,7 +363,12 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertEqual(resp.json()["added_phrases"], 3)
         self.assertEqual(resp.json()["added_words"], 5)
 
-        day = self.client.get(f"/api/v1/admin/content/day/{target}", headers=ADMIN_KEY).json()
+        live = self.client.get(f"/api/v1/admin/content/day/{target}", headers=ADMIN_KEY).json()
+        self.assertIsNone(live["introduction"])
+        self.assertEqual(len(live["phrases"]), 1)
+        revision = self.client.get(f"/api/v1/admin/content/revisions/{resp.json()['revision_id']}", headers=ADMIN_KEY).json()
+        self.assertEqual(revision["status"], "pending")
+        day = revision["content"]
         self.assertEqual(day["introduction"], "换掉的介绍")
         phrases = [p["phrase"] for p in day["phrases"]]
         self.assertEqual(len(phrases), 4)

@@ -6,7 +6,7 @@
 from typing import Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -15,6 +15,7 @@ from app.models.favorite import Favorite
 from app.models.phrase import Phrase
 from app.models.word import Word
 from app.models.user import User
+from app.utils.publication import public_item
 from app.routers.auth import get_current_user
 from app.routers.dictionary import lookup_word_entry, normalize_word
 from app.schemas.daily import PhraseOut, WordOut
@@ -34,7 +35,7 @@ def _item_type_or_422(item_type: str) -> str:
 
 def _require_item(db: Session, item_type: str, item_id: int):
     model = Phrase if item_type == "phrase" else Word
-    item = db.query(model).filter(model.id == item_id).first()
+    item = db.query(model).filter(model.id == item_id, public_item(model)).first()
     if not item:
         raise HTTPException(status_code=404, detail="内容不存在")
     return item
@@ -48,6 +49,15 @@ def _find_favorite(db: Session, openid: str, item_type: str, item_id: int) -> Op
         query = query.filter(Favorite.word_id == item_id)
     return query.first()
 
+def _remove_word_form(db: Session, openid: str, word: str) -> None:
+    key = normalize_word(word)
+    word_ids = db.query(Word.id).filter(func.lower(func.trim(Word.word)) == key)
+    dict_ids = db.query(DictWord.id).filter(DictWord.word == key)
+    db.query(Favorite).filter(
+        Favorite.openid == openid,
+        or_(Favorite.word_id.in_(word_ids), Favorite.dict_word_id.in_(dict_ids)),
+    ).delete(synchronize_session=False)
+
 
 # --- 查词生词：路径含 /dict，必须注册在通配 DELETE /{item_type}/{item_id} 之前 ---
 
@@ -59,6 +69,13 @@ async def add_dict_favorite(
 ):
     """收藏一个查到的单词（按词形幂等；词条不存在时现场查上游并落库）。"""
     w = normalize_word(word)
+    course_favorite = (
+        db.query(Favorite).join(Word, Favorite.word_id == Word.id)
+        .filter(Favorite.openid == user.openid, func.lower(func.trim(Word.word)) == w)
+        .first()
+    )
+    if course_favorite:
+        return {"ok": True, "favorited": True}
     entry = await lookup_word_entry(db, w)
     existing = (
         db.query(Favorite)
@@ -78,16 +95,8 @@ async def remove_dict_favorite(
     db: Session = Depends(get_db),
 ):
     """取消收藏查词生词（幂等；词条缓存保留）。"""
-    entry = db.query(DictWord).filter(DictWord.word == normalize_word(word)).first()
-    if entry:
-        record = (
-            db.query(Favorite)
-            .filter(Favorite.openid == user.openid, Favorite.dict_word_id == entry.id)
-            .first()
-        )
-        if record:
-            db.delete(record)
-            db.commit()
+    _remove_word_form(db, user.openid, word)
+    db.commit()
     return {"ok": True, "favorited": False}
 
 
@@ -100,7 +109,11 @@ async def add_favorite(
 ):
     """收藏一个单词或短语（幂等）。"""
     item_type = _item_type_or_422(item_type)
-    _require_item(db, item_type, item_id)
+    item = _require_item(db, item_type, item_id)
+    if item_type == "word":
+        ids = favorite_ids_payload(user.openid, db)
+        if normalize_word(item.word) in ids["word_forms"]:
+            return {"ok": True, "favorited": True}
 
     if not _find_favorite(db, user.openid, item_type, item_id):
         favorite = Favorite(openid=user.openid)
@@ -122,6 +135,11 @@ async def remove_favorite(
 ):
     """取消收藏（幂等）。"""
     item_type = _item_type_or_422(item_type)
+    if item_type == "word":
+        item = _require_item(db, item_type, item_id)
+        _remove_word_form(db, user.openid, item.word)
+        db.commit()
+        return {"ok": True, "favorited": False}
     record = _find_favorite(db, user.openid, item_type, item_id)
     if record:
         db.delete(record)
@@ -138,16 +156,30 @@ async def favorite_ids(
 
     查词生词没有稳定的数字 id 语义（与内容词可能撞号），按单词文本返回。
     """
+    return favorite_ids_payload(user.openid, db)
+
+
+def favorite_ids_payload(openid: str, db: Session) -> dict:
     rows = (
         db.query(Favorite)
-        .filter(Favorite.openid == user.openid)
-        .options(joinedload(Favorite.dict_word))
+        .filter(Favorite.openid == openid, _visible_favorite())
+        .options(joinedload(Favorite.dict_word), joinedload(Favorite.word))
         .all()
     )
     phrases = [row.phrase_id for row in rows if row.phrase_id]
     words = [row.word_id for row in rows if row.word_id]
     dict_words = [row.dict_word.word for row in rows if row.dict_word_id and row.dict_word]
-    return {"phrases": phrases, "words": words, "dict_words": dict_words}
+    word_forms = sorted({
+        normalize_word(row.word.word) for row in rows if row.word
+    } | {normalize_word(word) for word in dict_words})
+    return {"phrases": phrases, "words": words, "dict_words": dict_words, "word_forms": word_forms}
+
+def _visible_favorite():
+    return or_(
+        Favorite.dict_word_id.isnot(None),
+        Favorite.phrase.has(public_item(Phrase)),
+        Favorite.word.has(public_item(Word)),
+    )
 
 
 def _dict_word_out(entry: DictWord) -> WordOut:
@@ -178,7 +210,7 @@ async def list_favorites(
 ):
     """生词本列表（按收藏时间倒序），条目带完整解析；type=word 合并查词生词。"""
     item_type = _item_type_or_422(type)
-    query = db.query(Favorite).filter(Favorite.openid == user.openid)
+    query = db.query(Favorite).filter(Favorite.openid == user.openid, _visible_favorite())
     if item_type == "phrase":
         query = query.filter(Favorite.phrase_id.isnot(None)).options(
             joinedload(Favorite.phrase)

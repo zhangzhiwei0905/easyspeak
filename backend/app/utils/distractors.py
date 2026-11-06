@@ -137,6 +137,11 @@ def fallback_distractors(
     count: int = 3,
     question_type: Optional[str] = None,
 ) -> list[str]:
+    if question_type == "word_phonetic_choice":
+        # Keep the strongest matches through validation; option positions are
+        # shuffled later. Shuffling the whole pool erases similarity ranking.
+        ordered = sorted(pool or [], key=lambda item: text_similarity(correct, item), reverse=True)
+        return clean_distractors(correct, ordered, target_language, count, question_type=question_type)
     ordered = (
         rank_similar(correct, pool, count)
         if question_type in RANKED_QUESTION_TYPES

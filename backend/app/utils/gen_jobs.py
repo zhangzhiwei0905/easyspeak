@@ -1,11 +1,10 @@
-"""生成任务：LLM 生成放后台线程跑，任务状态进程内可查。
+"""生成任务：后台执行，生成记录和审核草稿持久化。
 
 动机：预览/重新生成是同步长请求（慢模型 1-5 分钟），经 nginx 默认
 60s proxy_read_timeout 必然 504。改为「POST 立即返回 job_id + 前端轮询」，
 任何一层都不会超时，且每次生成（含自动补货）都留有可查的记录。
 
-任务表在进程内存里（单 worker 部署足够），容器重启即清空——
-它只用于观察近期生成，不是审计日志。
+内存只缓存近期运行状态；重启会将未完成任务标记为中断，历史记录保留。
 """
 
 import asyncio
@@ -19,10 +18,12 @@ from typing import Optional
 from app.database import SessionLocal  # 测试里替换为测试库
 from app.config import get_settings
 from app.utils.content_gen import generate_day_content
-from app.utils.content_store import upsert_day_content
 from app.utils.provider import resolve_provider
 from app.schemas.daily import ContentImport
 from app.models.daily import DailyContent
+from app.models.content_revision import GenerationJob
+from app.utils.publication import content_hash, stage_content
+import json
 from app.utils.image_gen import generate_content_image, image_generation_enabled
 
 logger = logging.getLogger("easyspeak.gen_jobs")
@@ -36,6 +37,21 @@ _image_running: dict[int, dict] = {}
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+def _persist(job: dict, db=None) -> None:
+    own_session = db is None
+    db = db or SessionLocal()
+    try:
+        row = db.get(GenerationJob, job["id"])
+        if row is None:
+            row = GenerationJob(id=job["id"], started_at=datetime.fromisoformat(job["started_at"]))
+            db.add(row)
+        row.snapshot_json = json.dumps(job, ensure_ascii=False)
+        row.revision_id = job.get("revision_id")
+        db.commit()
+    finally:
+        if own_session:
+            db.close()
 
 
 def reset() -> None:
@@ -52,7 +68,7 @@ def find_running(date_str: str, kind: str) -> Optional[dict]:
     return None
 
 
-def new_job(kind: str, date_str: str, model: str = "") -> dict:
+def new_job(kind: str, date_str: str, model: str = "", db=None, retry_of=None) -> dict:
     job = {
         "id": uuid.uuid4().hex[:12],
         "kind": kind,  # preview 预览草稿 / regenerate 覆盖生成 / autofill 自动补货
@@ -66,8 +82,20 @@ def new_job(kind: str, date_str: str, model: str = "") -> dict:
         "summary": "",
         "result": None,
         "error": None,
+        "retry_of": retry_of,
     }
     with _lock:
+        own_session = db is None
+        session = db or SessionLocal()
+        try:
+            if kind != "image":
+                job["base_hash"] = content_hash(session, date.fromisoformat(date_str))
+                if not job["model"]:
+                    job["model"] = resolve_provider(session).model
+            _persist(job, session)
+        finally:
+            if own_session:
+                session.close()
         _jobs[job["id"]] = job
         while len(_jobs) > MAX_JOBS:
             oldest = min(_jobs, key=lambda k: _jobs[k]["started_at"])
@@ -79,24 +107,27 @@ def update_progress(job: dict, pct: int) -> None:
     with _lock:
         if job["status"] == "running":
             job["progress"] = max(job["progress"], min(95, int(pct)))
+            _persist(job)
 
 
-def record_done(job: dict, result: dict, summary: str, model: str = "") -> dict:
+def record_done(job: dict, result: dict, summary: str, model: str = "", db=None) -> dict:
     with _lock:
         job.update(status="done", result=result, summary=summary,
                    finished_at=_now_iso(), error=None, progress=100)
         if model:
             job["model"] = model
         job["duration_ms"] = int((time.time() - _started_ts(job)) * 1000)
+        _persist(job, db)
     return job
 
 
-def record_fail(job: dict, error: object) -> dict:
+def record_fail(job: dict, error: object, db=None) -> dict:
     # 带异常类型名，避免再出现只有一个 "0" 的错误（那其实是 KeyError(0)）
     text = f"{type(error).__name__}: {error}" if isinstance(error, BaseException) else str(error)
     with _lock:
         job.update(status="failed", error=text[:500], finished_at=_now_iso())
         job["duration_ms"] = int((time.time() - _started_ts(job)) * 1000)
+        _persist(job, db)
     return job
 
 
@@ -107,17 +138,72 @@ def _started_ts(job: dict) -> float:
     return started.timestamp()
 
 
-def get_job(job_id: str) -> Optional[dict]:
-    with _lock:
-        job = _jobs.get(job_id)
-        return dict(job) if job else None
+def get_job(job_id: str, db=None) -> Optional[dict]:
+    own_session = db is None
+    db = db or SessionLocal()
+    try:
+        row = db.get(GenerationJob, job_id)
+        return json.loads(row.snapshot_json) if row else None
+    finally:
+        if own_session:
+            db.close()
 
 
-def list_jobs(limit: int = 10) -> list[dict]:
-    with _lock:
-        jobs = sorted(_jobs.values(), key=lambda j: j["started_at"], reverse=True)[:limit]
-        # 列表不带大 result，只留摘要
-        return [{k: v for k, v in job.items() if k != "result"} for job in jobs]
+def list_jobs(limit: int = 10, db=None) -> list[dict]:
+    own_session = db is None
+    db = db or SessionLocal()
+    try:
+        rows = db.query(GenerationJob).order_by(GenerationJob.started_at.desc()).limit(limit).all()
+        return [{k: v for k, v in json.loads(row.snapshot_json).items() if k not in ("result", "base_hash")} for row in rows]
+    finally:
+        if own_session:
+            db.close()
+
+def list_issues(db, *, page=1, size=20):
+    """Only the latest unresolved content attempt per date, not job history."""
+    seen = set()
+    issues = []
+    query = db.query(GenerationJob.snapshot_json).order_by(
+        GenerationJob.started_at.desc(), GenerationJob.id.desc(),
+    ).yield_per(200)
+    fields = ("id", "kind", "date", "model", "status", "progress", "started_at",
+              "finished_at", "duration_ms", "error", "retry_of")
+    for row in query:
+        job = json.loads(row[0])
+        if job.get("kind") not in ("autofill", "regenerate", "preview"):
+            continue
+        target = job.get("date")
+        if target in seen:
+            continue
+        seen.add(target)
+        if job.get("status") in ("failed", "running"):
+            issues.append({field: job.get(field) for field in fields})
+    total = len(issues)
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
+    return {
+        "items": issues[(page - 1) * size:page * size], "total": total,
+        "failed_count": sum(job["status"] == "failed" for job in issues),
+        "running_count": sum(job["status"] == "running" for job in issues),
+        "page": page, "pages": pages, "size": size,
+    }
+
+
+def recover_interrupted_jobs(db):
+    for row in db.query(GenerationJob).all():
+        job = json.loads(row.snapshot_json)
+        if job["status"] == "running":
+            record_fail(job, "服务重启，生成任务已中断，请重新生成", db=db)
+
+def backfill_revision_links(db):
+    changed = False
+    for row in db.query(GenerationJob).filter(GenerationJob.revision_id.is_(None)).all():
+        revision_id = json.loads(row.snapshot_json).get("revision_id")
+        if revision_id:
+            row.revision_id = revision_id
+            changed = True
+    if changed:
+        db.commit()
 
 
 def _spawn(job_id: str, run) -> None:
@@ -161,7 +247,7 @@ def start_image_job(content_id: int, target_date: Optional[date] = None) -> Opti
 
 
 def start_preview_job(target: date) -> dict:
-    """生成替换草稿（不落库）。同日同类型任务在跑则复用。"""
+    """Generate a durable review draft without changing the public lesson."""
     existing = find_running(target.isoformat(), "preview")
     if existing:
         return existing
@@ -173,8 +259,11 @@ def start_preview_job(target: date) -> dict:
             day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job)))
             model = resolve_provider(db).model
             day["model"] = model
-            record_done(job, day, f"草稿 {len(day['phrases'])} 短语 / {len(day['words'])} 单词", model)
+            revision = stage_content(db, ContentImport(**day), job["base_hash"])
+            job["revision_id"] = revision.id
+            record_done(job, day, f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词", model, db=db)
         except BaseException as exc:  # noqa: BLE001 — 任务线程里任何异常都要落进记录
+            db.rollback()
             logger.exception("preview job %s failed", job["id"])
             record_fail(job, exc)
         finally:
@@ -184,22 +273,29 @@ def start_preview_job(target: date) -> dict:
     return job
 
 
-def start_regenerate_job(target: date) -> dict:
-    """覆盖式重新生成并入库。同日同类型任务在跑则复用。"""
-    existing = find_running(target.isoformat(), "regenerate")
-    if existing:
-        return existing
-    job = new_job("regenerate", target.isoformat())
+def start_regenerate_job(target: date, retry_of=None) -> dict:
+    """Generate a replacement revision; administrators publish it separately."""
+    with _lock:
+        existing = next((
+            job for job in _jobs.values()
+            if job["date"] == target.isoformat() and job["status"] == "running"
+            and job["kind"] in ("regenerate", "autofill", "preview")
+        ), None)
+        if existing:
+            return existing
+        job = new_job("regenerate", target.isoformat(), retry_of=retry_of)
 
     def run():
         db = SessionLocal()
         try:
             day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job)))
-            result = upsert_day_content(db, ContentImport(**day))
-            start_image_job(result["content_id"], target)
+            revision = stage_content(db, ContentImport(**day), job["base_hash"])
+            job["revision_id"] = revision.id
+            result = {"revision_id": revision.id, "date": str(target), "phrases": len(day["phrases"]), "words": len(day["words"])}
             model = resolve_provider(db).model
-            record_done(job, result, f"已入库 {result['phrases']} 短语 / {result['words']} 单词", model)
+            record_done(job, result, f"待审核 {result['phrases']} 短语 / {result['words']} 单词", model, db=db)
         except BaseException as exc:  # noqa: BLE001
+            db.rollback()
             logger.exception("regenerate job %s failed", job["id"])
             record_fail(job, exc)
         finally:

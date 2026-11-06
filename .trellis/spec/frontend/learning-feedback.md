@@ -1,0 +1,124 @@
+# Learning Feedback and Time
+
+## 1. Scope / Trigger
+
+Applies to React/Capacitor learning, quizzes, review, word favorites,
+administrative review controls, and timestamp/date presentation.
+
+## 2. Signatures
+
+- `useAnswerAudio(questionKey, targetText?) -> { start, advance, cancel }`.
+- `playAnswerAudio(correct, text, signal) -> Promise<void>`.
+- `playSfx(name, signal?) -> Promise<void>`.
+- `SpeakButton` owns pronunciation controls including spelling hints.
+- `FavoriteStar` accepts optional `word` for course-word identity.
+- `formatDateTime(value)` formats known UTC event fields in Shanghai to seconds.
+- `todayStr()` and `todayCN()` both represent the Shanghai business date.
+
+## 3. Contracts
+
+- Judge -> matching SFX -> target phrase/word pronunciation once -> requested
+  next question. Never add a fixed one-second pause. Await media `ended`, not
+  `play()` resolution, and do not infer playback from prefetch requests.
+- Continue is preserved. An early click queues one advance until completion;
+  repeated clicks/Enter cannot double-advance. Without Continue, retain feedback.
+- Cancel on question change, exit/unmount and lightning timeout; stop audio at
+  the actual advance boundary. Failures/blocked autoplay/timeouts must not trap
+  the user. Initialize the shared TTS element during the click so iOS gesture
+  unlock is registered before asynchronous SFX completion.
+- Backend `tts_text` identifies the actual English target for all nine quiz
+  types. Do not speak a Chinese meaning option or whole example by accident.
+- Self-rated recall has no binary correctness: pronounce the revealed target
+  once without a correct/incorrect sound, and queue an early mastery selection
+  until that pronunciation finishes.
+- The wrong SFX uses `/audio/error-20261106.mp3`, retaining old URLs for cached
+  clients. Its leading silence is approximately 20 ms rather than 605 ms.
+- Feedback uses a fixed-size icon, 10px gap, shrinkable body and left-aligned
+  text. Phonetic word meaning appears inside submitted feedback, not before it.
+- Mastery controls retain all four values 0/1/3/4 with current outline/radius/
+  focus/shadow tokens. Spelling audio hints do not fill tiles or change scores.
+- Word favorite state includes normalized spelling across dictionary/course
+  views. Preserve phrase identity, roll back only the failed mutation's fields,
+  and coalesce in-flight mutations for the same word.
+- Event timestamps are UTC-aware or known legacy naive UTC; format them
+  explicitly in Asia/Shanghai. Date-only lesson dates use date-only arithmetic,
+  not `toISOString().slice(0, 10)` on device-local midnight.
+- Admin distinguishes course date, draft creation, job start/finish, review,
+  scheduled release and actual release. Native modal review requires a full
+  content preview, authenticated publish/reject actions, pending/error states,
+  and a reason for rejection/withdrawal.
+- No separate generation-record panel on either Content Management or AI Settings.
+  Review rows show actual completion/start time for linked jobs, original storage
+  time for legacy content, or an honest unavailable value. Detail includes
+  start/completion, duration, kind/model where known. Keep migration-created
+  draft time separate from legacy original storage time.
+- Content Management is a three-view workspace: review, stored library and
+  generation exceptions. Show one autofill switch/status in the workspace, not
+  gap counts, empty future dates, or a duplicated AI-settings autofill card.
+- Review defaults to pending and follows server deadline order. The library
+  defaults to ten rows, supports 10/20/50 and persists query/category/state/page/
+  size in URL parameters across editor round trips. Own IME text until submit;
+  Enter during composition must not submit a search.
+- One publication-state vocabulary is shared by library, review and editor:
+  `pending` = 未审批, `approved` = 已审批未发布, `published` = 已发布,
+  `rejected` = 已驳回, `hidden` = 已隐藏. Do not use bare “公开/未公开” for
+  approval. Approved rows show the Shanghai scheduled release. Old
+  `state=public|hidden` URLs remain readable but new filters use
+  `publication_state`.
+- Exception view contains active failed/running tasks only, with target date,
+  error/timestamps/model and an explicit retry action. Keep failure detail open
+  when retry fails; no real paid generation in browser tests. A failed-count
+  badge surfaces unresolved errors without restoring a normal history panel.
+- Admin HTTP 422 validation errors are not automatically authentication errors.
+- Publication-sensitive PWA API paths (daily/learn/quiz/review/favorites/admin)
+  are NetworkOnly. They must not fall back to pre-approval/withdrawal cached data.
+  Keep TTS caching separate and include versioned SFX in precache.
+
+## 4. Validation & Error Matrix
+
+| Condition | Behavior |
+| --- | --- |
+| TTS autoplay rejects | Retry feedback; release queued advance |
+| Exit while SFX is playing | Cancel future pronunciation |
+| Lightning timeout during feedback | Cancel whole sequence before submission |
+| Favorite request fails | Revert its own identity only; keep other successful mutations |
+| Missing/invalid timestamp | `-`, never Invalid Date |
+| Stale publication attempt | Show backend conflict; keep review open |
+| Early approval of future lesson | Show scheduled state and Shanghai release time |
+
+## 5. Good / Base / Bad Cases
+
+- Good: two quick Continue clicks cause one transition after one pronunciation.
+- Base: dictionary-save the course word, switch tabs, reload: its star stays filled.
+- Bad: using a global favorite snapshot rollback erases a different successful save.
+- Bad: chopping the first 16 characters off a UTC timestamp and labeling it local.
+
+## 6. Tests Required
+
+Run frontend lint, build, and Playwright tests. `learning-quality.spec.ts` verifies
+actual play/end order, cancellation/errors, spelling hints, collection sync and
+six-width feedback alignment. `publishing-ui.spec.ts` covers administrator
+review/withdrawal presentation, exact timestamps, desktop/mobile modal layout
+and Shanghai dates under UTC/Shanghai/Los_Angeles browser contexts.
+`admin-workspace.spec.ts` verifies switch persistence/failure, no gap UI, paging,
+search/IME, theme/status filters, editor recovery, retry failures/resolution,
+and four viewport widths in both appearances.
+
+Set `EASYSPEAK_SCREENSHOT_DIR` to a temporary directory for full test runs when
+existing design screenshots contain user changes. Real device audio policies
+and PostgreSQL deployment must be validated separately from browser emulation.
+`EASYSPEAK_TEST_ORIGIN` can target a published frontend bundle; business API
+fixtures remain mandatory, and Playwright blocks service workers so they cannot
+bypass those fixtures and accidentally send test writes to production.
+
+## 7. Wrong vs Correct
+
+```ts
+// Wrong: advance interrupts pronunciation that has not even started.
+setTimeout(() => speak(target), 1000)
+nextQuestion()
+
+// Correct: one cancellable sequence owns audio and requested advancement.
+answerAudio.start(correct, target)
+void answerAudio.advance(nextQuestion)
+```

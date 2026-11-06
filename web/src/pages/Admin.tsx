@@ -7,12 +7,13 @@ import { LoadingDots, ErrorState } from '../components/States'
 import { toast as showToast } from '../lib/toast'
 import { adminApi, adminStorage, AdminKeyError } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
-import { durationText } from '../lib/format'
+import AdminContentWorkspace from '../components/AdminContentWorkspace'
+import { durationText, formatDateTime } from '../lib/format'
+import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
   AdminUser, AdminUserListResponse,
-  AutofillStatus, DistractorEntry, DistractorListResponse, DraftDay, GenJob,
-  GenerateDayResult, InventoryResponse,
+  DistractorEntry, DistractorListResponse, DraftDay, GenJob,
 } from '../types/admin'
 import '../styles/admin.css'
 
@@ -24,7 +25,7 @@ async function waitForJob(jobId: string, intervalMs = 3000): Promise<GenJob> {
     if (job.status === 'failed') throw new Error(job.error || '生成失败')
     await new Promise((r) => setTimeout(r, intervalMs))
   }
-  throw new Error('等待超时（15 分钟），可稍后在「生成记录」里查看结果')
+  throw new Error('等待超时（15 分钟），可稍后刷新后台查看结果')
 }
 
 /** 后台内容管理：按日管理 AI 生成的短语/单词/干扰项，配置中转站模型与提示词 */
@@ -42,12 +43,6 @@ const QTYPE_LABELS: Record<string, string> = {
 
 function qtypeLabel(t: string) {
   return QTYPE_LABELS[t] ?? t
-}
-
-function isoDay(offset: number) {
-  const d = new Date()
-  d.setDate(d.getDate() + offset)
-  return d.toISOString().slice(0, 10)
 }
 
 export default function Admin() {
@@ -140,75 +135,9 @@ export default function Admin() {
 
       {tab === 'content' && (selectedDate
         ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
-        : <DayList onPick={setSelectedDate} />)}
+        : <AdminContentWorkspace onPick={setSelectedDate} />)}
       {tab === 'users' && <UsersPanel />}
       {tab === 'settings' && <AISettingsPanel />}
-    </div>
-  )
-}
-
-/* ==================== 内容总览 ==================== */
-
-function DayList({ onPick }: { onPick: (date: string) => void }) {
-  const { data, loading, error, refresh } = useAdminApi<InventoryResponse>(
-    () => adminApi.get(`/admin/content/inventory?from=${isoDay(-7)}&days=60`), [],
-  )
-  const [generating, setGenerating] = useState<string | null>(null)
-
-  const generate = async (date: string) => {
-    setGenerating(date)
-    try {
-      const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/generate/day/${date}`, {})
-      const job = await waitForJob(job_id)
-      const r = job.result as unknown as GenerateDayResult
-      showToast(`${date} 已生成（${r.phrases} 短语 / ${r.words} 单词，${job.model}）`)
-      refresh()
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : '生成失败')
-    } finally {
-      setGenerating(null)
-    }
-  }
-
-  if (loading) return <LoadingDots />
-  if (error) return <ErrorState message={error} onRetry={refresh} />
-  if (!data) return null
-
-  return (
-    <div className="admin-daylist">
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-        <span className="hint" style={{ fontSize: 13 }}>
-          {data.available_count} 天有内容 · {data.missing_count} 天缺口
-        </span>
-      </div>
-      {data.items.map((item) => (
-        <div key={item.date} className={`admin-day-row${item.has_content ? '' : ' is-missing'}`}>
-          <div className="admin-day-row__date mono">{item.date.slice(5)}</div>
-          <div className="grow">
-            {item.has_content ? (
-              <>
-                <div className="admin-day-row__theme">{item.theme_zh}</div>
-                <div className="hint" style={{ fontSize: 12 }}>
-                  {item.category_zh} · {item.phrases_count} 短语 · {item.words_count} 单词
-                </div>
-              </>
-            ) : (
-              <div className="admin-day-row__theme" style={{ color: 'var(--color-warning)' }}>缺内容</div>
-            )}
-          </div>
-          {item.has_content ? (
-            <button className="btn btn-outline" onClick={() => onPick(item.date)}>管理</button>
-          ) : (
-            <button
-              className="btn btn-primary"
-              disabled={generating === item.date}
-              onClick={() => void generate(item.date)}
-            >
-              {generating === item.date ? <Loader2 size={14} className="spin" /> : 'AI 生成'}
-            </button>
-          )}
-        </div>
-      ))}
     </div>
   )
 }
@@ -251,7 +180,7 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
         if (job.status === 'done') {
           setDraft(job.result as unknown as DraftDay)
           setModal(null)
-          showToast(`草稿已生成（${job.model}，${Math.round((job.duration_ms ?? 0) / 1000)}s），勾选后应用才会保存`)
+          showToast(`待审核草稿已生成（${job.model}，${Math.round((job.duration_ms ?? 0) / 1000)}s）`)
         } else if (job.status === 'failed') {
           setModal({ phase: 'failed', jobId: runningJobId, progress: 0, error: job.error ?? '生成失败' })
         } else {
@@ -298,6 +227,8 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
           <span className="mono" style={{ fontSize: 13 }}>{day.date}</span>
           <span className="admin-day__theme">{day.theme_zh}</span>
           <span className="src-badge">{day.category_zh}</span>
+          {day.publication_state && <span className={`admin-status is-${day.publication_state}`}>{PUBLICATION_LABELS[day.publication_state]}</span>}
+          {day.publication_state === 'approved' && <div className="admin-release-time">定时开放：{formatDateTime(day.release_at)}（上海时间）</div>}
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-outline" onClick={onBack}><ArrowLeft size={14} />返回</button>
@@ -345,7 +276,7 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
               <div className="modal__body">
                 <div className="modal__title">AI 正在生成替换草稿</div>
                 <div className="hint" style={{ fontSize: 13, marginBottom: 12 }}>
-                  {day.theme_zh} · 已等待 {waited}s。生成完成后在这里直接勾选替换，点「应用替换」才会保存。
+                  {day.theme_zh} · 已等待 {waited}s
                 </div>
                 <div className="track" style={{ height: 10 }}>
                   <div className="fill" style={{ width: `${modal.progress}%`, transition: 'width .4s ease' }} />
@@ -426,7 +357,7 @@ function RegenPreview({ day, draft, onApply, onDiscard }: {
           introduction: draft.introduction, practice_tips: draft.practice_tips,
         } : {}),
       })
-      showToast(`已应用：短语保留 ${r.kept_phrases} + 新增 ${r.added_phrases}，单词保留 ${r.kept_words} + 新增 ${r.added_words}`)
+      showToast(`已存为待审核草稿：短语 ${r.kept_phrases + r.added_phrases}，单词 ${r.kept_words + r.added_words}`)
     } catch (e) {
       showToast(e instanceof Error ? e.message : '应用失败')
     } finally {
@@ -529,7 +460,7 @@ function RegenPreview({ day, draft, onApply, onDiscard }: {
       <div className="row" style={{ gap: 8 }}>
         <button className="btn btn-primary grow" disabled={applying} onClick={() => void apply()}>
           {applying ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-          应用替换（保留 {keepPhrases.size + keepWords.size} · 换入 {adoptPhrases.size + adoptWords.size}）
+          保存待审核草稿（保留 {keepPhrases.size + keepWords.size} · 换入 {adoptPhrases.size + adoptWords.size}）
         </button>
         <button className="btn btn-outline" disabled={applying} onClick={onDiscard}>
           <X size={14} />放弃草稿
@@ -953,159 +884,6 @@ function DistractorSection({ contentId }: { contentId: number }) {
   )
 }
 
-/* ==================== 自动补货 ==================== */
-
-function AutofillCard() {
-  const { data, loading, error, refresh } = useAdminApi<AutofillStatus>(
-    () => adminApi.get('/admin/autofill'), [],
-  )
-  const [toggling, setToggling] = useState(false)
-  const [starting, setStarting] = useState(false)
-
-  // 点了「立即补货」后轮询进度，直到 running 结束
-  useEffect(() => {
-    if (!data?.running) return
-    const t = window.setInterval(() => refresh(), 3000)
-    return () => window.clearInterval(t)
-  }, [data?.running, refresh])
-
-  const toggle = async () => {
-    if (!data) return
-    setToggling(true)
-    try {
-      await adminApi.put('/admin/autofill', { enabled: !data.enabled })
-      showToast(data.enabled ? '已关闭自动补货' : '已开启自动补货')
-      refresh()
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : '操作失败')
-    } finally {
-      setToggling(false)
-    }
-  }
-
-  const runNow = async () => {
-    setStarting(true)
-    try {
-      const r = await adminApi.post<{ started: boolean }>('/admin/autofill/run')
-      if (!r.started) showToast('已有补货任务在运行')
-      else showToast('已开始补货，生成中…')
-      refresh()
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : '启动失败')
-    } finally {
-      setStarting(false)
-    }
-  }
-
-  if (loading) return null
-  if (error) return null
-  if (!data) return null
-
-  const last = data.last_run ? new Date(data.last_run).toLocaleString() : '从未运行'
-
-  return (
-    <div className="card card--md admin-form">
-      <div className="admin-form__head">
-        <span>自动补货（后端每 6 小时自动检查，无需服务器 cron）</span>
-        <button
-          className={`admin-switch${data.enabled ? ' is-on' : ''}`}
-          role="switch"
-          aria-checked={data.enabled}
-          disabled={toggling}
-          onClick={() => void toggle()}
-        >
-          <span className="admin-switch__knob" />
-        </button>
-      </div>
-      <div className="hint" style={{ fontSize: 13, lineHeight: 1.7 }}>
-        保证未来 {data.runway_days} 天内容充足，使用上方配置的提示词与模型。
-        <br />
-        当前缺口 <b style={{ color: data.missing_count > 0 ? 'var(--color-warning)' : 'var(--color-success)' }}>{data.missing_count}</b> 天
-        · 上次检查：{last}
-        {data.last_result && (
-          <>
-            <br />
-            上次结果：补 {data.last_result.filled} 天
-            {data.last_result.failed > 0 && <>，失败 {data.last_result.failed} 天（{data.last_result.errors?.[0]}）</>}
-          </>
-        )}
-      </div>
-      <div className="row" style={{ gap: 8 }}>
-        <button className="btn btn-outline" disabled={starting || data.running} onClick={() => void runNow()}>
-          {starting || data.running ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-          {data.running ? '补货中…' : '立即补货'}
-        </button>
-        <button className="text-action hint" style={{ fontSize: 12 }} onClick={refresh}>刷新状态</button>
-      </div>
-    </div>
-  )
-}
-
-/* ==================== 生成记录 ==================== */
-
-const JOB_KIND_LABELS: Record<string, string> = {
-  image: '主题配图',
-  preview: '预览草稿',
-  regenerate: '重新生成',
-  autofill: '自动补货',
-}
-
-function GenJobsCard() {
-  const { data, loading, refresh } = useAdminApi<{ items: Omit<GenJob, 'result'>[] }>(
-    () => adminApi.get('/admin/generate/jobs?limit=15'), [],
-  )
-  const running = data?.items.some((j) => j.status === 'running') ?? false
-
-  // 有进行中的任务时轮询刷新
-  useEffect(() => {
-    if (!running) return
-    const t = window.setInterval(() => refresh(), 5000)
-    return () => window.clearInterval(t)
-  }, [running, refresh])
-
-  if (loading && !data) return null
-
-  return (
-    <div className="card card--md admin-form">
-      <div className="admin-form__head">
-        <span>生成记录{running ? '（有任务进行中…）' : ''}</span>
-        <button className="text-action hint" style={{ fontSize: 12 }} onClick={refresh}>刷新</button>
-      </div>
-      {!data || data.items.length === 0 ? (
-        <div className="muted" style={{ fontSize: 13 }}>还没有生成任务。手动预览/重新生成和自动补货都会记录在这里（进程内记录，服务重启后清空）。</div>
-      ) : (
-        <div className="admin-items">
-          {data.items.map((job) => (
-            <div key={job.id} className="admin-drow" style={{ fontSize: 13 }}>
-              <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                <span className="mono">{job.date}</span>
-                <span className="hint" style={{ fontSize: 12 }}>
-                  {JOB_KIND_LABELS[job.kind] ?? job.kind}
-                  {job.model && ` · ${job.model}`}
-                  {job.duration_ms != null && ` · ${Math.round(job.duration_ms / 1000)}s`}
-                </span>
-                <span
-                  className="src-badge"
-                  style={{
-                    marginLeft: 'auto',
-                    color: job.status === 'done' ? 'var(--color-success)'
-                      : job.status === 'failed' ? 'var(--color-error)' : 'var(--color-warning)',
-                  }}
-                >
-                  {job.status === 'done' ? `✓ ${job.summary}` : job.status === 'failed' ? '✗ 失败' : '生成中…'}
-                </span>
-              </div>
-              {job.status === 'failed' && job.error && (
-                <div className="hint" style={{ fontSize: 12, marginTop: 2, wordBreak: 'break-all' }}>{job.error}</div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 /* ==================== AI 设置 ==================== */
 
 interface SettingsDraft {
@@ -1180,8 +958,6 @@ function AISettingsPanel() {
 
   return (
     <div className="admin-settings">
-      <AutofillCard />
-      <GenJobsCard />
       <div className="card card--md admin-form">
         <div className="admin-form__head"><span>模型接入（OpenAI 兼容 /chat/completions）</span></div>
         <Field label="Base URL（中转站地址，如 https://relay.example.com/v1）" value={baseUrl} onChange={(v) => setDraft({ ...draft, base_url: v })} />
@@ -1245,7 +1021,7 @@ function AISettingsPanel() {
 /* ==================== 用户记录 ==================== */
 
 function fmtDateTime(value?: string | null) {
-  return value ? value.slice(0, 16).replace('T', ' ') : '—'
+  return formatDateTime(value)
 }
 
 function UsersPanel() {

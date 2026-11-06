@@ -92,6 +92,7 @@ class WordOut(WordBase):
                 "part_of_speech": getattr(values, "part_of_speech", None),
                 "meaning": getattr(values, "meaning", None),
                 "example": getattr(values, "example", None),
+                "example_cn": getattr(values, "example_cn", None),
                 "usage_note": getattr(values, "usage_note", None),
                 "context_meanings": getattr(values, "context_meanings", None),
                 "sort_order": getattr(values, "sort_order", 0),

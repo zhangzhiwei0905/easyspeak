@@ -1,7 +1,7 @@
 """EasySpeak - English Oral Practice Mini Program Backend"""
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.database import engine, Base
@@ -55,6 +55,25 @@ def _ensure_daily_image_column():
             raise
 
 
+def _ensure_generation_revision_column():
+    inspector = inspect(engine)
+    if "generation_jobs" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("generation_jobs")}
+    if "revision_id" not in columns:
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE generation_jobs ADD COLUMN revision_id VARCHAR(32)"))
+        except SQLAlchemyError:
+            refreshed = {column["name"] for column in inspect(engine).get_columns("generation_jobs")}
+            if "revision_id" not in refreshed:
+                raise
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_generation_jobs_revision_id ON generation_jobs (revision_id)"
+        ))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: create all tables if they don't exist."""
@@ -63,6 +82,15 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     _ensure_word_enrichment_columns()
     _ensure_daily_image_column()
+    _ensure_generation_revision_column()
+    from app.database import SessionLocal
+    from app.utils.publication import bootstrap_publication, release_due_content
+    from app.utils.gen_jobs import backfill_revision_links, recover_interrupted_jobs
+    with SessionLocal() as db:
+        bootstrap_publication(db)
+        backfill_revision_links(db)
+        recover_interrupted_jobs(db)
+        release_due_content(db)
     # 内容自动补货（替代服务器 cron，生成走后台管理的提示词与模型）
     from app.utils.autofill import autofill_loop
     autofill_task = asyncio.ensure_future(autofill_loop())
@@ -90,17 +118,19 @@ def create_app() -> FastAPI:
 
     # Register routers
     from app.routers import daily, auth, review, quiz, admin, learn, user, tts, favorites, dictionary, sms_auth, conversation
+    from app.utils.publication import prepare_public_content
+    public_dependencies = [Depends(prepare_public_content)]
 
-    app.include_router(daily.router, prefix="/api/v1/daily", tags=["daily"])
+    app.include_router(daily.router, prefix="/api/v1/daily", tags=["daily"], dependencies=public_dependencies)
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(sms_auth.router, prefix="/api/v1/auth", tags=["auth"])
-    app.include_router(review.router, prefix="/api/v1/review", tags=["review"])
-    app.include_router(quiz.router, prefix="/api/v1/quiz", tags=["quiz"])
-    app.include_router(learn.router, prefix="/api/v1/learn", tags=["learn"])
+    app.include_router(review.router, prefix="/api/v1/review", tags=["review"], dependencies=public_dependencies)
+    app.include_router(quiz.router, prefix="/api/v1/quiz", tags=["quiz"], dependencies=public_dependencies)
+    app.include_router(learn.router, prefix="/api/v1/learn", tags=["learn"], dependencies=public_dependencies)
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
     app.include_router(user.router, prefix="/api/v1/user", tags=["user"])
     app.include_router(tts.router, prefix="/api/v1/tts", tags=["tts"])
-    app.include_router(favorites.router, prefix="/api/v1/favorites", tags=["favorites"])
+    app.include_router(favorites.router, prefix="/api/v1/favorites", tags=["favorites"], dependencies=public_dependencies)
     app.include_router(dictionary.router, prefix="/api/v1/dict", tags=["dict"])
     app.include_router(conversation.router, prefix="/api/v1/conversation", tags=["conversation"])
 

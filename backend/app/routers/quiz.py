@@ -17,7 +17,8 @@ from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
-from app.models.user import User, UserProgress
+from app.models.user import User
+from app.utils.publication import public_item, public_filters
 from app.models.word import Word
 from app.routers.auth import get_current_user
 from app.schemas.quiz import (
@@ -37,7 +38,6 @@ from app.utils.phrase_meaning import (
 )
 from app.utils.word_enrichment import parse_context_meanings
 from app.utils.distractors import get_challenging_distractors, text_similarity
-from app.utils.spaced_repetition import today_review_cutoff
 from app.utils.achievements import AchievementEvent
 
 logger = logging.getLogger(__name__)
@@ -213,6 +213,7 @@ def _build_phrase_meaning_question(phrase: Phrase, phrase_pool: list[Phrase], ai
         accepted_answers=[meaning],
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
+        tts_text=phrase.phrase,
     )
 
 
@@ -229,9 +230,10 @@ def _build_word_phonetic_question(word: Word, word_pool: list[Word], ai_distract
             if item.word and item.id != word.id
         ]
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        top = [w for _, w in scored[:9]]
-        random.shuffle(top)
-        distractors = _get_distractors(word.word, top)
+        distractors = [
+            candidate for candidate in _unique_texts(text for _, text in scored)
+            if _normalize_answer(candidate) != _normalize_answer(word.word)
+        ][:3]
     options = _make_choice_options(word.word, distractors)
     if not options:
         return None
@@ -245,6 +247,7 @@ def _build_word_phonetic_question(word: Word, word_pool: list[Word], ai_distract
         accepted_answers=[word.word],
         hint=word.meaning,
         item_type="word",
+        tts_text=word.word,
     )
 
 
@@ -267,6 +270,7 @@ def _build_word_meaning_question(word: Word, word_pool: list[Word], ai_distracto
         accepted_answers=[meaning],
         hint=word.example,
         item_type="word",
+        tts_text=word.word,
         explanation=word.usage_note,
     )
 
@@ -290,6 +294,7 @@ def _build_meaning_to_word_question(word: Word, word_pool: list[Word], ai_distra
         accepted_answers=[word.word],
         hint=None,
         item_type="word",
+        tts_text=word.word,
         explanation=word.usage_note,
     )
 
@@ -331,6 +336,7 @@ def _build_word_context_question(word: Word, word_pool: list[Word], ai_distracto
         accepted_answers=[correct],
         hint=hint,
         item_type="word",
+        tts_text=word.word,
         explanation=word.usage_note,
     )
 
@@ -374,6 +380,7 @@ def _build_phrase_fill_input_question(phrase: Phrase, phrase_pool: list[Phrase] 
         accepted_answers=[phrase.phrase],
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
+        tts_text=phrase.phrase,
         explanation=get_phrase_learning_explanation(phrase),
     )
 
@@ -430,6 +437,7 @@ def _build_meaning_to_phrase_question(phrase: Phrase, phrase_pool: list[Phrase],
         accepted_answers=[phrase.phrase],
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
+        tts_text=phrase.phrase,
         explanation=get_phrase_learning_explanation(phrase),
     )
 
@@ -463,6 +471,7 @@ def _build_phrase_reorder_question(phrase: Phrase) -> Optional[QuizQuestion]:
         accepted_answers=[phrase.phrase],
         hint=None,
         item_type="phrase",
+        tts_text=phrase.phrase,
         explanation=get_phrase_learning_explanation(phrase),
     )
 
@@ -474,6 +483,10 @@ def _question_from_item(
     phrase_pool: list[Phrase],
     word_pool: list[Word],
 ) -> Optional[QuizQuestion]:
+    item_type, _ = _quiz_type_to_item_info(question_type)
+    model = Phrase if item_type == "phrase" else Word
+    if db.query(model.id).filter(model.id == question_id, public_item(model)).first() is None:
+        return None
     if question_type == "phrase_meaning_choice":
         phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
         return _build_phrase_meaning_question(phrase, phrase_pool) if phrase else None
@@ -800,44 +813,6 @@ def _quiz_type_to_item_info(quiz_type: str) -> tuple[Optional[str], Optional[str
     return (None, None)
 
 
-def _update_review_for_wrong_answer(openid: str, quiz_type: str, item_id: int, db: Session) -> None:
-    """Add a wrong quiz answer to the review queue via UserProgress."""
-    item_type, fk_column = _quiz_type_to_item_info(quiz_type)
-    if not item_type:
-        return
-
-    now = datetime.now(timezone.utc)
-
-    query = db.query(UserProgress).filter(UserProgress.openid == openid)
-    if fk_column == "phrase_id":
-        query = query.filter(UserProgress.phrase_id == item_id)
-    else:
-        query = query.filter(UserProgress.word_id == item_id)
-
-    record = query.first()
-
-    if record:
-        # Existing record: lower mastery and set for immediate review
-        record.mastery = 0
-        record.review_count += 1
-        record.last_review = now
-        record.next_review = now  # Due immediately
-    else:
-        # New record: create with mastery=0, due immediately
-        kwargs = {
-            "openid": openid,
-            "mastery": 0,
-            "review_count": 0,
-            "last_review": now,
-            "next_review": now,
-        }
-        if fk_column == "phrase_id":
-            kwargs["phrase_id"] = item_id
-        else:
-            kwargs["word_id"] = item_id
-        db.add(UserProgress(**kwargs))
-
-
 def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
     records = (
         db.query(QuizRecord)
@@ -859,47 +834,6 @@ def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
     return wrong_pairs
 
 
-def _due_item_keys(openid: str, db: Session, now: datetime) -> set[tuple[str, int]]:
-    """(item_type, item_id) keys currently due per spaced repetition, same cutoff as /review."""
-    cutoff = today_review_cutoff(now)
-    rows = (
-        db.query(UserProgress.phrase_id, UserProgress.word_id)
-        .filter(
-            UserProgress.openid == openid,
-            UserProgress.next_review.isnot(None),
-            UserProgress.next_review <= cutoff,
-        )
-        .all()
-    )
-    return {
-        ("phrase", row.phrase_id) if row.phrase_id else ("word", row.word_id)
-        for row in rows
-        if row.phrase_id or row.word_id
-    }
-
-
-def _due_wrong_pairs(user: User, db: Session, now: datetime) -> list[tuple[int, str]]:
-    """Latest-wrong quiz pairs that are also currently due for spaced-repetition review.
-
-    A quiz mistake alone is not enough to keep resurfacing a question forever:
-    once the item has been reviewed and its next_review pushed past today, it
-    drops out of wrong-review until it becomes due again.
-    """
-    wrong_pairs = _latest_wrong_pairs(user, db)
-    if not wrong_pairs:
-        return []
-
-    due_keys = _due_item_keys(user.openid, db, now)
-    if not due_keys:
-        return []
-
-    return [
-        (question_id, quiz_type)
-        for question_id, quiz_type in wrong_pairs
-        if (_quiz_type_to_item_info(quiz_type)[0], question_id) in due_keys
-    ]
-
-
 def _accuracy_percent(correct: int, total: int) -> float:
     if total <= 0:
         return 0.0
@@ -910,7 +844,7 @@ def _accuracy_percent(correct: int, total: int) -> float:
 async def get_quiz_themes(db: Session = Depends(get_db)):
     """Return available daily-content themes for theme quizzes."""
     contents = (
-        db.query(DailyContent)
+        db.query(DailyContent).filter(*public_filters())
         .options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
         .order_by(DailyContent.date.desc())
         .all()
@@ -950,7 +884,7 @@ async def get_quiz_themes(db: Session = Depends(get_db)):
 async def get_quiz_categories(db: Session = Depends(get_db)):
     """Return available content categories for category-scoped theme quizzes."""
     contents = (
-        db.query(DailyContent)
+        db.query(DailyContent).filter(*public_filters())
         .options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
         .order_by(DailyContent.date.desc())
         .all()
@@ -1091,8 +1025,8 @@ async def generate_quiz(
     question_count = max(1, request.question_count)
     mode = request.mode or "random"
 
-    phrase_query = db.query(Phrase)
-    word_query = db.query(Word)
+    phrase_query = db.query(Phrase).filter(public_item(Phrase))
+    word_query = db.query(Word).filter(public_item(Word))
 
     # Filter by content_ids or category
     effective_content_ids = request.content_ids
@@ -1118,7 +1052,7 @@ async def generate_quiz(
 
     if mode == "wrong_review":
         requested_types = set(question_types)
-        wrong_pairs = _due_wrong_pairs(user, db, datetime.now(timezone.utc))
+        wrong_pairs = _latest_wrong_pairs(user, db)
         for question_id, question_type in wrong_pairs:
             if question_type not in requested_types:
                 continue
@@ -1206,7 +1140,7 @@ async def submit_quiz(
         if item_type is None:
             raise HTTPException(status_code=422, detail="不支持的题目类型")
         model = Phrase if item_type == "phrase" else Word
-        if db.get(model, answer.question_id) is None:
+        if db.query(model.id).filter(model.id == answer.question_id, public_item(model)).first() is None:
             raise HTTPException(status_code=404, detail="题目不存在")
         meta = _get_question_meta(answer.question_id, answer.question_type, db)
         normalized_user_answer = _normalize_answer(answer.answer)
@@ -1215,8 +1149,6 @@ async def submit_quiz(
 
         if is_correct:
             correct_count += 1
-        else:
-            _update_review_for_wrong_answer(user.openid, answer.question_type, answer.question_id, db)
 
         db.add(
             QuizRecord(
@@ -1286,7 +1218,7 @@ async def get_quiz_stats(
         )
 
     now = datetime.now(timezone.utc)
-    wrong_count = len(_due_wrong_pairs(user, db, now))
+    wrong_count = len(_latest_wrong_pairs(user, db))
     week_start, week_end = _weekly_quiz_range(now)
     weekly_answered = len([
         record for record in records

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mockApp } from './fixtures'
 import path from 'node:path'
 
-const screenshots = path.resolve('../design/ux-references/easyspeak-2026-10-30/screenshots')
+const screenshots = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/ux-references/easyspeak-2026-10-30/screenshots')
 
 test('profile leads with hero metrics and the active streak does not fall back from zero', async ({ page }) => {
   await mockApp(page)

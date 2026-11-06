@@ -22,6 +22,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 import app.models  # noqa: F401,E402
 from app.database import Base, get_db  # noqa: E402
 from app.models.daily import DailyContent  # noqa: E402
+from app.models.content_revision import ContentRevision
 from app.routers import admin  # noqa: E402
 from app.utils import autofill  # noqa: E402
 from tests.test_admin_content_ai import ADMIN_KEY, make_day_payload  # noqa: E402
@@ -82,7 +83,7 @@ class AutofillTest(unittest.TestCase):
 
         removed = autofill.trim_beyond_horizon(self.SessionLocal())
 
-        self.assertEqual(removed, 2)  # RUNWAY+1 与 +40 被裁，历史/窗口内保留
+        self.assertEqual(removed, 0)  # Review/publishing data must not be auto-deleted.
         db = self.SessionLocal()
         remaining = sorted(row[0] for row in db.query(DailyContent.date))
         db.close()
@@ -91,6 +92,8 @@ class AutofillTest(unittest.TestCase):
             date.today(),
             date.today() + timedelta(days=3),
             date.today() + timedelta(days=autofill.RUNWAY_DAYS),
+            date.today() + timedelta(days=autofill.RUNWAY_DAYS + 1),
+            date.today() + timedelta(days=40),
         ])
 
     def test_fill_pass_generates_all_missing_days(self):
@@ -110,7 +113,8 @@ class AutofillTest(unittest.TestCase):
         window = autofill.RUNWAY_DAYS + 1  # 今天 + 未来 RUNWAY_DAYS 天
         self.assertEqual(result["filled"], window)
         db = self.SessionLocal()
-        self.assertEqual(db.query(DailyContent).count(), window)
+        self.assertEqual(db.query(DailyContent).count(), 0)
+        self.assertEqual(db.query(ContentRevision).filter_by(status="pending").count(), window)
         db.close()
 
         status = autofill.get_status(self.SessionLocal())

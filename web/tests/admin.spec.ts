@@ -37,7 +37,7 @@ test('admin users tab lists registered users with usage stats', async ({ page })
 
   const active = rows.first()
   await expect(active).toContainText('sms:181****8678')
-  await expect(active).toContainText('2026-11-02 10:00')
+  await expect(active).toContainText('2026-11-02 18:00:00')
   await expect(active).toContainText('2026-11-03')
   await expect(active).toContainText('9 分 11 秒')
 

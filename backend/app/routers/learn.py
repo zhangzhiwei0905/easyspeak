@@ -18,6 +18,7 @@ from app.models.user import User, UserProgress
 from app.models.phrase import Phrase
 from app.models.word import Word
 from app.models.daily import DailyContent
+from app.utils.publication import public_filters, public_item
 from app.models.learn_session import LearnSession
 from app.schemas.learn import (
     LearnSessionRequest,
@@ -145,7 +146,7 @@ async def create_learn_session(
     """Create an immersive learning session with pre-generated quizzes."""
 
     # 1. Load the daily content
-    content = db.query(DailyContent).filter(DailyContent.id == request.content_id).first()
+    content = db.query(DailyContent).filter(DailyContent.id == request.content_id, *public_filters()).first()
     if not content:
         raise HTTPException(status_code=404, detail="推送内容不存在")
 
@@ -260,7 +261,7 @@ async def _build_phrase_items(content: DailyContent, db: Session) -> list[LearnP
 
     content_meanings = [_get_phrase_meaning(p) for p in phrases if _get_phrase_meaning(p)]
     content_phrase_texts = [p.phrase for p in phrases if p.phrase]
-    all_phrases_db = db.query(Phrase).all()
+    all_phrases_db = db.query(Phrase).filter(public_item(Phrase)).all()
     all_explanations = [_get_phrase_meaning(p) for p in all_phrases_db if _get_phrase_meaning(p)]
     all_phrase_texts = [p.phrase for p in all_phrases_db if p.phrase]
     meaning_pool = content_meanings + all_explanations
@@ -450,7 +451,7 @@ async def _build_word_items(content: DailyContent, db: Session) -> list[LearnWor
     if not words:
         return []
 
-    all_words_db = db.query(Word).all()
+    all_words_db = db.query(Word).filter(public_item(Word)).all()
     content_meanings = [w.meaning for w in words if w.meaning]
     content_word_texts = [w.word for w in words if w.word]
     # 语境释义与常规释义混在一个池：语境题的正确答案来自语境释义，
@@ -594,7 +595,7 @@ async def update_learn_progress(
     }
     for item in items_by_key.values():
         model = Phrase if item.item_type == "phrase" else Word
-        if db.get(model, item.item_id) is None:
+        if db.query(model.id).filter(model.id == item.item_id, public_item(model)).first() is None:
             continue
 
         # Find or create progress record
@@ -651,7 +652,7 @@ async def submit_learn_report(
     db: Session = Depends(get_db),
 ):
     """Submit learning session report and update user streak."""
-    content = db.get(DailyContent, request.content_id)
+    content = db.query(DailyContent).filter(DailyContent.id == request.content_id, *public_filters()).first()
     if content is None:
         raise HTTPException(status_code=404, detail="推送内容不存在")
     model = Phrase if request.learn_type == "phrase" else Word

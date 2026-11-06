@@ -3,6 +3,7 @@
 export interface InventoryDay {
   date: string
   has_content: boolean
+  has_draft?: boolean
   content_id?: number
   theme_zh?: string
   theme_en?: string
@@ -18,9 +19,41 @@ export interface InventoryResponse {
   to: string
   days: number
   available_count: number
+  pending_review_count?: number
   missing_count: number
   missing_dates: string[]
   items: InventoryDay[]
+}
+
+export interface AdminLibraryResponse {
+  items: {
+    id: number
+    date: string
+    theme_zh: string
+    theme_en: string
+    category: string
+    category_zh: string
+    state: 'public' | 'hidden'
+    publication_state: PublicationState
+    release_at: string
+    reviewed_at: string | null
+    phrase_count: number
+    word_count: number
+  }[]
+  total: number
+  page: number
+  size: number
+  pages: number
+}
+
+export interface GenerationIssueResponse {
+  items: Omit<GenJob, 'summary' | 'result'>[]
+  total: number
+  page: number
+  pages: number
+  size: number
+  failed_count: number
+  running_count: number
 }
 
 export interface AdminExample {
@@ -69,10 +102,15 @@ export interface AdminDay {
   introduction: string | null
   practice_tips: string | null
   status: string
+  publication_state?: PublicationState
+  release_at?: string
+  reviewed_at?: string | null
   image_url?: string | null
   phrases: AdminPhrase[]
   words: AdminWord[]
 }
+
+export type PublicationState = 'pending' | 'approved' | 'published' | 'rejected' | 'hidden'
 
 export interface PromptInfo {
   key: string
@@ -100,10 +138,11 @@ export interface AITestResult {
 }
 
 export interface GenerateDayResult {
-  status: string
+  status?: string
   date: string
-  model: string
-  content_id: number
+  model?: string
+  content_id?: number | null
+  revision_id?: string
   phrases: number
   words: number
 }
@@ -175,6 +214,7 @@ export interface DraftDay {
 export interface ApplyResult {
   status: string
   date: string
+  revision_id?: string
   kept_phrases: number
   added_phrases: number
   kept_words: number
@@ -196,6 +236,30 @@ export interface GenJob {
   summary: string
   result: unknown
   error: string | null
+  revision_id?: string
+  retry_of?: string | null
+}
+
+export interface ContentRevision {
+  id: string
+  date: string
+  status: 'pending' | 'approved' | 'released' | 'rejected'
+  created_at: string
+  reviewed_at: string | null
+  released_at: string | null
+  release_at: string
+  rejection_reason: string | null
+  content_id: number | null
+  theme_zh?: string
+  generation_time_source?: 'generation_job' | 'legacy_content' | 'unknown'
+  generation_started_at?: string | null
+  generation_finished_at?: string | null
+  generation_duration_ms?: number | null
+  generation_model?: string | null
+  generation_kind?: string | null
+  generation_status?: 'running' | 'done' | 'failed' | null
+  original_stored_at?: string | null
+  content?: Omit<DraftDay, 'model'>
 }
 
 /** 用户记录：注册用户 + 使用情况聚合（openid 已打码） */

@@ -6,13 +6,15 @@ import type { FavType } from '../lib/favorites'
 export default function FavoriteStar({
   itemType,
   itemId,
+  word,
   size = 15,
 }: {
   itemType: FavType
   itemId: number
+  word?: string
   size?: number
 }) {
-  const { favorited, toggle } = useFavorite(itemType, itemId)
+  const { favorited, toggle } = useFavorite(itemType, itemId, word)
   return (
     <button
       className={`fav-star${favorited ? ' is-active' : ''}`}

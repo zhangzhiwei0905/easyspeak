@@ -1,0 +1,44 @@
+import { useEffect, useRef } from 'react'
+import { playAnswerAudio, prefetchTts, stopAudio } from '../lib/audio'
+
+/** One feedback sequence and at most one queued Continue per question. */
+export function useAnswerAudio(key: string, text = '') {
+  const sequence = useRef<{ controller: AbortController; done: Promise<void> } | null>(null)
+  const advancing = useRef(false)
+
+  useEffect(() => {
+    if (text) prefetchTts(text)
+  }, [text])
+
+  useEffect(() => {
+    sequence.current = null
+    advancing.current = false
+    return () => {
+      sequence.current?.controller.abort()
+      stopAudio()
+    }
+  }, [key])
+
+  const start = (correct: boolean | null, target = text) => {
+    if (sequence.current) return false
+    const controller = new AbortController()
+    sequence.current = { controller, done: playAnswerAudio(correct, target, controller.signal) }
+    return true
+  }
+
+  const advance = async (action: () => void | Promise<void>) => {
+    if (advancing.current) return
+    advancing.current = true
+    const current = sequence.current
+    if (current) await current.done
+    if (current?.controller.signal.aborted) return
+    try { await action() } finally { advancing.current = false }
+  }
+
+  const cancel = () => {
+    sequence.current?.controller.abort()
+    stopAudio()
+  }
+
+  return { start, advance, cancel }
+}

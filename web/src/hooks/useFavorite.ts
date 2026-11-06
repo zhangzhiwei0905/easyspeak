@@ -11,7 +11,7 @@ import {
   type FavType,
 } from '../lib/favorites'
 
-export function useFavorite(type: FavType, id: number) {
+export function useFavorite(type: FavType, id: number, word?: string) {
   const [, force] = useReducer((x: number) => x + 1, 0)
 
   useEffect(() => {
@@ -20,12 +20,12 @@ export function useFavorite(type: FavType, id: number) {
   }, [force])
 
   const toggle = () => {
-    toggleFavorite(type, id).catch(() => {
+    toggleFavorite(type, id, word).catch(() => {
       toast('收藏操作失败，请重试')
     })
   }
 
-  return { favorited: isFavorited(type, id), toggle }
+  return { favorited: isFavorited(type, id, word), toggle }
 }
 
 /** 双击查词生词的收藏状态（按单词文本，与内容词 id 体系无关） */

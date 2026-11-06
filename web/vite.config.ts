@@ -22,7 +22,7 @@ export default defineConfig({
     react(),
     ...(mobile || demo ? [] : [VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['audio/correct.mp3', 'audio/error.mp3'],
+      includeAssets: ['audio/correct.mp3', 'audio/error.mp3', 'audio/error-20261106.mp3'],
       manifest: {
         name: 'EasySpeak — 每日英语口语',
         short_name: 'EasySpeak',
@@ -66,6 +66,13 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/conversation/'),
+            handler: 'NetworkOnly',
+            options: { fetchOptions: { cache: 'no-store' } },
+          },
+          {
+            // Approval and withdrawal must not fall back to pre-release API data.
+            urlPattern: ({ url }) =>
+              /^\/api\/v1\/(?:daily|learn|quiz|review|favorites|admin)(?:\/|$)/.test(url.pathname),
             handler: 'NetworkOnly',
             options: { fetchOptions: { cache: 'no-store' } },
           },

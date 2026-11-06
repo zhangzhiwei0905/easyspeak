@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from app.utils.image_gen import IMAGE_NAME
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Optional
@@ -13,6 +14,9 @@ from app.config import get_settings
 from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.user import User
+from app.utils.spaced_repetition import today_review_cutoff
+from datetime import timezone
+from app.utils.publication import PUBLIC_STATUSES, public_progress
 from app.schemas.daily import DailyContentOut, DailyContentListItem, PaginatedResponse, TodayResponse, CalendarResponse, CalendarItem, TomorrowInfo
 router = APIRouter()
 settings = get_settings()
@@ -69,7 +73,7 @@ def _visible_content_filter(query):
     visible_before = _visible_before_date()
     filters = [DailyContent.date <= visible_before]
     if hasattr(DailyContent, "status"):
-        filters.append(DailyContent.status != "hidden")
+        filters.append(DailyContent.status.in_(PUBLIC_STATUSES))
     return query.filter(*filters)
 
 
@@ -129,11 +133,12 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
         from app.models.user import UserProgress
         from sqlalchemy import func
 
-        due_count = (
-            db.query(func.count(UserProgress.id))
-            .filter(UserProgress.openid == openid, UserProgress.next_review <= func.now())
-            .scalar()
-        )
+        due_rows = db.query(UserProgress.phrase_id, UserProgress.word_id).filter(
+            UserProgress.openid == openid,
+            UserProgress.next_review <= today_review_cutoff(datetime.now(timezone.utc)),
+            public_progress(),
+        ).all()
+        due_count = len({(row.phrase_id, row.word_id) for row in due_rows})
         review = {"due_count": due_count}
 
     # Fetch tomorrow's theme
@@ -141,7 +146,7 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
         tomorrow_date = target_date + timedelta(days=1)
         tomorrow_content = (
             db.query(DailyContent)
-            .filter(DailyContent.date == tomorrow_date)
+            .filter(DailyContent.date == tomorrow_date, DailyContent.status.in_(PUBLIC_STATUSES))
             .first()
         )
         if tomorrow_content:
@@ -237,7 +242,7 @@ async def get_calendar(
         return CalendarResponse(year=year, month=month, items=[])
 
     contents = (
-        db.query(DailyContent.date, DailyContent.theme_zh)
+        _visible_content_filter(db.query(DailyContent.date, DailyContent.theme_zh))
         .filter(and_(DailyContent.date >= start_date, DailyContent.date <= end_date))
         .order_by(DailyContent.date.asc())
         .all()
@@ -260,10 +265,10 @@ async def get_themes(db: Session = Depends(get_db)):
     """Get all unique themes for search/filter (only visible content)."""
     visible_before = _visible_before_date()
     themes = (
-        db.query(DailyContent.theme_zh)
+        _visible_content_filter(db.query(DailyContent.theme_zh))
         .filter(DailyContent.date <= visible_before)
-        .distinct()
-        .order_by(DailyContent.date.desc())
+        .group_by(DailyContent.theme_zh)
+        .order_by(func.max(DailyContent.date).desc())
         .all()
     )
     return [t[0] for t in themes]
@@ -279,7 +284,7 @@ async def get_categories():
 async def get_content(content_id: int, db: Session = Depends(get_db)):
     """Get full content for a specific push (phrases + words)."""
     content = (
-        db.query(DailyContent)
+        _visible_content_filter(db.query(DailyContent))
         .options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
         .filter(DailyContent.id == content_id)
         .first()
@@ -319,7 +324,7 @@ async def search(
 
     base_filters = [
         DailyContent.date <= visible_before,
-        DailyContent.status != "hidden",
+        DailyContent.status.in_(PUBLIC_STATUSES),
     ]
 
     phrase_query = (

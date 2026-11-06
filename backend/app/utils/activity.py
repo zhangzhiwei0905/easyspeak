@@ -26,6 +26,13 @@ def _as_utc_datetime(value: datetime) -> datetime:
 def _shanghai_date(value: datetime) -> date:
     return _as_utc_datetime(value).astimezone(SHANGHAI_TZ).date()
 
+def shanghai_today() -> date:
+    return _shanghai_date(datetime.now(timezone.utc))
+
+
+def utc_iso(value: Optional[datetime]) -> Optional[str]:
+    return _as_utc_datetime(value).isoformat() if value else None
+
 
 def _shanghai_day_range(day: date) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time.min, tzinfo=SHANGHAI_TZ)

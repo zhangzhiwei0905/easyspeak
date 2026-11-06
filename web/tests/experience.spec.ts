@@ -4,7 +4,7 @@ import { submitLearningResult, type SavedLearningResult } from '../src/lib/learn
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 
-const screenshots = path.resolve('../design/ux-references/easyspeak-2026-10-30/screenshots')
+const screenshots = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/ux-references/easyspeak-2026-10-30/screenshots')
 test.beforeAll(() => mkdir(screenshots, { recursive: true }).then(() => undefined))
 
 test('learning save retries only the unacknowledged endpoint', async () => {
@@ -509,7 +509,7 @@ test('learn exit button sits fixed at the viewport corner on mobile and desktop'
   }
 })
 
-test('spelling correct plays the sfx first and replays the phrase after a pause', async ({ page }) => {
+test('spelling correct plays the sfx then the phrase without an extra pause', async ({ page }) => {
   await mockApp(page, { phraseStage4: true })
   await page.addInitScript(() => {
     const marks: { path: string; t: number }[] = []
@@ -518,6 +518,7 @@ test('spelling correct plays the sfx first and replays the phrase after a pause'
     HTMLMediaElement.prototype.play = function () {
       const path = new URL(this.currentSrc || this.src, location.href).pathname
       marks.push({ path, t: performance.now() })
+      this.addEventListener('ended', () => marks.push({ path: `${path}:ended`, t: performance.now() }), { once: true, capture: true })
       return originalPlay.call(this)
     }
   })
@@ -542,8 +543,9 @@ test('spelling correct plays the sfx first and replays the phrase after a pause'
   await expect.poll(async () => (await playbackMarks())
     .filter((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt).length).toBeGreaterThan(0)
   const speakAt = (await playbackMarks()).find((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt)!.t
-  // Correct sound plus the existing one-second pause must remain sequential.
-  expect(speakAt - sfxAt).toBeGreaterThanOrEqual(1200)
+  const endedAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct.mp3:ended').at(-1)!.t
+  expect(speakAt).toBeGreaterThanOrEqual(endedAt)
+  expect(speakAt - endedAt).toBeLessThan(500)
 })
 
 /** 走到单词拼写（第四阶段）的公共路径：曝光 → 2/3 阶段全对 → 回忆 */

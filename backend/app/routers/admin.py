@@ -2,13 +2,17 @@
 import json
 import re
 from datetime import date, datetime, timedelta
+from app.utils.activity import shanghai_today, utc_iso
 from fastapi import APIRouter, Depends, HTTPException, Header, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import and_, cast, func, or_, String
 from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.distractor_cache import DistractorCache
 from app.models.phrase import Phrase
 from app.models.word import Word
+from app.models.content_revision import ContentRevision
+from app.utils.publication import content_payload, stage_content, revision_outputs, review_revision, release_due_content
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AutofillUpdate, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
@@ -22,8 +26,9 @@ from app.utils.provider import (
 )
 from app.utils.ai_client import reset_config_cache
 from app.utils import gen_jobs
+from app.routers.daily import CATEGORY_LABELS
+from app.utils.publication import public_filters, publication_state_expression, content_publication_metadata
 from app.utils.content_gen import PROMPT_KEY as DAILY_PROMPT_KEY
-from app.utils.content_store import upsert_day_content
 
 router = APIRouter()
 settings = get_settings()
@@ -37,10 +42,14 @@ def verify_admin(api_key: str = Header(..., alias="X-API-Key")) -> str:
 
 
 def _upsert_content(db: Session, data: ContentImport):
-    """按日期 upsert（历史入口，统一走 content_store）。"""
-    result = upsert_day_content(db, data)
-    gen_jobs.start_image_job(result["content_id"], data.date)
-    return result
+    """Imports are drafts too; publication requires an explicit review action."""
+    revision = stage_content(db, data)
+    content = db.query(DailyContent).filter_by(date=data.date).first()
+    return {
+        "status": "pending_review", "content_id": content.id if content else None,
+        "revision_id": revision.id, "date": str(data.date), "category": data.category,
+        "phrases": len(data.phrases), "words": len(data.words),
+    }
 
 
 @router.post("/content/import")
@@ -104,7 +113,7 @@ async def content_inventory(
     _: str = Depends(verify_admin),
 ):
     """Check future dated content stock for the requested date range."""
-    start = from_date or date.today()
+    start = from_date or shanghai_today()
     expected_dates = [start + timedelta(days=i) for i in range(days)]
     end = expected_dates[-1]
 
@@ -118,13 +127,29 @@ async def content_inventory(
         .all()
     )
     by_date = {c.date: c for c in contents}
+    drafts = {}
+    for revision in db.query(ContentRevision).filter(
+        ContentRevision.target_date >= start, ContentRevision.target_date <= end,
+        ContentRevision.status.in_(("pending", "approved")),
+    ).order_by(ContentRevision.created_at.desc()).all():
+        drafts.setdefault(revision.target_date, revision)
     items = []
     missing = []
     for d in expected_dates:
         c = by_date.get(d)
-        if not c:
+        revision = drafts.get(d)
+        if not c and not revision:
             missing.append(str(d))
             items.append({"date": str(d), "has_content": False})
+        elif not c:
+            draft = ContentImport.model_validate_json(revision.payload_json)
+            items.append({
+                "date": str(d), "has_content": False, "has_draft": True,
+                "revision_id": revision.id, "status": revision.status,
+                "theme_zh": draft.theme_zh, "theme_en": draft.theme_en,
+                "category_zh": draft.category_zh,
+                "phrases_count": len(draft.phrases), "words_count": len(draft.words),
+            })
         else:
             items.append({
                 "date": str(d),
@@ -143,7 +168,8 @@ async def content_inventory(
         "from": str(start),
         "to": str(end),
         "days": days,
-        "available_count": len(contents),
+        "available_count": len(set(by_date) | set(drafts)),
+        "pending_review_count": sum(r.status == "pending" for r in drafts.values()),
         "missing_count": len(missing),
         "missing_dates": missing,
         "items": items,
@@ -175,6 +201,68 @@ async def list_all_content(
         }
         for c in contents
     ]
+
+@router.get("/content/categories")
+async def content_categories(_: str = Depends(verify_admin)):
+    return [{"key": key, "label": label} for key, label in CATEGORY_LABELS.items()]
+
+
+@router.get("/content/library")
+async def content_library(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    q: str = Query("", max_length=200),
+    category: str = Query(None),
+    state: str = Query(None, pattern="^(public|hidden)$"),
+    publication_state: str = Query(None, pattern="^(pending|approved|published|rejected|hidden)$"),
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    release_due_content(db)
+    query = db.query(DailyContent)
+    if category:
+        query = query.filter(DailyContent.category == category)
+    if state:
+        visible = and_(*public_filters())
+        query = query.filter(visible if state == "public" else ~visible)
+    lifecycle = publication_state_expression()
+    if publication_state:
+        query = query.filter(lifecycle == publication_state)
+    keyword = q.strip()
+    if keyword:
+        pattern = "%" + keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        query = query.filter(or_(
+            DailyContent.theme_zh.ilike(pattern, escape="\\"),
+            DailyContent.theme_en.ilike(pattern, escape="\\"),
+            cast(DailyContent.date, String).like(pattern, escape="\\"),
+            DailyContent.phrases.any(or_(
+                Phrase.phrase.ilike(pattern, escape="\\"), Phrase.meaning.ilike(pattern, escape="\\"),
+            )),
+            DailyContent.words.any(or_(
+                Word.word.ilike(pattern, escape="\\"), Word.meaning.ilike(pattern, escape="\\"),
+            )),
+        ))
+    total = query.count()
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
+    phrase_count = db.query(func.count(Phrase.id)).filter(Phrase.content_id == DailyContent.id).correlate(DailyContent).scalar_subquery()
+    word_count = db.query(func.count(Word.id)).filter(Word.content_id == DailyContent.id).correlate(DailyContent).scalar_subquery()
+    rows = query.add_columns(phrase_count, word_count, lifecycle).order_by(
+        DailyContent.date.desc(), DailyContent.id.desc(),
+    ).offset((page - 1) * size).limit(size).all()
+    from app.utils.publication import visible_before
+    cutoff = visible_before()
+    metadata = content_publication_metadata(db, [(content, lifecycle_state) for content, _, _, lifecycle_state in rows])
+    return {
+        "items": [{
+            "id": content.id, "date": str(content.date), "theme_zh": content.theme_zh,
+            "theme_en": content.theme_en, "category": content.category,
+            "category_zh": CATEGORY_LABELS.get(content.category, content.category_zh),
+            "state": "public" if content.status in ("published", "scheduled") and content.date <= cutoff else "hidden",
+            "phrase_count": phrases, "word_count": words,
+            **metadata[content.id],
+        } for content, phrases, words, _ in rows],
+        "total": total, "page": page, "size": size, "pages": pages,
+    }
 
 
 # ==================== AI 配置 / 测试连接 ====================
@@ -295,22 +383,99 @@ async def generate_day_image(
 @router.get("/generate/job/{job_id}")
 async def get_gen_job(
     job_id: str,
+    db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
     """查询生成任务状态；done 时 result 即草稿/入库结果。"""
-    job = gen_jobs.get_job(job_id)
+    job = gen_jobs.get_job(job_id, db=db)
     if not job:
-        raise HTTPException(status_code=404, detail="任务不存在（或服务重启后已丢失）")
+        raise HTTPException(status_code=404, detail="任务不存在")
     return job
 
 
 @router.get("/generate/jobs")
 async def list_gen_jobs(
     limit: int = Query(10, ge=1, le=30),
+    db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
     """近期生成记录（含手动预览/重新生成/自动补货）。"""
-    return {"items": gen_jobs.list_jobs(limit)}
+    return {"items": gen_jobs.list_jobs(limit, db=db)}
+
+@router.get("/generate/issues")
+async def generation_issues(
+    page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    result = gen_jobs.list_issues(db, page=page, size=size)
+    secrets = [resolve_provider(db).api_key, settings.ADMIN_API_KEY, settings.JWT_SECRET_KEY]
+    for item in result["items"]:
+        for secret in secrets:
+            if secret and len(secret) > 6 and item.get("error"):
+                item["error"] = item["error"].replace(secret, "[redacted]")
+    return result
+
+
+@router.post("/generate/job/{job_id}/retry")
+async def retry_generation(
+    job_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    previous = gen_jobs.get_job(job_id, db=db)
+    if previous is None:
+        raise HTTPException(404, "生成任务不存在")
+    if previous["status"] != "failed" or previous["kind"] not in ("preview", "regenerate", "autofill"):
+        raise HTTPException(409, "只有失败的内容生成任务可以重试")
+    try:
+        target = date.fromisoformat(previous["date"])
+    except ValueError:
+        raise HTTPException(422, "生成任务的课程日期无效")
+    job = gen_jobs.start_regenerate_job(target, retry_of=job_id)
+    return {"job_id": job["id"], "status": job["status"]}
+
+
+@router.get("/content/revisions")
+async def list_content_revisions(
+    limit: int = Query(50, ge=1, le=200),
+    page: int = Query(1, ge=1),
+    status: str = Query(None, pattern="^(pending|approved|released|rejected)$"),
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    release_due_content(db)
+    query = db.query(ContentRevision)
+    if status:
+        query = query.filter(ContentRevision.status == status)
+    total = query.count()
+    pages = max(1, (total + limit - 1) // limit)
+    page = min(page, pages)
+    rows = query.order_by(
+        ContentRevision.target_date.asc(), ContentRevision.created_at.asc(), ContentRevision.id.asc(),
+    ).offset((page - 1) * limit).limit(limit).all()
+    return {"items": revision_outputs(db, rows), "total": total, "page": page}
+
+
+@router.get("/content/revisions/{revision_id}")
+async def get_content_revision(
+    revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    row = db.get(ContentRevision, revision_id)
+    if row is None:
+        raise HTTPException(404, "草稿不存在")
+    return revision_outputs(db, [row], include_payload=True)[0]
+
+
+@router.post("/content/revisions/{revision_id}/publish")
+async def publish_content_revision(
+    revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    return review_revision(db, revision_id, "publish")
+
+
+@router.post("/content/revisions/{revision_id}/reject")
+async def reject_content_revision(
+    revision_id: str, reason: str = Query(..., min_length=1, max_length=1000),
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    return review_revision(db, revision_id, "reject", reason)
 
 
 @router.post("/content/day/{target}/apply")
@@ -320,7 +485,7 @@ async def apply_day_content(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """落地替换预览的选择：保留勾选的旧条目，删除未勾选的，追加采纳的新条目。"""
+    """Save the selected replacement as a review draft, never mutate live rows."""
     content = _content_or_404(db, target)
 
     old_phrase_ids = {p.id for p in db.query(Phrase.id).filter(Phrase.content_id == content.id)}
@@ -331,42 +496,21 @@ async def apply_day_content(
     if not keep_phrase_ids and not payload.new_phrases and not keep_word_ids and not payload.new_words:
         raise HTTPException(status_code=400, detail="至少保留或采用一条内容")
 
-    if keep_phrase_ids:
-        db.query(Phrase).filter(
-            Phrase.content_id == content.id, ~Phrase.id.in_(keep_phrase_ids),
-        ).delete(synchronize_session=False)
-    else:
-        db.query(Phrase).filter(Phrase.content_id == content.id).delete(synchronize_session=False)
-
-    if keep_word_ids:
-        db.query(Word).filter(
-            Word.content_id == content.id, ~Word.id.in_(keep_word_ids),
-        ).delete(synchronize_session=False)
-    else:
-        db.query(Word).filter(Word.content_id == content.id).delete(synchronize_session=False)
-
+    draft = content_payload(content)
+    draft["phrases"] = [_phrase_dict(p) for p in content.phrases if p.id in keep_phrase_ids] + [
+        p.model_dump() for p in payload.new_phrases
+    ]
+    draft["words"] = [_word_dict(w) for w in content.words if w.id in keep_word_ids] + [
+        w.model_dump() for w in payload.new_words
+    ]
     for field in ("theme_zh", "theme_en", "introduction", "practice_tips"):
         value = getattr(payload, field)
         if value is not None:
-            setattr(content, field, value)
-
-    order = len(keep_phrase_ids)
-    for p in payload.new_phrases:
-        row = Phrase(content_id=content.id, sort_order=order)
-        _apply_phrase(row, p)
-        db.add(row)
-        order += 1
-
-    order = len(keep_word_ids)
-    for w in payload.new_words:
-        row = Word(content_id=content.id, sort_order=order)
-        _apply_word(row, w)
-        db.add(row)
-        order += 1
-
-    db.commit()
+            draft[field] = value
+    revision = stage_content(db, ContentImport.model_validate(draft))
     return {
-        "status": "ok",
+        "status": "pending_review",
+        "revision_id": revision.id,
         "date": str(target),
         "kept_phrases": len(keep_phrase_ids),
         "added_phrases": len(payload.new_phrases),
@@ -457,6 +601,10 @@ async def get_day_content(
 ):
     """某天的完整内容（含全部短语/单词字段）。"""
     content = _content_or_404(db, target)
+    lifecycle_state = db.query(publication_state_expression()).select_from(DailyContent).filter(
+        DailyContent.id == content.id,
+    ).scalar()
+    metadata = content_publication_metadata(db, [(content, lifecycle_state)])[content.id]
     return {
         "id": content.id,
         "date": str(content.date),
@@ -468,6 +616,7 @@ async def get_day_content(
         "practice_tips": content.practice_tips,
         "status": getattr(content, "status", "scheduled"),
         "image_url": content.image_url,
+        **metadata,
         "phrases": [_phrase_dict(p) for p in
                     db.query(Phrase).filter(Phrase.content_id == content.id)
                     .order_by(Phrase.sort_order, Phrase.id).all()],
@@ -486,6 +635,8 @@ async def update_day_meta(
 ):
     """编辑某天的主题信息。"""
     content = _content_or_404(db, target)
+    if payload.status is not None and payload.status not in ("hidden", content.status):
+        raise HTTPException(422, "请通过内容审核发布，不能直接修改发布状态")
     old_theme = (content.theme_zh, content.theme_en)
     for field in ("theme_zh", "theme_en", "introduction", "practice_tips", "status"):
         value = getattr(payload, field)
@@ -666,7 +817,7 @@ async def list_users(
     achievements = _agg(UserAchievement, func.count(UserAchievement.id))
 
     def _iso(value):
-        return value.isoformat() if value else None
+        return utc_iso(value)
 
     items = [
         AdminUserOut(
@@ -744,7 +895,7 @@ async def list_distractors(
             "item_type": item_type,
             "item_text": item_text,
             "distractors": distractors,
-            "created_at": created.isoformat() if created else None,
+            "created_at": utc_iso(created),
             "expired": bool(entry.is_expired()),
         })
     rows.sort(key=lambda r: (r["item_type"], r["item_id"], r["question_type"]))

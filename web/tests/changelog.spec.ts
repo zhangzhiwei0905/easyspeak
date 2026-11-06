@@ -4,8 +4,25 @@ import { mockApp } from './fixtures'
 
 test('current release notes include the deployed learning quality changes', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  for (const change of ['输入法搜索重复', '单击查词与收藏', '学习流程不再触发查词', '口语转写']) {
+  for (const change of ['未审批', '已审批未发布', '已发布', '定时开放时间']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+  const workspaceRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.2')
+  for (const change of ['开放时间升序', '分页', '大主题', '生成异常']) {
+    expect(workspaceRelease?.summary).toContain(change)
+  }
+  const generationRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.1')
+  for (const change of ['生成时间', '内容审核', '原始入库时间', '移除独立生成记录区']) {
+    expect(generationRelease?.summary).toContain(change)
+  }
+  const learningRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.0')
+  for (const change of ['顺序发音', '收藏同步', '上海时间', '管理员审核', '09:00', '测验错题不再加入当日复习']) {
+    expect(learningRelease?.summary).toContain(change)
+  }
+  const previous = APP_CHANGELOG.find((entry) => entry.version === '0.2.0')
+  expect(previous).toBeDefined()
+  for (const change of ['输入法搜索重复', '单击查词与收藏', '学习流程不再触发查词', '口语转写']) {
+    expect(previous?.summary).toContain(change)
   }
   expect(new Set(APP_CHANGELOG.map((entry) => entry.version)).size).toBe(APP_CHANGELOG.length)
 })

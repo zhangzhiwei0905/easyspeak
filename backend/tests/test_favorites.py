@@ -91,7 +91,7 @@ class FavoritesApiTest(unittest.TestCase):
 
         r = self.client.get("/api/v1/favorites/ids")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"phrases": [101], "words": [], "dict_words": []})
+        self.assertEqual(r.json(), {"phrases": [101], "words": [], "dict_words": [], "word_forms": []})
 
     def test_add_idempotent(self):
         self.client.post("/api/v1/favorites?item_type=phrase&item_id=101")
@@ -121,7 +121,7 @@ class FavoritesApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
 
         r = self.client.get("/api/v1/favorites/ids")
-        self.assertEqual(r.json(), {"phrases": [], "words": [], "dict_words": []})
+        self.assertEqual(r.json(), {"phrases": [], "words": [], "dict_words": [], "word_forms": []})
 
     def test_list_phrases_with_details(self):
         self.client.post("/api/v1/favorites?item_type=phrase&item_id=101")

@@ -1,0 +1,302 @@
+"""Publication is approval AND the Shanghai release time, never generation."""
+import hashlib
+import json
+import uuid
+from datetime import datetime, time, timedelta, timezone
+
+from fastapi import Depends, HTTPException
+from sqlalchemy import and_, case, or_, select
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+
+from app.database import get_db
+from app.models.content_revision import ContentRevision, GenerationJob
+from app.models.daily import DailyContent
+from app.models.favorite import Favorite
+from app.models.phrase import Phrase
+from app.models.quiz import QuizRecord
+from app.models.review_log import ReviewLog
+from app.models.user import UserProgress
+from app.models.word import Word
+from app.schemas.daily import ContentImport, DailyContentOut
+from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, utc_iso
+
+PUBLIC_STATUSES = ("published", "scheduled")  # scheduled is pre-migration legacy content
+
+
+def release_time(day):
+    return datetime.combine(day, time(9), tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+
+
+def visible_before(now=None):
+    local = _as_utc_datetime(now or datetime.now(timezone.utc)).astimezone(SHANGHAI_TZ)
+    return local.date() if local.hour >= 9 else local.date() - timedelta(days=1)
+
+
+def public_filters(now=None):
+    return (DailyContent.status.in_(PUBLIC_STATUSES), DailyContent.date <= visible_before(now))
+
+def publication_state_expression(now=None):
+    approved = select(ContentRevision.id).where(
+        ContentRevision.target_date == DailyContent.date, ContentRevision.status == "approved",
+    ).correlate(DailyContent).exists()
+    latest = select(ContentRevision.status).where(
+        ContentRevision.target_date == DailyContent.date,
+    ).order_by(ContentRevision.created_at.desc(), ContentRevision.id.desc()).limit(1).correlate(DailyContent).scalar_subquery()
+    return case(
+        (and_(*public_filters(now)), "published"),
+        (approved, "approved"),
+        (latest == "pending", "pending"),
+        (latest == "rejected", "rejected"),
+        (DailyContent.status == "scheduled", "pending"),
+        else_="hidden",
+    )
+
+
+def content_publication_metadata(db: Session, contents_and_states) -> dict:
+    if not contents_and_states:
+        return {}
+    dates = {content.date for content, _ in contents_and_states}
+    revisions = {}
+    for row in db.query(ContentRevision).filter(ContentRevision.target_date.in_(dates)).order_by(
+        ContentRevision.created_at.desc(), ContentRevision.id.desc(),
+    ).all():
+        revisions.setdefault((row.target_date, row.status), row)
+    result = {}
+    for content, state in contents_and_states:
+        revision_status = "released" if state == "published" else state
+        revision = revisions.get((content.date, revision_status))
+        result[content.id] = {
+            "publication_state": state,
+            "approval_revision_id": revision.id if revision else None,
+            "reviewed_at": utc_iso(revision.reviewed_at) if revision else None,
+            "release_at": utc_iso(release_time(content.date)),
+        }
+    return result
+
+def public_item(model):
+    return model.content.has(and_(*public_filters()))
+
+
+def public_progress():
+    return or_(
+        UserProgress.phrase_id.in_(select(Phrase.id).where(public_item(Phrase))),
+        UserProgress.word_id.in_(select(Word.id).where(public_item(Word))),
+    )
+
+
+def content_payload(content: DailyContent) -> dict:
+    return ContentImport.model_validate(
+        DailyContentOut.model_validate(content).model_dump(mode="json")
+    ).model_dump(mode="json")
+
+
+def content_hash(db: Session, target) -> str:
+    content = db.query(DailyContent).filter_by(date=target).first()
+    if not content:
+        return "absent"
+    return hashlib.sha256(json.dumps(content_payload(content), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRevision:
+    # Generated status fields never grant publication rights.
+    payload = data.model_copy(update={"status": "published"})
+    revision = ContentRevision(
+        id=uuid.uuid4().hex, target_date=data.date,
+        payload_json=payload.model_dump_json(),
+        base_hash=base_hash if base_hash is not None else content_hash(db, data.date),
+        status="pending",
+    )
+    db.add(revision)
+    db.commit()
+    db.refresh(revision)
+    return revision
+
+
+def revision_out(revision: ContentRevision, *, include_payload=False, job=None, original_stored_at=None) -> dict:
+    payload = json.loads(revision.payload_json)
+    result = {
+        "id": revision.id, "date": str(revision.target_date), "status": revision.status,
+        "theme_zh": payload.get("theme_zh", ""),
+        "created_at": utc_iso(revision.created_at), "reviewed_at": utc_iso(revision.reviewed_at),
+        "released_at": utc_iso(revision.released_at),
+        "release_at": utc_iso(release_time(revision.target_date)),
+        "rejection_reason": revision.rejection_reason, "content_id": revision.content_id,
+        "generation_started_at": job.get("started_at") if job else None,
+        "generation_finished_at": job.get("finished_at") if job else None,
+        "generation_duration_ms": job.get("duration_ms") if job else None,
+        "generation_model": job.get("model") if job else None,
+        "generation_kind": job.get("kind") if job else None,
+        "generation_status": job.get("status") if job else None,
+        "original_stored_at": utc_iso(original_stored_at),
+        "generation_time_source": "generation_job" if job else "legacy_content" if original_stored_at else "unknown",
+    }
+    if include_payload:
+        result["content"] = payload
+    return result
+
+
+def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_payload=False) -> list[dict]:
+    if not revisions:
+        return []
+    ids = [revision.id for revision in revisions]
+    jobs = {}
+    for row in db.query(GenerationJob).filter(GenerationJob.revision_id.in_(ids)).order_by(
+        GenerationJob.started_at.desc(),
+    ).all():
+        jobs.setdefault(row.revision_id, json.loads(row.snapshot_json))
+    original_ids = {revision.content_id for revision in revisions if revision.content_id and revision.id not in jobs}
+    originals = dict(db.query(DailyContent.id, DailyContent.created_at).filter(
+        DailyContent.id.in_(original_ids),
+    ).all()) if original_ids else {}
+    return [
+        revision_out(
+            revision, include_payload=include_payload, job=jobs.get(revision.id),
+            original_stored_at=originals.get(revision.content_id) if revision.id not in jobs else None,
+        )
+        for revision in revisions
+    ]
+
+def _referenced(db, row, kind):
+    field = "phrase_id" if kind == "phrase" else "word_id"
+    return (
+        db.query(UserProgress.id).filter(getattr(UserProgress, field) == row.id).first()
+        or db.query(Favorite.id).filter(getattr(Favorite, field) == row.id).first()
+        or db.query(ReviewLog.id).filter(ReviewLog.item_type == kind, ReviewLog.item_id == row.id).first()
+        or db.query(QuizRecord.id).filter(
+            QuizRecord.question_id == row.id,
+            QuizRecord.quiz_type.in_(
+                ["phrase_meaning_choice", "phrase_fill_input", "phrase_listening_choice", "meaning_to_phrase_choice", "phrase_reorder"]
+                if kind == "phrase" else
+                ["word_meaning_choice", "word_phonetic_choice", "meaning_to_word_choice", "word_context_choice"]
+            ),
+        ).first()
+    )
+
+
+def apply_revision(db: Session, revision: ContentRevision, now: datetime) -> None:
+    data = ContentImport.model_validate_json(revision.payload_json)
+    content = db.query(DailyContent).filter_by(date=data.date).with_for_update().first()
+    if content_hash(db, data.date) != revision.base_hash:
+        raise HTTPException(409, "原内容已变更，请重新生成或整理草稿后审核")
+    if not content:
+        content = DailyContent(
+            date=data.date, theme_zh=data.theme_zh, theme_en=data.theme_en,
+            category=data.category, category_zh=data.category_zh,
+        )
+        db.add(content)
+        db.flush()
+    elif (content.theme_zh, content.theme_en, content.category) != (data.theme_zh, data.theme_en, data.category):
+        content.image_path = None
+    for name in ("theme_zh", "theme_en", "category", "category_zh", "introduction", "practice_tips"):
+        setattr(content, name, getattr(data, name))
+    content.status = "published"
+    for kind, model, incoming, text_field in (
+        ("phrase", Phrase, data.phrases, "phrase"), ("word", Word, data.words, "word"),
+    ):
+        old = db.query(model).filter_by(content_id=content.id).all()
+        unused = list(old)
+        for index, item in enumerate(incoming):
+            key = getattr(item, text_field).strip().lower()
+            row = next((r for r in unused if getattr(r, text_field).strip().lower() == key), None)
+            if row is not None:
+                unused.remove(row)
+            else:
+                row = model(content_id=content.id)
+                db.add(row)
+            fields = item.model_dump()
+            if kind == "phrase":
+                examples = fields.pop("examples")
+                for i in range(3):
+                    fields[f"example_{i + 1}"] = examples[i]["en"] if i < len(examples) else None
+                    fields[f"example_{i + 1}_cn"] = examples[i]["cn"] if i < len(examples) else None
+            else:
+                fields["context_meanings"] = json.dumps(fields["context_meanings"], ensure_ascii=False)
+            for name, value in fields.items():
+                setattr(row, name, value)
+            row.sort_order = index
+        for row in unused:
+            if _referenced(db, row, kind):
+                raise HTTPException(409, "替换将删除已有学习或收藏记录对应的词条，请保留这些词条后重新审核")
+            db.delete(row)
+    db.flush()
+    revision.status = "released"
+    revision.content_id = content.id
+    revision.released_at = now
+    revision.scheduled_date = None
+
+
+def review_revision(db: Session, revision_id: str, action: str, reason="") -> dict:
+    # Lock the revision before touching its associated lesson.
+    revision = db.query(ContentRevision).filter_by(id=revision_id).with_for_update().first()
+    if not revision:
+        raise HTTPException(404, "草稿不存在")
+    if action == "publish" and revision.status in ("approved", "released"):
+        return revision_outputs(db, [revision])[0]
+    if revision.status != "pending" and not (action == "reject" and revision.status == "approved"):
+        raise HTTPException(409, "该草稿已审核，请刷新后查看")
+    now = datetime.now(timezone.utc)
+    if action == "reject":
+        if not reason.strip():
+            raise HTTPException(422, "请填写驳回原因")
+        revision.status = "rejected"
+        revision.scheduled_date = None
+        revision.rejection_reason = reason.strip()[:1000]
+    else:
+        if content_hash(db, revision.target_date) != revision.base_hash:
+            raise HTTPException(409, "原内容已变更，请重新整理草稿后审核")
+        revision.scheduled_date = revision.target_date
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "该日期已有待发布版本，请先处理该版本")
+        revision.status = "approved"
+        if release_time(revision.target_date) <= now:
+            apply_revision(db, revision, now)
+    revision.reviewed_at = now
+    db.commit()
+    return revision_outputs(db, [revision])[0]
+
+
+def release_due_content(db: Session, now=None):
+    now = now or datetime.now(timezone.utc)
+    revisions = db.query(ContentRevision).filter(
+        ContentRevision.status == "approved", ContentRevision.target_date <= visible_before(now),
+    ).order_by(ContentRevision.created_at).with_for_update().all()
+    for revision in revisions:
+        try:
+            with db.begin_nested():
+                apply_revision(db, revision, now)
+        except HTTPException as exc:
+            # A stale or unsafe replacement must preserve the live version.
+            revision.status = "rejected"
+            revision.scheduled_date = None
+            revision.rejection_reason = str(exc.detail)
+    if revisions:
+        db.commit()
+
+
+def prepare_public_content(db: Session = Depends(get_db)):
+    release_due_content(db)
+
+
+def bootstrap_publication(db: Session):
+    """One-time, fail-closed adoption of legacy future lessons."""
+    from app.utils.provider import get_setting, set_setting
+    key = "publication.legacy_migrated.v1"
+    if get_setting(db, key):
+        return
+    for content in db.query(DailyContent).filter(DailyContent.status.in_(PUBLIC_STATUSES)).all():
+        if content.date <= visible_before():
+            content.status = "published"
+        else:
+            data = ContentImport.model_validate(content_payload(content))
+            # Preserve legacy listing behavior; older detail APIs still need a
+            # compatibility patch before any backend rollback is safe.
+            content.status = "hidden"
+            db.flush()
+            revision = stage_content(db, data)
+            revision.content_id = content.id
+    set_setting(db, key, "1")
+    db.commit()

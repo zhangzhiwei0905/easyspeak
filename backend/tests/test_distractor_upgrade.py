@@ -132,7 +132,9 @@ class DistractorUpgradeTest(unittest.TestCase):
                 fallback_pool=pool,
                 allow_ai=False,
             )
-        result = asyncio.run(run())
+        # Adversarial shuffle makes a lost ranking reproducible, not intermittent.
+        with patch("app.utils.distractors.random.shuffle", side_effect=lambda values: values.reverse()):
+            result = asyncio.run(run())
         self.assertEqual(len(result), 3)
         self.assertIn("observation", result)
         self.assertIn("reception", result)
@@ -233,7 +235,13 @@ class DistractorUpgradeTest(unittest.TestCase):
         async def run():
             with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(return_value=None)):
                 return await quiz.generate_quiz(
-                    QuizGenerateRequest(mode="theme", question_count=8, category=["travel"]),
+                    QuizGenerateRequest(
+                        mode="theme", question_count=8, category=["travel"],
+                        question_types=[
+                            "phrase_meaning_choice", "meaning_to_phrase_choice", "phrase_reorder",
+                            "word_meaning_choice", "meaning_to_word_choice", "word_context_choice",
+                        ],
+                    ),
                     user=user,
                     db=db,
                 )

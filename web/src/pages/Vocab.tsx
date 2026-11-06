@@ -142,7 +142,7 @@ export default function Vocab() {
                   </button>
                   <SpeakButton text={text} />
                   {'phrase' in item || item.source !== 'dict'
-                    ? <FavoriteStar itemType={tab} itemId={item.id} />
+                    ? <FavoriteStar itemType={tab} itemId={item.id} word={'word' in item ? item.word : undefined} />
                     : <DictFavoriteStar word={item.word} />}
                 </div>
               )

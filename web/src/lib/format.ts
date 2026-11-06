@@ -10,12 +10,26 @@ export function toDateStr(d: Date): string {
 }
 
 export function todayStr(): string {
-  return toDateStr(new Date())
+  return todayCN()
 }
 
 /** 业务时区（Asia/Shanghai）的今天，YYYY-MM-DD；内容日期与它比较判断是否历史内容 */
 export function todayCN(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+}
+
+/** Legacy timestamp fields are UTC even when their offset was omitted. */
+export function formatDateTime(value?: string | null): string {
+  if (!value) return '-'
+  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value.replace(' ', 'T')}Z`
+  const instant = new Date(normalized)
+  if (!Number.isFinite(instant.getTime())) return '-'
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant)
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}:${part('second')}`
 }
 
 export function parseDate(s: string): Date {

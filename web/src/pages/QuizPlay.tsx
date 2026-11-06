@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, X, Timer, Volume2, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { QuizQuestion, QuizResult } from '../types/api'
-import { speak, stopAudio, sfxCorrect, sfxWrong } from '../lib/audio'
+import { speak, stopAudio } from '../lib/audio'
+import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { shuffle, quizTypeMeta } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
@@ -58,6 +59,7 @@ export default function QuizPlay() {
   const meta = q ? quizTypeMeta(q.question_type) : null
 
   const answerText = useMemo(() => q?.accepted_answers[0] ?? '', [q])
+  const answerAudio = useAnswerAudio(`${idx}`, q?.tts_text ?? '')
   const isReorder = q?.interaction_type === 'reorder' || q?.interaction_type === 'word_select'
   const answerWords = answerText.split(' ').filter(Boolean)
   const reorderDone = reorderWords.length === answerWords.length
@@ -118,9 +120,8 @@ export default function QuizPlay() {
   const submit = () => {
     if (!q || submitted || finished.current || (isReorder ? !reorderDone : !selectedKey)) return
     const ok = isCorrectNow()
+    if (!answerAudio.start(ok)) return
     setSubmitted(true)
-    if (ok) sfxCorrect()
-    else sfxWrong()
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     if (ok) {
       setCorrectCount((c) => c + 1)
@@ -128,16 +129,13 @@ export default function QuizPlay() {
     } else {
       setStreak(0)
     }
-    if (q.interaction_type === 'listening_choice' && q.tts_text) {
-      // 听力题提交后朗读原文，帮助校音
-      speak(q.tts_text)
-    }
     setAnswers((a) => [...a, { question_id: q.question_id, question_type: q.question_type, answer: currentAnswer() }])
   }
 
   const finish = async () => {
     if (!questions || finished.current) return
     finished.current = true
+    answerAudio.cancel()
     stopAudio()
     setSaving(true)
     setSaveError(null)
@@ -188,7 +186,7 @@ export default function QuizPlay() {
       if (!submitted) {
         if (isReorder ? reorderDone : !!selectedKey) submit()
       } else {
-        next()
+        void answerAudio.advance(next)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -239,7 +237,7 @@ export default function QuizPlay() {
                 className="qplay-meta__label pop-in"
                 style={{ color: 'var(--color-success)' }}
               >
-                ✓ {correctCount}
+                已答对 {correctCount} 题
               </span>
             )}
             {streak >= 2 && (
@@ -380,14 +378,10 @@ export default function QuizPlay() {
                 <div className="feedback__sub serif">正确答案：{answerText}</div>
               )}
               {q.explanation && <div className="feedback__sub">{q.explanation}</div>}
+              {q.question_type === 'word_phonetic_choice' && q.hint && (
+                <div className="feedback__sub">{q.hint}</div>
+              )}
             </div>
-          </div>
-        )}
-
-        {q.question_type === 'word_phonetic_choice' && q.hint && (
-          <div className="meaning-hint">
-            <span className="hint">中文释义 · </span>
-            {q.hint}
           </div>
         )}
 
@@ -405,7 +399,7 @@ export default function QuizPlay() {
           <button
             className={`btn btn-primary btn-block btn-lg${saving ? '' : ' btn-wiggle'}`}
             disabled={saving}
-            onClick={next}
+            onClick={() => void answerAudio.advance(next)}
           >
             {saving ? '保存中…' : idx + 1 < questions.length ? '下一题' : '查看结果'}
           </button>

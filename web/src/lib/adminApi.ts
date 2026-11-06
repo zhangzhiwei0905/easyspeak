@@ -34,8 +34,7 @@ async function request<T>(
     throw new Error('网络连接失败，请检查网络')
   }
 
-  // 403 = key 错；422 = 没带 key（本地没存）
-  if (resp.status === 403 || resp.status === 422) throw new AdminKeyError()
+  if (resp.status === 403) throw new AdminKeyError()
 
   if (!resp.ok) {
     let detail = `请求失败（${resp.status}）`

@@ -141,6 +141,9 @@ learning persistence, development proxies or PWA behavior.
 - Exercise pages must call `stopAudio()` at every advance boundary
   (`QuizPlay.next/finish`, LearnSession exposure→quiz, `rateMastery`), so a
   listening narration or card pronunciation never bleeds into the next item.
+  Answer feedback first queues Continue through `useAnswerAudio` so the
+  correct/incorrect SFX and one target pronunciation finish before that boundary;
+  do not add a fixed pause. See `learning-feedback.md`.
 - Desktop keyboard: exercise pages mirror their primary button on Enter
   (guards: no modifiers, editable target, Confirm dialog open, or the
   button's disabled condition). LearnSession stage 4 keeps its own

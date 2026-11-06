@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { mockApp } from './fixtures'
 
-const screenshots = path.resolve('../design/achievement-redesign/screenshots')
+const screenshots = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/achievement-redesign/screenshots')
 test.beforeAll(() => mkdir(screenshots, { recursive: true }).then(() => undefined))
 
 test('demo completes a day locally and keeps all actions away from the real API', async ({ page }) => {

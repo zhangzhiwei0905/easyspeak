@@ -6,9 +6,8 @@
 
 无 API Key 时静默记日志，不影响服务。
 
-内容保有窗口：提示词仍在迭代期，远期内容每次调整后都是旧口径的存量，
-所以只保留未来 RUNWAY_DAYS 天；补货 pass 会把更远的未来内容裁掉
-（历史内容不动），等提示词稳定后再放宽窗口。
+生成窗口仅控制补货范围，不再删除远期内容或待审核草稿。
+审核与定时发布由 publication 模块负责。
 """
 
 import asyncio
@@ -20,16 +19,14 @@ from typing import Optional
 
 from app.database import SessionLocal
 from app.models.daily import DailyContent
-from app.models.favorite import Favorite
-from app.models.phrase import Phrase
-from app.models.user import UserProgress
-from app.models.word import Word
 from app.schemas.daily import ContentImport
 from app.utils import gen_jobs
 from app.utils.content_gen import generate_day_content
-from app.utils.content_store import upsert_day_content
 from app.utils.provider import ProviderError, get_setting, resolve_provider, set_setting
 from app.utils.rotation import EPOCH
+from app.utils.activity import shanghai_today
+from app.models.content_revision import ContentRevision
+from app.utils.publication import stage_content
 
 logger = logging.getLogger("easyspeak.autofill")
 
@@ -57,12 +54,16 @@ def is_enabled(db) -> bool:
 
 def missing_dates(db) -> list[date]:
     """今天..今天+RUNWAY_DAYS 里缺内容的日期。"""
-    today = date.today()
+    today = shanghai_today()
     horizon = today + timedelta(days=RUNWAY_DAYS)
     existing = {
         row[0] for row in db.query(DailyContent.date)
         .filter(DailyContent.date >= today, DailyContent.date <= horizon).all()
     }
+    existing.update(row[0] for row in db.query(ContentRevision.target_date).filter(
+        ContentRevision.target_date >= today, ContentRevision.target_date <= horizon,
+        ContentRevision.status.in_(("pending", "approved", "released")),
+    ).all())
     return [
         d for d in (today + timedelta(days=i) for i in range(RUNWAY_DAYS + 1))
         if d not in existing and d >= EPOCH
@@ -70,30 +71,9 @@ def missing_dates(db) -> list[date]:
 
 
 def trim_beyond_horizon(db) -> int:
-    """删除超出保有窗口的未来内容（历史内容一律不动），返回删掉的天数。
-
-    连带清理这些天 phrases/words 及其 UserProgress / Favorite 引用，
-    避免留下指向已删词条的孤儿记录。
-    """
-    horizon = date.today() + timedelta(days=RUNWAY_DAYS)
-    stale = db.query(DailyContent).filter(DailyContent.date > horizon).all()
-    if not stale:
-        return 0
-
-    for content in stale:
-        phrase_ids = [r[0] for r in db.query(Phrase.id).filter(Phrase.content_id == content.id)]
-        word_ids = [r[0] for r in db.query(Word.id).filter(Word.content_id == content.id)]
-        if phrase_ids:
-            db.query(UserProgress).filter(UserProgress.phrase_id.in_(phrase_ids)).delete(synchronize_session=False)
-            db.query(Favorite).filter(Favorite.phrase_id.in_(phrase_ids)).delete(synchronize_session=False)
-        if word_ids:
-            db.query(UserProgress).filter(UserProgress.word_id.in_(word_ids)).delete(synchronize_session=False)
-            db.query(Favorite).filter(Favorite.word_id.in_(word_ids)).delete(synchronize_session=False)
-        db.query(Phrase).filter(Phrase.content_id == content.id).delete(synchronize_session=False)
-        db.query(Word).filter(Word.content_id == content.id).delete(synchronize_session=False)
-        db.delete(content)
-    db.commit()
-    return len(stale)
+    """Compatibility entry point: publication history has no implicit deletion."""
+    # Review history and scheduled lessons must not disappear as the window moves.
+    return 0
 
 
 def _try_acquire_lock(db) -> bool:
@@ -133,31 +113,33 @@ async def _pass_async(db) -> dict:
     targets = missing_dates(db)
     try:
         for d in targets:
-            job = gen_jobs.new_job("autofill", d.isoformat())
+            job = gen_jobs.new_job("autofill", d.isoformat(), db=db)
             try:
                 day = await generate_day_content(db, d)
-                result = upsert_day_content(db, ContentImport(**day))
-                gen_jobs.start_image_job(result["content_id"], d)
+                revision = stage_content(db, ContentImport(**day), job["base_hash"])
+                job["revision_id"] = revision.id
                 filled += 1
                 logger.info("autofill: %s 已生成（%s）", d, day.get("theme_zh"))
                 gen_jobs.record_done(
                     job,
-                    {"date": d.isoformat(), "theme_zh": day.get("theme_zh")},
-                    f"已入库 {len(day['phrases'])} 短语 / {len(day['words'])} 单词",
-                    model=resolve_provider(db).model,
+                    {"date": d.isoformat(), "theme_zh": day.get("theme_zh"), "revision_id": revision.id},
+                    f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词",
+                    model=resolve_provider(db).model, db=db,
                 )
             except ProviderError as exc:
+                db.rollback()
                 failed += 1
                 errors.append(f"{d}: {exc}")
                 logger.warning("autofill: %s 生成失败：%s", d, exc)
-                gen_jobs.record_fail(job, exc)
+                gen_jobs.record_fail(job, exc, db=db)
                 if "API Key" in str(exc):
                     break  # 没配 Key，继续试也没意义
             except Exception as exc:  # noqa: BLE001
+                db.rollback()
                 failed += 1
                 errors.append(f"{d}: {exc}")
                 logger.exception("autofill: %s 生成异常", d)
-                gen_jobs.record_fail(job, exc)
+                gen_jobs.record_fail(job, exc, db=db)
 
         result = {
             "started": True, "running": False,

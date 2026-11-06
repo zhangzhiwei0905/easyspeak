@@ -69,7 +69,7 @@ const sfxPool: Record<'correct' | 'wrong', HTMLAudioElement[]> = {
 /** 音效文件名与语义名不一致（wrong 对应 error.mp3），集中映射 */
 const SFX_SRC: Record<'correct' | 'wrong', string> = {
   correct: '/audio/correct.mp3',
-  wrong: '/audio/error.mp3',
+  wrong: '/audio/error-20261106.mp3',
 }
 
 function sfx(name: 'correct' | 'wrong') {
@@ -96,19 +96,49 @@ export const sfxWrong = () => sfx('wrong')
 
 /** 顺序播放：等音效真正结束后再 resolve（ended/error/3s 兜底）。
  * 用于「答对音效 → 停顿 → 跟读发音」这类需要错开的组合。 */
-export function playSfx(name: 'correct' | 'wrong'): Promise<void> {
+export function playSfx(name: 'correct' | 'wrong', signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return }
     const a = new Audio(SFX_SRC[name])
     let settled = false
     const finish = () => {
       if (settled) return
       settled = true
+      window.clearTimeout(timer)
+      a.removeEventListener('ended', finish)
+      a.removeEventListener('error', finish)
+      signal?.removeEventListener('abort', finish)
+      a.pause()
       resolve()
     }
+    const timer = window.setTimeout(finish, 3000)
     a.addEventListener('ended', finish)
     a.addEventListener('error', finish)
+    signal?.addEventListener('abort', finish, { once: true })
     a.play().catch(finish)
-    window.setTimeout(finish, 3000)
+  })
+}
+
+/** A question owns the entire sequence, including cancellation while SFX plays. */
+export async function playAnswerAudio(correct: boolean | null, text: string, signal: AbortSignal): Promise<void> {
+  // Register the shared element's gesture unlock before this click bubbles.
+  getTtsEl()
+  stopAudio()
+  if (correct !== null) await playSfx(correct ? 'correct' : 'wrong', signal)
+  if (signal.aborted || !text.trim()) return
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      window.clearTimeout(timer)
+      el.removeEventListener('ended', finish)
+      el.removeEventListener('error', finish)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const el = speak(text, 2, undefined, finish)
+    const timer = window.setTimeout(() => { stopAudio(); finish() }, 15000)
+    el.addEventListener('ended', finish, { once: true })
+    el.addEventListener('error', finish, { once: true })
+    signal.addEventListener('abort', finish, { once: true })
   })
 }
 
@@ -133,7 +163,7 @@ export function ttsUrl(text: string, accent: Accent = 2, source?: TtsSource): st
  * source 省略 = 后端自动判定（单词→词典源，短语/句子→Fish）；
  * 例句传 'fish' 强制合成（单词例句也想走 TTS）
  * 点击即进入 loading 态（按钮转圈），真正出声后翻转为 playing。 */
-export function speak(text: string, accent: Accent = 2, source?: TtsSource): HTMLAudioElement {
+export function speak(text: string, accent: Accent = 2, source?: TtsSource, onError?: () => void): HTMLAudioElement {
   const el = getTtsEl()
   el.pause()
   const t = cleanTtsText(text)
@@ -149,6 +179,7 @@ export function speak(text: string, accent: Accent = 2, source?: TtsSource): HTM
     }
   }, 15000)
   el.play().catch((error: unknown) => {
+    onError?.()
     if (error instanceof DOMException && error.name === 'AbortError') {
       // 被新的播放/暂停打断：清掉本次加载态
       if (audioState.text === t && audioState.accent === accent) patchAudio({ loading: false })

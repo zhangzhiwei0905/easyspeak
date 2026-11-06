@@ -34,13 +34,13 @@ export const choice = {
   question_id: 1, question_type: 'word_meaning_choice', interaction_type: 'choice',
   prompt: 'barista 是什么意思？',
   options: [{ key: 'A', text: '咖啡师', is_answer: true }, { key: 'B', text: '服务员', is_answer: false }, { key: 'C', text: '厨师', is_answer: false }, { key: 'D', text: '收银员', is_answer: false }],
-  accepted_answers: ['咖啡师'], explanation: 'barista 指专业制作咖啡的人。', item_type: 'word',
+  accepted_answers: ['咖啡师'], explanation: 'barista 指专业制作咖啡的人。', item_type: 'word', tts_text: 'barista',
 }
 export const reorder = {
   question_id: 1, question_type: 'phrase_reorder', interaction_type: 'reorder',
   prompt: '请拼出“堂食还是带走？”',
   options: ['For', 'here', 'or', 'to', 'go?'].map((text, index) => ({ key: String(index), text })),
-  accepted_answers: ['For here or to go?'], item_type: 'phrase',
+  accepted_answers: ['For here or to go?'], item_type: 'phrase', tts_text: 'For here or to go?',
 }
 export const review = {
   id: 1, item_type: 'word', text: 'barista', phonetic: '/bəˈriːstə/', meaning: '咖啡师', examples: [],

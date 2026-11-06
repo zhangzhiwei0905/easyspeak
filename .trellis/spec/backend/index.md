@@ -21,6 +21,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | To fill |
 | [Achievement Feedback](./achievements.md) | Permanent awards, shared activity dates and transactional response feedback | Filled |
 | [Theme Images](./theme-images.md) | ElevenLabs Flows, opt-in billing, persistent files and native fallback | Filled |
+| [Content Publication](./publication.md) | Reviewed revisions, durable generation jobs, Shanghai release, public gates and quiz/review isolation | Filled |
 
 ---
 

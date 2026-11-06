@@ -4,7 +4,7 @@ import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { TodayResponse } from '../types/api'
-import { formatDateCn, isToday, parseDate, toDateStr } from '../lib/format'
+import { formatDateCn, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
@@ -14,8 +14,8 @@ import ThemeCover from '../components/ThemeCover'
 
 export default function Home() {
   const navigate = useNavigate()
-  const [date, setDate] = useState(() => toDateStr(new Date()))
-  const [today] = useState(() => toDateStr(new Date()))
+  const [date, setDate] = useState(todayStr)
+  const today = todayStr()
 
   const { data, loading, error, refresh } = useApi<TodayResponse>(
     () =>
@@ -29,7 +29,7 @@ export default function Home() {
     const d = parseDate(date)
     d.setDate(d.getDate() + delta)
     const next = toDateStr(d)
-    if (delta > 0 && next > toDateStr(new Date())) return
+    if (delta > 0 && next > todayStr()) return
     setDate(next)
   }
 

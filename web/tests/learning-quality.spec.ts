@@ -1,0 +1,209 @@
+import { test, expect, type Page } from '@playwright/test'
+import { choice, mockApp, content } from './fixtures'
+import { formatDateTime } from '../src/lib/format'
+
+async function mockMedia(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    const marks: { src: string; event: string; time: number }[] = []
+    Object.assign(window, { mediaMarks: marks })
+    const timers = new WeakMap<HTMLMediaElement, number>()
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.src
+      marks.push({ src, event: 'play', time: performance.now() })
+      if ((window as typeof window & { rejectTts?: boolean }).rejectTts && src.includes('/tts?')) {
+        return Promise.reject(new DOMException('blocked', 'NotAllowedError'))
+      }
+      const old = timers.get(this)
+      if (old) clearTimeout(old)
+      this.dispatchEvent(new Event('playing'))
+      timers.set(this, window.setTimeout(() => {
+        marks.push({ src, event: 'ended', time: performance.now() })
+        this.dispatchEvent(new Event('ended'))
+      }, src.includes('/tts?') ? 700 : 200))
+      return Promise.resolve()
+    }
+    HTMLMediaElement.prototype.pause = function () {
+      clearTimeout(timers.get(this))
+      this.dispatchEvent(new Event('pause'))
+    }
+  })
+}
+
+const mediaMarks = (page: Page) => page.evaluate(() =>
+  (window as typeof window & { mediaMarks: { src: string; event: string; time: number }[] }).mediaMarks)
+
+for (const correct of [true, false]) {
+  test(`quiz ${correct ? 'correct' : 'wrong'} feedback finishes audio before one queued advance`, async ({ page }) => {
+    await mockApp(page)
+    await mockMedia(page)
+    await page.goto('/quiz-play?mode=theme&category=life')
+    await page.locator('.opt').nth(correct ? 0 : 1).click()
+    await page.getByRole('button', { name: '确认答案', exact: true }).click()
+    const next = page.getByRole('button', { name: '下一题', exact: true })
+    await next.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+    await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
+    await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
+    const marks = await mediaMarks(page)
+    const sfx = marks.find((m) => m.event === 'play' && m.src.includes(correct ? 'correct.mp3' : 'error-20261106.mp3'))!
+    const sfxEnd = marks.find((m) => m.event === 'ended' && m.src === sfx.src)!
+    const pronunciation = marks.filter((m) => m.event === 'play' && m.src.includes('/tts?'))
+    expect(pronunciation).toHaveLength(1)
+    expect(pronunciation[0].src).toContain('text=barista')
+    expect(pronunciation[0].time).toBeGreaterThanOrEqual(sfxEnd.time)
+    expect(pronunciation[0].time - sfxEnd.time).toBeLessThan(200)
+    expect(marks.some((m) => m.src === pronunciation[0].src && m.event === 'ended')).toBe(true)
+    await expect(page.getByText('已答对 1 题')).toHaveCount(correct ? 1 : 0)
+  })
+}
+
+test('audio rejection releases queued Continue and exit cancels queued narration', async ({ page }) => {
+  await mockApp(page)
+  await mockMedia(page)
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await page.evaluate(() => Object.assign(window, { rejectTts: true }))
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await page.getByRole('button', { name: '下一题', exact: true }).click()
+  await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
+
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await page.locator('.navbar__back').click()
+  await page.getByRole('button', { name: '退出', exact: true }).click()
+  const before = (await mediaMarks(page)).length
+  await expect(page).toHaveURL(/practice\/quiz/)
+  await page.waitForTimeout(400)
+  expect((await mediaMarks(page)).length).toBe(before)
+})
+
+test('phonetic definition is shown once inside submitted feedback', async ({ page }) => {
+  await mockApp(page)
+  await mockMedia(page)
+  await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [{
+    ...choice, question_type: 'word_phonetic_choice', prompt: '/bəˈriːstə/ 对应哪个单词？',
+    options: [{ key: 'A', text: 'barista', is_answer: true }, { key: 'B', text: 'barrier' }],
+    hint: '咖啡师', explanation: null, accepted_answers: ['barista'],
+  }] }))
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await expect(page.getByText('咖啡师', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'A barista' }).click()
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await expect(page.locator('.feedback')).toContainText('咖啡师')
+  await expect(page.getByText('咖啡师', { exact: true })).toHaveCount(1)
+})
+
+test('spelling pronunciation hint leaves the answer unchanged', async ({ page }) => {
+  await mockApp(page, { wordStage4: true })
+  await mockMedia(page)
+  await page.goto('/learn/1/word')
+  await page.locator('.focus-actions button').click()
+  for (let stage = 0; stage < 2; stage++) {
+    await page.locator('.opt').first().click()
+    await page.locator('.focus-actions button').click()
+    await page.locator('.focus-actions button').click()
+  }
+  await expect(page.getByText('拼出这个单词')).toBeVisible()
+  await page.getByRole('button', { name: '播放 barista 发音' }).click()
+  await expect(page.locator('.slot.is-filled')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '确认答案', exact: true })).toBeDisabled()
+  await expect(page.locator('.feedback')).toHaveCount(0)
+})
+
+test('dictionary favorite synchronizes the course-word star and survives reload', async ({ page }) => {
+  await mockApp(page)
+  let saved = false
+  await page.route('**/api/v1/favorites/ids', (route) => route.fulfill({ json: {
+    phrases: [], words: [], dict_words: saved ? ['barista'] : [], word_forms: saved ? ['barista'] : [],
+  } }))
+  await page.route('**/api/v1/favorites/dict?*', (route) => {
+    saved = true
+    return route.fulfill({ json: { ok: true, favorited: true } })
+  })
+  await page.route('**/api/v1/favorites/word/1', (route) => {
+    saved = false
+    return route.fulfill({ json: { ok: true, favorited: false } })
+  })
+  await page.route('**/api/v1/daily/content/1', (route) => route.fulfill({ json: {
+    ...content, phrases: [{ ...content.phrases[0], examples: [{ en: 'The barista remembers my order.', cn: '咖啡师记得我点的饮品。' }] }],
+  } }))
+  await page.goto('/detail/1?tab=word')
+  const word = page.locator('.word-row').filter({ has: page.getByRole('button', { name: 'barista', exact: true }) }).first()
+  await expect(word.locator('.fav-star')).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: '口语表达 · 1' }).click()
+  await page.locator('.phrase-card').first().getByRole('button', { name: '展开', exact: true }).click()
+  await page.locator('.word-lookup').filter({ hasText: /^barista$/ }).first().click()
+  await page.getByRole('dialog', { name: '词典 barista' }).getByRole('button', { name: '加入生词本' }).click()
+  await page.getByRole('button', { name: '关闭词典' }).click()
+  await page.getByRole('button', { name: '单词 · 16' }).click()
+  await expect(word.locator('.fav-star')).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(word.locator('.fav-star')).toHaveAttribute('aria-pressed', 'true')
+  await word.locator('.fav-star').click()
+  await expect(word.locator('.fav-star')).toHaveAttribute('aria-pressed', 'false')
+})
+
+for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+  test(`feedback icon and definitions remain aligned at ${width}px`, async ({ page }, testInfo) => {
+    await mockApp(page)
+    await mockMedia(page)
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/quiz-play?mode=theme&category=life')
+    await page.locator('.opt').nth(1).click()
+    await page.getByRole('button', { name: '确认答案', exact: true }).click()
+    const layout = await page.locator('.feedback').evaluate((el) => {
+      const icon = el.querySelector('.feedback__ic')!.getBoundingClientRect()
+      const title = el.querySelector('.feedback__text')!.getBoundingClientRect()
+      return { gap: title.left - icon.right, align: getComputedStyle(el).textAlign }
+    })
+    expect(layout.gap).toBeGreaterThanOrEqual(8)
+    expect(layout.gap).toBeLessThanOrEqual(12)
+    expect(layout.align).toBe('left')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`feedback-${width}.png`), animations: 'disabled' })
+  })
+}
+
+test('Shanghai timestamps explicitly convert UTC and tolerate legacy values', () => {
+  expect(formatDateTime('2026-11-06T16:00:00Z')).toBe('2026-11-07 00:00:00')
+  expect(formatDateTime('2026-11-06T16:00:00')).toBe('2026-11-07 00:00:00')
+  expect(formatDateTime('2026-11-07T00:00:00+08:00')).toBe('2026-11-07 00:00:00')
+  expect(formatDateTime(null)).toBe('-')
+  expect(formatDateTime('invalid')).toBe('-')
+})
+
+for (const width of [390, 1440]) {
+  for (const theme of ['light', 'dark']) {
+    test(`mastery controls follow the page style at ${width}px in ${theme}`, async ({ page }, testInfo) => {
+      await mockApp(page)
+      await mockMedia(page)
+      await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript((value) => localStorage.setItem('easyspeak_theme', value), theme)
+      await page.goto('/learn/1/word')
+      await page.locator('.focus-actions button').click()
+      for (let stage = 0; stage < 2; stage++) {
+        await page.locator('.opt').first().click()
+        await page.locator('.focus-actions button').click()
+        await page.locator('.focus-actions button').click()
+      }
+      const reveal = page.getByRole('button', { name: '揭示答案' })
+      await expect(reveal).toBeVisible()
+      const beforeReveal = (await mediaMarks(page)).length
+      await reveal.click()
+      for (const label of ['忘了', '模糊', '记住了', '牢固']) {
+        const button = page.getByRole('button', { name: label, exact: true })
+        await expect(button).toBeVisible()
+        expect(await button.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('2px')
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath(`mastery-${width}-${theme}.png`), animations: 'disabled' })
+      await page.getByRole('button', { name: '记住了', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+      await expect(page.getByText('学习完成！', { exact: true })).toBeVisible()
+      const narration = (await mediaMarks(page)).slice(beforeReveal)
+      expect(narration.filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))).toHaveLength(1)
+      expect(narration.some((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))).toBe(true)
+      expect(narration.some((mark) => mark.src.includes('/audio/'))).toBe(false)
+    })
+  }
+}

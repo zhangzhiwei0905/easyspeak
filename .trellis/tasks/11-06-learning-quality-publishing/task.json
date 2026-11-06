@@ -1,0 +1,31 @@
+{
+  "id": "learning-quality-publishing",
+  "name": "learning-quality-publishing",
+  "title": "学习体验、测验隔离、上海时区与 AI 审核发布",
+  "description": "",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-11-06",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-06-quiz-review-isolation",
+    "11-06-learning-feedback-audio",
+    "11-06-shanghai-timezone",
+    "11-06-ai-content-publishing"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

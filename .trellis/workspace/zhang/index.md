@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 5
-- **Last Active**: 2026-11-05
+- **Total Sessions**: 6
+- **Last Active**: 2026-11-06
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~199 | Active |
+| `journal-1.md` | ~232 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 6 | 2026-11-06 | Correct missing user-visible release notes and enforce Settings verification | `cf53331` | `main` |
 | 5 | 2026-11-05 | Deploy mobile learning quality fixes and archive deferred artwork | `27b6bb8` | `main` |
 | 4 | 2026-11-05 | Finish quiz-coverage-ux-polish: v0.2.0 deployed and archived | `d203f60` | `main` |
 | 3 | 2026-11-05 | Deploy 0.2.0 to production (quiz coverage + UX polish + changelog) | - | `main` |

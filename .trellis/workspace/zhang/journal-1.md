@@ -197,3 +197,36 @@ Published frontend-only release 20261105-212542; verified 63 public resource has
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: Correct missing user-visible release notes and enforce Settings verification
+
+**Date**: 2026-11-06
+**Task**: Correct missing user-visible release notes and enforce Settings verification
+**Branch**: `main`
+
+### Summary
+
+User identified failure to follow Trellis release-changelog contract. Completed the existing v0.2.0 summary with deployed IME search, touch dictionary, learning and transcript changes, preserving the original release date. Added 3 passing changelog tests and published Settings version/date/full-summary plus live health checks. Frontend-only corrective release 20261106-085119 verified 63 public hashes and 390/1440px screenshots; API/database unchanged. Added explicit prevention rule and amended archived task evidence; no image generation or paid calls.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cf53331` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -1,0 +1,3 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/backend/theme-images.md", "reason": "配图契约（压缩/存储/服务/付费开关）"}
+{"file": ".trellis/spec/frontend/web-experience.md", "reason": "ThemeCover 与后台页面约定"}

@@ -453,3 +453,38 @@ Shipped 09:00 unlock messaging and late-response refresh, public-only quiz distr
 ### Next Steps
 
 - None - task complete
+
+
+## Session 14: Vocab selection, image provider + OSS covers, login gate, card overlay; v0.3.5 deployed
+
+**Date**: 2026-11-06
+**Task**: Vocab selection, image provider + OSS covers, login gate, card overlay; v0.3.5 deployed
+**Branch**: `main`
+
+### Summary
+
+Implemented the four requested fixes end to end. P1: /vocab no longer auto-selects the first favorite (empty desktop placeholder, deep links still select). P3: boot-time /auth/me validation, 401-with-failed-relogin reopens the login gate, /admin exempt from the user gate (admin key only). P4: desktop two-column grids render expanded examples as an overlay (is-expanded class), zero layout shift; mobile keeps in-flow accordion. P2: image generation is now maintainable like the text model (image.* settings DB>env>inherit ai.*), default wan2.7-image-pro via DashScope native multimodal-generation (compatible-mode images 404s — verified live), opt-in image.enabled switch, admin image test + cover preview/regenerate/upload, OSS storage in the forjing bucket under easyspeak/ with signed-URL 302s, category default generator CLI, and ThemeCover category fallback. Verified: backend 227 passed; web build/lint clean; Playwright 220 passed incl. 7 new regression specs; v0.3.5 deployed (release 20261106-172110) with DB backup; 10 category covers + today's lesson cover generated live (12 billed images); live endpoints and bundle markers checked. Caveat: first deploy used legacy deploy.sh which cleared the 0.3.4 release dir; versioned release re-established afterwards, 0.3.4 rollback requires rebuild.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cf9e59a` | (see git log) |
+| `e4d56b2` | (see git log) |
+| `3e6c00e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

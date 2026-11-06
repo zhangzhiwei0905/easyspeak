@@ -106,8 +106,34 @@ export interface AdminDay {
   release_at?: string
   reviewed_at?: string | null
   image_url?: string | null
+  effective_image_url?: string | null
   phrases: AdminPhrase[]
   words: AdminWord[]
+}
+
+export interface CoverCategory {
+  key: string
+  label: string
+  ready: boolean
+  source: 'local' | 'oss' | null
+  url: string | null
+}
+
+export interface CoverDay {
+  date: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  publication_state: PublicationState | null
+  has_cover: boolean
+  image_url: string | null
+  effective_url: string | null
+}
+
+export interface CoversResponse {
+  categories: CoverCategory[]
+  days: CoverDay[]
 }
 
 export type PublicationState = 'pending' | 'approved' | 'published' | 'rejected' | 'hidden'

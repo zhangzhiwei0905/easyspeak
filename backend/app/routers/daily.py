@@ -1,8 +1,9 @@
 """Daily content API - browse today's and historical content."""
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import FileResponse, RedirectResponse
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from app.utils import image_gen, oss
 from app.utils.image_gen import IMAGE_NAME
 from sqlalchemy.orm import Session, joinedload
@@ -315,6 +316,33 @@ async def get_content(content_id: int, db: Session = Depends(get_db)):
     return content
 
 
+async def _oss_image_bytes(key: str) -> tuple[bytes, str]:
+    """读取 OSS 对象字节（短时签名 URL，不跳转、不泄露凭证）。
+
+    直接回源图片字节而不是 302 到签名 URL：图片 URL 稳定（内容寻址），
+    客户端可用长缓存，二次访问零请求；签名 URL 每次变化则无法缓存。
+    """
+    url = oss.oss_get_url(key, expires_sec=300)
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+            async with client.stream("GET", url) as response:
+                if response.status_code != 200:
+                    raise HTTPException(status_code=404, detail="Image not found")
+                chunks, size = [], 0
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > image_gen.MAX_IMAGE_BYTES:
+                        raise HTTPException(status_code=502, detail="Image too large")
+                    chunks.append(chunk)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Image fetch failed") from None
+    data = b"".join(chunks)
+    media_type = image_gen.sniff_image_type(data)
+    if not media_type:
+        raise HTTPException(status_code=502, detail="Invalid image payload")
+    return data, media_type
+
+
 @router.get("/image/{content_id}/{filename}")
 async def get_content_image(content_id: int, filename: str, db: Session = Depends(get_db)):
     content = _visible_content_filter(db.query(DailyContent)).filter(DailyContent.id == content_id).first()
@@ -323,23 +351,23 @@ async def get_content_image(content_id: int, filename: str, db: Session = Depend
     image_root = Path(settings.DAILY_IMAGE_DIR).resolve()
     image_path = (image_root / filename).resolve()
     if image_root not in image_path.parents or not image_path.is_file():
-        # 本地未命中（新部署/OSS 模式生成的图）→ 302 到 OSS 签名 URL（1h 有效，重定向可短缓存）
-        if oss.oss_configured() and oss.oss_exists(oss.daily_key(filename)):
-            return RedirectResponse(
-                oss.oss_get_url(oss.daily_key(filename)),
-                status_code=302,
-                headers={"Cache-Control": "public, max-age=600"},
-            )
-        raise HTTPException(status_code=404, detail="Image not found")
+        if not oss.oss_configured():
+            raise HTTPException(status_code=404, detail="Image not found")
+        data, media_type = await _oss_image_bytes(oss.daily_key(filename))
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
     return FileResponse(
         image_path,
-        headers={"Cache-Control": "public, max-age=31536000"},
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
 
 
 @router.get("/category-image/{category}")
 async def get_category_image(category: str):
-    """大类默认封面（无每日配图时的兜底）。通用素材，公开可读；本地优先，OSS 302。"""
+    """大类默认封面（无每日配图时的兜底）。通用素材，公开可读；本地优先，OSS 回源字节。"""
     if category not in CATEGORY_LABELS:
         raise HTTPException(status_code=404, detail="Category not found")
     found = image_gen.find_category_image(category)
@@ -348,7 +376,20 @@ async def get_category_image(category: str):
     source, location = found
     if source == "local":
         return FileResponse(location, headers={"Cache-Control": "public, max-age=31536000"})
-    return RedirectResponse(location, status_code=302, headers={"Cache-Control": "public, max-age=600"})
+    # 大类图重新生成会覆盖同一 URL，不能 immutable；10 分钟缓存兼顾更新与复用
+    for filename in image_gen.category_image_filenames(category):
+        try:
+            data, media_type = await _oss_image_bytes(oss.category_key(filename))
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                continue
+            raise
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=600"},
+        )
+    raise HTTPException(status_code=404, detail="Image not found")
 
 
 @router.get("/search")

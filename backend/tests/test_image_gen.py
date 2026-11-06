@@ -4,6 +4,7 @@ No real paid call is made: the provider transport is mocked throughout.
 """
 import asyncio
 import base64
+import io
 import os
 import sys
 import tempfile
@@ -281,6 +282,8 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
 
     def test_serves_only_visible_content_and_matching_image_filename(self):
         filename = image_gen.store_image(PNG, "image/png", kind="daily")
+        self.assertTrue(filename.endswith(".webp"))  # 存储前统一压缩为 WebP
+        stored = (Path(self.directory.name) / filename).read_bytes()
         self.content.image_path = filename
         self.db.commit()
         app = FastAPI()
@@ -290,41 +293,95 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             url = self.content.image_url
             response = client.get(url)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.content, PNG)
-            self.assertIn("max-age", response.headers["cache-control"])
+            self.assertEqual(response.content, stored)
+            self.assertEqual(response.headers["content-type"], "image/webp")
+            self.assertIn("immutable", response.headers["cache-control"])
             self.assertEqual(client.get(url.replace(filename, "invalid.png")).status_code, 404)
             self.content.status = "hidden"
             self.db.commit()
             self.assertEqual(client.get(url).status_code, 404)
 
-    def test_category_image_endpoint_local_oss_and_404(self):
+    def test_optimize_image_bounds_dimensions_and_converts_to_webp(self):
+        from PIL import Image
+
+        buffer = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+        buffer.close()
+        self.addCleanup(lambda: Path(buffer.name).unlink(missing_ok=True))
+        Image.new("RGB", (2200, 1400), (255, 120, 90)).save(buffer.name, format="PNG")
+        source = Path(buffer.name).read_bytes()
+        data, media_type = image_gen.optimize_image(source, "image/png")
+        self.assertEqual(media_type, "image/webp")
+        self.assertLess(len(data), len(source))
+        with Image.open(io.BytesIO(data)) as img:
+            self.assertLessEqual(max(img.size), image_gen.OPTIMIZED_MAX_DIM)
+
+    def test_store_image_category_removes_stale_suffix_variants(self):
+        # 模拟历史遗留的 6MB PNG：写入后应被 webp 取代并清理
+        stale = Path(self.directory.name) / "categories" / "travel.png"
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_bytes(PNG)
+        filename = image_gen.store_image(PNG, "image/png", kind="category", name="travel")
+        self.assertEqual(filename, "travel.webp")
+        self.assertTrue((Path(self.directory.name) / "categories" / "travel.webp").is_file())
+        self.assertFalse(stale.exists())
+
+    def test_apply_category_cover_is_idempotent_and_keeps_custom_cover(self):
         image_gen.store_image(PNG, "image/png", kind="category", name="travel")
+        self.assertTrue(image_gen.apply_category_cover(self.db, self.content))
+        self.db.refresh(self.content)
+        first = self.content.image_path
+        self.assertTrue(first and first.endswith(".webp"))
+        # 已有封面：不覆盖
+        self.assertFalse(image_gen.apply_category_cover(self.db, self.content))
+        self.db.refresh(self.content)
+        self.assertEqual(self.content.image_path, first)
+        # overwrite=True 强制覆盖（仍为同一内容寻址文件名）
+        self.content.image_path = "custom.webp"
+        self.db.commit()
+        self.assertTrue(image_gen.apply_category_cover(self.db, self.content, overwrite=True))
+        self.db.refresh(self.content)
+        self.assertEqual(self.content.image_path, first)
+
+    def test_category_image_endpoint_local_oss_and_404(self):
+        filename = image_gen.store_image(PNG, "image/png", kind="category", name="travel")
+        stored = (Path(self.directory.name) / "categories" / filename).read_bytes()
         app = FastAPI()
         app.include_router(daily.router, prefix="/api/v1/daily")
         app.dependency_overrides[get_db] = lambda: self.db
         with TestClient(app) as client:
             resp = client.get("/api/v1/daily/category-image/travel")
             self.assertEqual(resp.status_code, 200)
-            self.assertEqual(resp.content, PNG)
+            self.assertEqual(resp.content, stored)
+            self.assertIn("max-age", resp.headers["cache-control"])
             self.assertEqual(client.get("/api/v1/daily/category-image/life").status_code, 404)
             self.assertEqual(client.get("/api/v1/daily/category-image/unknown").status_code, 404)
 
-    def test_category_image_endpoint_redirects_to_signed_oss_url(self):
+    def test_category_image_endpoint_proxies_oss_bytes(self):
         oss_settings = _settings(self.directory.name,
                                  OSS_BUCKET="forjing", OSS_ENDPOINT="oss.example",
                                  OSS_ACCESS_KEY_ID="ak", OSS_ACCESS_KEY_SECRET="sk")
+        calls = []
+
+        def handle(request):
+            calls.append(str(request.url))
+            return httpx.Response(200, content=PNG)
+
+        factory = httpx.AsyncClient
         with patch("app.utils.oss.get_settings", return_value=oss_settings), \
-             patch("app.utils.oss.oss_exists", return_value=True) as exists, \
-             patch("app.utils.oss.oss_get_url", return_value="https://signed.example/travel.png") as get_url:
+             patch("app.utils.oss.oss_exists", return_value=True), \
+             patch("app.utils.image_gen.oss.oss_exists", return_value=True), \
+             patch("app.utils.image_gen.oss.oss_configured", return_value=True), \
+             patch.object(daily.httpx, "AsyncClient",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):
             app = FastAPI()
             app.include_router(daily.router, prefix="/api/v1/daily")
             app.dependency_overrides[get_db] = lambda: self.db
             with TestClient(app) as client:
-                resp = client.get("/api/v1/daily/category-image/travel", follow_redirects=False)
-        self.assertEqual(resp.status_code, 302)
-        self.assertEqual(resp.headers["location"], "https://signed.example/travel.png")
-        exists.assert_called()
-        get_url.assert_called_once()
+                resp = client.get("/api/v1/daily/category-image/travel")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.content, PNG)  # 服务层只回源字节，不二次转码
+        self.assertIn("max-age=600", resp.headers["cache-control"])
+        self.assertTrue(calls and "Signature=" in calls[0])
 
     async def test_generate_category_image_is_idempotent_and_gated(self):
         self.settings.IMAGE_ENABLED = False
@@ -335,7 +392,7 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await image_gen.generate_category_image(self.db, "travel"))
             self.assertFalse(await image_gen.generate_category_image(self.db, "travel"))  # 已存在，跳过
         self.assertEqual(gen.await_count, 1)
-        self.assertTrue((Path(self.directory.name) / "categories" / "travel.png").is_file())
+        self.assertTrue((Path(self.directory.name) / "categories" / "travel.webp").is_file())
         with self.assertRaisesRegex(image_gen.ImageGenerationError, "未知大类"):
             await image_gen.generate_category_image(self.db, "nope")
 

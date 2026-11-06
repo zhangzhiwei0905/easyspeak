@@ -15,6 +15,13 @@ export class AdminKeyError extends Error {
   }
 }
 
+/** 后端返回的 /api/v1/... 相对路径 → 可加载的绝对地址（原生壳下为完整域名） */
+export function apiUrl(path?: string | null): string | null {
+  if (!path) return null
+  if (path.startsWith('/api/v1/')) return BASE.replace(/\/$/, '') + path.slice('/api/v1'.length)
+  return path
+}
+
 async function request<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,

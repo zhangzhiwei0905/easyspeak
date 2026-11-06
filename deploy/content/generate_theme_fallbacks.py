@@ -78,12 +78,57 @@ async def generate(categories: list[str], force: bool) -> None:
         print(f"{'generated' if created else 'kept (already ready)'} {category}")
 
 
+def recompress(categories: list[str]) -> None:
+    """存量图片转码：大类默认图 + 有封面的内容 → WebP（不调用 provider、无费用）。"""
+    from app.models.daily import DailyContent
+    from app.utils.image_gen import category_image_bytes, daily_image_bytes, store_image
+
+    for category in categories:
+        pair = category_image_bytes(category)
+        if not pair:
+            print(f"skip {category}: no image")
+            continue
+        data, media_type = pair
+        if media_type == "image/webp":
+            print(f"keep {category}: already webp ({len(data) // 1024}KB)")
+            continue
+        before = len(data)
+        filename = store_image(data, media_type, kind="category", name=category)
+        print(f"recompressed {category}: {before // 1024}KB -> {filename}")
+
+    with _db() as db:
+        contents = db.query(DailyContent).filter(DailyContent.image_path.is_not(None)).all()
+        for content in contents:
+            previous = content.image_path
+            pair = daily_image_bytes(previous)
+            if not pair:
+                print(f"skip {content.date}: cover source unreadable")
+                continue
+            data, media_type = pair
+            if media_type == "image/webp":
+                print(f"keep {content.date}: already webp")
+                continue
+            before = len(data)
+            filename = store_image(data, media_type, kind="daily")
+            updated = db.query(DailyContent).filter(
+                DailyContent.id == content.id,
+                DailyContent.image_path == previous,
+            ).update({DailyContent.image_path: filename}, synchronize_session=False)
+            db.commit()
+            if updated:
+                print(f"recompressed {content.date}: {before // 1024}KB -> {filename}")
+            else:
+                print(f"skip {content.date}: image_path changed concurrently")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", help="Comma-separated category keys (default: all 10)")
     parser.add_argument("--force", action="store_true", help="Regenerate even if the image exists.")
     parser.add_argument("--generate", action="store_true", help="Submit paid generation requests.")
     parser.add_argument("--check", action="store_true", help="Read-only readiness report (same as default plan).")
+    parser.add_argument("--recompress", action="store_true",
+                        help="Re-encode existing covers to WebP (no provider call, no cost).")
     args = parser.parse_args()
     if args.only:
         categories = [c.strip() for c in args.only.split(",") if c.strip()]
@@ -95,6 +140,8 @@ def main() -> None:
     try:
         if args.generate:
             asyncio.run(generate(categories, args.force))
+        elif args.recompress:
+            recompress(categories)
         else:
             report()
     except (ImageGenerationError, OSError, ValueError) as error:

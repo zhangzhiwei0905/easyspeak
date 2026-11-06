@@ -268,7 +268,7 @@ class AdminContentAiTest(unittest.TestCase):
                 )
             self.assertEqual(resp.status_code, 200, resp.text)
             filename = resp.json()["filename"]
-            self.assertRegex(filename, r"^[a-f0-9]{64}\.png$")
+            self.assertRegex(filename, r"^[a-f0-9]{64}\.webp$")  # 上传也统一压缩为 WebP
             self.assertTrue((Path(tempdir) / filename).is_file())
             self.assertIn(filename, resp.json()["image_url"])
 
@@ -286,6 +286,104 @@ class AdminContentAiTest(unittest.TestCase):
             files={"file": ("fake.png", b"not-a-png", "image/png")},
         )
         self.assertEqual(resp.status_code, 415)
+
+    # ---------- 封面素材（大类默认图 / 每日封面） ----------
+
+    def _with_cover_storage(self, tempdir: str):
+        from app.utils import image_gen as image_gen_module
+        fake = type("S", (), {"DAILY_IMAGE_DIR": tempdir,
+                              "OSS_BUCKET": "", "OSS_ENDPOINT": "",
+                              "OSS_ACCESS_KEY_ID": "", "OSS_ACCESS_KEY_SECRET": ""})()
+        return patch.object(image_gen_module, "get_settings", return_value=fake)
+
+    def test_covers_overview_lists_categories_and_days(self):
+        from app.utils import image_gen as image_gen_module
+        target = date.today() + timedelta(days=1)
+        with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
+            image_gen_module.store_image(PNG_BYTES, "image/png", kind="category", name="travel")
+            resp = self.client.get("/api/v1/admin/covers", headers=ADMIN_KEY)
+            self.assertEqual(resp.status_code, 200, resp.text)
+            data = resp.json()
+            self.assertEqual(len(data["categories"]), 10)
+            travel = next(item for item in data["categories"] if item["key"] == "travel")
+            life = next(item for item in data["categories"] if item["key"] == "life")
+            self.assertTrue(travel["ready"])
+            self.assertEqual(travel["url"], "/api/v1/daily/category-image/travel")
+            self.assertFalse(life["ready"])
+            day = next(item for item in data["days"] if item["date"] == str(target))
+            self.assertFalse(day["has_cover"])
+            self.assertEqual(day["effective_url"], "/api/v1/daily/category-image/travel")
+
+    def test_apply_category_defaults_fills_missing_covers_idempotently(self):
+        from app.utils import image_gen as image_gen_module
+        with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
+            image_gen_module.store_image(PNG_BYTES, "image/png", kind="category", name="travel")
+            first = self.client.post("/api/v1/admin/covers/apply-category-defaults", headers=ADMIN_KEY)
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(first.json()["applied"], 1)
+            db = self.SessionLocal()
+            try:
+                content = db.query(DailyContent).filter_by(date=date.today() + timedelta(days=1)).first()
+                self.assertTrue(content.image_path.endswith(".webp"))
+            finally:
+                db.close()
+            second = self.client.post("/api/v1/admin/covers/apply-category-defaults", headers=ADMIN_KEY)
+            self.assertEqual(second.json()["applied"], 0)
+            self.assertEqual(second.json()["total"], 0)  # 已无缺失封面
+
+    def test_apply_single_day_category_cover(self):
+        from app.utils import image_gen as image_gen_module
+        target = str(date.today() + timedelta(days=1))
+        with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
+            image_gen_module.store_image(PNG_BYTES, "image/png", kind="category", name="travel")
+            resp = self.client.post(f"/api/v1/admin/content/day/{target}/image/category", headers=ADMIN_KEY)
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertEqual(resp.json()["status"], "ok")
+            self.assertIn("/daily/image/", resp.json()["image_url"])
+            again = self.client.post(f"/api/v1/admin/content/day/{target}/image/category", headers=ADMIN_KEY)
+            self.assertEqual(again.json()["status"], "kept")
+
+    def test_apply_single_day_category_cover_without_asset_returns_409(self):
+        target = str(date.today() + timedelta(days=1))
+        with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
+            resp = self.client.post(f"/api/v1/admin/content/day/{target}/image/category", headers=ADMIN_KEY)
+            self.assertEqual(resp.status_code, 409)
+
+    def test_category_cover_upload_validates_and_replaces(self):
+        from app.utils import image_gen as image_gen_module
+        with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
+            resp = self.client.post(
+                "/api/v1/admin/covers/category/travel/upload",
+                headers=ADMIN_KEY,
+                files={"file": ("cover.png", PNG_BYTES, "image/png")},
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertEqual(resp.json()["filename"], "travel.webp")
+            self.assertEqual(resp.json()["url"], "/api/v1/daily/category-image/travel")
+            self.assertTrue((Path(tempdir) / "categories" / "travel.webp").is_file())
+            bad = self.client.post(
+                "/api/v1/admin/covers/category/travel/upload",
+                headers=ADMIN_KEY,
+                files={"file": ("fake.png", b"not-a-png", "image/png")},
+            )
+            self.assertEqual(bad.status_code, 415)
+            unknown = self.client.post(
+                "/api/v1/admin/covers/category/nope/upload",
+                headers=ADMIN_KEY,
+                files={"file": ("cover.png", PNG_BYTES, "image/png")},
+            )
+            self.assertEqual(unknown.status_code, 404)
+
+    def test_category_cover_generate_returns_503_when_disabled(self):
+        resp = self.client.post("/api/v1/admin/covers/category/travel/generate", headers=ADMIN_KEY)
+        self.assertEqual(resp.status_code, 503)
+
+    def test_category_cover_generate_starts_job(self):
+        job = {"id": "cat-job-1", "status": "running"}
+        with patch("app.routers.admin.gen_jobs.start_category_image_job", return_value=job):
+            resp = self.client.post("/api/v1/admin/covers/category/travel/generate", headers=ADMIN_KEY)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"job_id": "cat-job-1", "status": "running"})
 
     # ---------- 按日生成（异步任务） ----------
 

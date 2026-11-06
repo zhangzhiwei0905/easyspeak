@@ -7,6 +7,7 @@ Provider failures never discard content. Paid generation is opt-in
 import asyncio
 import base64
 import hashlib
+import io
 import logging
 import re
 import uuid
@@ -15,6 +16,7 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -27,6 +29,8 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 IMAGE_NAME = re.compile(r"^[a-f0-9]{64}\.(png|jpg|webp)$")
 IMAGE_SUFFIXES = (".png", ".jpg", ".webp")
 GENERATION_TIMEOUT = 240.0
+OPTIMIZED_MAX_DIM = 1600
+OPTIMIZED_QUALITY = 82
 CATEGORY_SCENES = {
     "life": "A neighborhood cafe counter, coffee and a friendly everyday exchange",
     "travel": "A traveler with a suitcase asking directions at a city transit stop",
@@ -222,28 +226,69 @@ async def generate_image(prompt: str, cfg: Optional[ImageProviderConfig] = None)
         raise ImageGenerationError("Image provider returned invalid data or timed out.") from None
 
 
+def optimize_image(
+    data: bytes, media_type: str, *, max_dim: int = OPTIMIZED_MAX_DIM, quality: int = OPTIMIZED_QUALITY,
+) -> tuple[bytes, str]:
+    """压缩：最长边 ≤ max_dim 的 WebP。无法解码或编码失败时原样返回（保留原类型）。
+
+    生成图默认 2048² PNG（约 6MB），压缩后通常 100–300KB，显著降低加载耗时。
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA")
+            if max(img.size) > max_dim:
+                img.thumbnail((max_dim, max_dim), Image.LANCZOS)
+            buffer = io.BytesIO()
+            img.save(buffer, format="WEBP", quality=quality, method=4)
+            optimized = buffer.getvalue()
+    except Exception:  # noqa: BLE001 — 解码失败不阻断存储
+        logger.warning("image optimization failed; storing original bytes")
+        return data, media_type
+    if sniff_image_type(optimized) != "image/webp":
+        return data, media_type
+    return optimized, "image/webp"
+
+
+def _remove_stale_category_variants(name: str, keep_filename: str) -> None:
+    """大类图换成 .webp 后清理同名的旧后缀，避免旧 PNG 被优先命中。"""
+    for suffix in IMAGE_SUFFIXES:
+        candidate = f"{name}{suffix}"
+        if candidate == keep_filename:
+            continue
+        if oss.oss_configured():
+            oss.oss_delete(oss.category_key(candidate))
+        else:
+            (Path(get_settings().DAILY_IMAGE_DIR) / "categories" / candidate).unlink(missing_ok=True)
+
+
 def store_image(data: bytes, media_type: str, *, kind: str = "daily", name: Optional[str] = None) -> str:
     """落盘（OSS 优先，未配置则本地目录），返回裸文件名（入库 image_path）。
 
-    daily：sha256 内容寻址；category：确定性 {name}{suffix}。
+    存储前统一压缩为 WebP（最长边 ≤1600）。
+    daily：sha256 内容寻址；category：确定性 {name}.webp（并清理旧后缀变体）。
     """
     sniffed = sniff_image_type(data)
     if sniffed != media_type:
         raise ImageGenerationError("Image bytes do not match the declared type.")
+    data, media_type = optimize_image(data, media_type)
     suffix = _suffix_for(media_type)
     filename = (name or hashlib.sha256(data).hexdigest()) + suffix
     if oss.oss_configured():
         key = oss.daily_key(filename) if kind == "daily" else oss.category_key(filename)
         oss.oss_put(key, data, media_type)
-        return filename
-    root = Path(get_settings().DAILY_IMAGE_DIR) if kind == "daily" else Path(get_settings().DAILY_IMAGE_DIR) / "categories"
-    root.mkdir(parents=True, exist_ok=True)
-    temporary = root / f".{uuid.uuid4().hex}.tmp"
-    try:
-        temporary.write_bytes(data)
-        temporary.replace(root / filename)
-    finally:
-        temporary.unlink(missing_ok=True)
+    else:
+        root = Path(get_settings().DAILY_IMAGE_DIR) if kind == "daily" else Path(get_settings().DAILY_IMAGE_DIR) / "categories"
+        root.mkdir(parents=True, exist_ok=True)
+        temporary = root / f".{uuid.uuid4().hex}.tmp"
+        try:
+            temporary.write_bytes(data)
+            temporary.replace(root / filename)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if kind == "category" and name:
+        _remove_stale_category_variants(name, filename)
     return filename
 
 
@@ -251,6 +296,26 @@ def _daily_image_exists(filename: str) -> bool:
     if (Path(get_settings().DAILY_IMAGE_DIR) / filename).is_file():
         return True
     return oss.oss_configured() and oss.oss_exists(oss.daily_key(filename))
+
+
+def daily_image_bytes(filename: str) -> Optional[tuple[bytes, str]]:
+    """读取每日图字节（本地或 OSS），供存量重压缩使用。"""
+    local = Path(get_settings().DAILY_IMAGE_DIR) / filename
+    if local.is_file():
+        data = local.read_bytes()
+    elif oss.oss_configured():
+        try:
+            with httpx.Client(timeout=30.0, follow_redirects=False) as client:
+                response = client.get(oss.oss_get_url(oss.daily_key(filename), expires_sec=300))
+        except httpx.HTTPError:
+            return None
+        if response.status_code != 200 or len(response.content) > MAX_IMAGE_BYTES:
+            return None
+        data = response.content
+    else:
+        return None
+    media_type = sniff_image_type(data)
+    return (data, media_type) if media_type else None
 
 
 def category_image_filenames(category: str) -> list[str]:
@@ -270,6 +335,52 @@ def find_category_image(category: str) -> Optional[tuple[str, str]]:
             if oss.oss_exists(key):
                 return "oss", oss.oss_get_url(key)
     return None
+
+
+def category_image_bytes(category: str) -> Optional[tuple[bytes, str]]:
+    """读取大类默认图字节（本地文件或 OSS 签名 URL），供套用副本/重压缩使用。"""
+    found = find_category_image(category)
+    if not found:
+        return None
+    source, location = found
+    if source == "local":
+        try:
+            data = Path(location).read_bytes()
+        except OSError:
+            return None
+    else:
+        try:
+            with httpx.Client(timeout=30.0, follow_redirects=False) as client:
+                response = client.get(location)
+        except httpx.HTTPError:
+            return None
+        if response.status_code != 200 or len(response.content) > MAX_IMAGE_BYTES:
+            return None
+        data = response.content
+    media_type = sniff_image_type(data)
+    return (data, media_type) if media_type else None
+
+
+def apply_category_cover(db: Session, content: DailyContent, *, overwrite: bool = False) -> bool:
+    """把所属大类的默认图复制为当天封面（压缩后内容寻址存储，幂等）。
+
+    纯复制，不调用付费生图；默认只在 image_path 为空时写入，不覆盖个性化封面。
+    """
+    snapshot = content.image_path
+    if snapshot and not overwrite:
+        return False
+    pair = category_image_bytes(content.category)
+    if not pair:
+        return False
+    data, media_type = pair
+    filename = store_image(data, media_type, kind="daily")
+    updated = db.query(DailyContent).filter(
+        DailyContent.id == content.id,
+        DailyContent.category == content.category,
+        DailyContent.image_path == snapshot,
+    ).update({DailyContent.image_path: filename}, synchronize_session=False)
+    db.commit()
+    return bool(updated)
 
 
 async def generate_content_image(

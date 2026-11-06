@@ -1,5 +1,6 @@
 """Admin API - content import, AI provider config, content CRUD, distractor cache."""
 import json
+import logging
 import re
 from datetime import date, datetime, timedelta
 from app.utils.activity import shanghai_today, utc_iso
@@ -28,7 +29,8 @@ from app.utils.provider import (
     IMAGE_API_KEY_KEY, IMAGE_BASE_URL_KEY, IMAGE_ENABLED_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY,
 )
 from app.utils.image_gen import (
-    MAX_IMAGE_BYTES, ImageGenerationError, sniff_image_type, generate_image, store_image,
+    MAX_IMAGE_BYTES, ImageGenerationError, apply_category_cover, sniff_image_type,
+    generate_image, store_image,
 )
 from app.utils.ai_client import reset_config_cache
 from app.utils.oss import OssError
@@ -40,6 +42,7 @@ from app.utils.content_gen import PROMPT_KEY as DAILY_PROMPT_KEY
 
 router = APIRouter()
 settings = get_settings()
+logger = logging.getLogger("easyspeak.admin")
 
 
 def verify_admin(api_key: str = Header(..., alias="X-API-Key")) -> str:
@@ -439,15 +442,8 @@ async def generate_day_image(
     return {"job_id": job["id"], "status": job["status"]}
 
 
-@router.post("/content/day/{target}/image/upload")
-async def upload_day_image(
-    target: date,
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    _: str = Depends(verify_admin),
-):
-    """上传自定义封面图（人工意图明确，不做主题指纹校验，直接替换 image_path）。"""
-    content = _content_or_404(db, target)
+async def _read_upload_image(file: UploadFile) -> tuple[bytes, str]:
+    """校验并读取上传图片（类型白名单 + 魔数一致 + 10MiB 上限）。"""
     data = await file.read()
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="图片超过 10MiB 上限")
@@ -458,6 +454,19 @@ async def upload_day_image(
         raise HTTPException(status_code=415, detail="仅支持 PNG / JPEG / WebP")
     if sniff_image_type(data) != media_type:
         raise HTTPException(status_code=415, detail="图片内容与声明类型不一致")
+    return data, media_type
+
+
+@router.post("/content/day/{target}/image/upload")
+async def upload_day_image(
+    target: date,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """上传自定义封面图（人工意图明确，不做主题指纹校验，直接替换 image_path）。"""
+    content = _content_or_404(db, target)
+    data, media_type = await _read_upload_image(file)
     try:
         filename = store_image(data, media_type, kind="daily")
     except (ImageGenerationError, OssError) as exc:
@@ -465,6 +474,136 @@ async def upload_day_image(
     content.image_path = filename
     db.commit()
     return {"status": "ok", "filename": filename, "image_url": content.image_url}
+
+
+@router.post("/content/day/{target}/image/category")
+async def apply_day_category_image(
+    target: date, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    """把当天内容套用所属大类的默认封面（纯复制，无生图费用）。"""
+    content = _content_or_404(db, target)
+    if content.image_path:
+        return {"status": "kept", "image_url": content.image_url}
+    applied = apply_category_cover(db, content)
+    db.refresh(content)
+    if not applied:
+        raise HTTPException(status_code=409, detail="该大类还没有默认封面，请先在「封面素材」生成")
+    return {"status": "ok", "image_url": content.image_url}
+
+
+# ==================== 封面素材（大类默认图 / 每日封面） ====================
+
+def _category_cover_ready(category: str) -> bool:
+    from app.utils.image_gen import find_category_image
+
+    return find_category_image(category) is not None
+
+
+def _cover_categories() -> list[dict]:
+    from app.utils.image_gen import find_category_image
+
+    items = []
+    for key, label in CATEGORY_LABELS.items():
+        found = find_category_image(key)
+        items.append({
+            "key": key,
+            "label": label,
+            "ready": bool(found),
+            "source": found[0] if found else None,
+            "url": f"/api/v1/daily/category-image/{key}" if found else None,
+        })
+    return items
+
+
+@router.get("/covers")
+async def list_covers(
+    limit: int = Query(60, ge=1, le=200),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """封面素材总览：大类默认图状态 + 最近/未来内容的封面。"""
+    categories = _cover_categories()
+    ready = {item["key"]: item["ready"] for item in categories}
+    rows = db.query(DailyContent).order_by(DailyContent.date.desc()).limit(limit).all()
+    states = {}
+    if rows:
+        state_rows = db.query(DailyContent.id, publication_state_expression()).filter(
+            DailyContent.id.in_([content.id for content in rows]),
+        ).all()
+        states = {row[0]: row[1] for row in state_rows}
+    days = []
+    for content in rows:
+        effective = content.image_url or (
+            f"/api/v1/daily/category-image/{content.category}" if ready.get(content.category) else None
+        )
+        days.append({
+            "date": str(content.date),
+            "theme_zh": content.theme_zh,
+            "theme_en": content.theme_en,
+            "category": content.category,
+            "category_zh": content.category_zh,
+            "publication_state": states.get(content.id),
+            "has_cover": bool(content.image_path),
+            "image_url": content.image_url,
+            "effective_url": effective,
+        })
+    return {"categories": categories, "days": days}
+
+
+@router.post("/covers/apply-category-defaults")
+async def apply_category_defaults(
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    """为缺少封面的已发布/已排期内容批量套用大类默认图（幂等，不覆盖个性化封面）。"""
+    rows = db.query(DailyContent).filter(
+        DailyContent.image_path.is_(None),
+        DailyContent.status.in_(("published", "scheduled")),
+    ).all()
+    applied = skipped = failed = 0
+    for content in rows:
+        try:
+            if apply_category_cover(db, content):
+                applied += 1
+            else:
+                skipped += 1
+        except Exception:  # noqa: BLE001 — 单条失败不阻断其余内容
+            db.rollback()
+            failed += 1
+            logger.warning("apply category cover failed for content %s", content.id)
+    return {"status": "ok", "total": len(rows), "applied": applied,
+            "skipped": skipped, "failed": failed}
+
+
+@router.post("/covers/category/{category}/generate")
+async def generate_category_cover(
+    category: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    """重新生成大类默认封面（付费，后台任务）。"""
+    if category not in CATEGORY_LABELS:
+        raise HTTPException(status_code=404, detail="未知大类")
+    job = gen_jobs.start_category_image_job(category)
+    if not job:
+        raise HTTPException(status_code=503, detail="图像生成未启用：请在「AI 设置」打开开关")
+    return {"job_id": job["id"], "status": job["status"]}
+
+
+@router.post("/covers/category/{category}/upload")
+async def upload_category_cover(
+    category: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """上传替换大类默认封面（压缩后覆盖，旧后缀变体自动清理）。"""
+    if category not in CATEGORY_LABELS:
+        raise HTTPException(status_code=404, detail="未知大类")
+    data, media_type = await _read_upload_image(file)
+    try:
+        filename = store_image(data, media_type, kind="category", name=category)
+    except (ImageGenerationError, OssError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"status": "ok", "filename": filename,
+            "url": f"/api/v1/daily/category-image/{category}"}
 
 
 @router.get("/generate/job/{job_id}")
@@ -703,6 +842,10 @@ async def get_day_content(
         "practice_tips": content.practice_tips,
         "status": getattr(content, "status", "scheduled"),
         "image_url": content.image_url,
+        "effective_image_url": content.image_url or (
+            f"/api/v1/daily/category-image/{content.category}"
+            if _category_cover_ready(content.category) else None
+        ),
         **metadata,
         "phrases": [_phrase_dict(p) for p in
                     db.query(Phrase).filter(Phrase.content_id == content.id)

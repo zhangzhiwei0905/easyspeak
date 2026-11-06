@@ -5,14 +5,14 @@ import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
 import { LoadingDots, ErrorState } from '../components/States'
 import { toast as showToast } from '../lib/toast'
-import { adminApi, adminStorage, AdminKeyError } from '../lib/adminApi'
+import { adminApi, adminStorage, AdminKeyError, apiUrl } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import { durationText, formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
-  AdminUser, AdminUserListResponse,
+  AdminUser, AdminUserListResponse, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
 } from '../types/admin'
 import '../styles/admin.css'
@@ -50,7 +50,7 @@ export default function Admin() {
   const [hasKey, setHasKey] = useState(() => Boolean(adminStorage.get()))
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
-  const [tab, setTab] = useState<'content' | 'users' | 'settings'>('content')
+  const [tab, setTab] = useState<'content' | 'covers' | 'users' | 'settings'>('content')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const applyKey = async () => {
@@ -110,6 +110,14 @@ export default function Admin() {
         </button>
         <button
           role="tab"
+          aria-selected={tab === 'covers'}
+          className={`admin-tab${tab === 'covers' ? ' is-active' : ''}`}
+          onClick={() => setTab('covers')}
+        >
+          封面素材
+        </button>
+        <button
+          role="tab"
           aria-selected={tab === 'users'}
           className={`admin-tab${tab === 'users' ? ' is-active' : ''}`}
           onClick={() => setTab('users')}
@@ -136,8 +144,209 @@ export default function Admin() {
       {tab === 'content' && (selectedDate
         ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
         : <AdminContentWorkspace onPick={setSelectedDate} />)}
+      {tab === 'covers' && <AdminCoversPanel />}
       {tab === 'users' && <UsersPanel />}
       {tab === 'settings' && <AISettingsPanel />}
+    </div>
+  )
+}
+
+/* ==================== 封面素材 ==================== */
+
+function AdminCoversPanel() {
+  const { data, loading, error, refresh } = useAdminApi<CoversResponse>(
+    () => adminApi.get('/admin/covers'), [],
+  )
+  const [busy, setBusy] = useState<string | null>(null)
+  const [applying, setApplying] = useState(false)
+
+  const regenerateCategory = async (category: string) => {
+    setBusy(`cat:${category}`)
+    try {
+      const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/covers/category/${category}/generate`, {})
+      const job = await waitForJob(job_id)
+      showToast(job.status === 'done' ? '大类封面已更新' : job.error || '生成失败')
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '生成失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const uploadCategory = async (category: string, file: File) => {
+    setBusy(`cat:${category}`)
+    try {
+      await adminApi.upload(`/admin/covers/category/${category}/upload`, file)
+      showToast('封面已替换')
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '上传失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const regenerateDay = async (day: CoverDay) => {
+    setBusy(`day:${day.date}`)
+    try {
+      const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/day/${day.date}/image`, {})
+      const job = await waitForJob(job_id)
+      showToast(job.status === 'done' ? '封面已生成' : job.error || '生成失败')
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '生成失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const uploadDay = async (day: CoverDay, file: File) => {
+    setBusy(`day:${day.date}`)
+    try {
+      await adminApi.upload(`/admin/content/day/${day.date}/image/upload`, file)
+      showToast('封面已替换')
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '上传失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const applyDay = async (day: CoverDay) => {
+    setBusy(`day:${day.date}`)
+    try {
+      const res = await adminApi.post<{ status: string }>(`/admin/content/day/${day.date}/image/category`, {})
+      showToast(res.status === 'kept' ? '已有专属封面，未覆盖' : '已套用大类默认图')
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '套用失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const applyDefaults = async () => {
+    setApplying(true)
+    try {
+      const result = await adminApi.post<{ applied: number; skipped: number; failed: number }>(
+        '/admin/covers/apply-category-defaults', {},
+      )
+      showToast(`已套用 ${result.applied} 天（跳过 ${result.skipped}，失败 ${result.failed}）`)
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '套用失败')
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  if (loading) return <LoadingDots />
+  if (error) return <ErrorState message={error} onRetry={refresh} />
+  if (!data) return null
+
+  return (
+    <div className="admin-covers">
+      <div className="admin-covers__head">
+        <div>
+          <div className="admin-covers__title">大类默认封面</div>
+          <div className="hint" style={{ fontSize: 12 }}>
+            无专属配图时兜底展示；重新生成会产生一张图的费用。点击图片查看原图。
+          </div>
+        </div>
+        <button className="btn btn-outline" disabled={applying} onClick={() => void applyDefaults()}>
+          {applying ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+          为无封面的已发布内容套用默认图
+        </button>
+      </div>
+      <div className="admin-covers__grid">
+        {data.categories.map((category) => (
+          <div key={category.key} className="admin-cover-card">
+            {category.url ? (
+              <a href={apiUrl(category.url) ?? '#'} target="_blank" rel="noreferrer" className="admin-cover-card__media">
+                <img src={apiUrl(category.url) ?? ''} alt={`${category.label} 默认封面`} loading="lazy" />
+              </a>
+            ) : (
+              <div className="admin-cover-card__media is-empty">未生成</div>
+            )}
+            <div className="admin-cover-card__meta">
+              <span>{category.label}</span>
+              <span className={`src-badge${category.ready ? '' : ' is-warn'}`}>{category.ready ? '就绪' : '缺失'}</span>
+            </div>
+            <div className="admin-cover-card__actions">
+              <button className="text-action" disabled={busy === `cat:${category.key}`}
+                onClick={() => void regenerateCategory(category.key)}>
+                {busy === `cat:${category.key}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+                重新生成
+              </button>
+              <label className="text-action" style={{ cursor: 'pointer' }}>
+                <Upload size={13} />
+                上传替换
+                <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
+                  disabled={busy === `cat:${category.key}`}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) void uploadCategory(category.key, file)
+                  }} />
+              </label>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="admin-covers__title" style={{ marginTop: 28 }}>每日封面</div>
+      <div className="admin-covers__days">
+        {data.days.map((day) => (
+          <div key={day.date} className="admin-cover-row">
+            {day.effective_url ? (
+              <a href={apiUrl(day.effective_url) ?? '#'} target="_blank" rel="noreferrer" className="admin-cover-row__media">
+                <img src={apiUrl(day.effective_url) ?? ''} alt={`${day.theme_zh} 封面`} loading="lazy" />
+              </a>
+            ) : (
+              <div className="admin-cover-row__media is-empty">无图</div>
+            )}
+            <div className="admin-cover-row__info">
+              <div className="admin-cover-row__theme">{day.theme_zh}</div>
+              <div className="hint" style={{ fontSize: 12 }}>
+                {day.date} · {day.category_zh}
+                <span className="src-badge" style={{ marginLeft: 6 }}>
+                  {day.has_cover ? '专属封面' : '大类默认'}
+                </span>
+                {day.publication_state && (
+                  <span className={`admin-status is-${day.publication_state}`} style={{ marginLeft: 6 }}>
+                    {PUBLICATION_LABELS[day.publication_state]}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="admin-cover-row__actions">
+              <button className="text-action" disabled={busy === `day:${day.date}`}
+                onClick={() => void regenerateDay(day)}>
+                {busy === `day:${day.date}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+                重新生成
+              </button>
+              {!day.has_cover && (
+                <button className="text-action" disabled={busy === `day:${day.date}`} onClick={() => void applyDay(day)}>
+                  <Check size={13} />套用大类默认
+                </button>
+              )}
+              <label className="text-action" style={{ cursor: 'pointer' }}>
+                <Upload size={13} />上传替换
+                <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
+                  disabled={busy === `day:${day.date}`}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) void uploadDay(day, file)
+                  }} />
+              </label>
+            </div>
+          </div>
+        ))}
+        {!data.days.length && <div className="card card--md muted" style={{ fontSize: 13 }}>暂无每日内容。</div>}
+      </div>
     </div>
   )
 }
@@ -157,9 +366,22 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
   const [uploadingImage, setUploadingImage] = useState(false)
 
   /** 后端返回的 image_url 是 /api/v1/... 相对路径，展示时拼上 API 基地址 */
-  const coverSrc = day?.image_url?.startsWith('/api/v1/')
-    ? (import.meta.env.VITE_API_BASE || '/api/v1').replace(/\/$/, '') + day.image_url.slice('/api/v1'.length)
-    : day?.image_url ?? null
+  // 有效封面：专属配图优先，否则回落到大类默认图（均可点击看原图）
+  const coverSrc = apiUrl(day?.effective_image_url ?? day?.image_url)
+  const hasCustomCover = Boolean(day?.image_url)
+
+  const applyCategoryCover = async () => {
+    setGeneratingImage(true)
+    try {
+      const res = await adminApi.post<{ status: string }>(`/admin/content/day/${dateStr}/image/category`, {})
+      showToast(res.status === 'kept' ? '已有专属封面，未覆盖' : '已套用大类默认图')
+      refresh()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '套用失败')
+    } finally {
+      setGeneratingImage(false)
+    }
+  }
 
   const generateImage = async () => {
     setGeneratingImage(true)
@@ -248,7 +470,12 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
           <span className="src-badge">{day.category_zh}</span>
           {day.publication_state && <span className={`admin-status is-${day.publication_state}`}>{PUBLICATION_LABELS[day.publication_state]}</span>}
           {day.publication_state === 'approved' && <div className="admin-release-time">定时开放：{formatDateTime(day.release_at)}（上海时间）</div>}
-          {coverSrc && <img className="admin-day__cover" src={coverSrc} alt="当前封面" loading="lazy" />}
+          {coverSrc && (
+            <a className="admin-day__cover-link" href={coverSrc} target="_blank" rel="noreferrer" title="点击查看原图">
+              <img className="admin-day__cover" src={coverSrc} alt="当前封面" loading="lazy" />
+              <span className="admin-day__cover-tag">{hasCustomCover ? '专属封面' : '大类默认'}</span>
+            </a>
+          )}
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-outline" onClick={onBack}><ArrowLeft size={14} />返回</button>
@@ -256,6 +483,11 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
             {generatingImage ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
             {generatingImage ? '配图中' : day.image_url ? '检查配图' : '生成配图'}
           </button>
+          {!hasCustomCover && (
+            <button className="btn btn-outline" disabled={generatingImage} onClick={() => void applyCategoryCover()}>
+              <Check size={14} />套用大类默认封面
+            </button>
+          )}
           <label className={`btn btn-outline${uploadingImage ? ' is-disabled' : ''}`} style={{ cursor: uploadingImage ? 'default' : 'pointer' }}>
             {uploadingImage ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
             {uploadingImage ? '上传中' : '上传封面'}

@@ -24,7 +24,7 @@ from app.models.daily import DailyContent
 from app.models.content_revision import GenerationJob
 from app.utils.publication import content_hash, stage_content
 import json
-from app.utils.image_gen import generate_content_image
+from app.utils.image_gen import generate_content_image, generate_category_image
 
 logger = logging.getLogger("easyspeak.gen_jobs")
 
@@ -33,6 +33,7 @@ MAX_JOBS = 30  # 只保留最近 N 条记录
 _jobs: dict[str, dict] = {}
 _lock = threading.RLock()
 _image_running: dict[int, dict] = {}
+_category_running: dict[str, dict] = {}
 
 
 def _now_iso() -> str:
@@ -58,6 +59,8 @@ def reset() -> None:
     """测试隔离用。"""
     with _lock:
         _jobs.clear()
+        _image_running.clear()
+        _category_running.clear()
 
 
 def find_running(date_str: str, kind: str) -> Optional[dict]:
@@ -245,6 +248,38 @@ def start_image_job(content_id: int, target_date: Optional[date] = None) -> Opti
                 _image_running.pop(content_id, None)
 
     _spawn(f"image-{content_id}", run)
+    return job
+
+
+def start_category_image_job(category: str) -> Optional[dict]:
+    """后台重新生成大类默认封面（付费操作，force 覆盖）。返回 job 供管理端轮询。"""
+    with SessionLocal() as db:
+        cfg = resolve_image_provider(db)
+    if not (cfg.enabled and cfg.api_key):
+        return None
+    with _lock:
+        existing = _category_running.get(category)
+        if existing:
+            return existing
+        job = new_job("category", category, cfg.model)
+        _category_running[category] = job
+
+    def run():
+        db = SessionLocal()
+        try:
+            created = asyncio.run(generate_category_image(db, category, force=True))
+            record_done(job, {"category": category, "created": created},
+                        "大类封面已更新", model=resolve_image_provider(db).model)
+        except BaseException as exc:  # noqa: BLE001 — 线程内任何异常都要落记录
+            db.rollback()
+            logger.exception("category image job %s failed", job["id"])
+            record_fail(job, exc)
+        finally:
+            db.close()
+            with _lock:
+                _category_running.pop(category, None)
+
+    _spawn(f"category-{category}", run)
     return job
 
 

@@ -1,5 +1,5 @@
 /** 访问码认证：登录门 + 静默重登 */
-import { api, storage, registerSilentRelogin } from './api'
+import { api, ApiError, storage, registerSilentRelogin, registerUnauthorizedHandler } from './api'
 
 let gateListeners: Array<(needed: boolean) => void> = []
 let gateNeeded = false
@@ -69,9 +69,20 @@ export function logout() {
   notify(true)
 }
 
-/** 启动时检查：有 token 或有存码则尝试恢复会话 */
+/** 启动时检查：有 token 先向服务端校验一次（30 天长效 token 可能已失效，
+ * 本地无法判定），失效则清 token 并重开登录门。 */
 export async function ensureAuth(): Promise<boolean> {
-  if (isLoggedIn()) return true
+  if (isLoggedIn()) {
+    try {
+      await api.get('/auth/me')
+      return true
+    } catch (e) {
+      // 网络失败 / 服务端 5xx / 端点暂缺：离线容忍放行（后续真实请求 401 仍会重开门）。
+      // 401 时 request() 内部已尝试静默重登、清 token 并通过 unauthorizedHandler 重开登录门。
+      if (!(e instanceof ApiError) || e.status !== 401) return true
+      return false
+    }
+  }
   const code = storage.getAccessCode()
   if (!code) {
     notify(true)
@@ -83,3 +94,6 @@ export async function ensureAuth(): Promise<boolean> {
 }
 
 registerSilentRelogin(silentRelogin)
+// 任意请求 401 且静默重登失败（token 过期/被服务端作废）时，立即重开登录门，
+// 防止失效会话继续浏览需要登录的页面。
+registerUnauthorizedHandler(() => notify(true))

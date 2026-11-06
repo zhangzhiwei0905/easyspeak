@@ -302,6 +302,10 @@ html[data-theme='dark'] .vocabulary-card { box-shadow: none; border-color: var(-
 .vocab-page--detail .vocab-list-pane, .vocab-page--detail .vocab-controls { display: none; }
 .vocab-page--detail .vocab-detail-pane { display: block; }
 .vocab-detail-pane .phrase-card__en, .vocab-detail-pane .word-row__en { font-size: 30px; }
+.vocab-detail-empty { display: grid; justify-items: center; gap: 8px; padding: 72px 24px 48px; text-align: center; color: var(--color-text-secondary); }
+.vocab-detail-empty__mark { width: 52px; height: 52px; border-radius: 18px; background: var(--tint-primary); color: var(--color-primary); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.vocab-detail-empty__title { font-size: var(--fs-title, 18px); font-weight: 600; color: var(--color-text-primary); }
+.vocab-detail-empty__desc { font-size: 14px; line-height: 1.7; max-width: 240px; }
 .vocab-mobile-back { display: inline-flex; margin-bottom: 24px; }
 .list-toolbar { font-size: 13px; }
 .practice-tabs { align-self: flex-start; max-width: 100%; border: 2px solid var(--color-outline); border-radius: 8px; background: var(--color-surface); }
@@ -469,6 +473,30 @@ html[data-theme='dark'] .vocabulary-card { box-shadow: none; border-color: var(-
   .push-card__zh { font-size: 34px; }
   .push-card__intro { max-width: 70ch; }
   .card-grid, .detail-phrases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 双列布局下例句展开改为覆盖式浮层：卡片自身高度不变，相邻卡片与后续行零位移。
+     单列上下文（<768px、生词本详情面板、详情页单词区）不命中这些选择器，维持文档流内展开。 */
+  .detail-phrases .vocabulary-card.is-expanded,
+  .card-grid .vocabulary-card.is-expanded {
+    position: relative;
+    z-index: 30;
+  }
+  .detail-phrases .vocabulary-card__examples,
+  .card-grid .vocabulary-card__examples { position: relative; }
+  .detail-phrases .vocabulary-card__example-list,
+  .card-grid .vocabulary-card__example-list {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 6px;
+    padding: 14px 16px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-float);
+    max-height: min(360px, 48vh);
+    overflow-y: auto;
+  }
   .theme-tile { display: flex; flex-direction: column; align-items: flex-start; border: 2px solid var(--color-outline); padding: 0 0 20px; border-radius: 8px; overflow: hidden; gap: 16px; }
   .theme-tile > img { width: 100%; height: 140px; aspect-ratio: auto; border-radius: 0; }
   .theme-tile > .grow { padding: 0 20px; }
@@ -519,6 +547,25 @@ html[data-theme='dark'] .push-card__btn--ghost {
   border-color: var(--color-border-strong);
   color: var(--color-text-primary);
 }
+/* 单词列表卡双列从 860px 起（base.css @860；experience.css @1200 重复声明） */
+@media (min-width: 860px) {
+  .word-list-card.grid-words .vocabulary-card.is-expanded { position: relative; z-index: 30; }
+  .word-list-card.grid-words .vocabulary-card__examples { position: relative; }
+  .word-list-card.grid-words .vocabulary-card__example-list {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 6px;
+    padding: 14px 16px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-float);
+    max-height: min(360px, 48vh);
+    overflow-y: auto;
+  }
+}
 html[data-theme='dark'] .phrase-card,
 html[data-theme='dark'] .word-row,
 html[data-theme='dark'] .setting-row {
@@ -546,6 +593,23 @@ html[data-theme='dark'] .conversation-line {
   .preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
   .preview-grid .preview-words { grid-column: 1 / -1; }
   .preview-grid .phrase-card { min-height: 0; }
+  /* 首页预览短语区 ≥1200px 才是双列，例句浮层规则同 detail-phrases */
+  .preview-grid .vocabulary-card.is-expanded { position: relative; z-index: 30; }
+  .preview-grid .vocabulary-card__examples { position: relative; }
+  .preview-grid .vocabulary-card__example-list {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 6px;
+    padding: 14px 16px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-float);
+    max-height: min(360px, 48vh);
+    overflow-y: auto;
+  }
   .word-list-card.grid-words { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vocab-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; }
   .library-page .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -69,6 +69,8 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     calls.push({ path, body })
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
     if (path === '/auth/web-login') return json({ token: 'test-token', openid: 'test-user', is_new_user: false })
+    if (path === '/auth/me') return json({ authenticated: true, openid: 'sms:181****8678' })
+    if (path.startsWith('/daily/category-image/')) return json({ detail: 'not generated' }, 404)
     if (path === '/auth/sms/send') return json({ ok: true, registered: false })
     if (path === '/auth/sms/login') return json({ token: 'test-token', openid: `sms:${body?.phone ?? ''}`, phone: body?.phone ?? '', is_new_user: true })
     if (path === '/dict/lookup') {

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
-from app.schemas.user import WxLoginRequest, WxLoginResponse, WebLoginRequest
+from app.schemas.user import WxLoginResponse, WxLoginRequest, WebLoginRequest
 from app.config import get_settings
 from jose import jwt
 
@@ -13,6 +13,13 @@ import httpx
 
 router = APIRouter()
 settings = get_settings()
+
+
+def mask_openid(openid: str) -> str:
+    """手机号账号打码（sms:181****8678），其余原样。"""
+    if openid.startswith("sms:") and len(openid) >= 12:
+        return f"{openid[:7]}****{openid[-4:]}"
+    return openid
 
 
 async def get_current_user(
@@ -42,6 +49,15 @@ def create_token(openid: str) -> str:
         "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MINUTES),
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+@router.get("/me")
+async def me(user: User = Depends(get_current_user)):
+    """登录态探针：web 端启动时用它向服务端校验长效 token 是否仍有效。
+
+    openid 打码返回，避免泄露完整手机号。
+    """
+    return {"authenticated": True, "openid": mask_openid(user.openid)}
 
 
 @router.post("/login", response_model=WxLoginResponse)

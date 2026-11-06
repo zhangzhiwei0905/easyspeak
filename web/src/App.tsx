@@ -51,7 +51,9 @@ function Shell() {
     stopAudio()
   }, [location.pathname])
 
-  if (gate) return <AccessGate />
+  // 登录门盖住除 /admin 外的所有路由：管理员后台凭 admin key 直接进入，不要求用户登录
+  const isAdminPath = location.pathname.startsWith('/admin')
+  if (gate && !isAdminPath) return <AccessGate />
 
   return (
     <Routes>

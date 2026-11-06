@@ -63,6 +63,12 @@ export function registerSilentRelogin(fn: () => Promise<boolean>) {
   silentRelogin = fn
 }
 
+/** 登录态失效回调（401 且静默重登失败）由 auth.ts 注入，用于立即重开登录门 */
+let unauthorizedHandler: (() => void) | null = null
+export function registerUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn
+}
+
 async function request<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
@@ -89,6 +95,7 @@ async function request<T>(
     const ok = await silentRelogin()
     if (ok) return request<T>(method, path, body, false)
     storage.clearToken()
+    unauthorizedHandler?.()
     throw new AuthError()
   }
 

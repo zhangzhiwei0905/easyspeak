@@ -28,7 +28,7 @@ export default function VocabularyCard({
   toggleLabel?: string
 }) {
   return (
-    <article className={`vocabulary-card ${kind === 'phrase' ? 'phrase-card' : 'word-row'}`}>
+    <article className={`vocabulary-card ${kind === 'phrase' ? 'phrase-card' : 'word-row'}${expanded ? ' is-expanded' : ''}`}>
       <div className={`vocabulary-card__head ${kind === 'phrase' ? 'phrase-card__top' : 'word-row__main'}`}>
         <div className="vocabulary-card__identity">
           {title}

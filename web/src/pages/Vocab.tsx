@@ -78,7 +78,8 @@ export default function Vocab() {
     const text = 'phrase' in item ? `${item.phrase} ${item.explanation}` : `${item.word} ${item.phonetic ?? ''}`
     return `${text} ${item.meaning ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   })
-  const selected = selectedKey === null ? filtered[0] : filtered.find((item) => rowKeyOf(item) === selectedKey)
+  // 不默认选中：进入页面/搜索过滤后无 ?item= 参数时保持无选中态，等用户点击列表行
+  const selected = selectedKey === null ? undefined : filtered.find((item) => rowKeyOf(item) === selectedKey)
   const detailVisible = selectedKey !== null && !!selected
   const updateQuery = (value: string) => {
     setSearchText(value)
@@ -156,6 +157,13 @@ export default function Vocab() {
             {selected && 'phrase' in selected
               ? <PhraseCard key={`phrase-${selected.id}`} phrase={selected} />
               : selected && <WordRow key={`word-${selected.id}`} word={selected} />}
+            {!selected && (
+              <div className="vocab-detail-empty">
+                <div className="vocab-detail-empty__mark" aria-hidden="true">★</div>
+                <div className="vocab-detail-empty__title">从列表选择一条收藏</div>
+                <div className="vocab-detail-empty__desc">点击左侧的短语或单词，在这里查看完整讲解与例句。</div>
+              </div>
+            )}
           </aside>
         </div>
       )}

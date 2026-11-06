@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
+- **Total Sessions**: 12
 - **Last Active**: 2026-11-06
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~232 | Active |
+| `journal-1.md` | ~422 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,12 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 12 | 2026-11-06 | Commit and archive learning quality and publishing | `e1ede1b`, `5479667`, `1393312` | `main` |
+| 11 | 2026-11-06 | Unify approval and publication status | - | `main` |
+| 10 | 2026-11-06 | Redesign admin content workspace and generation recovery | - | `main` |
+| 9 | 2026-11-06 | Move generation times into review and inspect morning autofill | - | `main` |
+| 8 | 2026-11-06 | Deploy v0.3.0 learning quality and reviewed publication | - | `main` |
+| 7 | 2026-11-06 | Learning audio, Shanghai time and reviewed AI publication | - | `main` |
 | 6 | 2026-11-06 | Correct missing user-visible release notes and enforce Settings verification | `cf53331` | `main` |
 | 5 | 2026-11-05 | Deploy mobile learning quality fixes and archive deferred artwork | `27b6bb8` | `main` |
 | 4 | 2026-11-05 | Finish quiz-coverage-ux-polish: v0.2.0 deployed and archived | `d203f60` | `main` |

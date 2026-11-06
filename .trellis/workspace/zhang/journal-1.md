@@ -230,3 +230,193 @@ User identified failure to follow Trellis release-changelog contract. Completed 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 7: Learning audio, Shanghai time and reviewed AI publication
+
+**Date**: 2026-11-06
+**Task**: Learning audio, Shanghai time and reviewed AI publication
+**Branch**: `main`
+
+### Summary
+
+Implemented R1-R11 across React/Capacitor and backend: trimmed wrong SFX, sequential answer pronunciation and queued advances, consistent feedback/mastery controls, phonetic definitions, spelling hints, normalized word favorites, independent quiz mistakes, Shanghai timestamps/day boundaries, durable generation jobs and reviewed revisions with 09:00 release/public gates. Frontend full suite 163 passed plus final focused 24 passed; backend full suite 188 passed; lint, Web/mobile builds and diff check passed. Preserved existing screenshots using temporary outputs. No deployment, paid calls, historical review purge or Git commit. PostgreSQL migration/rollback and physical-device audio still require rollout validation. Details: .trellis/tasks/11-06-learning-quality-publishing/verification.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 8: Deploy v0.3.0 learning quality and reviewed publication
+
+**Date**: 2026-11-06
+**Task**: Deploy v0.3.0 learning quality and reviewed publication
+**Branch**: `main`
+
+### Summary
+
+User authorized production rollout. Released 20261106-103303 at https://easyspeak.amazingzz.xyz, backend/Settings v0.3.0. Backed up PostgreSQL (114303 bytes, SHA256 ba0512aeb25d06f7a0f89d41c5848a41b03ec81f216e245665e720fda9854af4); restored into isolated PostgreSQL16 clone; new/guarded rollback images passed migration, approval/release concurrency and public-gate tests. Preserved 11 published lesson days; 7 future days staged pending review; all 148 progress rows and other legacy counts unchanged. Corrected PostgreSQL theme DISTINCT ordering and disabled stale PWA cache fallback for publication-sensitive APIs. Backend188 passed; post-query-fix focused14; helper16; local and published-bundle focused25 each; 64 public hashes and Settings changelog match. No paid calls, user activity writes, pending approvals, Git commit or archival. Rollback uses verified compatibility image, not raw old backend; details docs/deployments/2026-11-06-learning-publication.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 9: Move generation times into review and inspect morning autofill
+
+**Date**: 2026-11-06
+**Task**: Move generation times into review and inspect morning autofill
+**Branch**: `main`
+
+### Summary
+
+Read-only live inspection confirmed Nov6 morning autofill filled Nov13 Library/图书馆: original stored08:56:08 Shanghai, autofill pass finished08:57:27. No durable jobs existed because fill preceded v0.3.0 and old memory records were lost on restart;10:41 timestamps were review migration, not generation. Removed standalone job panels; added provenance-aware actual generation metadata to review, truthful legacy original-storage fallback, indexed job/revision association and guarded backfill. Deployed v0.3.1 release20261106-110128 after backup and PostgreSQL clone/compat smoke. Backend192, local UI12, helper16, published UI10 passed;64 public hashes and Settings version/date/summary verified. Seven pending revisions preserved, no generation/approval/production user writes/paid calls/Git commit. Deployment docs/deployments/2026-11-06-review-generation-times.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 10: Redesign admin content workspace and generation recovery
+
+**Date**: 2026-11-06
+**Task**: Redesign admin content workspace and generation recovery
+**Branch**: `main`
+
+### Summary
+
+Implemented requested admin follow-up and deployed v0.3.2 release20261106-113036. Pending review sorts by release deadline ascending with stable ties; removed gap counts/missing-date inventory and duplicated autofill card. New Review/Content Library/Generation Exceptions workspace with compact switch; library server search/date/theme/phrase/word, major-category/public-state filtering,10/20/50 paging and preserved URL/editor state with IME guard. Active exception projection, redacted errors, model capture before generation and authenticated coalesced retry; success still requires review. Backend196 passed, local focused24 plus final workspace12, helper16; PostgreSQL clone/compat smoke and actual public-bundle24 passed.64 resource hashes/Settings healthv0.3.2 verified.18 stored days,7 pending datesNov7-13,0 exceptions; user progress unchanged. Backup148279 bytes SHA256 e0c0dee970bdc73954607645d3196495f51e1b41cb319ceee938a6995bdd6bd9. No paid generation, production user writes, approvals, Git commit or archival. docs/deployments/2026-11-06-admin-workspace.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 11: Unify approval and publication status
+
+**Date**: 2026-11-06
+**Task**: Unify approval and publication status
+**Branch**: `main`
+
+### Summary
+
+Investigated approved Nov7 Hotel Check-in and confirmed it is scheduled for Nov7 09:00 Shanghai, not approval failure. Deployed v0.3.3 release20261106-115332 with shared statuses 未审批/已审批未发布/已发布 plus rejected/hidden; library/editor/review synchronized, approved rows show scheduled release, server-side publication_state filters preserve total/page consistency and old filters. Backend199, local UI25 and final state UI20 passed; PostgreSQL clone/compat smoke passed; live API state counts are published11, approved1, unapproved6,rejected0,hidden0 and total18; user progress unchanged. Final live-bundle browser/resource check was blocked by approval-review service HTTP503 and is not claimed. Backup148321 bytes SHA2567c735de3d64dc8cbdfa36ab9782a1c246bff9640b4443635b0deecd82c09e698. No approval decisions/generation/production user writes/paid calls/Git commit/archival. docs/deployments/2026-11-06-publication-status.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 12: Commit and archive learning quality and publishing
+
+**Date**: 2026-11-06
+**Task**: Commit and archive learning quality and publishing
+**Branch**: `main`
+
+### Summary
+
+Committed the confirmed feature, release tooling and task-document batches; archived the parent and all four children after user confirmation. Final checks passed: 199 backend tests, six learning-release helper tests, frontend lint/build and staged diff checks. Retained earlier verification limits: physical-device audio not tested; final v0.3.3 live-bundle browser/static verification was blocked by approval-service HTTP 503, while local checks and live API verification passed. Preserved all 15 unrelated screenshot changes; no push, production writes or redeployment in this close-out.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e1ede1b` | (see git log) |
+| `5479667` | (see git log) |
+| `1393312` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

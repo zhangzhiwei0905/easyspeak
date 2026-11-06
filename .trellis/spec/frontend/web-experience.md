@@ -156,6 +156,13 @@ learning persistence, development proxies or PWA behavior.
   backend version from public `/api/v1/health`. Each release prepends an
   entry whose `version` matches the backend `APP_VERSION` bump, so a matching
   pair in Settings proves both layers are current.
+- A deployment document or Trellis journal is NOT the user-visible changelog.
+  Before reporting a release complete, visit Settings in the built/published
+  app and assert the newest entry's version, date AND summary match the actual
+  shipped changes; also verify its version against live `/api/v1/health`.
+  `deploy/verify_mobile_learning_release.mjs` enforces these checks at 390px
+  and 1440px. Retrospective corrections must retain the actual original
+  release version/date, rather than inventing a new backend version.
 
 ## 4. Validation & Error Matrix
 

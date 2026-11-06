@@ -63,3 +63,12 @@ isolated published UI checks pass at 390px/1440px, API health is `ok`, voice
 auth rejects invalid tokens, and API/database container IDs/start times are
 unchanged. Images remain disabled. See
 `docs/deployments/2026-11-05-mobile-learning-quality.md` for rollback.
+
+## November 6 Release-Notes Correction
+
+The user correctly identified an omitted acceptance gate: the Settings
+changelog had not been updated with the mobile-learning changes. The
+deployment document was not a substitute. The v0.2.0 summary is now complete
+and published as static release `20261106-085119`. New tests and public smoke
+checks verify version/date/complete summary at 390px and 1440px, matching live
+health version `0.2.0`. No backend restart or production data write occurred.

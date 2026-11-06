@@ -78,3 +78,12 @@ ssh aliyun 'python3 /home/zhangzhiwei/apps/easyspeak/releases/upload-web-2026110
 ```
 
 Then recheck public hashes and API health. Do not restore any database backup.
+
+## November 6 Correction
+
+The initial closeout omitted this release's changes from the user-visible
+Settings changelog, despite the Trellis requirement. It was corrected in
+frontend release `20261106-085119`, retaining the actual v0.2.0 release
+version/date. The new release verifier checks the published Settings entry,
+not only technical deployment documents. See
+`docs/deployments/2026-11-06-changelog-correction.md`.

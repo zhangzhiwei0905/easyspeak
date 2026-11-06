@@ -1,0 +1,21 @@
+{
+  "origin": "https://easyspeak.amazingzz.xyz",
+  "release": "20261106-085119",
+  "production_writes": 0,
+  "paid_calls": 0,
+  "verified_resources": 63,
+  "health": "ok",
+  "backend_version": "0.2.0",
+  "invalid_voice_auth_rejected": true,
+  "browser_widths": [
+    390,
+    1440
+  ],
+  "page_errors": [],
+  "authenticated_ui": "isolated mocked API; real deployed bundle",
+  "visible_changelog": {
+    "version": "0.2.0",
+    "date": "2026-11-05",
+    "summary": "测验覆盖全部 9 种题型（含听音选义）、错题回顾卡片化、登录成功动画、电脑端回车继续、切题自动停止发音。修复中文输入法搜索重复；展开短语后支持单击查词与收藏，学习流程不再触发查词；完善口语转写展示与跨端权限提示。"
+  }
+}

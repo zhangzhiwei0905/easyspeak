@@ -10,6 +10,10 @@ const [origin, folder] = process.argv.slice(2)
 if (!origin || !folder) throw new Error('Usage: node verify_mobile_learning_release.mjs <origin> <artifact-folder>')
 const evidence = path.resolve(folder)
 const manifest = JSON.parse(await readFile(path.join(evidence, 'manifest.json'), 'utf8'))
+const changelogSource = ts.transpileModule(await readFile(path.join(root, 'web/src/lib/changelog.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+}).outputText
+const { LATEST_CHANGELOG } = await import(`data:text/javascript;base64,${Buffer.from(changelogSource).toString('base64')}`)
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const result = { origin, release: manifest.release, production_writes: 0, paid_calls: 0 }
 const http = await request.newContext({ baseURL: origin, timeout: 30000 })
@@ -29,6 +33,9 @@ try {
     const health = await http.get('/api/v1/health')
     expect((await health.json()).status).toBe('ok')
     result.health = 'ok'
+    const liveVersion = (await health.json()).version
+    expect(liveVersion).toBe(LATEST_CHANGELOG.version)
+    result.backend_version = liveVersion
     const invalid = await http.get('/api/v1/conversation/token', {
       headers: { Authorization: 'Bearer invalid-release-check' },
     })
@@ -88,12 +95,21 @@ try {
     await expect(page.locator('body')).not.toContainText('浏览器')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     await page.screenshot({ path: path.join(evidence, `conversation-${width}.png`), animations: 'disabled' })
+    await page.goto('/settings')
+    const latest = page.locator('.changelog-item').first()
+    await expect(page.getByText('更新日志', { exact: true })).toBeVisible()
+    await expect(latest.locator('.changelog-item__ver')).toHaveText(`v${LATEST_CHANGELOG.version}`)
+    await expect(latest.locator('.changelog-item__date')).toHaveText(LATEST_CHANGELOG.date)
+    await expect(latest.locator('.changelog-item__summary')).toHaveText(LATEST_CHANGELOG.summary)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+    await page.screenshot({ path: path.join(evidence, `settings-changelog-${width}.png`), animations: 'disabled', fullPage: true })
     await context.close()
   }
   expect(errors).toEqual([])
   result.browser_widths = widths
   result.page_errors = errors
   result.authenticated_ui = 'isolated mocked API; real deployed bundle'
+  result.visible_changelog = LATEST_CHANGELOG
   await mkdir(evidence, { recursive: true })
   await writeFile(path.join(evidence, 'verification.json'), JSON.stringify(result, null, 2) + '\n')
   console.log(JSON.stringify(result, null, 2))

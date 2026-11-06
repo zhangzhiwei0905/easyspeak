@@ -117,7 +117,7 @@ export function AchievementVisual({
 }) {
   const tier = achievementTier(achievement)
   return mode === 'classic' || !tier
-    ? <AchievementBadge category={achievement.category} locked={locked} className={className} />
+    ? <AchievementBadge category={isAccuracy(achievement) ? 'quiz_accuracy' : achievement.category} locked={locked} className={className} />
     : <TierBadge category={achievement.category} tier={tier} mode={mode} locked={locked} className={className} />
 }
 

@@ -34,10 +34,10 @@ export default defineConfig({
         background_color: '#fffdf5',
         theme_color: '#fffdf5',
         icons: [
-          { src: '/icons/app-20261103-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/app-20261103-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/app-20261106-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/app-20261106-512.png', sizes: '512x512', type: 'image/png' },
           {
-            src: '/icons/app-20261103-maskable-512.png',
+            src: '/icons/app-20261106-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

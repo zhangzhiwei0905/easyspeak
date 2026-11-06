@@ -152,7 +152,7 @@ test('new app icons are correctly sized across web, iOS, and Android', async () 
     expect(data.readUInt32BE(16)).toBe(expected)
     expect(data.readUInt32BE(20)).toBe(expected)
   }
-  for (const [file, size] of [['icon-180.png', 180], ['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512]] as const) {
+  for (const [file, size] of [['app-20261106-180.png', 180], ['app-20261106-192.png', 192], ['app-20261106-512.png', 512], ['app-20261106-maskable-512.png', 512]] as const) {
     await pngSize(path.resolve('public/icons', file), size)
   }
   await pngSize(path.resolve('../ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'), 1024)
@@ -168,7 +168,7 @@ test('EasySpeak branding uses the app artwork instead of the letter E on sign-in
   await page.goto('/')
   const signInLogo = page.locator('.gate__logo')
   await expect(signInLogo).toHaveJSProperty('tagName', 'IMG')
-  await expect(signInLogo).toHaveAttribute('src', '/icons/app-20261103-192.png')
+  await expect(signInLogo).toHaveAttribute('src', '/icons/app-20261106-192.png')
   await expect.poll(() => signInLogo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 192)).toBeTruthy()
   await page.screenshot({ path: path.join(directory, 'brand-sign-in-1440.png'), animations: 'disabled' })
   await page.getByLabel('手机号').fill('13800001234')
@@ -178,7 +178,7 @@ test('EasySpeak branding uses the app artwork instead of the letter E on sign-in
   const brand = page.locator('.tabbar__brand')
   await expect(brand).toBeVisible()
   await expect(brand.locator('.tabbar__logo')).toHaveJSProperty('tagName', 'IMG')
-  await expect(brand.locator('.tabbar__logo')).toHaveAttribute('src', '/icons/app-20261103-192.png')
+  await expect(brand.locator('.tabbar__logo')).toHaveAttribute('src', '/icons/app-20261106-192.png')
   await expect(brand.locator('.tabbar__brand-name')).toHaveText('EasySpeak')
   await expect(brand.locator('.tabbar__logo')).toHaveText('')
   await expect.poll(() => brand.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 192)).toBeTruthy()

@@ -28,7 +28,7 @@ const navigation = [
 
 function Brand() {
   return <span className="playful-brand">
-    <img src="/icons/app-20261103-192.png" alt="" width="38" height="38" />
+    <img src="/icons/app-20261106-192.png" alt="" width="38" height="38" />
     <strong>EasySpeak</strong>
   </span>
 }

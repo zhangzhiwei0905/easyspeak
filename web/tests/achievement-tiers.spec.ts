@@ -28,21 +28,24 @@ test('fresh collection follows real goals with family-specific stages, not compe
   expect([3, 7, 14, 30].map((days) => liveStreakTier(days)?.level)).toEqual([1, 2, 3, 4])
 })
 
-test('all six family bases and sixteen progressive illustrations are new, distinct assets', async () => {
+test('selected concept bases and sixteen progressive illustrations use editable vector assets', async () => {
   const families = tierFamilies(scenarioAchievements('day6', false))
   const tierSources = families.flatMap((family) => family.items.map((entry) => achievementTier(entry)!.image))
   expect(tierSources).toHaveLength(16)
   expect(new Set(tierSources).size).toBe(16)
   const baseSources = [...new Set(Object.values(ACHIEVEMENT_BADGE_IMAGES))]
-  expect(baseSources).toHaveLength(6)
+  expect(baseSources).toHaveLength(7)
   const hashes: string[] = []
-  for (const source of [...baseSources, ...tierSources]) {
-    expect(source).toMatch(/^\/achievements\/fresh\/[a-z0-9-]+\.webp$/)
+  const uniqueSources = [...new Set([...baseSources, ...tierSources])]
+  for (const source of uniqueSources) {
+    expect(source).toMatch(/^\/achievements\/concept-20261106\/[a-z0-9-]+\.svg$/)
     const bytes = await readFile(path.resolve('public', source.slice(1)))
     expect(bytes.length).toBeGreaterThan(1000)
+    expect(bytes.toString()).toContain('<svg')
+    expect(bytes.toString()).not.toMatch(/<image\b|data:image|<script\b/)
     hashes.push(createHash('sha256').update(bytes).digest('hex'))
   }
-  expect(new Set(hashes).size).toBe(22)
+  expect(new Set(hashes).size).toBe(uniqueSources.length)
 })
 
 test('demo has one fresh collection, six visible families, and no real API requests', async ({ page }) => {
@@ -72,7 +75,7 @@ test('achievement wall lights unlocked badges with the new artwork for every kno
   const streak = page.locator('.wall-group', { hasText: '连续学习' })
   await expect(streak.locator('.wall-tile')).toHaveCount(4)
   const sources = await streak.locator('.wall-tile img').evaluateAll((images) => images.map((image) => image.getAttribute('src')))
-  expect(sources).toEqual([3, 7, 14, 30].map((days) => `/achievements/fresh/streak-${days}.webp`))
+  expect(sources).toEqual([1, 2, 3, 4].map((stage) => `/achievements/concept-20261106/streak-${stage}.svg`))
   await expect(streak.locator('.wall-tile.is-unlocked')).toHaveCount(2)
   await expect(page.locator('body')).not.toContainText(/青铜|黄金|钻石|王者/)
 })
@@ -103,7 +106,7 @@ test('current illustration uses the real streak, while older illustrations remai
   await page.goto('/achievement-demo.html')
   await page.getByRole('button', { name: '满 14 天', exact: true }).click()
   await expect(page.locator('.achievement-streak .achievement-tier-badge')).toHaveAttribute('data-level', '3')
-  await expect(page.locator('.achievement-streak .achievement-tier-badge img')).toHaveAttribute('src', '/achievements/fresh/streak-14.webp')
+  await expect(page.locator('.achievement-streak .achievement-tier-badge img')).toHaveAttribute('src', '/achievements/concept-20261106/streak-3.svg')
   await page.getByRole('button', { name: '满 30 天', exact: true }).click()
   await expect(page.locator('.achievement-streak .achievement-tier-badge')).toHaveAttribute('data-level', '4')
   await page.getByRole('button', { name: '久别归来', exact: true }).click()

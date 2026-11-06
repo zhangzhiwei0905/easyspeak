@@ -1,0 +1,331 @@
+{
+  "selected_source": "../concept.png",
+  "method": "source silhouettes, alpha isolation, palette flattening, VTracer spline paths",
+  "palette": [
+    "#252735",
+    "#ffffff",
+    "#9bf1cd",
+    "#ffcf3a",
+    "#ed91c5",
+    "#ceb0f6",
+    "#ac79f2"
+  ],
+  "assets": [
+    {
+      "name": "learning-1",
+      "svg": "svg/learning-1.svg",
+      "source_crop": [
+        427,
+        77,
+        664,
+        223
+      ]
+    },
+    {
+      "name": "learning-2",
+      "svg": "svg/learning-2.svg",
+      "source_crop": [
+        667,
+        62,
+        903,
+        224
+      ]
+    },
+    {
+      "name": "learning-3",
+      "svg": "svg/learning-3.svg",
+      "source_crop": [
+        914,
+        19,
+        1144,
+        224
+      ]
+    },
+    {
+      "name": "learning-4",
+      "svg": "svg/learning-4.svg",
+      "source_crop": [
+        1155,
+        0,
+        1407,
+        224
+      ]
+    },
+    {
+      "name": "streak-1",
+      "svg": "svg/streak-1.svg",
+      "source_crop": [
+        432,
+        251,
+        632,
+        434
+      ]
+    },
+    {
+      "name": "streak-2",
+      "svg": "svg/streak-2.svg",
+      "source_crop": [
+        639,
+        243,
+        884,
+        437
+      ]
+    },
+    {
+      "name": "streak-3",
+      "svg": "svg/streak-3.svg",
+      "source_crop": [
+        889,
+        230,
+        1123,
+        438
+      ]
+    },
+    {
+      "name": "streak-4",
+      "svg": "svg/streak-4.svg",
+      "source_crop": [
+        1139,
+        224,
+        1408,
+        438
+      ]
+    },
+    {
+      "name": "word-1",
+      "svg": "svg/word-1.svg",
+      "source_crop": [
+        441,
+        454,
+        637,
+        638
+      ]
+    },
+    {
+      "name": "word-2",
+      "svg": "svg/word-2.svg",
+      "source_crop": [
+        644,
+        456,
+        876,
+        639
+      ]
+    },
+    {
+      "name": "word-3",
+      "svg": "svg/word-3.svg",
+      "source_crop": [
+        884,
+        438,
+        1117,
+        639
+      ]
+    },
+    {
+      "name": "word-4",
+      "svg": "svg/word-4.svg",
+      "source_crop": [
+        1121,
+        439,
+        1410,
+        640
+      ]
+    },
+    {
+      "name": "phrase-1",
+      "svg": "svg/phrase-1.svg",
+      "source_crop": [
+        391,
+        642,
+        617,
+        820
+      ]
+    },
+    {
+      "name": "phrase-2",
+      "svg": "svg/phrase-2.svg",
+      "source_crop": [
+        618,
+        636,
+        854,
+        820
+      ]
+    },
+    {
+      "name": "phrase-3",
+      "svg": "svg/phrase-3.svg",
+      "source_crop": [
+        857,
+        644,
+        1100,
+        820
+      ]
+    },
+    {
+      "name": "phrase-4",
+      "svg": "svg/phrase-4.svg",
+      "source_crop": [
+        1104,
+        637,
+        1340,
+        820
+      ]
+    },
+    {
+      "name": "quiz-1",
+      "svg": "svg/quiz-1.svg",
+      "source_crop": [
+        279,
+        826,
+        486,
+        1024
+      ]
+    },
+    {
+      "name": "quiz-2",
+      "svg": "svg/quiz-2.svg",
+      "source_crop": [
+        496,
+        819,
+        724,
+        1024
+      ]
+    },
+    {
+      "name": "quiz-3",
+      "svg": "svg/quiz-3.svg",
+      "source_crop": [
+        731,
+        813,
+        981,
+        1024
+      ]
+    },
+    {
+      "name": "quiz-4",
+      "svg": "svg/quiz-4.svg",
+      "source_crop": [
+        984,
+        816,
+        1242,
+        1024
+      ]
+    },
+    {
+      "name": "quiz-accuracy",
+      "svg": "svg/quiz-accuracy.svg",
+      "source_crop": [
+        1281,
+        802,
+        1536,
+        1024
+      ]
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first_learn",
+      "name": "翻开第一页",
+      "description": "累计学习 1 次",
+      "svg": "svg/learning-1.svg"
+    },
+    {
+      "id": "learn_10",
+      "name": "渐入佳境",
+      "description": "累计学习 10 次",
+      "svg": "svg/learning-2.svg"
+    },
+    {
+      "id": "learn_30",
+      "name": "知识成林",
+      "description": "累计学习 30 次",
+      "svg": "svg/learning-4.svg"
+    },
+    {
+      "id": "streak_3",
+      "name": "小小火光",
+      "description": "连续学习 3 天",
+      "svg": "svg/streak-1.svg"
+    },
+    {
+      "id": "streak_7",
+      "name": "温暖一周",
+      "description": "连续学习 7 天",
+      "svg": "svg/streak-2.svg"
+    },
+    {
+      "id": "streak_14",
+      "name": "日日有光",
+      "description": "连续学习 14 天",
+      "svg": "svg/streak-3.svg"
+    },
+    {
+      "id": "streak_30",
+      "name": "一月长明",
+      "description": "连续学习 30 天",
+      "svg": "svg/streak-4.svg"
+    },
+    {
+      "id": "word_10",
+      "name": "拾起新词",
+      "description": "掌握 10 个单词",
+      "svg": "svg/word-1.svg"
+    },
+    {
+      "id": "word_50",
+      "name": "词语渐丰",
+      "description": "掌握 50 个单词",
+      "svg": "svg/word-3.svg"
+    },
+    {
+      "id": "word_100",
+      "name": "百词成诗",
+      "description": "掌握 100 个单词",
+      "svg": "svg/word-4.svg"
+    },
+    {
+      "id": "phrase_10",
+      "name": "一句心意",
+      "description": "掌握 10 个短语",
+      "svg": "svg/phrase-1.svg"
+    },
+    {
+      "id": "phrase_30",
+      "name": "聊得自然",
+      "description": "掌握 30 个短语",
+      "svg": "svg/phrase-2.svg"
+    },
+    {
+      "id": "phrase_50",
+      "name": "言语生花",
+      "description": "掌握 50 个短语",
+      "svg": "svg/phrase-4.svg"
+    },
+    {
+      "id": "quiz_20",
+      "name": "初有把握",
+      "description": "累计答题 20 道",
+      "svg": "svg/quiz-2.svg"
+    },
+    {
+      "id": "quiz_100",
+      "name": "心中有数",
+      "description": "累计答题 100 道",
+      "svg": "svg/quiz-3.svg"
+    },
+    {
+      "id": "quiz_500",
+      "name": "稳稳向前",
+      "description": "累计答题 500 道",
+      "svg": "svg/quiz-4.svg"
+    },
+    {
+      "id": "quiz_accuracy",
+      "name": "认真又准确",
+      "description": "答题 ≥20 道 · 正确率 ≥80%",
+      "svg": "svg/quiz-accuracy.svg"
+    }
+  ],
+  "app_icon": "icons/app-icon.svg",
+  "brand_mark": "icons/brand-mark.svg"
+}

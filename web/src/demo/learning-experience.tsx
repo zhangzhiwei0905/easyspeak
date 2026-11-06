@@ -102,7 +102,7 @@ export default function Demo() {
   return <div className="experience-preview">
     <header className="preview-toolbar">
       <div className="preview-brand">
-        <img src="/icons/app-20261103-192.png" width="32" height="32" alt="" />
+        <img src="/icons/app-20261106-192.png" width="32" height="32" alt="" />
         <strong>EasySpeak</strong><span>体验预览</span>
       </div>
       <div className="preview-theme" role="group" aria-label="预览外观">

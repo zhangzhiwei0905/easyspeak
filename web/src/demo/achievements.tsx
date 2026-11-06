@@ -38,7 +38,7 @@ export default function AchievementDemo() {
       <a className="skip-link" href="#achievement-demo-main">跳到主要内容</a>
       <header className="achievement-demo-header">
         <a href="/" className="achievement-demo-brand" aria-label="返回 EasySpeak">
-          <img src="/icons/app-20261103-192.png" width="36" height="36" alt="" />
+          <img src="/icons/app-20261106-192.png" width="36" height="36" alt="" />
           <span>EasySpeak</span>
         </a>
         <span className="achievement-demo-label">成就体验 · 示例数据</span>

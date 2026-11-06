@@ -10,20 +10,22 @@ export interface AchievementTier {
   image: string
 }
 
+const ART_ROOT = '/achievements/concept-20261106'
+
 export const ACHIEVEMENT_BADGE_IMAGES: Record<string, string> = {
-  learning: '/achievements/fresh/learning.webp',
-  streak: '/achievements/fresh/streak.webp',
-  word: '/achievements/fresh/word.webp',
-  phrase: '/achievements/fresh/phrase.webp',
-  quiz: '/achievements/fresh/quiz.webp',
-  quiz_accuracy: '/achievements/fresh/quiz.webp',
-  comeback: '/achievements/fresh/comeback.webp',
+  learning: `${ART_ROOT}/learning-1.svg`,
+  streak: `${ART_ROOT}/streak-1.svg`,
+  word: `${ART_ROOT}/word-1.svg`,
+  phrase: `${ART_ROOT}/phrase-1.svg`,
+  quiz: `${ART_ROOT}/quiz-1.svg`,
+  quiz_accuracy: `${ART_ROOT}/quiz-accuracy.svg`,
+  comeback: `${ART_ROOT}/comeback.svg`,
 }
 
 interface TierFamily {
   category: string
   name: string
-  stages: readonly Pick<AchievementTier, 'level' | 'stageName' | 'target'>[]
+  stages: readonly Pick<AchievementTier, 'level' | 'stageName' | 'target' | 'image'>[]
   suffix: string
 }
 
@@ -31,42 +33,42 @@ const FAMILIES: TierFamily[] = [
   {
     category: 'streak', name: '连续学习', suffix: '天',
     stages: [
-      { level: 1, target: 3, stageName: '小小火光' },
-      { level: 2, target: 7, stageName: '温暖一周' },
-      { level: 3, target: 14, stageName: '日日有光' },
-      { level: 4, target: 30, stageName: '一月长明' },
+      { level: 1, target: 3, stageName: '小小火光', image: `${ART_ROOT}/streak-1.svg` },
+      { level: 2, target: 7, stageName: '温暖一周', image: `${ART_ROOT}/streak-2.svg` },
+      { level: 3, target: 14, stageName: '日日有光', image: `${ART_ROOT}/streak-3.svg` },
+      { level: 4, target: 30, stageName: '一月长明', image: `${ART_ROOT}/streak-4.svg` },
     ],
   },
   {
     category: 'learning', name: '累计学习', suffix: '次',
     stages: [
-      { level: 1, target: 1, stageName: '翻开第一页' },
-      { level: 2, target: 10, stageName: '渐入佳境' },
-      { level: 3, target: 30, stageName: '知识成林' },
+      { level: 1, target: 1, stageName: '翻开第一页', image: `${ART_ROOT}/learning-1.svg` },
+      { level: 2, target: 10, stageName: '渐入佳境', image: `${ART_ROOT}/learning-2.svg` },
+      { level: 3, target: 30, stageName: '知识成林', image: `${ART_ROOT}/learning-4.svg` },
     ],
   },
   {
     category: 'word', name: '单词掌握', suffix: '词',
     stages: [
-      { level: 1, target: 10, stageName: '拾起新词' },
-      { level: 2, target: 50, stageName: '词语渐丰' },
-      { level: 3, target: 100, stageName: '百词成诗' },
+      { level: 1, target: 10, stageName: '拾起新词', image: `${ART_ROOT}/word-1.svg` },
+      { level: 2, target: 50, stageName: '词语渐丰', image: `${ART_ROOT}/word-3.svg` },
+      { level: 3, target: 100, stageName: '百词成诗', image: `${ART_ROOT}/word-4.svg` },
     ],
   },
   {
     category: 'phrase', name: '短语表达', suffix: '条',
     stages: [
-      { level: 1, target: 10, stageName: '一句心意' },
-      { level: 2, target: 30, stageName: '聊得自然' },
-      { level: 3, target: 50, stageName: '言语生花' },
+      { level: 1, target: 10, stageName: '一句心意', image: `${ART_ROOT}/phrase-1.svg` },
+      { level: 2, target: 30, stageName: '聊得自然', image: `${ART_ROOT}/phrase-2.svg` },
+      { level: 3, target: 50, stageName: '言语生花', image: `${ART_ROOT}/phrase-4.svg` },
     ],
   },
   {
     category: 'quiz', name: '答题练习', suffix: '题',
     stages: [
-      { level: 1, target: 20, stageName: '初有把握' },
-      { level: 2, target: 100, stageName: '心中有数' },
-      { level: 3, target: 500, stageName: '稳稳向前' },
+      { level: 1, target: 20, stageName: '初有把握', image: `${ART_ROOT}/quiz-2.svg` },
+      { level: 2, target: 100, stageName: '心中有数', image: `${ART_ROOT}/quiz-3.svg` },
+      { level: 3, target: 500, stageName: '稳稳向前', image: `${ART_ROOT}/quiz-4.svg` },
     ],
   },
 ]
@@ -74,7 +76,7 @@ const FAMILIES: TierFamily[] = [
 function familyTier(family: TierFamily, target: number, suffix: string): AchievementTier | undefined {
   const stage = family.stages.find((item) => item.target === target)
   return stage
-    ? { ...stage, suffix, image: `/achievements/fresh/${family.category}-${target}.webp` }
+    ? { ...stage, suffix }
     : undefined
 }
 

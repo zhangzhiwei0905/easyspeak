@@ -60,7 +60,7 @@ export default function AccessGate() {
 
   return (
     <div className="gate">
-      <img className="gate__logo gate__logo--art" src="/icons/app-20261103-192.png" width="72" height="72" alt="" />
+      <img className="gate__logo gate__logo--art" src="/icons/app-20261106-192.png" width="72" height="72" alt="" />
       <div className="gate__title">EasySpeak</div>
       <div className="gate__desc">手机验证码登录，开始今天的口语练习</div>
 

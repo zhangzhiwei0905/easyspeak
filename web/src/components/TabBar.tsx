@@ -14,7 +14,7 @@ export default function TabBar() {
   return (
     <nav className="tabbar" aria-label="主导航">
       <Link className="tabbar__brand" to="/" aria-label="EasySpeak 今日学习">
-        <img className="tabbar__logo" src="/icons/app-20261103-192.png" width="32" height="32" alt="" />
+        <img className="tabbar__logo" src="/icons/app-20261106-192.png" width="32" height="32" alt="" />
         <span className="tabbar__brand-name">EasySpeak</span>
       </Link>
       <div className="tabbar__links">

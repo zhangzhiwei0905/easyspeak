@@ -16,15 +16,22 @@ image serving. Read before changing the image adapter or its storage.
   base URL host is `dashscope.aliyuncs.com`. Wan models are NOT served by
   compatible-mode `/images/generations` (it 404s).
 - `GET /api/v1/daily/image/{content_id}/{filename}` serves a visible lesson's
-  current artwork: local file first (1-year cache), else 302 to a signed OSS
-  URL (10-min cache), else 404.
+  current artwork: local file first, else the OSS object's bytes proxied by the
+  backend (`Cache-Control: public, max-age=31536000, immutable` — stable,
+  content-addressed URL), else 404.
 - `GET /api/v1/daily/category-image/{category}` (public) serves the generated
-  category default cover with the same local-first / OSS-302 chain.
+  category default cover the same way but with a 10-minute cache: category URLs
+  are stable while regeneration overwrites the object.
 - `POST /api/v1/admin/content/day/{target}/image` → `{job_id, status}` or 503
   when image generation is disabled. `POST …/image/upload` (multipart `file`)
-  stores an operator-supplied cover and replaces `image_path`.
+  stores an operator-supplied cover and replaces `image_path`;
+  `POST …/image/category` copies the category default cover into the day.
 - `POST /api/v1/admin/ai/image-test` really generates one image (paid) and
   reports `{ok, latency_ms, model, reply, error}`.
+- `GET /api/v1/admin/covers` lists category-asset readiness plus recent daily
+  covers (`effective_url` = custom cover or category fallback). Related:
+  `POST /api/v1/admin/covers/apply-category-defaults` (bulk backfill),
+  `POST /api/v1/admin/covers/category/{category}/generate|upload`.
 - `DailyContentOut.image_url` and `DailyContentListItem.image_url` stay optional.
 
 ## 3. Contracts
@@ -45,11 +52,22 @@ image serving. Read before changing the image adapter or its storage.
   `OSS_ACCESS_KEY_SECRET` are all set** (private bucket shared with forjing;
   objects under `easyspeak/daily/` and `easyspeak/categories/`), otherwise the
   local `DAILY_IMAGE_DIR` volume. V1 query-string signing only (no SDK); reads
-  are 302 to short-lived signed GET URLs. Category filenames are deterministic
-  (`{category}.png`), daily filenames are content hashes.
+  are proxied byte-for-byte by the backend (never 302 to expiring URLs) so the
+  stable image URL can be cached. Category filenames are deterministic
+  (`{category}.webp`, stale png/jpg variants deleted on replace), daily
+  filenames are content hashes.
+- Every stored image is re-encoded to WebP with the longest side ≤1600px
+  (quality 82, Pillow). Store path: `store_image` → `optimize_image`; decode
+  failures fall back to the original bytes. Never serve multi-megabyte 2K PNGs
+  when an optimized variant can be produced.
+- `apply_category_cover` copies a category asset into daily storage
+  (optimized, content-addressed) and only writes when `image_path` is empty —
+  bulk backfill and single-day apply are idempotent and never overwrite custom
+  covers; no provider call is made.
 - Category-generation CLI (`deploy/content/generate_theme_fallbacks.py`) is
   plan-only by default; `--generate` explicitly authorizes paid operations
-  and is idempotent (existing images are kept unless `--force`).
+  and is idempotent (existing images are kept unless `--force`). `--recompress`
+  transcodes existing covers to WebP without calling the provider.
 - `ThemeCover` fallback chain: lesson image → local manifest → category
   endpoint → legacy cafe/city image, advancing on `onError`.
 - Admin cover management: preview the current cover, regenerate via the image
@@ -68,6 +86,8 @@ image serving. Read before changing the image adapter or its storage.
 | Stored file missing | 404; client falls back via ThemeCover |
 | Hidden/future lesson or wrong filename | Image GET returns 404 |
 | OSS unreachable | Upload fails the image job only; lesson stays usable |
+| Category regenerated | Stable URL serves new bytes within the 10-min cache window |
+| Cover missing on old lesson | Bulk/single-day apply copies the category asset (no paid call) |
 
 ## 5. Good / Base / Bad Cases
 
@@ -82,7 +102,8 @@ image serving. Read before changing the image adapter or its storage.
 native request shape (messages + `*` size separator), b64/url responses,
 sanitized payment errors, credentials absent on downloads, bounded
 download/timeouts, disabled no-op, topic races, same-topic reuse, serving,
-category generation idempotency, category endpoint local/OSS/404, visibility.
+optimization to bounded WebP, stale-suffix cleanup, category-cover copy
+idempotency, category endpoint local/OSS/404, visibility.
 
 `backend/tests/test_oss.py`: V1 signature vectors, key layout, configured
 gating, PUT bytes/content-type, failure mapping. No real paid call in tests.

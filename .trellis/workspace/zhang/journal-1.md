@@ -488,3 +488,37 @@ Implemented the four requested fixes end to end. P1: /vocab no longer auto-selec
 ### Next Steps
 
 - None - task complete
+
+
+## Session 15: Cover asset admin page, category backfill, webp pipeline; v0.3.6 deployed
+
+**Date**: 2026-11-06
+**Task**: Cover asset admin page, category backfill, webp pipeline; v0.3.6 deployed
+**Branch**: `main`
+
+### Summary
+
+Second-round feedback shipped as v0.3.6. Admin gains a dedicated 封面素材 tab: 10 category default covers and all daily covers with clickable full-size previews, per-asset regenerate (paid async job), upload replacement, single-day and bulk apply-category-default. Day editor always shows an effective cover (custom or category default + badge) as a clickable preview. Backfilled 10 published/scheduled lessons without covers via pure copies (no paid calls). Image pipeline: Pillow re-encode to WebP ≤1600px q82 at store time; OSS serving switched from 302-to-signed-URL to backend byte proxying with immutable 1-year cache (daily, content-addressed) / 10-minute cache (category); recompressed all legacy PNGs (5-6MB → 239-289KB). Verified live: 10/10 categories ready, 0 days without effective cover, image/webp responses with correct cache headers, ~0.5s first fetch. Backend 237 passed; web 223 Playwright + build/lint clean. Incident during deploy: misplaced tar --exclude uploaded .venv and local .env over production backend/.env (symlinked release dir); stopped before container restart, reconstructed .env from the running container's env, removed stray files, service never interrupted — documented in deployment doc. Rollback: web release 20261106-195627 tree; DB backup easyspeak-pre-036-20261106-174850 (sha256 da3b26f2…). Also answered distractor question: 3 AI distractors per choice question by design (1 correct + 3 = 4 options), cached per item/question-type/scope with pool fallback; input-type questions have no options.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fd0869e` | (see git log) |
+| `a45f28d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

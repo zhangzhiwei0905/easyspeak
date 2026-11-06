@@ -53,8 +53,22 @@ learning persistence, development proxies or PWA behavior.
 - Phrase, word and standalone phrase details use one bordered `VocabularyCard`
   shell: title, meaning, explanation/usage, then examples. Meaning and usage
   stay visible; only examples are collapsed by default. Ordinary vocab-book
-  selection must not force examples open. Keep dictionary/course favorites,
+  selection must not force examples open. Entering `/vocab` must not
+  auto-select the first row: selection exists only after a row click (or an
+  explicit `?item=` deep link), and the desktop detail pane shows an empty
+  placeholder otherwise. Keep dictionary/course favorites,
   phonetics and pronunciation in the domain wrappers, not the shared shell.
+- Example expansion is layout-stable in two-column contexts. On desktop
+  (≥768px `detail-phrases`/`card-grid`, ≥1200px `preview-grid`, ≥860px
+  `word-list-card.grid-words`) the expanded `.vocabulary-card__example-list`
+  renders as an absolutely positioned overlay below the card (`is-expanded`
+  class + elevated z-index, surface background, `--shadow-float`, scrollable
+  max height) so sibling cards and later rows never shift. Single-column
+  contexts (mobile, vocab detail pane, detail-page word list) keep in-flow
+  accordion expansion.
+- Theme images share `ThemeCover`: generated lesson image, local fallback
+  manifest, generated category asset (`GET /daily/category-image/{category}`),
+  then legacy cafe/city image. Native API URLs use `API_BASE`.
 - `VocabularyExample` owns English/Chinese text and pronunciation alignment.
   Inside VocabularyCard, examples are unframed and use `showLabel=false` to
   avoid repeated headings or nested boxes. Its pronunciation slot lets isolated
@@ -85,8 +99,9 @@ learning persistence, development proxies or PWA behavior.
   Use `WordLookupText` and the existing word-length contract (1–32 characters).
   `DictPopup` is portalled to `document.body`; keeping it inside animated cards
   can let content intercept its buttons despite its high z-index.
-- Theme images share `ThemeCover`: generated lesson image, generated category
-  asset if present, then legacy cafe/city image. Native API URLs use `API_BASE`.
+- Theme images share `ThemeCover`: generated lesson image, local fallback
+  manifest, generated category asset (`GET /daily/category-image/{category}`),
+  then legacy cafe/city image. Native API URLs use `API_BASE`.
 - Profile combines existing progress summary, review overview, favorites IDs
   and achievements APIs. Monthly calendar dots mean learning or review, not
   quiz-only activity. Preserve an explicit zero `active_streak_days`; use a

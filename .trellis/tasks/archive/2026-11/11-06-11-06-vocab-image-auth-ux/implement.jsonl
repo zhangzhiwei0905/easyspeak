@@ -1,0 +1,6 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/tasks/11-06-11-06-vocab-image-auth-ux/research/findings.md", "reason": "根因定位、生产环境事实（dashscope base_url）、forjing OSS 签名方案、wan2.7-image-pro API 事实"}
+{"file": ".trellis/spec/backend/theme-images.md", "reason": "现有配图 spec（opt-in 计费、竞态守卫、服务端点约束），本次改造要保留的原则"}
+{"file": ".trellis/spec/backend/publication.md", "reason": "公开读取端点的发布门约束（新增 category-image 端点需遵守）"}
+{"file": ".trellis/spec/frontend/web-experience.md", "reason": "web PWA 导航/响应式/持久化约定（P1/P3/P4 改动面）"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "设计 token/组件约定（空态与浮层样式要复用 token）"}

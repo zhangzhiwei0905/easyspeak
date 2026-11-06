@@ -31,6 +31,13 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 - SDK errors must release existing SDK resources as well as display feedback.
 - Render muted, speaking, listening, connecting, ended and failure states.
   Ending before the first transcript still counts as ended.
+- Conversation is viewport bounded. On mobile subtract the bottom navigation
+  (including its border/safe area); only `.conversation-transcript` scrolls.
+  Header, status and call actions do not shrink or scroll with messages.
+- Render both user and agent transcripts. On transcript updates use a layout
+  effect to scroll the region, not the window. Observe region/content resize
+  so late fonts, connection-state changes and viewport resizing cannot leave
+  the latest reply below the visible region. Disconnect ResizeObserver on cleanup.
 - Client timer stops at 600 seconds; Agent must also be configured for a
   server-side 600-second cap. Browser timers are not an enforceable billing cap.
 - Suppress update prompts on `/conversation`. Existing global PWA activation

@@ -38,6 +38,31 @@ learning persistence, development proxies or PWA behavior.
   the first-frame script in `index.html`, and the PWA manifest. Shared TTFs are
   included in the shell's read-only asset precache; changing style must not
   alter service-worker update semantics or native auth initialization.
+- Missing/invalid appearance preference defaults to `light`, including the
+  first-frame script. `system` is an explicit saved choice. Dark background and
+  browser theme color are `#121318`; dark outlines are subdued neutral colors,
+  not near-white borders. Keep ghost-button text readable separately from
+  filled primary buttons.
+- Home uses `DailyReleaseNotice` for the server's `before_release` state.
+  Name 09:00 Shanghai explicitly and prohibit check-in before it. Refresh at
+  `release_at` and on visibility return after that deadline; do not infer
+  release from draft existence or expose future course contents in previews.
+  If a locked response arrives after its release deadline, refresh immediately
+  once per `release_at` value, without a retry loop. Clock-boundary browser tests
+  must pause the clock while remote assets load, then advance it explicitly.
+- Phrase, word and standalone phrase details use one bordered `VocabularyCard`
+  shell: title, meaning, explanation/usage, then examples. Meaning and usage
+  stay visible; only examples are collapsed by default. Ordinary vocab-book
+  selection must not force examples open. Keep dictionary/course favorites,
+  phonetics and pronunciation in the domain wrappers, not the shared shell.
+- `VocabularyExample` owns English/Chinese text and pronunciation alignment.
+  Inside VocabularyCard, examples are unframed and use `showLabel=false` to
+  avoid repeated headings or nested boxes. Its pronunciation slot lets isolated
+  demos avoid application TTS calls. The demo must reuse the same card shell.
+- `/learning-experience-demo.html` is a development-only, standalone local
+  preview with in-memory theme and simulated chat. It has no auth, API requests,
+  microphone calls or persisted application preferences. Do not import its
+  styles/tree into the production app.
 - Library date groups are unframed grid items containing a date and its theme
   entries. Do not make each date span every desktop column. Category chips
   scroll within their own strip; keyboard focus must keep later choices usable.
@@ -130,6 +155,9 @@ learning persistence, development proxies or PWA behavior.
 - Production Nginx reads `~/apps/easyspeak/web`, now a symlink to a versioned
   release under `releases/`. Preserve previous hashed assets for existing clients
   and the backup directory for rollback. Deployment history is in `docs/deployments/`.
+- Browser API-isolation tests derive the allowed origin from Playwright
+  `baseURL`; do not hardcode a development port, because the same assertions
+  run on alternate dev ports and the published bundle.
 - Icon paths referenced by branding, HTML and manifest must change when the
   icon changes: production caches `/icons/` for a week. Current selected icon
   family uses `/icons/app-20261103-*.png`; retain old URLs for existing clients.

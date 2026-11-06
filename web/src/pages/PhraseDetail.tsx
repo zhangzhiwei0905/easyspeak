@@ -2,7 +2,7 @@ import { useLocation } from 'react-router-dom'
 import type { PhraseOut } from '../types/api'
 import Navbar from '../components/Navbar'
 import { EmptyState } from '../components/States'
-import SpeakButton from '../components/SpeakButton'
+import PhraseCard from '../components/PhraseCard'
 
 /** 短语详情：数据由来源页通过 location.state 传入（与小程序 eventChannel 对应） */
 export default function PhraseDetail() {
@@ -21,39 +21,7 @@ export default function PhraseDetail() {
     <div className="page page-full">
       <Navbar title="短语详情" />
 
-      <div className="learn-card">
-        <div className="learn-card__en">{phrase.phrase}</div>
-        <SpeakButton text={phrase.phrase} size={16} preload />
-        <div className="learn-card__zh">{phrase.meaning || phrase.explanation}</div>
-      </div>
-
-      {phrase.explanation && (
-        <div className="card card--md">
-          <div className="word-row__label">讲解</div>
-          <div style={{ fontSize: 'var(--fs-caption)', lineHeight: 1.6 }}>{phrase.explanation}</div>
-        </div>
-      )}
-
-      {phrase.examples.length > 0 && (
-        <>
-          <div className="section-title">例句</div>
-          {phrase.examples.map((ex, i) => (
-            <div className="card card--md" key={i} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
-                <div className="grow serif" style={{ fontSize: 15, lineHeight: 1.5 }}>{ex.en}</div>
-                <SpeakButton text={ex.en} size={14} source="fish" preload />
-              </div>
-              <div className="muted" style={{ fontSize: 13 }}>{ex.cn}</div>
-            </div>
-          ))}
-        </>
-      )}
-
-      {phrase.source && (
-        <div className="hint" style={{ textAlign: 'center', fontSize: 13 }}>
-          出处：{phrase.source}
-        </div>
-      )}
+      <PhraseCard phrase={phrase} />
     </div>
   )
 }

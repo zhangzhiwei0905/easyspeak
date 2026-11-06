@@ -25,6 +25,9 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - `POST /admin/content/revisions/{id}/publish`.
 - `POST /admin/content/revisions/{id}/reject?reason=...`.
 - `public_filters()`, `public_item(model)`, `public_progress()`.
+- `GET /daily/today` adds `availability` (`available|before_release|unavailable`)
+  and UTC-aware `release_at`. `before_release` is today's pre-09:00 state,
+  not a claim that a draft is approved or ready.
 
 ## 3. Contracts
 
@@ -36,6 +39,13 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Approval is not public release. Release occurs at 09:00 Asia/Shanghai on
   `target_date`; late approval is immediately eligible. Pending content stays
   unavailable after its date passes.
+- Quiz distractor AI and cache output must be validated against `allowed_pool`
+  from the already-public course items. Generated strings and stale cache
+  entries cannot introduce future content. Preserve the full fallback pool
+  before similarity ranking; the AI prompt may use a bounded sample.
+- Quiz metadata resolution must select Phrase or Word from `question_type`
+  before querying; their numeric IDs overlap. A word submission must never
+  read a phrase with the same ID, even if both are published.
 - Public router dependencies release eligible revisions before handling the
   request. Visibility does not wait for the six-hour autofill loop.
 - The one-time `publication.legacy_migrated.v1` setting marks adoption. Already
@@ -124,6 +134,8 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 | Another approved revision for date | 409 |
 | Empty rejection/withdrawal reason | 422 |
 | Unpublished/future direct course access | 404 or no results |
+| Today before 09:00 | `before_release`, null content, explicit `release_at` |
+| Today after 09:00 without approved content | `unavailable`, no false unlock |
 | Repeated publication of same revision | Same state/timestamps |
 | Stale revision when scheduled release is due | Reject with reason; retain old lesson |
 | Generation interrupted by restart | Durable failed record, never endless running |

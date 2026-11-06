@@ -79,6 +79,8 @@ export interface TodayResponse {
     theme_en: string
     category_zh: string | null
   } | null
+  availability?: 'available' | 'before_release' | 'unavailable'
+  release_at?: string | null
 }
 
 export interface DailyListResponse {

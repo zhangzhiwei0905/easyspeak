@@ -48,7 +48,7 @@ export const review = {
   review_quizzes: [choice],
 }
 
-export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean; wordStage4?: boolean; todayDone?: boolean; alreadyCompleted?: boolean } = {}) {
+export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean; wordStage4?: boolean; todayDone?: boolean; alreadyCompleted?: boolean; beforeRelease?: boolean } = {}) {
   const calls: { path: string; body: unknown }[] = []
   const favoriteWords = [...words, ...Array.from({ length: 85 }, (_, index) => ({
     ...words[0], id: index + 17, word: index === 84 ? 'serendipity' : `practice${index + 17}`, meaning: '学习记录',
@@ -110,12 +110,22 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       ;(url.searchParams.get('item_type') === 'word' ? savedWords : savedPhrases).add(Number(url.searchParams.get('item_id')))
       return json({ ok: true })
     }
+    if (path === '/daily/today' && options.beforeRelease) return json({
+      content: null,
+      progress: { phrases_total: 0, phrases_learned: 0, words_total: 0, words_learned: 0 },
+      review: { due_count: 0 },
+      tomorrow: { theme_zh: '城市漫步', theme_en: 'A Walk in the City', category_zh: '旅行出行' },
+      availability: 'before_release',
+      release_at: '2026-11-06T01:00:00Z',
+    })
     if (path === '/daily/today' || path.startsWith('/daily/date/')) return json({
       content,
       progress: options.todayDone
         ? { phrases_total: 8, phrases_learned: 8, words_total: 16, words_learned: 16 }
         : { phrases_total: 8, phrases_learned: 4, words_total: 16, words_learned: 8 },
       review: { due_count: 12 }, tomorrow: { theme_zh: '城市漫步', theme_en: 'A Walk in the City', category_zh: '旅行出行' },
+      availability: 'available',
+      release_at: '2026-11-06T01:00:00Z',
     })
     if (path === '/daily/content/1') return json(content)
     if (path === '/daily/list') return json({ items: [

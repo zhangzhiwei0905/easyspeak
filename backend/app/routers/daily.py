@@ -16,7 +16,7 @@ from app.models.daily import DailyContent
 from app.models.user import User
 from app.utils.spaced_repetition import today_review_cutoff
 from datetime import timezone
-from app.utils.publication import PUBLIC_STATUSES, public_progress
+from app.utils.publication import PUBLIC_STATUSES, public_progress, release_time
 from app.schemas.daily import DailyContentOut, DailyContentListItem, PaginatedResponse, TodayResponse, CalendarResponse, CalendarItem, TomorrowInfo
 router = APIRouter()
 settings = get_settings()
@@ -54,13 +54,17 @@ def _today_shanghai():
     return datetime.now(ZoneInfo("Asia/Shanghai")).date()
 
 
+def _now_shanghai():
+    return datetime.now(ZoneInfo("Asia/Shanghai"))
+
+
 def _visible_before_date():
     """Return the latest date visible in content library.
 
     Simulates a 9:00 AM daily push: before 9 AM, today's content is hidden;
     at/after 9 AM, today's content becomes visible.
     """
-    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    now = _now_shanghai()
     return now.date() if now.hour >= 9 else now.date() - timedelta(days=1)
 
 
@@ -102,6 +106,15 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
     progress = {}
     review = {}
     tomorrow = None
+    today = _today_shanghai()
+    before_release = bool(
+        target_date == today and _now_shanghai().hour < 9
+    )
+    availability = (
+        "available" if content
+        else "before_release" if before_release
+        else "unavailable"
+    )
 
     if db and openid and content:
         from app.models.user import UserProgress
@@ -156,7 +169,14 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
                 category_zh=tomorrow_content.category_zh or "",
             )
 
-    return TodayResponse(content=content, progress=progress, review=review, tomorrow=tomorrow)
+    return TodayResponse(
+        content=content,
+        progress=progress,
+        review=review,
+        tomorrow=tomorrow,
+        availability=availability,
+        release_at=release_time(target_date) if target_date else None,
+    )
 
 
 @router.get("/today", response_model=TodayResponse)

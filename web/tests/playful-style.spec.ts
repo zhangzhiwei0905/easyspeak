@@ -35,7 +35,7 @@ for (const width of widths) {
           }
         })
         expect(palette.primary).toBe(theme === 'light' ? '#6434df' : '#c6aeff')
-        expect(palette.outline).toBe(theme === 'light' ? '#252b3a' : '#bcb6cc')
+        expect(palette.outline).toBe(theme === 'light' ? '#252b3a' : '#514a5f')
         expect(palette.face).toBe(true)
         const clipped = await page.locator('button:visible, a.tabbar__item:visible').evaluateAll((elements) =>
           elements.filter((element) => !!element.textContent?.trim() && element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2)

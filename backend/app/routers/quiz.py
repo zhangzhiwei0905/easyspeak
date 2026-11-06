@@ -518,7 +518,10 @@ def _question_from_item(
 
 
 def _get_question_meta(question_id: int, question_type: str, db: Session) -> dict:
-    phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
+    item_type, _ = _quiz_type_to_item_info(question_type)
+    phrase = db.query(Phrase).filter(
+        Phrase.id == question_id, public_item(Phrase),
+    ).first() if item_type == "phrase" else None
     if phrase:
         meaning = get_phrase_short_meaning(phrase) or phrase.phrase
         if question_type == "phrase_fill_input":
@@ -552,7 +555,9 @@ def _get_question_meta(question_id: int, question_type: str, db: Session) -> dic
             "hint": get_phrase_learning_explanation(phrase),
         }
 
-    word = db.query(Word).filter(Word.id == question_id).first()
+    word = db.query(Word).filter(
+        Word.id == question_id, public_item(Word),
+    ).first() if item_type == "word" else None
     if word:
         if question_type == "word_meaning_choice":
             return {
@@ -721,6 +726,7 @@ async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phra
             correct=correct,
             target_language=target_language,
             fallback_pool=_fallback_pool_for_question(question.question_type, scoped_p, scoped_w),
+            allowed_pool=_fallback_pool_for_question(question.question_type, phrase_pool, word_pool),
             prompt=question.prompt,
             **context,
         )

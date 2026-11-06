@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
 import { api } from '../lib/api'
@@ -11,10 +11,12 @@ import WordRow from '../components/WordRow'
 
 import { resolveLearnEntry } from '../lib/learningPersistence'
 import ThemeCover from '../components/ThemeCover'
+import DailyReleaseNotice from '../components/DailyReleaseNotice'
 
 export default function Home() {
   const navigate = useNavigate()
   const [date, setDate] = useState(todayStr)
+  const refreshedRelease = useRef<string | null>(null)
   const today = todayStr()
 
   const { data, loading, error, refresh } = useApi<TodayResponse>(
@@ -36,6 +38,31 @@ export default function Home() {
   const { date: dateCn, weekday } = formatDateCn(date)
   const content = data?.content
   const isTodayView = isToday(date)
+  const locked = isTodayView && data?.availability === 'before_release'
+  useEffect(() => {
+    if (!locked || !data?.release_at) return
+    const releaseAt = Date.parse(data.release_at)
+    if (!Number.isFinite(releaseAt)) return
+    const releaseKey = data.release_at
+    const delay = releaseAt - Date.now()
+    const refreshBoundary = () => {
+      if (refreshedRelease.current === releaseKey) return
+      refreshedRelease.current = releaseKey
+      refresh()
+    }
+    // Refresh once at the boundary, or when returning from a backgrounded tab.
+    const timer = window.setTimeout(
+      refreshBoundary, Math.max(0, Math.min(delay + 100, 2_147_483_647)),
+    )
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= releaseAt) refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [locked, data?.release_at, refresh])
   const p = data?.progress
   const phraseProgress = p?.phrases_total ? (p.phrases_learned / p.phrases_total) * 100 : 0
   const wordProgress = p?.words_total ? (p.words_learned / p.words_total) * 100 : 0
@@ -90,10 +117,14 @@ export default function Home() {
 
       {error && error !== '__AUTH__' && <ErrorState message={error} onRetry={refresh} />}
 
-      {!loading && !error && !content && (
+      {!loading && !error && locked && (
+        <DailyReleaseNotice releaseAt={data?.release_at} />
+      )}
+
+      {!loading && !error && !content && !locked && (
         <EmptyState
-          title="暂无内容"
-          desc={`${dateCn} ${weekday} 暂无推送内容，内容每天更新`}
+          title={isTodayView ? '今日内容尚未准备好' : '暂无内容'}
+          desc={isTodayView ? '内容开放时间已到，但当前还没有可学习的内容，请稍后再来。' : `${dateCn} ${weekday} 暂无推送内容，内容每天更新`}
         />
       )}
 

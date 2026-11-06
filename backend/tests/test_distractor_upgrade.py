@@ -117,6 +117,36 @@ class DistractorUpgradeTest(unittest.TestCase):
         )
         self.assertEqual(result, ["办理入住", "行李"])
 
+    def test_allowed_pool_rejects_cached_ai_items_outside_public_content(self):
+        result = clean_distractors(
+            "coffee", ["tea", "futureword", "cafe"], "en",
+            question_type="meaning_to_word_choice",
+            allowed_pool=["tea", "cafe", "coffee"],
+        )
+        self.assertEqual(result, ["tea", "cafe"])
+
+    def test_quiz_validates_cache_and_ai_against_the_public_pool(self):
+        db = self.SessionLocal()
+        db.add(DistractorCache(
+            cache_key=cache_key("quiz", 1, "meaning_to_word_choice"),
+            distractors_json=json.dumps(["futureword", "unreleased", "hiddenword"]),
+        ))
+        db.commit()
+        pool = ["reception", "luggage", "passport"]
+
+        async def run():
+            with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(
+                return_value=["futureword", "unreleased", "hiddenword"],
+            )):
+                return await get_challenging_distractors(
+                    db, scope="quiz", item_id=1,
+                    question_type="meaning_to_word_choice", correct="reservation",
+                    target_language="en", fallback_pool=pool, allowed_pool=pool,
+                )
+
+        self.assertEqual(set(asyncio.run(run())), set(pool))
+        db.close()
+
     def test_fallback_pool_prefers_similar_spelling_for_phonetic_question(self):
         # 音标题兜底：与答案拼写/长度相近的词优先于明显不搭的词
         # （preservation 含 "reservation" 子串，会被防变体规则正确剔除，故用 observation）

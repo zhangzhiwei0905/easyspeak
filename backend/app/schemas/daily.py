@@ -1,7 +1,7 @@
 """Pydantic schemas for daily content."""
 from pydantic import BaseModel, Field, model_validator
-from typing import Optional
-from datetime import date
+from typing import Literal, Optional
+from datetime import date, datetime
 
 
 # --- Phrases ---
@@ -211,6 +211,8 @@ class TodayResponse(BaseModel):
     progress: ProgressInfo = ProgressInfo()
     review: ReviewInfo = ReviewInfo()
     tomorrow: Optional[TomorrowInfo] = None
+    availability: Literal["available", "before_release", "unavailable"] = "unavailable"
+    release_at: Optional[datetime] = None
 
 
 # --- Paginated response ---

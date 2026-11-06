@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from threading import Barrier
 import uuid
+from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -146,6 +147,21 @@ def new_image_smoke():
     with TestClient(application) as client:
         client.headers["Authorization"] = "Bearer " + token
         require(client.get("/api/v1/health"))
+        today_response = require(client.get("/api/v1/daily/today"))
+        assert today_response["availability"] in ("available", "before_release", "unavailable")
+        assert today_response["release_at"]
+        allowed_words = {"refill", "coffee", "ticket", "hotel"}
+        for mode in ("random", "theme"):
+            with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(
+                return_value=["unreleasedword", "futureword", "outsideword"],
+            )):
+                generated = require(client.post("/api/v1/quiz/generate", json={
+                    "mode": mode, "content_ids": [lesson_id, hidden_id],
+                    "question_count": 4, "question_types": ["meaning_to_word_choice"],
+                }))
+            assert len(generated) == 4
+            assert all(question["tts_text"] in allowed_words for question in generated)
+            assert all(option["text"] in allowed_words for question in generated for option in question["options"])
         require(client.get("/api/v1/daily/themes"))
         library = require(client.get("/api/v1/admin/content/library?size=5", headers=HEADERS))
         assert len(library["items"]) <= 5
@@ -171,9 +187,10 @@ def new_image_smoke():
         require(client.get(f"/api/v1/daily/content/{hidden_id}"), 404)
         require(client.post("/api/v1/learn/session", json={"content_id": hidden_id}), 404)
         require(client.get(f"/api/v1/daily/content/{lesson_id}"))
-        require(client.post("/api/v1/quiz/submit", json={
-            "answers": [{"question_id": word_id, "question_type": "word_meaning_choice", "answer": "错误"}],
+        graded = require(client.post("/api/v1/quiz/submit", json={
+            "answers": [{"question_id": word_id, "question_type": "word_meaning_choice", "answer": "续杯"}],
         }))
+        assert graded["correct"] == 1, "Word grading must use word metadata"
         with SessionLocal() as db:
             assert db.query(UserProgress).filter_by(openid=synthetic).count() == 0
         require(client.post("/api/v1/quiz/submit", json={
@@ -247,6 +264,8 @@ def new_image_smoke():
         "generation_revision_upgrade": True, "generation_times_in_review": True,
         "admin_library_filters": True, "deadline_review_sort": True,
         "approval_publication_states": True,
+        "quiz_public_targets_and_distractors": True,
+        "today_release_state": True,
         "production_writes": 0, "paid_calls": 0,
     }))
 

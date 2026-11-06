@@ -154,8 +154,8 @@ export default function Vocab() {
             }}><ChevronLeft size={18} />返回生词本</button>
             <div className="eyebrow">YOUR COLLECTION</div>
             {selected && 'phrase' in selected
-              ? <PhraseCard key={`phrase-${selected.id}`} phrase={selected} defaultExpanded />
-              : selected && <WordRow key={`word-${selected.id}`} word={selected} defaultExpanded />}
+              ? <PhraseCard key={`phrase-${selected.id}`} phrase={selected} />
+              : selected && <WordRow key={`word-${selected.id}`} word={selected} />}
           </aside>
         </div>
       )}

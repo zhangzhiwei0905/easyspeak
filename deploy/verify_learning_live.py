@@ -51,6 +51,8 @@ health = get("/health")
 assert health["version"] == settings.APP_VERSION
 require_today = get("/daily/today")
 assert require_today["content"] is not None
+assert require_today["availability"] == "available"
+assert require_today["release_at"]
 assert require_today["content"]["id"] in visible_ids
 listing = get("/daily/list?size=50")
 assert {row["id"] for row in listing["items"]} == visible_ids
@@ -115,4 +117,6 @@ print(json.dumps({
     "generation_issues": issues["total"],
     "publication_state_counts": publication_counts, "approved_schedules": approved_schedules,
     "table_counts": counts, "production_user_writes": 0, "paid_calls": 0,
+    "today_availability": require_today["availability"],
+    "today_release_at": require_today["release_at"],
 }, ensure_ascii=False))

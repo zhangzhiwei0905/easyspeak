@@ -1,4 +1,4 @@
-/** 外观主题：浅色 / 深色 / 跟随系统。
+/** 外观主题：默认浅色 / 深色 / 跟随系统。
  *
  * 偏好存 localStorage('easyspeak_theme')；index.html 里有同款内联脚本在首帧前
  * 落 data-theme，避免深色用户刷新时白闪。这里负责应用与系统变化监听。
@@ -8,11 +8,11 @@ export type ResolvedTheme = 'light' | 'dark'
 
 const THEME_KEY = 'easyspeak_theme'
 const DARK_MEDIA = '(prefers-color-scheme: dark)'
-const THEME_COLORS: Record<ResolvedTheme, string> = { light: '#fffdf5', dark: '#18191d' }
+const THEME_COLORS: Record<ResolvedTheme, string> = { light: '#fffdf5', dark: '#121318' }
 
 export function getThemePreference(): ThemePreference {
   const stored = localStorage.getItem(THEME_KEY)
-  return stored === 'light' || stored === 'dark' ? stored : 'system'
+  return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'light'
 }
 
 export function resolvedTheme(preference: ThemePreference = getThemePreference()): ResolvedTheme {

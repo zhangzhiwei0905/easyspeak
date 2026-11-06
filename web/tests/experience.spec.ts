@@ -140,6 +140,7 @@ test('word learning resumes and failed reports survive reload without resaving p
 })
 
 test('review saves once after failure without double-counting and hides navigation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const calls = await mockApp(page, { failReview: true })
   await page.goto('/practice/review')
   await page.getByRole('button', { name: '开始复习' }).click()
@@ -392,6 +393,94 @@ test('home shows a clean check-in complete state instead of learned counts', asy
   // 学短语/学单词双入口不存在
   await expect(page.getByRole('button', { name: '学短语', exact: false })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
+})
+
+test('home explains the 09:00 release before content is available', async ({ page }) => {
+  await mockApp(page, { beforeRelease: true })
+  await page.goto('/')
+  const lock = page.locator('.daily-lock')
+  await expect(lock).toContainText('今日内容将在 09:00 解锁')
+  await expect(lock).toContainText('11月6日 09:00')
+  await expect(lock).toContainText('开始今日打卡')
+  await expect(page.getByText('暂无内容')).toHaveCount(0)
+  await expect(page.locator('.push-card')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /开始学习|查看主题|开始打卡/ })).toHaveCount(0)
+})
+
+test('home refreshes the locked state at the Shanghai release boundary', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-06T00:59:58Z') })
+  await page.clock.pauseAt(new Date('2026-11-06T00:59:59Z'))
+  await mockApp(page)
+  let released = false
+  await page.route('**/api/v1/daily/today', route => route.fulfill({ json: {
+    content: released ? content : null,
+    availability: released ? 'available' : 'before_release',
+    release_at: '2026-11-06T01:00:00Z',
+    progress: { phrases_total: 8, phrases_learned: 0, words_total: 16, words_learned: 0 },
+    review: { due_count: 0 }, tomorrow: null,
+  } }))
+  await page.goto('/')
+  await expect(page.locator('.daily-lock')).toBeVisible()
+  released = true
+  await page.clock.fastForward(1200)
+  await expect(page.locator('.push-card')).toBeVisible()
+  await expect(page.locator('.daily-lock')).toHaveCount(0)
+})
+
+test('a locked response arriving after release is refreshed once without a loop', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-06T00:59:57Z') })
+  await page.clock.pauseAt(new Date('2026-11-06T00:59:58Z'))
+  await mockApp(page)
+  let ready = false
+  let requests = 0
+  let releaseResponse!: () => void
+  const held = new Promise<void>(resolve => { releaseResponse = resolve })
+  await page.route('**/api/v1/daily/today', async route => {
+    requests++
+    const locked = !ready
+    if (locked) await held
+    await route.fulfill({ json: {
+      content: locked ? null : content,
+      availability: locked ? 'before_release' : 'available',
+      release_at: '2026-11-06T01:00:00Z',
+      progress: { phrases_total: 8, phrases_learned: 0, words_total: 16, words_learned: 0 },
+      review: { due_count: 0 }, tomorrow: null,
+    } })
+  })
+  await page.goto('/')
+  await expect.poll(() => requests).toBeGreaterThan(0)
+  await page.clock.fastForward(3000)
+  ready = true
+  releaseResponse()
+  await expect(page.locator('.daily-lock')).toBeVisible()
+  await page.clock.runFor(200)
+  await expect(page.locator('.push-card')).toBeVisible()
+  const settled = requests
+  await page.clock.fastForward(3000)
+  expect(requests).toBe(settled)
+})
+
+test('expanded phrase and word examples share one detail treatment', async ({ page }, testInfo) => {
+  await mockApp(page)
+  await page.goto('/detail/1')
+  await page.locator('.phrase-card').first().getByRole('button', { name: '展开', exact: true }).click()
+  const phraseExample = page.locator('.phrase-card .vocab-example').first()
+  await expect(phraseExample).toContainText('To go, please.')
+  const phraseStyle = await phraseExample.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { padding: style.padding, radius: style.borderRadius, gap: style.rowGap }
+  })
+  await page.getByRole('button', { name: '单词 · 16' }).click()
+  const word = page.locator('.word-row').filter({ has: page.getByRole('button', { name: 'barista', exact: true }) }).first()
+  await word.getByRole('button', { name: '展开 barista', exact: true }).click()
+  const wordExample = word.locator('.vocab-example')
+  await expect(wordExample).toContainText('The barista remembers my order.')
+  const wordStyle = await wordExample.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { padding: style.padding, radius: style.borderRadius, gap: style.rowGap }
+  })
+  expect(wordStyle).toEqual(phraseStyle)
+  await page.screenshot({ path: testInfo.outputPath('shared-example-detail.png'), animations: 'disabled' })
 })
 
 test('detail page start button also follows real-time progress', async ({ page }) => {

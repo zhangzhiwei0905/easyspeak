@@ -172,6 +172,81 @@ test('speaking, mute, transcript updates, empty end and route cleanup work', asy
   await expect.poll(async () => (await voiceState(page)).ends).toBeGreaterThan(before)
 })
 
+test('only the transcript scrolls and every new message stays in view', async ({ page }) => {
+  await mockApp(page)
+  await mockConversationSdk(page)
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect(page.getByRole('status')).toHaveText('请说话')
+  const headerBefore = await page.locator('.page-heading').boundingBox()
+  await page.evaluate(() => {
+    const voice = Reflect.get(window, 'voice')
+    Array.from({ length: 24 }, (_, index) => voice.message(
+      `This is message number ${index + 1} with enough text to make the transcript taller than the viewport.`,
+      index % 2 ? 'ai' : 'user',
+      index + 10,
+    ))
+  })
+  await expect(page.locator('.conversation-line')).toHaveCount(24)
+  const layout = await page.evaluate(() => {
+    const transcript = document.querySelector<HTMLElement>('.conversation-transcript')!
+    const pageEl = document.querySelector<HTMLElement>('.conversation-page')!
+    return {
+      pageOverflow: getComputedStyle(pageEl).overflowY,
+      transcriptOverflow: getComputedStyle(transcript).overflowY,
+      atBottom: Math.abs(transcript.scrollTop + transcript.clientHeight - transcript.scrollHeight) <= 2,
+      viewportHeight: innerHeight,
+      pageHeight: pageEl.getBoundingClientRect().height,
+      tabbarHeight: document.querySelector('.tabbar')?.getBoundingClientRect().height ?? 0,
+    }
+  })
+  expect(layout.pageOverflow).toBe('hidden')
+  expect(layout.transcriptOverflow).toMatch(/auto|scroll/)
+  expect(layout.atBottom).toBe(true)
+  expect(Math.round(layout.pageHeight + layout.tabbarHeight)).toBeLessThanOrEqual(layout.viewportHeight + 2)
+  await expect(page.locator('.page-heading')).toBeVisible()
+  const headerAfter = await page.locator('.page-heading').boundingBox()
+  expect(headerAfter!.y).toBe(headerBefore!.y)
+  await page.screenshot({ path: 'test-results/conversation-autoscroll-390.png', animations: 'disabled' })
+})
+
+for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+  test(`conversation transcript scroll stays contained at ${width}px`, async ({ page }) => {
+    await mockApp(page)
+    await mockConversationSdk(page)
+    await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/conversation')
+    await page.getByRole('button', { name: '开始对话' }).click()
+    await page.evaluate(() => {
+      const voice = Reflect.get(window, 'voice')
+      Array.from({ length: 16 }, (_, index) => voice.message(
+        `Transcript message ${index + 1} stays inside the dedicated conversation scroller.`,
+        index % 2 ? 'ai' : 'user',
+        index + 100,
+      ))
+    })
+    await expect(page.locator('.conversation-line')).toHaveCount(16)
+    await expect.poll(() => page.locator('.conversation-transcript').evaluate(el =>
+      Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight),
+    )).toBeLessThanOrEqual(2)
+    const state = await page.evaluate(() => {
+      const transcript = document.querySelector<HTMLElement>('.conversation-transcript')!
+      return {
+        atBottom: Math.abs(transcript.scrollTop + transcript.clientHeight - transcript.scrollHeight) <= 2,
+        overflow: getComputedStyle(transcript).overflowY,
+        horizontal: document.documentElement.scrollWidth <= innerWidth + 1,
+      }
+    })
+    expect(state.overflow).toMatch(/auto|scroll/)
+    expect(state.atBottom).toBe(true)
+    expect(state.horizontal).toBe(true)
+    await expect(page.getByRole('button', { name: '结束对话' })).toBeVisible()
+  })
+}
+
 test('session stops at the ten-minute limit', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)

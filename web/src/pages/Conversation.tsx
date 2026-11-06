@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, ArrowLeft, Mic, MicOff, PhoneOff, Radio, RotateCcw, Volume2 } from 'lucide-react'
 import { ConversationProvider, useConversation } from '@elevenlabs/react'
 import { useNavigate } from 'react-router-dom'
@@ -44,6 +44,8 @@ function ConversationSession() {
   const [ended, setEnded] = useState(false)
   const startAttempt = useRef(0)
   const pendingStart = useRef(false)
+  const transcriptRef = useRef<HTMLElement | null>(null)
+  const transcriptContentRef = useRef<HTMLDivElement | null>(null)
 
   const conversation = useConversation({
     onMessage: ({ message, source, event_id }) => {
@@ -90,6 +92,18 @@ function ConversationSession() {
     if (conversation.status === 'connected') return '请说话'
     return ended ? '本次对话已结束' : '准备开始'
   }, [conversation.isMuted, conversation.isSpeaking, conversation.status, ended, error, starting])
+
+  useLayoutEffect(() => {
+    const region = transcriptRef.current
+    const content = transcriptContentRef.current
+    if (!region || !content) return
+    const scrollToLatest = () => { region.scrollTop = region.scrollHeight }
+    scrollToLatest()
+    const observer = new ResizeObserver(scrollToLatest)
+    observer.observe(region)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [transcript])
 
   useEffect(() => {
     if (!startedAt || conversation.status !== 'connected') return
@@ -197,7 +211,13 @@ function ConversationSession() {
         </div>
       )}
 
-      <section className="conversation-transcript" aria-label="对话记录" aria-live="polite">
+      <section
+        ref={transcriptRef}
+        className="conversation-transcript"
+        aria-label="对话记录"
+        aria-live="polite"
+      >
+        <div ref={transcriptContentRef} className="conversation-transcript__lines">
         {transcript.length === 0 ? (
           <div className="conversation-empty">
             <Mic size={22} aria-hidden />
@@ -210,6 +230,7 @@ function ConversationSession() {
             <p>{line.text}</p>
           </div>
         ))}
+        </div>
       </section>
 
       <div className="conversation-actions">

@@ -117,6 +117,127 @@ class PublicationQualityTest(unittest.TestCase):
         self.assertEqual(self.db.get(ContentRevision, unpublished.id).status, "pending")
         self.assertIsNone(self.db.query(DailyContent).filter_by(date=unpublished.target_date).first())
 
+    def test_today_before_nine_reports_release_state_without_future_content(self):
+        target = self.today
+        content = DailyContent(
+            id=2, date=target, theme_zh="今日待开放", theme_en="Today",
+            category="life", category_zh="生活", status="published",
+        )
+        self.db.add(content)
+        self.db.flush()
+        self.db.add_all([
+            Phrase(id=2, content_id=2, phrase="today only", meaning="今日内容", explanation="今日"),
+            Word(id=2, content_id=2, word="todayword", meaning="今日单词"),
+        ])
+        self.db.commit()
+
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime.combine(
+                    target, datetime.min.time().replace(hour=8, minute=59, second=59),
+                    tzinfo=publication.SHANGHAI_TZ,
+                )
+                return value.astimezone(tz) if tz else value.replace(tzinfo=None)
+
+        with patch.object(daily, "datetime", FixedDateTime):
+            response = self.client.get("/api/v1/daily/today")
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["availability"], "before_release")
+        self.assertIsNone(body["content"])
+        self.assertEqual(body["release_at"], f"{target.isoformat()}T01:00:00Z")
+        self.assertNotIn("today only", response.text)
+        self.assertNotIn("todayword", response.text)
+
+        class ReleasedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime.combine(
+                    target, datetime.min.time().replace(hour=9),
+                    tzinfo=publication.SHANGHAI_TZ,
+                )
+                return value.astimezone(tz) if tz else value.replace(tzinfo=None)
+
+        with patch.object(daily, "datetime", ReleasedDateTime):
+            released = self.client.get("/api/v1/daily/today")
+        self.assertEqual(released.json()["availability"], "available")
+        self.assertEqual(released.json()["content"]["id"], 2)
+
+    def test_quiz_never_uses_future_content_for_question_or_distractor_pool(self):
+        target = self.today + timedelta(days=1)
+        self.db.add(DailyContent(
+            id=2, date=target, theme_zh="明日机密", theme_en="Future",
+            category="life", category_zh="生活", status="published",
+        ))
+        self.db.flush()
+        self.db.add_all([
+            Phrase(id=2, content_id=2, phrase="future phrase", meaning="未来短语", explanation="未来"),
+            Word(id=2, content_id=2, word="futureword", meaning="未来单词", phonetic="/future/"),
+        ])
+        self.db.commit()
+
+        with patch.object(quiz, "get_challenging_distractors", new=AsyncMock(return_value=[])) as distractors:
+            response = self.client.post("/api/v1/quiz/generate", json={
+                "mode": "theme",
+                "content_ids": [2],
+                "question_count": 10,
+            })
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertNotIn("future phrase", response.text)
+        self.assertNotIn("futureword", response.text)
+        distractors.assert_not_awaited()
+        categories = self.client.get("/api/v1/quiz/categories").json()
+        themes = self.client.get("/api/v1/quiz/themes").json()
+        self.assertNotIn(2, [item["content_id"] for item in themes])
+        self.assertTrue(all(item["content_count"] == 1 for item in categories))
+
+    def test_available_quizzes_only_contain_public_targets_and_options(self):
+        self.db.add(DailyContent(
+            id=2, date=self.today + timedelta(days=1), theme_zh="未来", theme_en="Future",
+            category="life", category_zh="生活", status="published",
+        ))
+        self.db.flush()
+        self.db.add(Word(id=2, content_id=2, word="futureword", meaning="未来单词"))
+        for index, word, meaning in (
+            (3, "hotel", "酒店"), (4, "ticket", "车票"), (5, "coffee", "咖啡"),
+        ):
+            self.db.add(Word(id=index, content_id=1, word=word, meaning=meaning))
+        self.db.commit()
+        for mode in ("random", "theme"):
+            with self.subTest(mode=mode), patch(
+                "app.utils.distractors.generate_hard_distractors",
+                new=AsyncMock(return_value=["futureword", "unreleased", "hiddenword"]),
+            ):
+                response = self.client.post("/api/v1/quiz/generate", json={
+                    "mode": mode, "content_ids": [1, 2], "question_count": 4,
+                    "question_types": ["meaning_to_word_choice"],
+                })
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertTrue(response.json())
+            for question in response.json():
+                self.assertIn(question["question_id"], (1, 3, 4, 5))
+                self.assertTrue(all(option["text"] in {"refill", "hotel", "ticket", "coffee"}
+                                    for option in question["options"]))
+
+    def test_today_after_nine_without_content_is_unavailable(self):
+        with patch.object(daily, "_now_shanghai", return_value=publication.release_time(self.today).astimezone(
+            publication.SHANGHAI_TZ,
+        )):
+            response = self.client.get("/api/v1/daily/today")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["availability"], "unavailable")
+        self.assertIsNone(response.json()["content"])
+
+    def test_word_submission_does_not_read_a_phrase_with_the_same_numeric_id(self):
+        response = self.client.post("/api/v1/quiz/submit", json={
+            "answers": [{"question_id": 1, "question_type": "word_meaning_choice", "answer": "续杯"}],
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["correct"], 1)
+        self.assertEqual(response.json()["details"][0]["correct_answer"], "续杯")
+        self.assertIn("refill", response.json()["details"][0]["prompt"])
+
     def test_only_one_scheduled_revision_per_date_and_approval_can_be_withdrawn(self):
         target = self.today + timedelta(days=2)
         first = publication.stage_content(self.db, self.draft(target))

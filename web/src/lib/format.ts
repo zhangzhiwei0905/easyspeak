@@ -32,6 +32,20 @@ export function formatDateTime(value?: string | null): string {
   return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}:${part('second')}`
 }
 
+/** 面向用户的上海开放时间：11月6日 09:00。 */
+export function formatReleaseTime(value?: string | null): string {
+  if (!value) return '每日 09:00'
+  const instant = new Date(value)
+  if (!Number.isFinite(instant.getTime())) return '每日 09:00'
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? ''
+  return `${part('month')}月${part('day')}日 ${part('hour')}:${part('minute')}`
+}
+
 export function parseDate(s: string): Date {
   const [y, m, d] = s.split('-').map(Number)
   return new Date(y, m - 1, d)

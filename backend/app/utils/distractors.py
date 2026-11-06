@@ -76,9 +76,14 @@ def clean_distractors(
     target_language: Optional[str] = None,
     count: int = 3,
     question_type: Optional[str] = None,
+    allowed_pool: Optional[list[str]] = None,
 ) -> list[str]:
     correct_raw = (correct or "").strip()
     correct_key = normalize_text(correct_raw)
+    allowed_keys = (
+        {normalize_text(item) for item in allowed_pool if normalize_text(item)}
+        if allowed_pool is not None else None
+    )
     results = []
     seen = {correct_key}
 
@@ -86,6 +91,8 @@ def clean_distractors(
         value = str(item or "").strip()
         key = normalize_text(value)
         if not value or not key or key in seen:
+            continue
+        if allowed_keys is not None and key not in allowed_keys:
             continue
         if correct_key and (key in correct_key or correct_key in key):
             continue
@@ -109,6 +116,7 @@ def read_cached_distractors(
     target_language: Optional[str] = None,
     count: int = 3,
     question_type: Optional[str] = None,
+    allowed_pool: Optional[list[str]] = None,
 ) -> Optional[list[str]]:
     entry = db.query(DistractorCache).filter(DistractorCache.cache_key == key).first()
     if not entry or entry.is_expired():
@@ -117,7 +125,10 @@ def read_cached_distractors(
         raw = json.loads(entry.distractors_json)
     except (json.JSONDecodeError, TypeError):
         return None
-    cleaned = clean_distractors(correct, raw, target_language, count, question_type=question_type)
+    cleaned = clean_distractors(
+        correct, raw, target_language, count, question_type=question_type,
+        allowed_pool=allowed_pool,
+    )
     return cleaned if len(cleaned) >= count else None
 
 
@@ -166,11 +177,18 @@ async def get_challenging_distractors(
     example: str = "",
     count: int = 3,
     allow_ai: bool = True,
+    allowed_pool: Optional[list[str]] = None,
 ) -> list[str]:
     key = cache_key(scope, item_id, question_type)
+    if allowed_pool is not None:
+        fallback_pool = clean_distractors(
+            correct, fallback_pool, target_language, max(len(fallback_pool), count),
+            question_type=question_type, allowed_pool=allowed_pool,
+        )
     if db is not None and hasattr(db, "query"):
         cached = read_cached_distractors(
             db, key, correct, target_language, count, question_type=question_type,
+            allowed_pool=allowed_pool,
         )
         if cached:
             return cached
@@ -194,6 +212,7 @@ async def get_challenging_distractors(
     )
     cleaned = clean_distractors(
         correct, generated or [], target_language, count, question_type=question_type,
+        allowed_pool=allowed_pool,
     )
     if len(cleaned) >= count:
         write_cached_distractors(db, key, cleaned)

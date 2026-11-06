@@ -104,9 +104,20 @@ test('appearance setting switches the app between light and dark themes', async 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await page.getByRole('radio', { name: '深色' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#18191d')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#121318')
   await page.getByRole('radio', { name: '跟随系统' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+})
+
+test('a dark system preference does not override the default light appearance', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await mockApp(page)
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.goto('/settings')
+  await expect(page.getByRole('radio', { name: '浅色' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: '跟随系统' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
 for (const width of [360, 390, 768, 1024, 1440, 1920]) {

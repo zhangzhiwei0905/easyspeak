@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/publication.md","reason":"Shanghai 09:00 public visibility, quiz targets/cache filters, response availability and guarded deployment contracts."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Default light theme, shared vocabulary cards, isolated demo, release-boundary refresh and public-bundle checks."}
+{"file":".trellis/spec/frontend/realtime-conversation.md","reason":"SDK lifecycle, both transcript roles, viewport-contained chat and resize-aware automatic scrolling."}

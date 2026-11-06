@@ -2,14 +2,15 @@ import { expect, test } from '@playwright/test'
 import { mockApp } from './fixtures'
 
 test.describe('Playful Geometric demo', () => {
-  test('switches views and completes a local learning answer without API calls', async ({ page }) => {
+  test('switches views and completes a local learning answer without API calls', async ({ page, baseURL }) => {
     const apiRequests: string[] = []
+    const origin = new URL(baseURL ?? 'http://127.0.0.1:5174').origin
     await page.addInitScript(() => {
       localStorage.setItem('easyspeak_token', 'isolated-demo-sentinel')
       localStorage.setItem('easyspeak_learn_draft_sentinel', 'preserve-me')
     })
     page.on('request', (request) => {
-      if (request.url().includes('/api/') || !request.url().startsWith('http://127.0.0.1:5174/')) apiRequests.push(request.url())
+      if (request.url().includes('/api/') || new URL(request.url()).origin !== origin) apiRequests.push(request.url())
     })
 
     await page.goto('/playful-demo.html')

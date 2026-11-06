@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/publication.md","reason":"Check publication gates, model-specific grading, public distractors and PostgreSQL clone/recovery safety."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Check six-width light/dark layouts, outer card consistency, closed examples, late release responses and live version/asset evidence."}
+{"file":".trellis/spec/frontend/realtime-conversation.md","reason":"Check transcript containment, no viewport scrolling, message updates, retry and resource cleanup without real paid calls."}

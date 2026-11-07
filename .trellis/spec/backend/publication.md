@@ -39,10 +39,23 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Approval is not public release. Release occurs at 09:00 Asia/Shanghai on
   `target_date`; late approval is immediately eligible. Pending content stays
   unavailable after its date passes.
-- Quiz distractor AI and cache output must be validated against `allowed_pool`
-  from the already-public course items. Generated strings and stale cache
-  entries cannot introduce future content. Preserve the full fallback pool
-  before similarity ranking; the AI prompt may use a bounded sample.
+- Quiz distractor AI and cache output are validated against a `forbidden_pool`
+  of NOT-yet-public course item texts (word/phrase and meaning): generated
+  strings, cached entries and fallback picks must never match unreleased
+  content. Creative distractors that match no unpublished item are allowed —
+  a whitelist of public items would filter out nearly every AI output (the
+  prompt asks for near-misses, not copies) and starve the cache. Preserve the
+  full fallback pool before similarity ranking; the AI prompt may use a
+  bounded sample.
+- Distractors are prewarmed at publish time for first lessons (draft items
+  equal the live items): a background `distractor` generation job enumerates
+  every choice question of the lesson (bypassing the public-visibility gate,
+  since future lessons are not yet visible) and fills `distractor_cache`;
+  already-cached keys are skipped so retries only pay for the missing ones.
+  Replacement drafts defer prewarm to release time (new item IDs exist only
+  after 09:00 applies them); `release_due_content` backfills any incomplete
+  coverage, and a manual admin endpoint plus the review tab button cover
+  backfill/retry. No provider key configured → no prewarm job at all.
 - Quiz metadata resolution must select Phrase or Word from `question_type`
   before querying; their numeric IDs overlap. A word submission must never
   read a phrase with the same ID, even if both are published.

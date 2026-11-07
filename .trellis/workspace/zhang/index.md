@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 15
-- **Last Active**: 2026-11-06
+- **Total Sessions**: 16
+- **Last Active**: 2026-11-07
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~524 | Active |
+| `journal-1.md` | ~558 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 16 | 2026-11-07 | Publish-time distractor prewarm; AI distractor root-cause fixes; v0.3.7 deployed | `51f639d`, `d2234c5` | `main` |
 | 15 | 2026-11-06 | Cover asset admin page, category backfill, webp pipeline; v0.3.6 deployed | `fd0869e`, `a45f28d` | `main` |
 | 14 | 2026-11-06 | Vocab selection, image provider + OSS covers, login gate, card overlay; v0.3.5 deployed | `cf9e59a`, `e4d56b2`, `3e6c00e` | `main` |
 | 13 | 2026-11-06 | Deploy v0.3.4 learning experience and quiz publication | `7c27bd0` | `main` |

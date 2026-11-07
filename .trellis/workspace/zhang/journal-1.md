@@ -522,3 +522,37 @@ Second-round feedback shipped as v0.3.6. Admin gains a dedicated 封面素材 ta
 ### Next Steps
 
 - None - task complete
+
+
+## Session 16: Publish-time distractor prewarm; AI distractor root-cause fixes; v0.3.7 deployed
+
+**Date**: 2026-11-07
+**Task**: Publish-time distractor prewarm; AI distractor root-cause fixes; v0.3.7 deployed
+**Branch**: `main`
+
+### Summary
+
+Shipped publish-time quiz-distractor prewarm as v0.3.7. First-run lessons prewarm all 110 choice-question cache keys in a background distractor job on publish (public-gate bypassed for future lessons); replacements defer to release-time backfill in release_due_content; admin gains a manual prewarm endpoint, retry for the distractor kind, and a 预热干扰项 button in the day editor. Verification on live content 55 exposed two long-standing AI-distractor bugs: (1) max_tokens=220 was consumed by the reasoning model's thinking — verified live (finish=length, empty content) — now 1200 with a connection-error retry and semaphore 10→4; (2) the allowed_pool whitelist filtered out nearly every creative AI output while the prompt forbids copying the pool — semantics changed to a forbidden_pool blacklist of unpublished item texts, preserving future-content-leak protection (spec updated). Live prewarm progressed 11→26→33→107/110 for content 55; sample quality verified. Backend 242 tests, web suite green incl. new admin-prewarm spec; web release 20261107-210345; DB backup easyspeak-pre-037 (sha256 d2802cce…). Backend deploys used the verified-archive procedure; no production .env changes this round.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `51f639d` | (see git log) |
+| `d2234c5` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

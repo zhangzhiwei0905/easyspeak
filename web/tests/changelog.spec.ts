@@ -4,8 +4,12 @@ import { mockApp } from './fixtures'
 
 test('current release notes include the deployed learning quality changes', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  for (const change of ['封面素材', '套用大类默认图', 'WebP', '长缓存']) {
+  for (const change of ['发布时自动预热', '干扰项', '首刷零等待', '重试', '白名单校验误杀']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+  const coversRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.6')
+  for (const change of ['封面素材', '套用大类默认图', 'WebP', '长缓存']) {
+    expect(coversRelease?.summary).toContain(change)
   }
   const vocabRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.5')
   for (const change of ['默认选中', '登录', '浮层', 'wan2.7-image-pro', 'OSS', '上传自定义封面']) {

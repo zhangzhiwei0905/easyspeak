@@ -117,34 +117,37 @@ class DistractorUpgradeTest(unittest.TestCase):
         )
         self.assertEqual(result, ["办理入住", "行李"])
 
-    def test_allowed_pool_rejects_cached_ai_items_outside_public_content(self):
+    def test_forbidden_pool_rejects_unpublished_item_texts_only(self):
+        # 黑名单语义：命中未发布条目文本的干扰项被拒；创造性干扰项（不在黑名单）保留
         result = clean_distractors(
-            "coffee", ["tea", "futureword", "cafe"], "en",
+            "coffee", ["tea", "futureword", "mocha"], "en",
             question_type="meaning_to_word_choice",
-            allowed_pool=["tea", "cafe", "coffee"],
+            forbidden_pool=["futureword", "unreleased lesson"],
         )
-        self.assertEqual(result, ["tea", "cafe"])
+        self.assertEqual(result, ["tea", "mocha"])
 
-    def test_quiz_validates_cache_and_ai_against_the_public_pool(self):
+    def test_quiz_validates_cache_and_ai_against_unpublished_items(self):
         db = self.SessionLocal()
         db.add(DistractorCache(
             cache_key=cache_key("quiz", 1, "meaning_to_word_choice"),
-            distractors_json=json.dumps(["futureword", "unreleased", "hiddenword"]),
+            distractors_json=json.dumps(["futureword", "unreleased", "creativepick"]),
         ))
         db.commit()
         pool = ["reception", "luggage", "passport"]
+        forbidden = ["futureword", "unreleased", "hiddenword"]
 
         async def run():
             with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(
-                return_value=["futureword", "unreleased", "hiddenword"],
+                return_value=["futureword", "creativepick", "mocha", "latte"],
             )):
                 return await get_challenging_distractors(
                     db, scope="quiz", item_id=1,
                     question_type="meaning_to_word_choice", correct="reservation",
-                    target_language="en", fallback_pool=pool, allowed_pool=pool,
+                    target_language="en", fallback_pool=pool, forbidden_pool=forbidden,
                 )
 
-        self.assertEqual(set(asyncio.run(run())), set(pool))
+        # 缓存里只剩 1 个过审值（<3）→ 触发 AI；AI 输出中未发布条目被剔除，创造性项保留
+        self.assertEqual(asyncio.run(run()), ["creativepick", "mocha", "latte"])
         db.close()
 
     def test_fallback_pool_prefers_similar_spelling_for_phonetic_question(self):

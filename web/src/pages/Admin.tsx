@@ -1065,6 +1065,26 @@ function DistractorSection({ contentId }: { contentId: number }) {
   )
   const [edits, setEdits] = useState<Record<number, string>>({})
   const [savingId, setSavingId] = useState<number | null>(null)
+  const [prewarming, setPrewarming] = useState(false)
+
+  /** 预热/补齐该课全部选择题的 AI 干扰项（后台任务，已缓存的跳过） */
+  const prewarm = async () => {
+    setPrewarming(true)
+    try {
+      const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/${contentId}/distractors/prewarm`, {})
+      const job = await waitForJob(job_id)
+      if (job.status === 'done') {
+        showToast(job.summary || '干扰项已预热')
+      } else {
+        showToast(job.error || '部分题目预热失败，可重试补齐')
+      }
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '预热失败')
+    } finally {
+      setPrewarming(false)
+    }
+  }
 
   const save = async (entry: DistractorEntry) => {
     const raw = edits[entry.id] ?? entry.distractors.join('、')
@@ -1099,13 +1119,30 @@ function DistractorSection({ contentId }: { contentId: number }) {
   if (error) return <ErrorState message={error} onRetry={refresh} />
   if (!data) return null
 
+  // 预热按钮：发布后自动预热失败、或想给存量课补齐时手动触发（已缓存的组合会跳过）
+  const prewarmBar = (
+    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+      <span className="hint" style={{ fontSize: 12 }}>
+        发布时会自动预热全部选择题；这里可手动补齐缺失的（已缓存的不会重复生成）。
+      </span>
+      <button className="btn btn-outline" disabled={prewarming} onClick={() => void prewarm()}>
+        {prewarming ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+        {prewarming ? '预热中…' : '预热干扰项'}
+      </button>
+    </div>
+  )
+
   if (data.items.length === 0) {
     return (
-      <div className="card card--md muted" style={{ fontSize: 13 }}>
-        这天还没有干扰项缓存。学员进入学习/测验后，AI 生成的干扰项会缓存在这里。
+      <div className="admin-items">
+        {prewarmBar}
+        <div className="card card--md muted" style={{ fontSize: 13 }}>
+          这天还没有干扰项缓存。学员进入学习/测验后 AI 会按需生成，也可以直接预热。
+        </div>
       </div>
     )
   }
+
 
   const grouped = new Map<string, DistractorEntry[]>()
   for (const it of data.items) {
@@ -1115,6 +1152,7 @@ function DistractorSection({ contentId }: { contentId: number }) {
 
   return (
     <div className="admin-items">
+      {prewarmBar}
       {[...grouped.entries()].map(([key, entries]) => (
         <div key={key} className="card card--md admin-dgroup">
           <div className="admin-dgroup__title">

@@ -275,6 +275,32 @@ def release_due_content(db: Session, now=None):
             revision.rejection_reason = str(exc.detail)
     if revisions:
         db.commit()
+        _prewarm_released_distractors(db, revisions)
+
+
+def _prewarm_released_distractors(db: Session, revisions: list[ContentRevision]) -> None:
+    """开放兜底：发布时的干扰项预热失败或替换稿新条目未预热时，这里补跑。
+
+    覆盖率完整的课直接跳过，不重复调用付费 AI；未配置文本模型 Key 时
+    预热无意义，直接返回（也让本地/测试环境零副作用）。惰性导入避免与
+    gen_jobs（导入本模块）形成导入环。
+    """
+    from app.utils.provider import resolve_provider
+
+    if not resolve_provider(db).api_key:
+        return
+    from app.utils import gen_jobs
+    from app.routers.quiz import distractor_coverage
+
+    for revision in revisions:
+        if revision.status != "released" or not revision.content_id:
+            continue
+        try:
+            ready, total = distractor_coverage(db, revision.content_id)
+        except Exception:  # noqa: BLE001 — 兜底路径失败不影响开放本身
+            continue
+        if total and ready < total:
+            gen_jobs.start_distractor_prewarm_job(revision.content_id, revision.target_date)
 
 
 def prepare_public_content(db: Session = Depends(get_db)):

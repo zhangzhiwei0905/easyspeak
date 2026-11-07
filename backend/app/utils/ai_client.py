@@ -20,7 +20,7 @@ _CFG_TTL_SECONDS = 30.0
 _cfg_cache: dict = {"ts": 0.0, "cfg": None, "hard_prompt": None}
 
 _SHARED_CLIENT: Optional[httpx.AsyncClient] = None
-_SEMAPHORE = asyncio.Semaphore(10)  # Max 10 concurrent AI requests
+_SEMAPHORE = asyncio.Semaphore(4)  # 并发过高会被供应商拒连（百炼实测），4 是可靠上限
 
 # System prompt for generating near-synonym distractors
 _SYSTEM_PROMPT = """你是一个英语学习助手。用户会给你一个英语短语和它的中文释义。
@@ -160,51 +160,56 @@ def reset_config_cache() -> None:
 async def _call_deepseek(
     system_prompt: str,
     user_message: str,
-    max_tokens: int = 100,
-    read_timeout: float = 8.0,
+    max_tokens: int = 1200,
+    read_timeout: float = 30.0,
 ) -> Optional[str]:
     """Rate-limited chat/completions call. Returns response content or None."""
     cfg, _ = _current_config()
     if not cfg.api_key:
         return None
 
+    # 供应商对并发敏感（百炼 dashscope 并发超限会直接拒连）：失败后串行重试一次
     async with _SEMAPHORE:
-        try:
-            client = _get_client()
-            response = await client.post(
-                f"{cfg.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {cfg.api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": cfg.model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_message},
-                    ],
-                    "temperature": cfg.temperature,
-                    "max_tokens": max_tokens,
-                },
-                timeout=httpx.Timeout(connect=5.0, read=read_timeout, write=5.0, pool=5.0),
-            )
+        for attempt in (1, 2):
+            try:
+                client = _get_client()
+                response = await client.post(
+                    f"{cfg.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {cfg.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": cfg.model,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_message},
+                        ],
+                        "temperature": cfg.temperature,
+                        "max_tokens": max_tokens,
+                    },
+                    timeout=httpx.Timeout(connect=5.0, read=read_timeout, write=5.0, pool=5.0),
+                )
 
-            if response.status_code != 200:
-                logger.warning("LLM API returned status %d: %s", response.status_code, response.text[:200])
+                if response.status_code != 200:
+                    logger.warning("LLM API returned status %d: %s", response.status_code, response.text[:200])
+                    return None
+
+                data = response.json()
+                return data["choices"][0]["message"]["content"].strip()
+
+            except (httpx.TimeoutException, httpx.ConnectError) as e:
+                logger.warning("LLM API connection error (attempt %d/2): %s: %s", attempt, type(e).__name__, e)
+                if attempt == 1:
+                    await asyncio.sleep(1.0)
+                    continue
                 return None
-
-            data = response.json()
-            return data["choices"][0]["message"]["content"].strip()
-
-        except (httpx.TimeoutException, httpx.ConnectError) as e:
-            logger.warning("LLM API connection error: %s", e)
-            return None
-        except (KeyError, IndexError) as e:
-            logger.warning("LLM API response parse error: %s", e)
-            return None
-        except Exception as e:
-            logger.warning("LLM API unexpected error: %s", e)
-            return None
+            except (KeyError, IndexError) as e:
+                logger.warning("LLM API response parse error: %s", e)
+                return None
+            except Exception as e:  # noqa: BLE001 — 网关行为各异，任何异常都不能打断出题
+                logger.warning("LLM API unexpected error: %s: %s", type(e).__name__, e)
+                return None
 
 
 def _parse_json_array(content: str, count: int) -> Optional[list[str]]:
@@ -346,8 +351,8 @@ async def generate_hard_distractors(
             example=example,
             candidates_json=json.dumps((candidates or [])[:20], ensure_ascii=False),
         ),
-        max_tokens=220,
-        read_timeout=12.0,
+        max_tokens=1200,  # 推理模型思考过程会占用预算，220 实测导致正文为空
+        read_timeout=30.0,
     )
     return _parse_json_array(content, count)
 

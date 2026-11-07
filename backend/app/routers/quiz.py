@@ -37,7 +37,8 @@ from app.utils.phrase_meaning import (
     get_phrase_short_meaning,
 )
 from app.utils.word_enrichment import parse_context_meanings
-from app.utils.distractors import get_challenging_distractors, text_similarity
+from app.models.distractor_cache import DistractorCache
+from app.utils.distractors import cache_key as _distractor_cache_key, get_challenging_distractors, text_similarity
 from app.utils.achievements import AchievementEvent
 
 logger = logging.getLogger(__name__)
@@ -482,10 +483,12 @@ def _question_from_item(
     db: Session,
     phrase_pool: list[Phrase],
     word_pool: list[Word],
+    require_public: bool = True,
 ) -> Optional[QuizQuestion]:
     item_type, _ = _quiz_type_to_item_info(question_type)
     model = Phrase if item_type == "phrase" else Word
-    if db.query(model.id).filter(model.id == question_id, public_item(model)).first() is None:
+    if require_public and \
+            db.query(model.id).filter(model.id == question_id, public_item(model)).first() is None:
         return None
     if question_type == "phrase_meaning_choice":
         phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
@@ -707,8 +710,25 @@ def _scoped_pools_for_item(
     return phrase_pool, word_pool
 
 
+def _future_item_texts(db: Session, allow_content_id: Optional[int] = None) -> list[str]:
+    """未发布课程条目的文本（词/短语 + 释义）：干扰项黑名单，防止未来内容泄漏。
+
+    allow_content_id 用于发布前预热：该课条目开放后就是公开的，不算未来内容。
+    """
+    texts: list[str] = []
+    for model, columns in ((Phrase, (Phrase.phrase, Phrase.meaning)), (Word, (Word.word, Word.meaning))):
+        query = db.query(*columns).filter(~public_item(model))
+        if allow_content_id is not None:
+            query = query.filter(model.content_id != allow_content_id)
+        for row in query.all():
+            texts.extend(value for value in row if value)
+    return texts
+
+
 async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phrase], word_pool: list[Word], db: Session) -> list[QuizQuestion]:
     """Enhance selected choice questions with versioned DeepSeek distractor cache."""
+    forbidden = _future_item_texts(db)
+
     async def enhance_one(index: int, question: QuizQuestion):
         target_language = _question_target_language(question.question_type)
         if not target_language:
@@ -726,7 +746,7 @@ async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phra
             correct=correct,
             target_language=target_language,
             fallback_pool=_fallback_pool_for_question(question.question_type, scoped_p, scoped_w),
-            allowed_pool=_fallback_pool_for_question(question.question_type, phrase_pool, word_pool),
+            forbidden_pool=forbidden,
             prompt=question.prompt,
             **context,
         )
@@ -751,6 +771,111 @@ async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phra
             questions[index] = rebuilt
     db.commit()
     return questions
+
+
+# ==================== 发布时预热干扰项 ====================
+
+def _prewarm_targets(db: Session, content_id: int) -> list[QuizQuestion]:
+    """枚举一门课全部可出的选择题（choice 题型 × 条目）；预热与覆盖率检查共用。
+
+    只含会走 AI 增强的题（_question_target_language 非空且有正确答案）。
+    """
+    phrase_pool = db.query(Phrase).filter(Phrase.content_id == content_id).all()
+    word_pool = db.query(Word).filter(Word.content_id == content_id).all()
+    if not phrase_pool and not word_pool:
+        return []
+    choice_types = [t for t in DEFAULT_QUESTION_TYPES if t.endswith("_choice")]
+    candidates = _build_candidates(choice_types, phrase_pool, word_pool)
+    # 预热发生在发布时，课程可能尚未到开放时间：绕过 public_item 可见性门槛，
+    # 直接按条目构造（缓存键与正式出题一致）
+    questions = _build_questions_from_candidates(
+        list(candidates), len(candidates) or 1, db, phrase_pool, word_pool,
+        require_public=False,
+    )
+    return [
+        question for question in questions
+        if _question_target_language(question.question_type)
+        and question.accepted_answers and question.accepted_answers[0]
+    ]
+
+
+def _cached_prewarm_keys(db: Session, questions: list[QuizQuestion]) -> set[str]:
+    keys = [_distractor_cache_key("quiz", q.question_id, q.question_type) for q in questions]
+    if not keys:
+        return set()
+    return {
+        row for (row,) in db.query(DistractorCache.cache_key)
+        .filter(DistractorCache.cache_key.in_(keys)).all()
+    }
+
+
+def distractor_coverage(db: Session, content_id: int) -> tuple[int, int]:
+    """(已预热数, 总数)。总数为 0 表示该课没有可 AI 增强的选择题。"""
+    questions = _prewarm_targets(db, content_id)
+    if not questions:
+        return 0, 0
+    cached = _cached_prewarm_keys(db, questions)
+    keys = [_distractor_cache_key("quiz", q.question_id, q.question_type) for q in questions]
+    return sum(1 for key in keys if key in cached), len(keys)
+
+
+async def prewarm_content_distractors(db: Session, content_id: int, *, batch_size: int = 1) -> dict:
+    """为该课全部选择题预热 AI 干扰项缓存（发布钩子/手动补齐/重试）。
+
+    已缓存的组合直接跳过（不重复付费调用）；AI 失败的组合不写缓存，
+    统计以处理后实际存在的键为准，允许重跑补齐。
+    供应商对并发敏感（实测 6 并发大面积拒连），默认串行 + 请求间隔。
+    """
+    questions = _prewarm_targets(db, content_id)
+    cached = _cached_prewarm_keys(db, questions)
+    before = len(cached)
+    pending = [
+        question for question in questions
+        if _distractor_cache_key("quiz", question.question_id, question.question_type) not in cached
+    ]
+    # 干扰项校验是「未发布条目黑名单」语义：预热时本课尚未开放，须把本课
+    # 条目从黑名单排除（开放后即公开）；正式出题时黑名单 = 全部未发布条目。
+    phrase_pool: dict[int, Phrase] = {
+        item.id: item for item in db.query(Phrase).filter(public_item(Phrase)).all()
+    }
+    word_pool: dict[int, Word] = {
+        item.id: item for item in db.query(Word).filter(public_item(Word)).all()
+    }
+    for item in db.query(Phrase).filter(Phrase.content_id == content_id).all():
+        phrase_pool[item.id] = item
+    for item in db.query(Word).filter(Word.content_id == content_id).all():
+        word_pool[item.id] = item
+    phrase_list, word_list = list(phrase_pool.values()), list(word_pool.values())
+    future_texts = _future_item_texts(db, allow_content_id=content_id)
+
+    async def prewarm_one(question: QuizQuestion) -> None:
+        scoped_p, scoped_w = _scoped_pools_for_item(question, phrase_list, word_list, db)
+        context = _quiz_prompt_context(question, db)
+        await get_challenging_distractors(
+            db,
+            scope="quiz",
+            item_id=question.question_id,
+            question_type=question.question_type,
+            correct=question.accepted_answers[0],
+            target_language=_question_target_language(question.question_type),
+            fallback_pool=_fallback_pool_for_question(question.question_type, scoped_p, scoped_w),
+            forbidden_pool=future_texts,
+            prompt=question.prompt,
+            **context,
+        )
+
+    for start in range(0, len(pending), batch_size):
+        batch = pending[start:start + batch_size]
+        results = await asyncio.gather(*(prewarm_one(q) for q in batch), return_exceptions=True)
+        for outcome in results:
+            if isinstance(outcome, Exception):
+                logger.warning("distractor prewarm item failed: %s", outcome)
+        db.commit()
+        if start + batch_size < len(pending):
+            await asyncio.sleep(0.4)  # 请求间隔，避免触发供应商并发/频控拒连
+
+    ready, total = distractor_coverage(db, content_id)
+    return {"questions": total, "ready": ready, "newly": ready - before, "failed": total - ready}
 
 
 def _weighted_sample(questions: list[QuizQuestion], count: int, user: User, db: Session) -> list[QuizQuestion]:
@@ -969,6 +1094,7 @@ def _build_questions_from_candidates(
     db: Session,
     phrase_pool: list[Phrase],
     word_pool: list[Word],
+    require_public: bool = True,
 ) -> list[QuizQuestion]:
     questions: list[QuizQuestion] = []
     seen = set()
@@ -977,7 +1103,8 @@ def _build_questions_from_candidates(
         if key in seen:
             continue
         seen.add(key)
-        question = _question_from_item(question_type, item.id, db, phrase_pool, word_pool)
+        question = _question_from_item(question_type, item.id, db, phrase_pool, word_pool,
+                                       require_public=require_public)
         if question:
             questions.append(question)
         if len(questions) >= limit:

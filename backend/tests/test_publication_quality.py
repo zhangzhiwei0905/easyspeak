@@ -66,8 +66,12 @@ class PublicationQualityTest(unittest.TestCase):
         self.client = TestClient(app)
         self.old_jobs_db = gen_jobs.SessionLocal
         gen_jobs.SessionLocal = self.sessions
+        # 开放兜底会按需启动干扰项预热线程；发布流测试不关心它，显式隔离
+        self._prewarm_patch = patch.object(gen_jobs, "start_distractor_prewarm_job", lambda *a, **k: None)
+        self._prewarm_patch.start()
 
     def tearDown(self):
+        self._prewarm_patch.stop()
         gen_jobs.SessionLocal = self.old_jobs_db
         gen_jobs.reset()
         self.db.close()

@@ -34,6 +34,7 @@ _jobs: dict[str, dict] = {}
 _lock = threading.RLock()
 _image_running: dict[int, dict] = {}
 _category_running: dict[str, dict] = {}
+_prewarm_running: dict[int, dict] = {}
 
 
 def _now_iso() -> str:
@@ -61,6 +62,7 @@ def reset() -> None:
         _jobs.clear()
         _image_running.clear()
         _category_running.clear()
+        _prewarm_running.clear()
 
 
 def find_running(date_str: str, kind: str) -> Optional[dict]:
@@ -280,6 +282,54 @@ def start_category_image_job(category: str) -> Optional[dict]:
                 _category_running.pop(category, None)
 
     _spawn(f"category-{category}", run)
+    return job
+
+
+def start_distractor_prewarm_job(content_id: int, target_date: Optional[date] = None) -> Optional[dict]:
+    """后台预热一门课全部选择题的 AI 干扰项（发布钩子/手动补齐/重试）。
+
+    已缓存的组合在任务内秒查跳过，不重复付费调用；部分失败可重跑补齐。
+    """
+    with SessionLocal() as db:
+        provider = resolve_provider(db)
+    if not provider.api_key:
+        # 没有文本模型 Key 时预热必然全失败，不建任务（学员端照常走词库兜底）
+        return None
+    model = provider.model
+    with _lock:
+        existing = _prewarm_running.get(content_id)
+        if existing:
+            return existing
+        job = new_job("distractor", str(target_date or content_id), model)
+        job["content_id"] = content_id  # 随 snapshot_json 持久化，供失败重试
+        _prewarm_running[content_id] = job
+
+    def run():
+        db = SessionLocal()
+        try:
+            from app.routers.quiz import prewarm_content_distractors
+            stats = asyncio.run(prewarm_content_distractors(db, content_id))
+            if stats["questions"] == 0:
+                record_done(job, stats, "该课没有可 AI 增强的选择题", model=model, db=db)
+            elif stats["ready"] >= stats["questions"]:
+                record_done(job, stats, f"干扰项已预热 {stats['ready']}/{stats['questions']}", model=model, db=db)
+            else:
+                record_fail(
+                    job,
+                    f"预热完成 {stats['ready']}/{stats['questions']}，失败 {stats['failed']}；"
+                    "已缓存部分不会重复生成，可在生成异常里重试补齐",
+                    db=db,
+                )
+        except BaseException as exc:  # noqa: BLE001 — 线程内任何异常都要落记录
+            db.rollback()
+            logger.exception("distractor prewarm job %s failed", job["id"])
+            record_fail(job, exc)
+        finally:
+            db.close()
+            with _lock:
+                _prewarm_running.pop(content_id, None)
+
+    _spawn(f"prewarm-{content_id}", run)
     return job
 
 

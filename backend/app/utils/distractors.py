@@ -76,13 +76,16 @@ def clean_distractors(
     target_language: Optional[str] = None,
     count: int = 3,
     question_type: Optional[str] = None,
-    allowed_pool: Optional[list[str]] = None,
+    forbidden_pool: Optional[list[str]] = None,
 ) -> list[str]:
+    """清洗干扰项。forbidden_pool 是未发布条目的文本黑名单：
+    干扰项不得与它们重合（防未来内容泄漏），但不要求来自公开课纲——
+    AI 生成的创造性干扰项正是这个功能的价值所在。"""
     correct_raw = (correct or "").strip()
     correct_key = normalize_text(correct_raw)
-    allowed_keys = (
-        {normalize_text(item) for item in allowed_pool if normalize_text(item)}
-        if allowed_pool is not None else None
+    forbidden_keys = (
+        {normalize_text(item) for item in forbidden_pool if normalize_text(item)}
+        if forbidden_pool is not None else None
     )
     results = []
     seen = {correct_key}
@@ -92,7 +95,7 @@ def clean_distractors(
         key = normalize_text(value)
         if not value or not key or key in seen:
             continue
-        if allowed_keys is not None and key not in allowed_keys:
+        if forbidden_keys is not None and key in forbidden_keys:
             continue
         if correct_key and (key in correct_key or correct_key in key):
             continue
@@ -116,7 +119,7 @@ def read_cached_distractors(
     target_language: Optional[str] = None,
     count: int = 3,
     question_type: Optional[str] = None,
-    allowed_pool: Optional[list[str]] = None,
+    forbidden_pool: Optional[list[str]] = None,
 ) -> Optional[list[str]]:
     entry = db.query(DistractorCache).filter(DistractorCache.cache_key == key).first()
     if not entry or entry.is_expired():
@@ -127,7 +130,7 @@ def read_cached_distractors(
         return None
     cleaned = clean_distractors(
         correct, raw, target_language, count, question_type=question_type,
-        allowed_pool=allowed_pool,
+        forbidden_pool=forbidden_pool,
     )
     return cleaned if len(cleaned) >= count else None
 
@@ -177,18 +180,18 @@ async def get_challenging_distractors(
     example: str = "",
     count: int = 3,
     allow_ai: bool = True,
-    allowed_pool: Optional[list[str]] = None,
+    forbidden_pool: Optional[list[str]] = None,
 ) -> list[str]:
     key = cache_key(scope, item_id, question_type)
-    if allowed_pool is not None:
+    if forbidden_pool is not None:
         fallback_pool = clean_distractors(
             correct, fallback_pool, target_language, max(len(fallback_pool), count),
-            question_type=question_type, allowed_pool=allowed_pool,
+            question_type=question_type, forbidden_pool=forbidden_pool,
         )
     if db is not None and hasattr(db, "query"):
         cached = read_cached_distractors(
             db, key, correct, target_language, count, question_type=question_type,
-            allowed_pool=allowed_pool,
+            forbidden_pool=forbidden_pool,
         )
         if cached:
             return cached
@@ -212,7 +215,7 @@ async def get_challenging_distractors(
     )
     cleaned = clean_distractors(
         correct, generated or [], target_language, count, question_type=question_type,
-        allowed_pool=allowed_pool,
+        forbidden_pool=forbidden_pool,
     )
     if len(cleaned) >= count:
         write_cached_distractors(db, key, cleaned)

@@ -649,6 +649,18 @@ async def retry_generation(
     previous = gen_jobs.get_job(job_id, db=db)
     if previous is None:
         raise HTTPException(404, "生成任务不存在")
+    if previous["kind"] == "distractor":
+        if previous["status"] != "failed":
+            raise HTTPException(409, "只有失败的预热任务可以重试")
+        content_id = previous.get("content_id")
+        if not content_id:
+            raise HTTPException(422, "任务缺少内容信息，请在单日管理里手动预热")
+        try:
+            target = date.fromisoformat(previous.get("date") or "")
+        except ValueError:
+            target = None
+        job = gen_jobs.start_distractor_prewarm_job(content_id, target)
+        return {"job_id": job["id"], "status": job["status"]}
     if previous["status"] != "failed" or previous["kind"] not in ("preview", "regenerate", "autofill"):
         raise HTTPException(409, "只有失败的内容生成任务可以重试")
     try:
@@ -656,6 +668,20 @@ async def retry_generation(
     except ValueError:
         raise HTTPException(422, "生成任务的课程日期无效")
     job = gen_jobs.start_regenerate_job(target, retry_of=job_id)
+    return {"job_id": job["id"], "status": job["status"]}
+
+
+@router.post("/content/{content_id}/distractors/prewarm")
+async def prewarm_day_distractors(
+    content_id: int, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    """手动预热/补齐一门课的 AI 干扰项缓存（后台任务，前端轮询 job 结果）。"""
+    content = db.query(DailyContent).filter(DailyContent.id == content_id).first()
+    if not content:
+        raise HTTPException(status_code=404, detail="内容不存在")
+    job = gen_jobs.start_distractor_prewarm_job(content_id, content.date)
+    if not job:
+        raise HTTPException(status_code=503, detail="未配置文本模型 API Key（后台「AI 设置」），无法预热干扰项")
     return {"job_id": job["id"], "status": job["status"]}
 
 
@@ -689,11 +715,40 @@ async def get_content_revision(
     return revision_outputs(db, [row], include_payload=True)[0]
 
 
+def _try_prewarm_published(db: Session, revision_id: str, date_str=None) -> None:
+    """发布时预热干扰项：仅当草稿条目与线上内容一致（首发课）时立即预热。
+
+    替换稿的新条目 id 要等 09:00 应用到线上后才存在，发布时预热只会
+    命中旧条目——那种情况交给 release_due_content 的开放兜底。
+    """
+    revision = db.get(ContentRevision, revision_id)
+    if revision is None:
+        return
+    content = db.query(DailyContent).filter(DailyContent.date == revision.target_date).first()
+    if not content:
+        return
+    payload = json.loads(revision.payload_json)
+    live_phrases = sorted(p.strip().lower() for (p,) in
+                          db.query(Phrase.phrase).filter(Phrase.content_id == content.id))
+    new_phrases = sorted(p.strip().lower() for p in
+                         (item.get("phrase", "") for item in payload.get("phrases", [])))
+    live_words = sorted(w.strip().lower() for (w,) in
+                        db.query(Word.word).filter(Word.content_id == content.id))
+    new_words = sorted(w.strip().lower() for w in
+                       (item.get("word", "") for item in payload.get("words", [])))
+    if (live_phrases, live_words) != (new_phrases, new_words):
+        return
+    gen_jobs.start_distractor_prewarm_job(content.id, date_str or str(revision.target_date))
+
+
 @router.post("/content/revisions/{revision_id}/publish")
 async def publish_content_revision(
     revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
-    return review_revision(db, revision_id, "publish")
+    result = review_revision(db, revision_id, "publish")
+    # 首发课：发布即后台预热全部选择题的 AI 干扰项（不阻塞审核请求）
+    _try_prewarm_published(db, revision_id, result.get("date"))
+    return result
 
 
 @router.post("/content/revisions/{revision_id}/reject")

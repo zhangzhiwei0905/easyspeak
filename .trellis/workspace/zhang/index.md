@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 20
+- **Total Sessions**: 21
 - **Last Active**: 2026-11-08
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~733 | Active |
+| `journal-1.md` | ~766 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 21 | 2026-11-08 | Covers cold-probe performance fix and release 0.4.1 | `0f33dc2` | `main` |
 | 20 | 2026-11-08 | Deploy learning celebration and network UX | `dc06cde` | `main` |
 | 19 | 2026-11-08 | 学习打卡与弱网体验优化 | `2bfdd2a` | `main` |
 | 18 | 2026-11-08 | 部署封面预览/事件循环修复到生产 | `ce1b889` | `main` |

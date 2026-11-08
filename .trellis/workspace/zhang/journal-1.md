@@ -731,3 +731,36 @@ Published frontend release 20261108-193140 with retrospective 0.4.0 changelog, g
 ### Next Steps
 
 - None - task complete
+
+
+## Session 21: Covers cold-probe performance fix and release 0.4.1
+
+**Date**: 2026-11-08
+**Task**: Covers cold-probe performance fix and release 0.4.1
+**Branch**: `main`
+
+### Summary
+
+Diagnosed /admin/covers 6-7s latency: cold category probe serialized up to 30 OSS HEADs, each constructing a fresh httpx.Client (full TLS handshake), with a 60s TTL that expired between admin visits. Fixed with a process-wide pooled client, concurrent warm_category_cache, and TTL 600s aligned with the public cache window; admin list warms once then reads cache. Added reuse/warm tests (268 backend tests green), updated theme-images.md spec, bumped to 0.4.1, backed up PG, deployed via deploy.sh --backend. Live: cold 8.63-11.46s -> 0.378s, warm 7ms, still 7.5ms after the old 61s TTL boundary.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0f33dc2` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

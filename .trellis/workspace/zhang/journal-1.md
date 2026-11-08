@@ -665,3 +665,36 @@ Built the conversation quota system after measuring real ElevenLabs billing: 12 
 - 在 ElevenLabs 平台确认 Agent 600s 上限仍生效
 - 生成第一批内测兑换码（Admin → 兑换码）；关注 Creator 套餐月度分钟余量（≈18 人 ×15min）
 - 后续：接真实支付（quota_transactions 结构已预留）
+
+
+## Session 19: 学习打卡与弱网体验优化
+
+**Date**: 2026-11-08
+**Task**: 学习打卡与弱网体验优化
+**Branch**: `main`
+
+### Summary
+
+落地测验生成等待/取消/原地重试与旧响应隔离，区分 Web 和原生离线文案；学习双保存成功后加入一次性打卡和成就动画，复用当前成就素材并保持 QuizResult/Review 静态。完成 lint、Web/移动构建、全流程 Playwright 验证和多尺寸明暗截图检查。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2bfdd2a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

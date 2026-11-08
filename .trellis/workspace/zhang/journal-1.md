@@ -764,3 +764,36 @@ Diagnosed /admin/covers 6-7s latency: cold category probe serialized up to 30 OS
 ### Next Steps
 
 - None - task complete
+
+
+## Session 22: Release versioning spec and v0.4.1 changelog correction
+
+**Date**: 2026-11-08
+**Task**: Release versioning spec and v0.4.1 changelog correction
+**Branch**: `main`
+
+### Summary
+
+Codified the per-deploy version contract in .trellis/spec/backend/release-versioning.md: every release bumps APP_VERSION (PATCH=optimization/fix, MINOR=feature), compare against live /api/v1/health before bumping and verify after; correction redeploys for the current release keep the version. Changelog entry dates and deployment-record timestamps now carry HH:MM:SS (real activation moment, Asia/Shanghai), pinned by changelog.spec.ts; web-experience.md cross-references the contract. Applied immediately: prepended the missing 0.4.1 changelog entry (dated 2026-11-08 20:04:59 = api container StartedAt) and shipped it via release_web.py static-only release 20261108-202551 — public verification passed (91 hashes, health==changelog, Settings renders v0.4.1 at 390/1440). Discovered and documented a tooling gotcha: deploy.sh --backend untars web in place over the live symlink target, which had overwritten the 19:31 release ledger (site unaffected).
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bca0d1c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

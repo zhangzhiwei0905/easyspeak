@@ -1,6 +1,9 @@
 /** 应用更新日志：新版本发版时在列表头部插入新条目。
  * 设置页用它展示「更新日志」，配合页脚的前端构建号 + 后端版本（/health），
- * 用于确认线上部署是否包含最新改动。版本号需与后端 APP_VERSION 保持一致。 */
+ * 用于确认线上部署是否包含最新改动。版本号需与后端 APP_VERSION 保持一致。
+ * date 用真实上线时刻（上海时区）精确到秒：`YYYY-MM-DD HH:MM:SS`；
+ * 早于该约定的历史条目保留仅日期格式，不回改。
+ * 版本递进规则见 .trellis/spec/backend/release-versioning.md。 */
 
 export interface ChangelogEntry {
   version: string
@@ -9,6 +12,11 @@ export interface ChangelogEntry {
 }
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.1',
+    date: '2026-11-08 20:04:59',
+    summary: '后台「封面素材」页打开速度大幅优化：封面状态改为并发探测并复用连接，冷启动从约 8-11 秒缩短到 0.4 秒以内，10 分钟内再次进入毫秒级响应；页内上传或重新生成封面后仍立即刷新。',
+  },
   {
     version: '0.4.0',
     date: '2026-11-08',

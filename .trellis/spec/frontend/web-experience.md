@@ -214,7 +214,15 @@ learning persistence, development proxies or PWA behavior.
   (`web/src/lib/changelog.ts`, newest first) and the footer appends the live
   backend version from public `/api/v1/health`. Each release prepends an
   entry whose `version` matches the backend `APP_VERSION` bump, so a matching
-  pair in Settings proves both layers are current.
+  pair in Settings proves both layers are current. Version-bump sizing
+  (PATCH for optimizations/fixes, MINOR for new features) and the pre-deploy
+  live-version comparison are contracted in
+  `.trellis/spec/backend/release-versioning.md`.
+- Changelog entry `date` for new releases carries the real activation time to
+  the second: `YYYY-MM-DD HH:MM:SS` (Asia/Shanghai), matching the deployment
+  record's `YYYYMMDD-HHMMSS` title. Legacy entries predating this rule keep
+  their date-only format; never rewrite them. `changelog.spec.ts` pins the
+  format on the newest entry.
 - A deployment document or Trellis journal is NOT the user-visible changelog.
   Before reporting a release complete, visit Settings in the built/published
   app and assert the newest entry's version, date AND summary match the actual

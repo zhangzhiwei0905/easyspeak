@@ -22,6 +22,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Achievement Feedback](./achievements.md) | Permanent awards, shared activity dates and transactional response feedback | Filled |
 | [Theme Images](./theme-images.md) | ElevenLabs Flows, opt-in billing, persistent files and native fallback | Filled |
 | [Content Publication](./publication.md) | Reviewed revisions, durable generation jobs, Shanghai release, public gates and quiz/review isolation | Filled |
+| [Release Versioning](./release-versioning.md) | Per-deploy APP_VERSION bumps (patch=optimization, minor=feature), live-version comparison, second-precision records and changelog dates | Filled |
 
 ---
 

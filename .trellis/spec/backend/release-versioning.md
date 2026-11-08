@@ -1,0 +1,107 @@
+# Release Versioning And Deployment Records
+
+## 1. Scope / Trigger
+
+Applies to every production deployment (`./deploy.sh --backend` full releases,
+`deploy/release_web.py` static-only releases) and every `docs/deployments/`
+record. Read before bumping `APP_VERSION`, deploying, or writing a record.
+
+## 2. Signatures
+
+- Version source: `Settings.APP_VERSION` in `backend/app/config.py` — semver
+  `MAJOR.MINOR.PATCH`; the only version surface of the product.
+- Live read: `GET /api/v1/health` → `{"status":"ok","version":"<APP_VERSION>"}`.
+- Full release: `./deploy.sh --backend` (builds web, syncs web + backend,
+  recreates the api container). Caveat: its web sync untars **in place** into
+  the live `web` symlink target, overwriting that release directory's archived
+  contents — after a full release, run the next static-only release through
+  `release_web.py` as usual, but do not expect the previous release dir to
+  still hold its original artifacts. Static-only release:
+  `deploy/release_web.py` `pack → upload → prepare → activate` (versioned
+  symlink swap, hash-verified, rollback tree); release ids are
+  `YYYYMMDD-HHMMSS`.
+- Record: `docs/deployments/YYYY-MM-DD-<slug>.md`; the H1 title ends with the
+  activation timestamp `YYYYMMDD-HHMMSS` and the `Date:` line carries the same
+  second precision (Asia/Shanghai).
+- User-visible release notes: `web/src/lib/changelog.ts` — see the release
+  verification contract in `.trellis/spec/frontend/web-experience.md`.
+
+## 3. Contracts
+
+- **Every release bumps `APP_VERSION`. No exceptions.** Goal: live
+  `GET /api/v1/health` uniquely identifies which release is running, so every
+  deployment is auditable from the version alone against its record.
+- Bump size is decided by the nature of the change:
+  - PATCH +1 — optimizations, fixes, refactors, internal changes with no new
+    user-facing capability (`0.4.0 → 0.4.1`);
+  - MINOR +1 (PATCH reset to 0) — new user-facing features or capabilities
+    (`0.4.0 → 0.5.0`);
+  - MAJOR +1 — reserved for breaking schema/API changes or architectural
+    rewrites; an explicit decision, never a default.
+  A mixed release takes the highest applicable tier (feature + fix → MINOR).
+- **Compare with the live version before bumping**:
+  `curl -s https://easyspeak.amazingzz.xyz/api/v1/health`. The new value must
+  differ from live; after deploy, health must return the new value — an
+  unchanged value means the api container did not pick up the code.
+- The bump ships in the work commit or a dedicated
+  `chore(release): bump backend version to <X>` commit — always **before** the
+  deploy, never after.
+- Changelog entry dates and deployment-record timestamps carry hours, minutes
+  and seconds (Asia/Shanghai). Source of truth: the activation moment —
+  `docker inspect easyspeak-api-1 -f '{{.State.StartedAt}}'` (UTC, convert) or
+  the `release_web.py` release id. Legacy entries predating this rule keep
+  their date-only format; never rewrite their timestamps.
+- Exception — retrospective corrections: a web-only redeploy that merely adds
+  the missing changelog entry for the **current** release keeps that version
+  (no bump, no backend restart); the record states it is a correction, not a
+  new release. Changelog entries are otherwise part of the release checklist
+  **before** `deploy.sh` runs, so both layers ship together.
+
+## 4. Validation & Error Matrix
+
+| Condition | Behavior |
+| --- | --- |
+| Live health == bumped version after deploy | Release verified |
+| Live health shows the old version | Container not rebuilt / sync failed — check `docker compose ps`, `logs api`, redeploy |
+| Forgot to bump before deploying | Bump and redeploy; never present an old version as the new release |
+| Two releases would share one version | Forbidden — each deploy must be uniquely identifiable |
+| Changelog top entry != live health version | Release incomplete — prepend the entry and redeploy web (correction rule above) |
+| Record timestamp only precise to the day/minute | Insufficient — same-day releases become indistinguishable; use HH:MM:SS |
+
+## 5. Good / Base / Bad Cases
+
+- Good: performance fix ships as `0.4.0 → 0.4.1`; live health confirms `0.4.1`;
+  record `... 20261108-200459` and changelog entry `2026-11-08 20:04:59` cite
+  the same activation moment with before/after measurements.
+- Base: a release bundles a feature and two fixes — the feature dominates, so
+  MINOR bumps (`0.4.1 → 0.5.0`); the record lists all three changes.
+- Bad: deploying twice under `0.4.1` because "it was only a small fix" — live
+  health can no longer distinguish the two releases; or back-dating a
+  changelog entry to a plausible-looking time instead of the real activation
+  timestamp.
+
+## 6. Tests Required
+
+No dedicated unit test (process contract). Enforcement points:
+
+- `backend/tests/test_publication_quality.py` asserts the health endpoint
+  shape (status 200), not the version value — bumping never breaks tests.
+- `web/tests/changelog.spec.ts` pins the newest entry's version/date/summary
+  and requires the second-precision date format on the newest entry; it must
+  be updated in the same commit as any changelog change.
+- Every deployment record's Live evidence section contains: pre-deploy live
+  version, post-deploy live version, and the activation timestamp to the
+  second.
+
+## 7. Wrong Vs Correct
+
+```bash
+# Wrong: deploy without comparing — live health can't identify the release.
+./deploy.sh --backend          # APP_VERSION unchanged; previous release was also 0.4.1
+
+# Correct: compare against LIVE, bump by change nature, deploy, re-verify.
+curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.4.1"
+# optimization only → PATCH:  APP_VERSION = "0.4.2"      (new feature → 0.5.0)
+./deploy.sh --backend
+curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.4.2"
+```

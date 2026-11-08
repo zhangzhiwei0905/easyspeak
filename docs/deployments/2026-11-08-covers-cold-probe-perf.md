@@ -1,6 +1,7 @@
-# Covers Cold-Probe Performance (Pooled OSS Client + Parallel Warm) 20261108-2006
+# Covers Cold-Probe Performance (Pooled OSS Client + Parallel Warm) 20261108-200459
 
-Date: November 8, 2026, Asia/Shanghai.
+Date: November 8, 2026, 20:04:59 Asia/Shanghai (api container activation;
+web changelog correction released separately at 20:25:51, see below).
 Site: `https://easyspeak.amazingzz.xyz`.
 Backend/Settings version: `0.4.1` (work commit `0f33dc2`; no schema change).
 
@@ -22,6 +23,14 @@ Backend/Settings version: `0.4.1` (work commit `0f33dc2`; no schema change).
     immediately; only external OSS-console overwrites can lag up to 10 min.
 - Behavior otherwise unchanged: same payload shape, `?v={size}-{mtime}` cache
   busters, `def`-endpoint/threadpool event-loop rule (guard test intact).
+- Retrospective completion (20:25:51): the user-visible Settings changelog
+  entry for `0.4.1` was missing from the 20:04 backend release. Per the
+  correction contract in `.trellis/spec/frontend/web-experience.md`, a
+  static-only web release (`release_web.py`, release `20261108-202551`) shipped
+  the entry dated `2026-11-08 20:04:59` — the real backend activation time —
+  without a version bump or backend restart. First entry to carry the new
+  second-precision date format (contract added this release:
+  `.trellis/spec/backend/release-versioning.md`).
 
 Live evidence:
 
@@ -34,6 +43,14 @@ Live evidence:
 - Payload integrity: 10/10 categories `ready` with `?v=` URLs; 18/18 days have
   an `effective_url`.
 - api container logs clean (no error/exception/traceback lines, 5-min window).
+- Web correction release `20261108-202551` verified by
+  `deploy/verify_mobile_learning_release.mjs` against the public site: 91
+  resource hashes match the manifest, health `0.4.1` equals the changelog top
+  entry, invalid voice auth rejected, no page errors at 390px/1440px, and
+  Settings visibly renders `v0.4.1` + `2026-11-08 20:04:59` + full summary
+  (screenshots and `verification.json` under the local, unversioned
+  `.stitch/deployments/20261108-202551/`). Changelog Playwright tests: 3
+  passed; lint and production build green.
 
 ## Safety And Artifacts
 
@@ -49,12 +66,31 @@ Live evidence:
   calls, no lesson/publication state changes.
 - Spec updated in the work commit: `.trellis/spec/backend/theme-images.md`
   (600s TTL contract, warm-before-loop rule, pooled-client rationale).
+- Web correction release identity: live `releases/web-20261108-202551`
+  (previous `releases/web-20261108-193140`, rollback
+  `releases/web-rollback-20261108-202551`, state
+  `releases/web-deployment-20261108-202551.json`; archive sha256
+  `cf8036d1cc319716f7620ed4735a00679662d219ccc7e6cdf30e6af7c349cdf1`; main JS
+  `/assets/index-DhlC1Dip.js`; 3 previous resources retained). Backend
+  container untouched by the correction (api start time unchanged).
+- **Tooling gotcha (ledger damage, no outage)**: the 20:04 full release used
+  `./deploy.sh --backend`, whose web sync untars **in place** into the live
+  symlink target — it replaced the contents of `releases/web-20261108-193140`
+  (the 19:31 learning-celebration release staged by `release_web.py`) with an
+  equivalent build of the same source, so the 19:31 release's distinct
+  artifacts (e.g. `/assets/index-B0GUIWdy.js`, now 404) were lost while the
+  site itself stayed correct and healthy. Static-only releases must use
+  `release_web.py`; mixing a full `deploy.sh` run against the versioned
+  symlink layout overwrites release history in place.
 
 ## Rollback
 
-- Code: `git revert 0f33dc2` + `./deploy.sh --backend`. Pure latency work — no
+- Backend: `git revert 0f33dc2` + `./deploy.sh --backend`. Pure latency work — no
   data hazard; reverting only restores the slow serial-probe behavior (and the
   60s TTL / per-call client construction).
+- Web correction (only while `20261108-202551` is the current release; no
+  backend restart, no DB restore):
+  `ssh aliyun 'python3 /home/zhangzhiwei/apps/easyspeak/releases/upload-web-20261108-202551/release_web.py rollback --release 20261108-202551 --folder /home/zhangzhiwei/apps/easyspeak/releases/upload-web-20261108-202551 --root /home/zhangzhiwei/apps/easyspeak'`
 - Database restore only for unrelated incidents:
   `gunzip -c easyspeak-pre-coversperf-20261108-200148.sql.gz | docker compose exec -T db psql -U easyspeak easyspeak`.
 

@@ -2,10 +2,13 @@
 import json
 import logging
 import re
+import secrets
+from typing import Optional
 from datetime import date, datetime, timedelta
 from app.utils.activity import shanghai_today, utc_iso
 from fastapi import APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, cast, func, or_, String
 from app.database import get_db
@@ -14,6 +17,7 @@ from app.models.distractor_cache import DistractorCache
 from app.models.phrase import Phrase
 from app.models.word import Word
 from app.models.content_revision import ContentRevision
+from app.models.quota import RedeemCode
 from app.utils.publication import content_payload, stage_content, revision_outputs, review_revision, release_due_content
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
@@ -1210,3 +1214,90 @@ async def delete_distractors(
     db.delete(entry)
     db.commit()
     return {"status": "ok", "id": entry_id}
+
+
+# ==================== 兑换码管理 ====================
+
+# 码字符集：大写字母+数字，去掉易混淆的 0/O/1/I（32 个字符，10 位 ≈ 50 bit 熵）
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_CODE_BODY_LEN = 10
+
+
+class RedeemCodeGenerateRequest(BaseModel):
+    count: int = Field(..., ge=1, le=200)
+    minutes: int = Field(..., ge=1, le=600)
+    batch: Optional[str] = None
+    note: Optional[str] = None
+
+
+def _mask_code(code: str) -> str:
+    """列表脱敏：ES-****-后4位（明文仅生成时返回一次）。"""
+    return f"ES-****-{code[-4:]}"
+
+
+@router.post("/redeem-codes")
+async def generate_redeem_codes(
+    payload: RedeemCodeGenerateRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """批量生成兑换码；明文码仅本次响应返回，之后任何接口只给脱敏形式。"""
+    existing = {
+        row[0] for row in db.query(RedeemCode.code).all()
+    }
+    codes: list[RedeemCode] = []
+    generated: set[str] = set()
+    while len(codes) < payload.count:
+        body = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_BODY_LEN))
+        code = f"ES-{body}"
+        if code in existing or code in generated:
+            continue
+        generated.add(code)
+        codes.append(RedeemCode(
+            code=code, minutes=payload.minutes,
+            batch=payload.batch, note=payload.note,
+        ))
+    db.add_all(codes)
+    db.commit()
+    return {
+        "count": len(codes),
+        "codes": [
+            {"code": c.code, "minutes": c.minutes, "batch": c.batch}
+            for c in codes
+        ],
+    }
+
+
+@router.get("/redeem-codes")
+async def list_redeem_codes(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """兑换码列表（倒序分页）：code 脱敏，含使用状态。"""
+    total = db.query(func.count(RedeemCode.code)).scalar() or 0
+    rows = (
+        db.query(RedeemCode)
+        .order_by(RedeemCode.created_at.desc(), RedeemCode.code.desc())
+        .offset((page - 1) * size)
+        .limit(size)
+        .all()
+    )
+    return {
+        "total": total,
+        "page": page,
+        "size": size,
+        "items": [
+            {
+                "code_masked": _mask_code(r.code),
+                "minutes": r.minutes,
+                "batch": r.batch,
+                "note": r.note,
+                "used_by": mask_openid(r.used_by) if r.used_by else None,
+                "used_at": utc_iso(r.used_at),
+                "created_at": utc_iso(r.created_at),
+            }
+            for r in rows
+        ],
+    }

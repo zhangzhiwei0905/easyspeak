@@ -12,6 +12,96 @@
   color: var(--color-text-secondary);
   background: var(--color-card);
 }
+/* 剩余对话额度卡片（PageHeader 下、对话卡片上） */
+.conversation-quota {
+  padding: 10px 14px;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: var(--r-card);
+  background: var(--color-surface, var(--color-card));
+  box-shadow: 3px 3px 0 var(--color-shadow, transparent);
+}
+.conversation-quota.is-low {
+  border-color: color-mix(in srgb, var(--color-error) 45%, var(--color-outline, var(--color-border-strong)));
+  background: var(--tint-error);
+}
+.conversation-quota__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.conversation-quota__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.conversation-quota__label svg {
+  color: var(--color-primary);
+}
+.conversation-quota__detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.conversation-quota__value {
+  margin-top: 2px;
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-quota.is-low .conversation-quota__value {
+  color: var(--color-error);
+}
+.conversation-quota__sub {
+  margin-top: 1px;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+}
+.conversation-quota__track {
+  height: 8px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--color-card);
+  overflow: hidden;
+}
+.conversation-quota.is-low .conversation-quota__track {
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-card));
+}
+.conversation-quota__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-mint, var(--tint-success));
+  transition: width 0.3s ease;
+}
+.conversation-quota.is-low .conversation-quota__fill {
+  background: var(--color-pink);
+}
+/* 挂断结算后的内联提示（本次消耗/剩余额度） */
+.conversation-summary {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-success) 30%, var(--color-border));
+  border-radius: var(--r-md);
+  background: var(--color-success-surface, var(--tint-success));
+  color: var(--color-success);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .conversation-card {
   display: flex;
   flex-direction: column;
@@ -194,6 +284,12 @@
     padding-left: 16px;
     padding-right: 16px;
   }
+  .conversation-quota {
+    padding: 8px 12px;
+  }
+  .conversation-quota__value {
+    font-size: 22px;
+  }
   .conversation-card {
     min-height: 164px;
     padding: 16px;
@@ -218,5 +314,8 @@
 @media (prefers-reduced-motion: reduce) {
   .conversation-card.is-live .conversation-card__orb {
     animation: none;
+  }
+  .conversation-quota__fill {
+    transition: none;
   }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
 import { LoadingDots, ErrorState } from '../components/States'
@@ -14,6 +14,7 @@ import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
   AdminUser, AdminUserListResponse, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
+  RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
 import '../styles/admin.css'
 
@@ -50,7 +51,7 @@ export default function Admin() {
   const [hasKey, setHasKey] = useState(() => Boolean(adminStorage.get()))
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
-  const [tab, setTab] = useState<'content' | 'covers' | 'users' | 'settings'>('content')
+  const [tab, setTab] = useState<'content' | 'covers' | 'users' | 'redeem' | 'settings'>('content')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const applyKey = async () => {
@@ -126,6 +127,14 @@ export default function Admin() {
         </button>
         <button
           role="tab"
+          aria-selected={tab === 'redeem'}
+          className={`admin-tab${tab === 'redeem' ? ' is-active' : ''}`}
+          onClick={() => setTab('redeem')}
+        >
+          兑换码
+        </button>
+        <button
+          role="tab"
           aria-selected={tab === 'settings'}
           className={`admin-tab${tab === 'settings' ? ' is-active' : ''}`}
           onClick={() => setTab('settings')}
@@ -146,6 +155,7 @@ export default function Admin() {
         : <AdminContentWorkspace onPick={setSelectedDate} />)}
       {tab === 'covers' && <AdminCoversPanel />}
       {tab === 'users' && <UsersPanel />}
+      {tab === 'redeem' && <RedeemCodesPanel />}
       {tab === 'settings' && <AISettingsPanel />}
     </div>
   )
@@ -1465,6 +1475,157 @@ function UsersPanel() {
           </table>
         </div>
       )}
+    </div>
+  )
+}
+
+/* ==================== 兑换码（对话额度） ==================== */
+
+const REDEEM_PAGE_SIZE = 20
+
+function RedeemCodesPanel() {
+  const [page, setPage] = useState(1)
+  const { data, loading, error, refresh } = useAdminApi<RedeemCodeListResponse>(
+    () => adminApi.get(`/admin/redeem-codes?page=${page}&size=${REDEEM_PAGE_SIZE}`), [page],
+  )
+  const [count, setCount] = useState('10')
+  const [minutes, setMinutes] = useState('30')
+  const [batch, setBatch] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [generated, setGenerated] = useState<RedeemCodePlain[] | null>(null)
+
+  const generate = async () => {
+    const n = Number(count)
+    const m = Number(minutes)
+    if (!Number.isInteger(n) || n < 1 || n > 200) {
+      setFormError('数量需为 1-200 的整数')
+      return
+    }
+    if (!Number.isInteger(m) || m < 1 || m > 600) {
+      setFormError('每码分钟需为 1-600 的整数')
+      return
+    }
+    setBusy(true)
+    setFormError(null)
+    try {
+      const result = await adminApi.post<RedeemCodeGenerateResponse>('/admin/redeem-codes', {
+        count: n,
+        minutes: m,
+        ...(batch.trim() ? { batch: batch.trim() } : {}),
+      })
+      setGenerated(result.codes)
+      showToast(`已生成 ${result.codes.length} 个兑换码，明文仅显示这一次`)
+      refresh()
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : '生成失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const copyAll = async () => {
+    if (!generated?.length) return
+    try {
+      await navigator.clipboard.writeText(generated.map((c) => c.code).join('\n'))
+      showToast('已复制全部兑换码')
+    } catch {
+      showToast('复制失败，请手动选择列表复制')
+    }
+  }
+
+  const total = data?.total ?? 0
+  const pages = Math.max(1, Math.ceil(total / REDEEM_PAGE_SIZE))
+  const items: RedeemCodeItem[] = data?.items ?? []
+
+  return (
+    <div className="admin-redeem">
+      <div className="card card--md admin-form">
+        <div className="admin-form__head"><span>生成兑换码</span></div>
+        <div className="admin-redeem__form">
+          <Field label="数量（1-200）" value={count} onChange={setCount} type="number" />
+          <Field label="每码分钟（1-600）" value={minutes} onChange={setMinutes} type="number" />
+          <Field label="批次备注（可选）" value={batch} onChange={setBatch} placeholder="如 2026-11 内测群" />
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn btn-primary" disabled={busy} onClick={() => void generate()}>
+            {busy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}生成兑换码
+          </button>
+        </div>
+        {formError && <div className="admin-inline-error" role="alert">{formError}</div>}
+        <div className="hint" style={{ fontSize: 12 }}>
+          用户在 /recharge 页输入兑换码增加对话额度；明文码仅在生成时显示一次，请及时复制保存。
+        </div>
+      </div>
+
+      {generated && (
+        <div className="card card--md">
+          <div className="admin-form__head">
+            <span>本次生成（{generated.length} 个 · 明文仅此一次）</span>
+            <button className="btn btn-outline" onClick={() => void copyAll()}>
+              <Copy size={14} />复制全部
+            </button>
+          </div>
+          <div className="admin-redeem__codes">
+            {generated.map((c) => (
+              <div key={c.code} className="admin-redeem__code">
+                <span className="mono">{c.code}</span>
+                <span className="hint" style={{ fontSize: 12 }}>
+                  {c.minutes} 分钟{c.batch ? ` · ${c.batch}` : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="card card--md">
+        <div className="admin-form__head"><span>兑换码记录</span></div>
+        {loading ? <LoadingDots /> : error ? <ErrorState message={error} onRetry={refresh} /> : items.length === 0 ? (
+          <div className="hint" style={{ padding: '12px 0' }}>还没有生成过兑换码</div>
+        ) : (
+          <>
+            <div className="admin-users__scroll">
+              <table className="admin-users__table admin-redeem__table">
+                <thead>
+                  <tr>
+                    <th>兑换码</th>
+                    <th>分钟</th>
+                    <th>批次</th>
+                    <th>使用者</th>
+                    <th>使用时间</th>
+                    <th>生成时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item, index) => (
+                    <tr key={`${item.code_masked}-${index}`}>
+                      <td className="mono">{item.code_masked}</td>
+                      <td>{item.minutes}</td>
+                      <td>{item.batch ?? '—'}</td>
+                      <td>{item.used_by ?? '—'}</td>
+                      <td>{item.used_at ? fmtDateTime(item.used_at) : '—'}</td>
+                      <td>{fmtDateTime(item.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <nav className="admin-pagination" aria-label="兑换码记录">
+              <span className="hint">共 {total} 个</span>
+              <div>
+                <button className="icon-button" aria-label="上一页" title="上一页" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                  <ChevronLeft size={18} />
+                </button>
+                <span className="mono">{page} / {pages}</span>
+                <button className="icon-button" aria-label="下一页" title="下一页" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+            </nav>
+          </>
+        )}
+      </div>
     </div>
   )
 }

@@ -91,7 +91,9 @@ test('real SDK page shows missing configuration and retries authenticated token 
 test('SDK permission failure remains retryable without reloading', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-perm', balance_seconds: 900, session_limit_seconds: 600 },
+  }))
   await page.goto('/conversation')
   await page.evaluate(() => { Reflect.get(window, 'voice').failure = true })
   await page.getByRole('button', { name: '开始对话' }).click()
@@ -113,7 +115,7 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
     await page.route('**/api/v1/conversation/token', async (route) => {
       requested = true
       await held
-      await route.fulfill({ json: { token: 'late-token' } })
+      await route.fulfill({ json: { token: 'late-token', conversation_id: 'conv-late', balance_seconds: 900, session_limit_seconds: 600 } })
     })
     await page.goto('/conversation')
     await page.getByRole('button', { name: '开始对话' }).click()
@@ -141,7 +143,9 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
 test('speaking, mute, transcript updates, empty end and route cleanup work', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-main', balance_seconds: 900, session_limit_seconds: 600 },
+  }))
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('status')).toHaveText('请说话')
@@ -175,7 +179,9 @@ test('speaking, mute, transcript updates, empty end and route cleanup work', asy
 test('only the transcript scrolls and every new message stays in view', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-scroll', balance_seconds: 900, session_limit_seconds: 600 },
+  }))
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
@@ -216,7 +222,9 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
   test(`conversation transcript scroll stays contained at ${width}px`, async ({ page }) => {
     await mockApp(page)
     await mockConversationSdk(page)
-    await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+    await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+      json: { token: 'test-token', conversation_id: 'conv-width', balance_seconds: 900, session_limit_seconds: 600 },
+    }))
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/conversation')
     await page.getByRole('button', { name: '开始对话' }).click()
@@ -250,7 +258,9 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
 test('session stops at the ten-minute limit', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-limit', balance_seconds: 900, session_limit_seconds: 600 },
+  }))
   await page.clock.install()
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
@@ -262,10 +272,50 @@ test('session stops at the ten-minute limit', async ({ page }) => {
   expect((await voiceState(page)).ends).toBeGreaterThan(before)
 })
 
-test('pagehide ends a connected session', async ({ page }) => {
+test('session limit follows the balance and ends with the quota message', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({ json: { token: 'test-token' } }))
+  // 无 session_limit_seconds：前端按 min(600, max(60, balance)) 推导 → 300s
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-300', balance_seconds: 300 },
+  }))
+  await page.clock.install()
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect(page.getByRole('status')).toHaveText('请说话')
+  await expect(page.locator('.conversation-card__timer')).toHaveText('0:00 / 5:00')
+  const before = (await voiceState(page)).ends
+  await page.clock.fastForward(300_000)
+  await expect(page.getByRole('alert')).toContainText('对话额度已用完，本次自动结束')
+  await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
+  expect((await voiceState(page)).ends).toBeGreaterThan(before)
+})
+
+test('session-end is reported with conversation id and client duration', async ({ page }) => {
+  const calls = await mockApp(page)
+  await mockConversationSdk(page)
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-report', balance_seconds: 900, session_limit_seconds: 600 },
+  }))
+  await page.clock.install()
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect(page.getByRole('status')).toHaveText('请说话')
+  await page.clock.fastForward(65_000)
+  await page.getByRole('button', { name: '结束对话' }).click()
+  // 结算返回 consumed 65s / balance 685s（fixtures）→ 内联提示 + 额度卡片刷新
+  await expect(page.locator('.conversation-summary')).toHaveText('本次消耗 1:05，剩余额度 11:25')
+  await expect(page.getByTestId('quota-balance')).toHaveText('11:25')
+  const report = calls.find(({ path }) => path === '/conversation/session-end')
+  expect(report?.body).toEqual({ conversation_id: 'conv-report', client_duration_seconds: 65 })
+})
+
+test('pagehide ends a connected session', async ({ page }) => {
+  const calls = await mockApp(page)
+  await mockConversationSdk(page)
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    json: { token: 'test-token', conversation_id: 'conv-hide', balance_seconds: 900, session_limit_seconds: 600 },
+  }))
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('status')).toHaveText('请说话')
@@ -273,6 +323,62 @@ test('pagehide ends a connected session', async ({ page }) => {
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
   await expect.poll(async () => (await voiceState(page)).ends).toBeGreaterThan(before)
   await expect(page.getByRole('status')).toHaveText('本次对话已结束')
+  // pagehide 用 fetch keepalive 上报结算（失败静默，由对账兜底）
+  await expect.poll(() => calls.some(({ path }) => path === '/conversation/session-end')).toBe(true)
+})
+
+test('quota card renders balance, gift progress and links to recharge', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/conversation')
+  await expect(page.locator('.conversation-quota')).toContainText('剩余对话额度')
+  await expect(page.getByTestId('quota-balance')).toHaveText('12:30')
+  await expect(page.locator('.conversation-quota__sub')).toHaveText('内测赠送 15 分钟 · 已用 2:30')
+  // 750/900 ≈ 83%
+  await expect(page.locator('.conversation-quota__track')).toHaveAttribute('aria-valuenow', '83')
+  await expect(page.locator('.conversation-quota')).not.toHaveClass(/is-low/)
+  await page.getByRole('button', { name: /明细/ }).click()
+  await expect(page).toHaveURL('/recharge')
+})
+
+test('low balance shows the warning style but keeps start enabled', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/quota/me', (route) => route.fulfill({
+    json: { balance_seconds: 150, gifted_seconds: 900, consumed_seconds: 750, gift_minutes: 15, transactions: [] },
+  }))
+  await page.goto('/conversation')
+  await expect(page.getByTestId('quota-balance')).toHaveText('2:30')
+  await expect(page.locator('.conversation-quota')).toHaveClass(/is-low/)
+  // 150s ≥ 60s 开话门槛：不阻塞开始按钮，由 token 端点硬校验
+  await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
+})
+
+test('quota fetch failure degrades to a placeholder card', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/quota/me', (route) => route.fulfill({ status: 500, json: { detail: 'boom' } }))
+  await page.goto('/conversation')
+  await expect(page.getByTestId('quota-balance')).toHaveText('--:--')
+  await expect(page.locator('.conversation-quota__sub')).toContainText('额度暂不可用')
+  await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
+})
+
+test('402 quota_exhausted guides to recharge and disables start', async ({ page }) => {
+  await mockApp(page)
+  await mockConversationSdk(page)
+  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+    status: 402,
+    json: { detail: { message: '对话额度已用完，充值后可继续口语对话', code: 'quota_exhausted', balance_seconds: 30 } },
+  }))
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  // dict detail 的 message 透出到错误区，并给出「去充值」入口
+  await expect(page.getByRole('alert')).toContainText('对话额度已用完，充值后可继续口语对话')
+  await expect(page.getByRole('button', { name: /去充值/ })).toBeVisible()
+  // 开始按钮进入禁用态「额度不足」，卡片余额同步为 402 携带的值
+  await expect(page.getByRole('button', { name: '额度不足' })).toBeDisabled()
+  await expect(page.getByTestId('quota-balance')).toHaveText('0:30')
+  await expect(page.getByRole('status')).toHaveText('额度不足')
+  await page.getByRole('button', { name: /去充值/ }).click()
+  await expect(page).toHaveURL('/recharge')
 })
 
 for (const width of [360, 390, 768, 1024, 1440, 1920]) {

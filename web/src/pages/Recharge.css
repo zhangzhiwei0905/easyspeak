@@ -1,0 +1,267 @@
+/* 充值对话额度页（/recharge）——布局参照已批准的额度 demo，颜色/圆角/阴影全部走 tokens */
+
+.recharge-page {
+  gap: 14px;
+}
+.recharge-page .page-heading {
+  margin-bottom: 2px;
+}
+.recharge-page .icon-button {
+  color: var(--color-text-secondary);
+  background: var(--color-card);
+}
+
+/* 当前余额条 */
+.recharge-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: var(--r-card);
+  background: var(--tint-primary);
+  box-shadow: 2px 2px 0 var(--color-shadow, transparent);
+  font-size: var(--fs-caption);
+}
+.recharge-balance__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+}
+.recharge-balance__label svg {
+  color: var(--color-primary);
+}
+.recharge-balance__value {
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-title);
+  font-variant-numeric: tabular-nums;
+}
+.recharge-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-error) 25%, var(--color-border));
+  border-radius: var(--r-md);
+  background: var(--tint-error);
+  color: var(--color-error);
+  font-size: var(--fs-caption);
+}
+.recharge-load-error button {
+  flex: none;
+  color: var(--color-error);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 区块 */
+.recharge-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.recharge-section__label {
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+/* 套餐（静态展示，无支付按钮） */
+.recharge-packages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.recharge-package {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: var(--r-card);
+  background: var(--color-surface, var(--color-card));
+  box-shadow: 3px 3px 0 var(--color-shadow, transparent);
+}
+.recharge-package.is-hot {
+  background: var(--tint-primary);
+}
+.recharge-package__info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.recharge-package__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.recharge-package__hot {
+  flex: none;
+  padding: 1px 7px;
+  border: 1.5px solid var(--color-outline, var(--color-border-strong));
+  border-radius: 999px;
+  background: var(--color-amber, var(--tint-warning));
+  /* amber 在深浅主题都是亮色，深色墨水保证对比度（同 .conversation-card__orb 既有做法） */
+  color: #253044;
+  font-size: 10px;
+  font-weight: 650;
+}
+.recharge-package__desc {
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+}
+.recharge-package__side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.recharge-package__price {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.recharge-package__buy {
+  color: var(--color-text-hint);
+  font-size: 11px;
+}
+.recharge-packages__note {
+  margin: 0;
+  color: var(--color-text-hint);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* 兑换码 */
+.recharge-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text-hint);
+  font-size: 11px;
+}
+.recharge-divider::before,
+.recharge-divider::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background: var(--color-outline, var(--color-border-strong));
+  opacity: 0.25;
+}
+.recharge-redeem__row {
+  display: flex;
+  gap: 8px;
+}
+.recharge-code-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: var(--r-md);
+  background: var(--color-surface, var(--color-card));
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.recharge-code-input::placeholder {
+  color: var(--color-text-hint);
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+}
+.recharge-code-input:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.recharge-redeem__row .btn {
+  flex: none;
+}
+.recharge-redeem__error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--fs-caption);
+}
+
+/* 最近流水 */
+.recharge-txns {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--color-outline, var(--color-border-strong));
+  border-radius: var(--r-card);
+  background: var(--color-surface, var(--color-card));
+  box-shadow: 2px 2px 0 var(--color-shadow, transparent);
+  list-style: none;
+}
+.recharge-txn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.recharge-txn:last-child {
+  border-bottom: none;
+}
+.recharge-txn__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.recharge-txn__kind {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+.recharge-txn__time {
+  color: var(--color-text-hint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.recharge-txn__amount {
+  flex: none;
+  color: var(--color-success);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.recharge-txn__amount.is-negative {
+  color: var(--color-error);
+}
+.recharge-txns__empty {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--color-text-hint);
+  font-size: var(--fs-caption);
+  text-align: center;
+}
+
+/* 底部小字 */
+.recharge-fine-print {
+  margin: 0;
+  color: var(--color-text-hint);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+@media (min-width: 768px) {
+  .recharge-page {
+    padding-top: 28px;
+  }
+}

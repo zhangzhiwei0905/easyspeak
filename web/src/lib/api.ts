@@ -10,9 +10,13 @@ const BASE = API_BASE
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** 原始 detail 载荷。FastAPI HTTPException(detail) 可能是字符串，
+   * 也可能是结构化对象（如 402 的 {message, code, balance_seconds}）。 */
+  detail?: unknown
+  constructor(status: number, message: string, detail?: unknown) {
     super(message)
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -101,13 +105,20 @@ async function request<T>(
 
   if (!resp.ok) {
     let detail = `请求失败（${resp.status}）`
+    let detailPayload: unknown
     try {
       const data = await resp.json()
       if (typeof data.detail === 'string') detail = data.detail
+      else if (data.detail && typeof data.detail === 'object') {
+        // dict detail：抽取 message 作为文案，原始对象挂在 ApiError.detail 上
+        detailPayload = data.detail
+        const message = (data.detail as { message?: unknown }).message
+        if (typeof message === 'string' && message) detail = message
+      }
     } catch {
       /* ignore parse error */
     }
-    throw new ApiError(resp.status, detail)
+    throw new ApiError(resp.status, detail, detailPayload)
   }
 
   return (await resp.json()) as T

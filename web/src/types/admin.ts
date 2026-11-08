@@ -322,3 +322,31 @@ export interface AdminUserListResponse {
   total: number
   items: AdminUser[]
 }
+
+/* ===== 兑换码（对话额度） ===== */
+
+/** POST /admin/redeem-codes 明文结果，仅此一次返回 */
+export interface RedeemCodePlain {
+  code: string
+  minutes: number
+  batch: string | null
+}
+
+export interface RedeemCodeGenerateResponse {
+  codes: RedeemCodePlain[]
+}
+
+/** GET /admin/redeem-codes 列表项（码脱敏 ES-****-XXXX） */
+export interface RedeemCodeItem {
+  code_masked: string
+  minutes: number
+  batch: string | null
+  used_by: string | null
+  used_at: string | null
+  created_at: string
+}
+
+export interface RedeemCodeListResponse {
+  items: RedeemCodeItem[]
+  total: number
+}

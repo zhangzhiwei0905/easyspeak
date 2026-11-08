@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, ChevronRight, Flame, LibraryBig, Mic, RefreshCw, Settings, Target } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import type { Achievement, ProgressSummary } from '../types/api'
+import { formatQuotaClock } from '../lib/quota'
+import type { Achievement, ProgressSummary, QuotaMe } from '../types/api'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import PageHeader from '../components/PageHeader'
 import { AchievementVisual } from '../components/Achievements'
@@ -20,6 +22,20 @@ export default function Profile() {
   const navigate = useNavigate()
   const summary = useApi<ProgressSummary>(() => api.get('/review/progress/summary'), [])
   const achievements = useApi<{ achievements: Achievement[] }>(() => api.get('/user/achievements'), [])
+  // 对话入口的剩余额度副文案：静默获取，失败不显示该段、不报错
+  const [quotaText, setQuotaText] = useState<string | null>(null)
+  useEffect(() => {
+    if (!__CONVERSATION_ENABLED__) return
+    let cancelled = false
+    api.get<QuotaMe>('/quota/me')
+      .then((quota) => {
+        if (!cancelled) setQuotaText(formatQuotaClock(quota.balance_seconds))
+      })
+      .catch(() => { /* 静默降级 */ })
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const data = summary.data
   const hasSummary = !!data && !summary.loading && !summary.error
   const streak = data?.active_streak_days ?? data?.study_streak ?? 0
@@ -89,7 +105,12 @@ export default function Profile() {
         <span className="profile-conversation-entry__icon"><Mic size={20} aria-hidden /></span>
         <span className="profile-conversation-entry__copy">
           <strong>开始口语对话</strong>
-          <span>和 AI 用英语聊几分钟，随时可以打断。</span>
+          <span>
+            和 AI 用英语聊几分钟，随时可以打断。
+            {quotaText && (
+              <span className="profile-conversation-entry__quota">剩余对话额度 <strong>{quotaText}</strong></span>
+            )}
+          </span>
         </span>
         <ArrowRight size={18} aria-hidden />
       </button>}

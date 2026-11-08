@@ -48,6 +48,15 @@ export const review = {
   review_quizzes: [choice],
 }
 
+/** GET /quota/me 默认额度：12:30 余额（赠送 15 分钟，已用 2:30） */
+export const quotaMe = {
+  balance_seconds: 750, gifted_seconds: 900, consumed_seconds: 150, gift_minutes: 15,
+  transactions: [
+    { id: 2, kind: 'consume', amount_seconds: -150, balance_after: 750, note: null, created_at: '2026-11-08T02:30:00' },
+    { id: 1, kind: 'grant', amount_seconds: 900, balance_after: 900, note: '内测赠送', created_at: '2026-11-01T00:00:00' },
+  ],
+}
+
 export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean; wordStage4?: boolean; todayDone?: boolean; alreadyCompleted?: boolean; beforeRelease?: boolean } = {}) {
   const calls: { path: string; body: unknown }[] = []
   const favoriteWords = [...words, ...Array.from({ length: 85 }, (_, index) => ({
@@ -193,6 +202,9 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/quiz/stats') return json({ total_answered: 128, total_correct: 105, accuracy: 82, streak_days: 7, weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [] })
     if (path === '/quiz/generate') return json(options.emptyQuiz ? [] : [choice, reorder])
     if (path === '/quiz/submit') return json({ total: body.answers.length, correct: body.answers.length, accuracy: 100, details: [] })
+    if (path === '/quota/me') return json(quotaMe)
+    if (path === '/quota/redeem') return json({ balance_seconds: 2550, added_seconds: 1800 })
+    if (path === '/conversation/session-end') return json({ consumed_seconds: 65, verified: true, balance_seconds: 685 })
     if (path === '/tts') return route.fulfill({ contentType: 'audio/wav', body: silentWave() })
     return json({ detail: `Unhandled fixture: ${path}` }, 404)
   })

@@ -8,7 +8,9 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 ## 2. Signatures
 
 - `GET /api/v1/conversation/token` requires the existing JWT dependency.
-- Response: `{ token: string, conversation_id: string | null }`.
+- Response: `{ token, conversation_id, balance_seconds, session_limit_seconds }`;
+  insufficient quota returns 402 with a dict detail
+  `{ message, code: "quota_exhausted", balance_seconds }` (see §8).
 - Settings: `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`,
   `ELEVENLABS_API_BASE` (default `https://api.elevenlabs.io`).
 - Installed `@elevenlabs/react@1.20.3` uses `ConversationProvider` and
@@ -38,8 +40,10 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
   effect to scroll the region, not the window. Observe region/content resize
   so late fonts, connection-state changes and viewport resizing cannot leave
   the latest reply below the visible region. Disconnect ResizeObserver on cleanup.
-- Client timer stops at 600 seconds; Agent must also be configured for a
-  server-side 600-second cap. Browser timers are not an enforceable billing cap.
+- Client timer stops at `session_limit_seconds` (= min(600, max(60, balance)),
+  fallback 600); Agent must also be configured for a server-side 600-second
+  cap. Browser timers are not an enforceable billing cap — billing settles
+  from server-verified duration (§8).
 - Suppress update prompts on `/conversation`. Existing global PWA activation
   behavior remains a separate concern; do not promise uninterrupted upgrades.
 - EasySpeak keeps transcripts in memory. Provider-side retention depends on
@@ -50,7 +54,11 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
   tests assert the gate form, not an SMS-specific button label.
 - Voice releases use `deploy/release_conversation.py`, layering only
   `app/config.py`, `app/main.py` and `app/routers/conversation.py` over the
-  live backend. Preserve live credentials/dependencies/JWT/database settings;
+  live backend. Since the quota system, `conversation.py` also imports
+  `app/models/quota.py`, `app/utils/quota.py` and `app/routers/quota.py`:
+  either extend the release layer list accordingly or use the full
+  `deploy.sh --backend` deploy for any conversation-touching release.
+  Preserve live credentials/dependencies/JWT/database settings;
   inject only ElevenLabs values into the private staged environment.
   Run staged image tests without network and against SQLite before activation.
   Enable the frontend entry only after server-side real token checks pass.
@@ -70,7 +78,9 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 | Late token after cancel/route exit | No SDK start |
 | SDK status `error` | Release resources and allow a fresh start |
 | Connected + muted | Visible muted status |
-| Ten-minute timer | End session and show duration limit |
+| Session limit timer (min(600, balance)) | End session; wording distinguishes the 10-minute cap from quota exhaustion |
+| Token 402 `quota_exhausted` | Show backend message + "go recharge" path to `/recharge`; start button disabled as 额度不足 |
+| Session ended (disconnect / manual / pagehide / unmount) | POST `/conversation/session-end` once per conversation (`reportedRef`), keepalive fetch on pagehide; failure is silent — reconciliation is the fallback |
 
 ## 5. Good / Base / Bad Cases
 
@@ -103,3 +113,38 @@ const canStart = status === 'disconnected'
 // Correct: a failed session can be replaced.
 const canStart = !starting && (status === 'disconnected' || status === 'error')
 ```
+
+## 8. Conversation Quota & Billing
+
+ElevenLabs charges conversational AI purely per call second (~410 credits/min
+measured; no per-session fixed fee). The quota system mirrors that in seconds.
+
+- Tables: `user_quota` (balance/gifted/consumed seconds), `quota_transactions`
+  (kind grant|consume|redeem|adjust, signed amount, balance_after, verified),
+  `conversation_sessions` (conversation_id unique, status pending →
+  settled_unverified → settled), `redeem_codes`. Created by `create_all`;
+  never alter them without a migration story.
+- Lazy grant: first touch of `/quota/me` or token issuance creates the account
+  and grants `conversation_gift_minutes` (AppSetting key, default
+  `CONVERSATION_GIFT_MINUTES=15`) exactly once (dialect-specific
+  `INSERT ... ON CONFLICT DO NOTHING` + rowcount).
+- Token issuance requires balance ≥ `CONVERSATION_MIN_START_SECONDS` (60) and
+  creates the pending session row with the upstream `conversation_id`.
+- Settlement authority order: ElevenLabs
+  `GET /v1/convai/conversations/{id}` `call_duration_secs` (verified) →
+  client-reported duration clamped to [0, 660] (settled_unverified) → stay
+  pending. Settlement is idempotent per conversation_id; re-reporting an
+  unverified session retries upstream and adjusts (多退少补) with an `adjust`
+  transaction. Deduction clamps balance at 0; excess goes into the note.
+- `backend/scripts/reconcile_conversation_usage.py` (has `--dry-run`) settles
+  orphaned pending/unverified sessions from the conversations list API; run it
+  after any window where clients could not report (old frontend, crashes).
+- `/api/v1/quota/` must stay `NetworkOnly` no-store in the SW, before the
+  general API cache rule, or balances render stale.
+- Redeem: codes are `ES-` + 10 chars from a 32-char unambiguous alphabet;
+  plaintext is returned only at generation; admin lists mask as
+  `ES-****-<last4>`. Redeem endpoint is rate-limited 5/min/user and answers
+  invalid/used codes with one identical message. Code rows are locked
+  `with_for_update` during redemption.
+- Do not display client-timer duration as billed usage without marking it
+  unverified; the server-verified number is the only billable truth.

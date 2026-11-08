@@ -10,23 +10,56 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import app.models  # noqa: F401
+from app.database import Base, get_db
+from app.models.quota import ConversationSession
 from app.models.user import User
 from app.routers import conversation
 from app.routers.auth import get_current_user
+from app.utils import quota as quota_utils
+from app.utils import ratelimit
 
 
 class ConversationApiTest(unittest.TestCase):
     def setUp(self):
+        # 每用例独立内存库：token 端点现在做额度预检并落会话行
+        self.engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        )
+        self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
+        Base.metadata.create_all(bind=self.engine)
+        ratelimit._buckets.clear()
+
         app = FastAPI()
         app.include_router(conversation.router, prefix="/api/v1/conversation")
+
+        def override_get_db():
+            db = self.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
         app.dependency_overrides[get_current_user] = lambda: User(openid="test-user")
         self.app = app
         self.client = TestClient(app)
+
+        # 额度服务读到的 settings（赠送 15 分钟，与生产默认一致）
+        self._quota_settings_patch = patch.object(
+            quota_utils, "get_settings",
+            return_value=SimpleNamespace(CONVERSATION_GIFT_MINUTES=15),
+        )
+        self._quota_settings_patch.start()
+        self.addCleanup(self._quota_settings_patch.stop)
 
     @staticmethod
     def _settings(**overrides):
@@ -34,6 +67,7 @@ class ConversationApiTest(unittest.TestCase):
             "ELEVENLABS_API_KEY": "secret-key",
             "ELEVENLABS_AGENT_ID": "agent-123",
             "ELEVENLABS_API_BASE": "https://api.elevenlabs.io",
+            "CONVERSATION_MIN_START_SECONDS": 60,
         }
         values.update(overrides)
         return SimpleNamespace(**values)
@@ -59,9 +93,12 @@ class ConversationApiTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-store")
+        # 额度增量字段：懒发放 15 分钟 → 余额 900，上限 min(600, max(60, 900))
         self.assertEqual(response.json(), {
             "token": "short-lived-token",
             "conversation_id": "conversation-123",
+            "balance_seconds": 900,
+            "session_limit_seconds": 600,
         })
         request_token.assert_awaited_once_with(
             "https://api.elevenlabs.io",
@@ -69,6 +106,13 @@ class ConversationApiTest(unittest.TestCase):
             "agent-123",
             f"easyspeak:{hashlib.sha256(b'test-user').hexdigest()[:24]}",
         )
+        # 签发成功后落一条 pending 会话行（结算/对账依据）
+        db = self.SessionLocal()
+        session = db.query(ConversationSession).filter_by(conversation_id="conversation-123").first()
+        self.assertIsNotNone(session)
+        self.assertEqual(session.openid, "test-user")
+        self.assertEqual(session.status, "pending")
+        db.close()
 
     def test_token_proxy_rejects_missing_configuration(self):
         settings = self._settings(ELEVENLABS_API_KEY="")

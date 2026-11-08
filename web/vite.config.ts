@@ -70,6 +70,13 @@ export default defineConfig({
             options: { fetchOptions: { cache: 'no-store' } },
           },
           {
+            // 对话额度余额/流水/兑换：必须实时，不能被通用 api-cache 陈旧兜底
+            // （与 /conversation/ 同策略，且要先于下方通用 GET 缓存规则注册）
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/quota/'),
+            handler: 'NetworkOnly',
+            options: { fetchOptions: { cache: 'no-store' } },
+          },
+          {
             // Approval and withdrawal must not fall back to pre-release API data.
             urlPattern: ({ url }) =>
               /^\/api\/v1\/(?:daily|learn|quiz|review|favorites|admin)(?:\/|$)/.test(url.pathname),

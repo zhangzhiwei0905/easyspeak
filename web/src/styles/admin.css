@@ -555,3 +555,14 @@
 .admin-day__cover-link { position: relative; display: inline-block; margin-top: 10px; }
 .admin-day__cover-tag { position: absolute; left: 8px; bottom: 8px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(17, 20, 24, .72); color: #fff; }
 .admin-day__cover { margin-top: 0; }
+
+/* 兑换码管理（对话额度） */
+.admin-redeem { display: flex; flex-direction: column; gap: 12px; }
+.admin-redeem__form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.admin-redeem__codes { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; padding: 12px; border: 1px dashed var(--color-border-strong); border-radius: var(--r-md); background: var(--color-bg); }
+.admin-redeem__code { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.admin-redeem__code .mono { font-size: 14px; letter-spacing: 0.5px; }
+.admin-redeem__table td.mono { letter-spacing: 0.5px; white-space: nowrap; }
+@media (max-width: 767px) {
+  .admin-redeem__form { grid-template-columns: 1fr; }
+}

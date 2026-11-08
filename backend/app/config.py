@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
 
+    # 对话额度（内测赠送分钟数可被 DB 设置 conversation_gift_minutes 覆盖；
+    # 开话门槛：余额低于该秒数时 token 端点返回 402 quota_exhausted）
+    CONVERSATION_GIFT_MINUTES: int = 15
+    CONVERSATION_MIN_START_SECONDS: int = 60
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

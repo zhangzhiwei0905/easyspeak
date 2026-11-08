@@ -371,3 +371,50 @@ export interface DictLookup {
   translation: string[]
   favorited: boolean
 }
+
+/* ===== 对话额度（quota） ===== */
+
+export type QuotaTransactionKind = 'grant' | 'consume' | 'redeem' | 'adjust'
+
+export interface QuotaTransaction {
+  id: number
+  kind: QuotaTransactionKind
+  amount_seconds: number
+  balance_after: number
+  note: string | null
+  created_at: string
+}
+
+export interface QuotaMe {
+  balance_seconds: number
+  gifted_seconds: number
+  consumed_seconds: number
+  gift_minutes: number
+  transactions: QuotaTransaction[]
+}
+
+export interface QuotaRedeemResult {
+  balance_seconds: number
+  added_seconds: number
+}
+
+export interface SessionEndResult {
+  consumed_seconds: number
+  verified: boolean
+  balance_seconds: number
+}
+
+/** GET /conversation/token 响应；balance_seconds/session_limit_seconds 为额度扩展字段 */
+export interface ConversationToken {
+  token: string
+  conversation_id?: string | null
+  balance_seconds?: number
+  session_limit_seconds?: number
+}
+
+/** POST /conversation/token 402 时 detail 为对象 */
+export interface QuotaExhaustedDetail {
+  message: string
+  code: 'quota_exhausted'
+  balance_seconds: number
+}

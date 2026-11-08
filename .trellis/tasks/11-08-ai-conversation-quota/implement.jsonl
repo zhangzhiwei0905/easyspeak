@@ -1,0 +1,10 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/frontend/realtime-conversation.md", "reason": "ElevenLabs token/SDK 契约与错误矩阵，必须遵守"}
+{"file": ".trellis/spec/backend/achievements.md", "reason": "事务性响应反馈模式参考"}
+{"file": "backend/app/routers/conversation.py", "reason": "要修改的 token 端点现状"}
+{"file": "backend/app/models/user.py", "reason": "模型风格参考"}
+{"file": "backend/app/utils/provider.py", "reason": "get_setting/set_setting 运行时配置"}
+{"file": "backend/app/utils/ratelimit.py", "reason": "限频工具"}
+{"file": "backend/tests/test_conversation.py", "reason": "测试 fixture 风格"}
+{"file": "web/src/pages/Conversation.tsx", "reason": "前端对话页现状"}
+{"file": "web/src/lib/api.ts", "reason": "前端 API 层约定"}

@@ -556,3 +556,36 @@ Shipped publish-time quiz-distractor prewarm as v0.3.7. First-run lessons prewar
 ### Next Steps
 
 - None - task complete
+
+
+## Session 17: 封面预览 404 与封面页事件循环阻塞修复
+
+**Date**: 2026-11-08
+**Task**: 封面预览 404 与封面页事件循环阻塞修复
+**Branch**: `main`
+
+### Summary
+
+Diagnosed three reported issues. (1) Cover preview broken: public image endpoint applied the publication filter, so covers generated for future/hidden lessons 404'd; also category covers reuse one URL with max-age=600 so regeneration showed stale images. (2) Distractor prewarm cannot crash the server (own thread+loop, serial with 0.4s spacing, 30s timeouts, dedup, no-key no-op) — answered, no code change. (3) Covers tab froze the whole service: sync oss_exists HEAD calls and PIL re-encoding ran inside async endpoint bodies on the single-process event loop. Fixes in ab23e6f: image GET now serves any lesson when the sha256 filename matches image_path (text stays gated), admin category URLs carry ?v={size}-{mtime} cache busters, category probing has a 60s in-process cache invalidated on store, and six sync-heavy cover endpoints became def/threadpool. Backend 245 passed (incl. new regression + event-loop guard tests); web build clean; admin-covers Playwright 2 passed; specs theme-images/publication updated.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ab23e6f` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -15,13 +15,19 @@ image serving. Read before changing the image adapter or its storage.
   (`model` + `input.messages` + `parameters`) — chosen automatically when the
   base URL host is `dashscope.aliyuncs.com`. Wan models are NOT served by
   compatible-mode `/images/generations` (it 404s).
-- `GET /api/v1/daily/image/{content_id}/{filename}` serves a visible lesson's
-  current artwork: local file first, else the OSS object's bytes proxied by the
+- `GET /api/v1/daily/image/{content_id}/{filename}` serves any lesson's current
+  artwork (hidden/future lessons included — the filename is an unguessable
+  sha256 and must match `image_path` exactly; admin `<img>` previews cannot
+  carry auth headers, while lesson TEXT stays gated by the listing/detail
+  filters): local file first, else the OSS object's bytes proxied by the
   backend (`Cache-Control: public, max-age=31536000, immutable` — stable,
   content-addressed URL), else 404.
 - `GET /api/v1/daily/category-image/{category}` (public) serves the generated
   category default cover the same way but with a 10-minute cache: category URLs
-  are stable while regeneration overwrites the object.
+  are stable while regeneration overwrites the object. Admin-facing URLs
+  (`category_cover_url`) append `?v={size}-{mtime}` so a regenerated asset
+  bypasses the browser cache immediately; the probe (`category_cover_info`)
+  is cached in-process for 60 s and invalidated by `store_image(kind="category")`.
 - `POST /api/v1/admin/content/day/{target}/image` → `{job_id, status}` or 503
   when image generation is disabled. `POST …/image/upload` (multipart `file`)
   stores an operator-supplied cover and replaces `image_path`;
@@ -72,6 +78,15 @@ image serving. Read before changing the image adapter or its storage.
   endpoint → legacy cafe/city image, advancing on `onError`.
 - Admin cover management: preview the current cover, regenerate via the image
   job, or upload a PNG/JPEG/WebP ≤10 MiB (content-type must match magic bytes).
+- Event-loop rule (single-process uvicorn): image endpoints whose body is
+  synchronous (DB probes, `find_category_image` OSS HEADs, `store_image` PIL
+  re-encode, `apply_category_cover`) MUST be `def` endpoints (FastAPI runs
+  them in the threadpool) or wrap the sync call in
+  `run_in_threadpool` when the endpoint must stay `async` (e.g. it also
+  awaits the OSS byte proxy). An `async def` endpoint that calls sync httpx
+  or Pillow freezes the whole service — this was the root cause of the
+  covers tab wedging production. Guarded by
+  `test_cover_endpoints_avoid_event_loop_blocking`.
 
 ## 4. Validation & Error Matrix
 
@@ -84,9 +99,9 @@ image serving. Read before changing the image adapter or its storage.
 | Wrong type or oversized image | Reject; do not forward credentials |
 | Topic changes during generation | Discard association with old topic |
 | Stored file missing | 404; client falls back via ThemeCover |
-| Hidden/future lesson or wrong filename | Image GET returns 404 |
+| Hidden/future lesson artwork | Served when filename matches `image_path` (admin preview); wrong filename/mismatch → 404 |
 | OSS unreachable | Upload fails the image job only; lesson stays usable |
-| Category regenerated | Stable URL serves new bytes within the 10-min cache window |
+| Category regenerated | Stable URL serves new bytes within the 10-min cache window; admin URLs get a new `?v=` immediately |
 | Cover missing on old lesson | Bulk/single-day apply copies the category asset (no paid call) |
 
 ## 5. Good / Base / Bad Cases
@@ -103,7 +118,8 @@ native request shape (messages + `*` size separator), b64/url responses,
 sanitized payment errors, credentials absent on downloads, bounded
 download/timeouts, disabled no-op, topic races, same-topic reuse, serving,
 optimization to bounded WebP, stale-suffix cleanup, category-cover copy
-idempotency, category endpoint local/OSS/404, visibility.
+idempotency, category endpoint local/OSS/404, filename-match serving
+(incl. hidden-lesson preview and cache-busting versions).
 
 `backend/tests/test_oss.py`: V1 signature vectors, key layout, configured
 gating, PUT bytes/content-type, failure mapping. No real paid call in tests.

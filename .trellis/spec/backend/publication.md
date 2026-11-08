@@ -66,8 +66,11 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
   staged for review. Do not claim a migration-created draft timestamp is the
   original historical generation time.
 - All new public content reads require publication and release date: daily
-  detail/list/date/search/calendar/themes/image, learning and distractor pools,
+  detail/list/date/search/calendar/themes, learning and distractor pools,
   quiz categories/themes/generation/submission, review and course favorites.
+  Exception: the daily cover-image byte endpoint serves any lesson whose
+  `image_path` matches the (unguessable sha256) filename — lesson text stays
+  gated; admin previews need headerless `<img>` URLs.
   Dictionary-only entries remain independent of course publication.
 - Pending replacements preserve the current public lesson. Compare the stored
   base hash before review/release. Match existing items by normalized text,

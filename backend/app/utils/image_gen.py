@@ -10,6 +10,8 @@ import hashlib
 import io
 import logging
 import re
+import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -289,6 +291,7 @@ def store_image(data: bytes, media_type: str, *, kind: str = "daily", name: Opti
             temporary.unlink(missing_ok=True)
     if kind == "category" and name:
         _remove_stale_category_variants(name, filename)
+        invalidate_category_cache(name)
     return filename
 
 
@@ -322,19 +325,70 @@ def category_image_filenames(category: str) -> list[str]:
     return [f"{category}{suffix}" for suffix in IMAGE_SUFFIXES]
 
 
-def find_category_image(category: str) -> Optional[tuple[str, str]]:
-    """定位大类默认图：本地文件优先，其次 OSS。返回 ("local", 绝对路径) 或 ("oss", 签名URL)。"""
+# 大类图探测（本地 stat / OSS HEAD）的进程内缓存：封面素材页一次要探测 10 个
+# 大类 × 3 个后缀，OSS HEAD 是同步网络调用，必须避免每请求全量重探。
+_CATEGORY_CACHE_TTL = 60.0
+_category_info_cache: dict[str, tuple[float, Optional[tuple[str, str, str]]]] = {}
+_category_cache_lock = threading.Lock()
+
+
+def invalidate_category_cache(category: Optional[str] = None) -> None:
+    """大类图被覆盖/清理后主动失效（同进程内的生成任务线程负责写入）。"""
+    with _category_cache_lock:
+        if category is None:
+            _category_info_cache.clear()
+        else:
+            _category_info_cache.pop(category, None)
+
+
+def _probe_category_cover(category: str) -> Optional[tuple[str, str, str]]:
     root = (Path(get_settings().DAILY_IMAGE_DIR) / "categories").resolve()
     for filename in category_image_filenames(category):
         candidate = (root / filename).resolve()
         if root in candidate.parents and candidate.is_file():
-            return "local", str(candidate)
+            try:
+                stat = candidate.stat()
+                version = f"{stat.st_size}-{stat.st_mtime_ns}"
+            except OSError:
+                version = filename
+            return "local", str(candidate), version
     if oss.oss_configured():
         for filename in category_image_filenames(category):
             key = oss.category_key(filename)
-            if oss.oss_exists(key):
-                return "oss", oss.oss_get_url(key)
+            stat = oss.oss_stat(key)
+            if stat is not None:
+                size, mtime = stat
+                return "oss", oss.oss_get_url(key), f"{size}-{mtime}"
     return None
+
+
+def category_cover_info(category: str) -> Optional[tuple[str, str, str]]:
+    """定位大类默认图，返回 ("local", 绝对路径, version) / ("oss", 签名URL, version)。
+
+    version 来自 stat/HEAD 的 size+mtime，对象覆盖即变化，用作 URL 缓存穿透。
+    结果缓存 _CATEGORY_CACHE_TTL 秒；只缓存探测结果，不缓存图片字节。
+    """
+    now = time.monotonic()
+    with _category_cache_lock:
+        cached = _category_info_cache.get(category)
+    if cached and now - cached[0] < _CATEGORY_CACHE_TTL:
+        return cached[1]
+    info = _probe_category_cover(category)
+    with _category_cache_lock:
+        _category_info_cache[category] = (now, info)
+    return info
+
+
+def find_category_image(category: str) -> Optional[tuple[str, str]]:
+    """兼容入口：只要 (source, location)，版本信息走 category_cover_info。"""
+    info = category_cover_info(category)
+    return (info[0], info[1]) if info else None
+
+
+def category_cover_url(category: str) -> Optional[str]:
+    """管理端大类图 URL（带 ?v= 缓存穿透：对象覆盖后浏览器绕过 max-age=600）。"""
+    info = category_cover_info(category)
+    return f"/api/v1/daily/category-image/{category}?v={info[2]}" if info else None
 
 
 def category_image_bytes(category: str) -> Optional[tuple[bytes, str]]:

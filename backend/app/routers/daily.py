@@ -3,6 +3,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from app.utils import image_gen, oss
 from app.utils.image_gen import IMAGE_NAME
@@ -345,7 +346,10 @@ async def _oss_image_bytes(key: str) -> tuple[bytes, str]:
 
 @router.get("/image/{content_id}/{filename}")
 async def get_content_image(content_id: int, filename: str, db: Session = Depends(get_db)):
-    content = _visible_content_filter(db.query(DailyContent)).filter(DailyContent.id == content_id).first()
+    """当前课程封面字节。不做发布过滤：文件名是 sha256 内容寻址（不可枚举），
+    且必须与该课的 image_path 精确一致——未来课的文字内容仍由列表/详情端点保护，
+    但管理端 <img> 预览（无法携带鉴权头）需要生成后立即可见。"""
+    content = db.get(DailyContent, content_id)
     if not content or content.image_path != filename or not IMAGE_NAME.fullmatch(filename):
         raise HTTPException(status_code=404, detail="Image not found")
     image_root = Path(settings.DAILY_IMAGE_DIR).resolve()
@@ -367,10 +371,14 @@ async def get_content_image(content_id: int, filename: str, db: Session = Depend
 
 @router.get("/category-image/{category}")
 async def get_category_image(category: str):
-    """大类默认封面（无每日配图时的兜底）。通用素材，公开可读；本地优先，OSS 回源字节。"""
+    """大类默认封面（无每日配图时的兜底）。通用素材，公开可读；本地优先，OSS 回源字节。
+
+    探测（本地 stat / OSS 同步 HEAD）放线程池：同步网络调用在事件循环上会冻结整个
+    单进程服务（封面素材页会并发拉取全部大类图）。
+    """
     if category not in CATEGORY_LABELS:
         raise HTTPException(status_code=404, detail="Category not found")
-    found = image_gen.find_category_image(category)
+    found = await run_in_threadpool(image_gen.find_category_image, category)
     if not found:
         raise HTTPException(status_code=404, detail="Image not found")
     source, location = found

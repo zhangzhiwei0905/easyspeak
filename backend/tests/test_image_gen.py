@@ -65,6 +65,8 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             patcher = patch(f"{module}.get_settings", return_value=self.settings)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # 大类图探测有进程内 TTL 缓存，跨测试必须清掉（settings/目录逐测试更换）
+        image_gen.invalidate_category_cache()
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                                     poolclass=StaticPool)
         self.addCleanup(self.engine.dispose)
@@ -280,7 +282,7 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         self.db.refresh(self.content)
         self.assertIsNone(self.content.image_path)
 
-    def test_serves_only_visible_content_and_matching_image_filename(self):
+    def test_serves_matching_image_filename_and_preview_after_hide(self):
         filename = image_gen.store_image(PNG, "image/png", kind="daily")
         self.assertTrue(filename.endswith(".webp"))  # 存储前统一压缩为 WebP
         stored = (Path(self.directory.name) / filename).read_bytes()
@@ -297,9 +299,50 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.headers["content-type"], "image/webp")
             self.assertIn("immutable", response.headers["cache-control"])
             self.assertEqual(client.get(url.replace(filename, "invalid.png")).status_code, 404)
+            self.assertEqual(client.get("/api/v1/daily/image/999/" + filename).status_code, 404)
+            # 未发布课程：文字内容仍由列表/详情端点保护，但管理端 <img> 预览
+            # （无法携带鉴权头）要求封面字节可达——文件名 sha256 不可枚举
             self.content.status = "hidden"
             self.db.commit()
+            self.assertEqual(client.get(url).status_code, 200)
+            # 换一个不匹配的 image_path 后旧 URL 失效
+            self.content.image_path = None
+            self.db.commit()
             self.assertEqual(client.get(url).status_code, 404)
+
+    def test_category_cover_info_versions_and_invalidates_on_store(self):
+        from PIL import Image
+
+        def png_bytes(color) -> bytes:
+            buffer = io.BytesIO()
+            Image.new("RGB", (16, 16), color).save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        image_gen.store_image(png_bytes((255, 0, 0)), "image/png", kind="category", name="travel")
+        info1 = image_gen.category_cover_info("travel")
+        self.assertEqual(info1[0], "local")
+        self.assertTrue(info1[2])
+        # TTL 窗口内重复探测命中缓存，返回同一结果
+        self.assertEqual(image_gen.category_cover_info("travel"), info1)
+        # store_image 覆盖大类图后主动失效缓存 → 新版本号（URL 缓存穿透的依据）
+        image_gen.store_image(png_bytes((0, 255, 0)), "image/png", kind="category", name="travel")
+        info2 = image_gen.category_cover_info("travel")
+        self.assertEqual(info2[0], "local")
+        self.assertNotEqual(info2[2], info1[2])
+        url = image_gen.category_cover_url("travel")
+        self.assertEqual(url, f"/api/v1/daily/category-image/travel?v={info2[2]}")
+
+    def test_category_cover_info_external_overwrite_needs_invalidation(self):
+        image_gen.store_image(PNG, "image/png", kind="category", name="travel")
+        v1 = image_gen.category_cover_info("travel")[2]
+        target = Path(self.settings.DAILY_IMAGE_DIR) / "categories" / "travel.webp"
+        # 绕过 store_image 直接覆盖（模拟外部写入/迁移），TTL 内缓存仍读旧值
+        target.write_bytes(PNG)
+        os.utime(target, ns=(1700000001_000000000, 1700000002_000000000))
+        self.assertEqual(image_gen.category_cover_info("travel")[2], v1)
+        # 显式失效后立即读到新版本
+        image_gen.invalidate_category_cache("travel")
+        self.assertNotEqual(image_gen.category_cover_info("travel")[2], v1)
 
     def test_optimize_image_bounds_dimensions_and_converts_to_webp(self):
         from PIL import Image
@@ -368,8 +411,7 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
 
         factory = httpx.AsyncClient
         with patch("app.utils.oss.get_settings", return_value=oss_settings), \
-             patch("app.utils.oss.oss_exists", return_value=True), \
-             patch("app.utils.image_gen.oss.oss_exists", return_value=True), \
+             patch("app.utils.oss.oss_stat", return_value=(len(PNG), 1700000000)), \
              patch("app.utils.image_gen.oss.oss_configured", return_value=True), \
              patch.object(daily.httpx, "AsyncClient",
                           side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):

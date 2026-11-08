@@ -5,6 +5,7 @@ import re
 from datetime import date, datetime, timedelta
 from app.utils.activity import shanghai_today, utc_iso
 from fastapi import APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, cast, func, or_, String
 from app.database import get_db
@@ -30,7 +31,7 @@ from app.utils.provider import (
 )
 from app.utils.image_gen import (
     MAX_IMAGE_BYTES, ImageGenerationError, apply_category_cover, sniff_image_type,
-    generate_image, store_image,
+    category_cover_url, generate_image, store_image,
 )
 from app.utils.ai_client import reset_config_cache
 from app.utils.oss import OssError
@@ -432,7 +433,7 @@ async def preview_day(
 
 
 @router.post("/content/day/{target}/image")
-async def generate_day_image(
+def generate_day_image(
     target: date, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     content = _content_or_404(db, target)
@@ -468,7 +469,8 @@ async def upload_day_image(
     content = _content_or_404(db, target)
     data, media_type = await _read_upload_image(file)
     try:
-        filename = store_image(data, media_type, kind="daily")
+        # PIL 重编码是秒级纯 CPU，放线程池避免冻结事件循环
+        filename = await run_in_threadpool(store_image, data, media_type, kind="daily")
     except (ImageGenerationError, OssError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     content.image_path = filename
@@ -477,7 +479,7 @@ async def upload_day_image(
 
 
 @router.post("/content/day/{target}/image/category")
-async def apply_day_category_image(
+def apply_day_category_image(
     target: date, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     """把当天内容套用所属大类的默认封面（纯复制，无生图费用）。"""
@@ -493,11 +495,6 @@ async def apply_day_category_image(
 
 # ==================== 封面素材（大类默认图 / 每日封面） ====================
 
-def _category_cover_ready(category: str) -> bool:
-    from app.utils.image_gen import find_category_image
-
-    return find_category_image(category) is not None
-
 
 def _cover_categories() -> list[dict]:
     from app.utils.image_gen import find_category_image
@@ -510,20 +507,25 @@ def _cover_categories() -> list[dict]:
             "label": label,
             "ready": bool(found),
             "source": found[0] if found else None,
-            "url": f"/api/v1/daily/category-image/{key}" if found else None,
+            # 带 ?v= 版本参数：大类图 URL 固定但对象可覆盖，穿透 max-age=600
+            "url": category_cover_url(key),
         })
     return items
 
 
 @router.get("/covers")
-async def list_covers(
+def list_covers(
     limit: int = Query(60, ge=1, le=200),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """封面素材总览：大类默认图状态 + 最近/未来内容的封面。"""
+    """封面素材总览：大类默认图状态 + 最近/未来内容的封面。
+
+    def 端点：主体是同步 DB + 大类图探测（本地 stat / OSS HEAD），放线程池执行，
+    不在事件循环上阻塞（探测最多 10 类 × 3 后缀的同步网络调用）。
+    """
     categories = _cover_categories()
-    ready = {item["key"]: item["ready"] for item in categories}
+    category_urls = {item["key"]: item["url"] for item in categories}
     rows = db.query(DailyContent).order_by(DailyContent.date.desc()).limit(limit).all()
     states = {}
     if rows:
@@ -533,9 +535,7 @@ async def list_covers(
         states = {row[0]: row[1] for row in state_rows}
     days = []
     for content in rows:
-        effective = content.image_url or (
-            f"/api/v1/daily/category-image/{content.category}" if ready.get(content.category) else None
-        )
+        effective = content.image_url or category_urls.get(content.category)
         days.append({
             "date": str(content.date),
             "theme_zh": content.theme_zh,
@@ -551,10 +551,13 @@ async def list_covers(
 
 
 @router.post("/covers/apply-category-defaults")
-async def apply_category_defaults(
+def apply_category_defaults(
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
-    """为缺少封面的已发布/已排期内容批量套用大类默认图（幂等，不覆盖个性化封面）。"""
+    """为缺少封面的已发布/已排期内容批量套用大类默认图（幂等，不覆盖个性化封面）。
+
+    def 端点：逐行做 OSS/本地读取 + PIL 重编码（每行秒级），放线程池执行。
+    """
     rows = db.query(DailyContent).filter(
         DailyContent.image_path.is_(None),
         DailyContent.status.in_(("published", "scheduled")),
@@ -575,7 +578,7 @@ async def apply_category_defaults(
 
 
 @router.post("/covers/category/{category}/generate")
-async def generate_category_cover(
+def generate_category_cover(
     category: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     """重新生成大类默认封面（付费，后台任务）。"""
@@ -599,11 +602,11 @@ async def upload_category_cover(
         raise HTTPException(status_code=404, detail="未知大类")
     data, media_type = await _read_upload_image(file)
     try:
-        filename = store_image(data, media_type, kind="category", name=category)
+        # PIL 重编码是秒级纯 CPU，放线程池避免冻结事件循环
+        filename = await run_in_threadpool(store_image, data, media_type, kind="category", name=category)
     except (ImageGenerationError, OssError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
-    return {"status": "ok", "filename": filename,
-            "url": f"/api/v1/daily/category-image/{category}"}
+    return {"status": "ok", "filename": filename, "url": category_cover_url(category)}
 
 
 @router.get("/generate/job/{job_id}")
@@ -875,12 +878,12 @@ def _content_or_404(db: Session, target: date) -> DailyContent:
 
 
 @router.get("/content/day/{target}")
-async def get_day_content(
+def get_day_content(
     target: date,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """某天的完整内容（含全部短语/单词字段）。"""
+    """某天的完整内容（含全部短语/单词字段）。def 端点：同步 DB + 大类图探测放线程池。"""
     content = _content_or_404(db, target)
     lifecycle_state = db.query(publication_state_expression()).select_from(DailyContent).filter(
         DailyContent.id == content.id,
@@ -897,10 +900,7 @@ async def get_day_content(
         "practice_tips": content.practice_tips,
         "status": getattr(content, "status", "scheduled"),
         "image_url": content.image_url,
-        "effective_image_url": content.image_url or (
-            f"/api/v1/daily/category-image/{content.category}"
-            if _category_cover_ready(content.category) else None
-        ),
+        "effective_image_url": content.image_url or category_cover_url(content.category),
         **metadata,
         "phrases": [_phrase_dict(p) for p in
                     db.query(Phrase).filter(Phrase.content_id == content.id)

@@ -294,6 +294,8 @@ class AdminContentAiTest(unittest.TestCase):
         fake = type("S", (), {"DAILY_IMAGE_DIR": tempdir,
                               "OSS_BUCKET": "", "OSS_ENDPOINT": "",
                               "OSS_ACCESS_KEY_ID": "", "OSS_ACCESS_KEY_SECRET": ""})()
+        # 大类图探测有进程内 TTL 缓存，换目录前必须失效
+        image_gen_module.invalidate_category_cache()
         return patch.object(image_gen_module, "get_settings", return_value=fake)
 
     def test_covers_overview_lists_categories_and_days(self):
@@ -308,11 +310,15 @@ class AdminContentAiTest(unittest.TestCase):
             travel = next(item for item in data["categories"] if item["key"] == "travel")
             life = next(item for item in data["categories"] if item["key"] == "life")
             self.assertTrue(travel["ready"])
-            self.assertEqual(travel["url"], "/api/v1/daily/category-image/travel")
+            # 大类 URL 带缓存穿透版本参数（对象覆盖后 v 变化，绕过 max-age=600）
+            base, _, version = travel["url"].partition("?v=")
+            self.assertEqual(base, "/api/v1/daily/category-image/travel")
+            self.assertTrue(version)
             self.assertFalse(life["ready"])
+            self.assertIsNone(life["url"])
             day = next(item for item in data["days"] if item["date"] == str(target))
             self.assertFalse(day["has_cover"])
-            self.assertEqual(day["effective_url"], "/api/v1/daily/category-image/travel")
+            self.assertEqual(day["effective_url"], travel["url"])
 
     def test_apply_category_defaults_fills_missing_covers_idempotently(self):
         from app.utils import image_gen as image_gen_module
@@ -359,7 +365,9 @@ class AdminContentAiTest(unittest.TestCase):
             )
             self.assertEqual(resp.status_code, 200, resp.text)
             self.assertEqual(resp.json()["filename"], "travel.webp")
-            self.assertEqual(resp.json()["url"], "/api/v1/daily/category-image/travel")
+            base, _, version = resp.json()["url"].partition("?v=")
+            self.assertEqual(base, "/api/v1/daily/category-image/travel")
+            self.assertTrue(version)
             self.assertTrue((Path(tempdir) / "categories" / "travel.webp").is_file())
             bad = self.client.post(
                 "/api/v1/admin/covers/category/travel/upload",
@@ -377,6 +385,18 @@ class AdminContentAiTest(unittest.TestCase):
     def test_category_cover_generate_returns_503_when_disabled(self):
         resp = self.client.post("/api/v1/admin/covers/category/travel/generate", headers=ADMIN_KEY)
         self.assertEqual(resp.status_code, 503)
+
+    def test_cover_endpoints_avoid_event_loop_blocking(self):
+        # 同步主体端点必须是 def（FastAPI 自动放线程池）；async def + 同步 OSS/PIL
+        # 会冻结单进程事件循环（封面素材页实测卡死整个服务的根因），防回归守护
+        import asyncio
+
+        for name in ("list_covers", "apply_category_defaults", "apply_day_category_image",
+                     "generate_day_image", "generate_category_cover", "get_day_content"):
+            self.assertFalse(
+                asyncio.iscoroutinefunction(getattr(admin, name)),
+                f"{name} 应为 def 端点（同步主体交由线程池执行）",
+            )
 
     def test_category_cover_generate_starts_job(self):
         job = {"id": "cat-job-1", "status": "running"}

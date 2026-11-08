@@ -11,6 +11,8 @@ import hashlib
 import hmac
 import logging
 import time
+from email.utils import parsedate_to_datetime
+from typing import Optional
 from urllib.parse import quote
 
 import httpx
@@ -85,12 +87,34 @@ def oss_put(key: str, data: bytes, content_type: str) -> None:
 
 def oss_exists(key: str) -> bool:
     """HEAD 确认对象是否存在；网络/权限异常按不存在处理（调用方回退 404）。"""
+    return oss_stat(key) is not None
+
+
+def oss_stat(key: str) -> Optional[tuple[int, int]]:
+    """HEAD 对象，返回 (size, mtime_epoch)；不存在或异常返回 None。
+
+    mtime 取 Last-Modified（对象覆盖即变化），供大类图 URL 的缓存穿透版本号使用。
+    """
     url = _authed_url("HEAD", key, "", int(time.time()) + 60)
     try:
         with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
-            return client.head(url).status_code == 200
+            resp = client.head(url)
     except httpx.HTTPError:
-        return False
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        size = int(resp.headers.get("Content-Length", "0"))
+    except ValueError:
+        size = 0
+    mtime = 0
+    last_modified = resp.headers.get("Last-Modified")
+    if last_modified:
+        try:
+            mtime = int(parsedate_to_datetime(last_modified).timestamp())
+        except (TypeError, ValueError):
+            mtime = 0
+    return size, mtime
 
 
 def oss_delete(key: str) -> None:

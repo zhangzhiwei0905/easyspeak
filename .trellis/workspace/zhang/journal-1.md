@@ -698,3 +698,36 @@ Built the conversation quota system after measuring real ElevenLabs billing: 12 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 20: Deploy learning celebration and network UX
+
+**Date**: 2026-11-08
+**Task**: Deploy learning celebration and network UX
+**Branch**: `main`
+
+### Summary
+
+Published frontend release 20261108-193140 with retrospective 0.4.0 changelog, guarded static activation, 91-resource public verification and five targeted celebration/network regressions. API and DB containers remained unchanged; recorded evidence and exact rollback command.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dc06cde` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

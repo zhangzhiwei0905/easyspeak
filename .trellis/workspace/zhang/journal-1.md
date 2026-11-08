@@ -622,3 +622,44 @@ Deployed ab23e6f to production via ./deploy.sh --backend after a verified pg_dum
 ### Next Steps
 
 - None - task complete
+
+
+## Session 19: AI 对话额度系统 + 去掉内容库已发布角标
+
+**Date**: 2026-11-08
+**Task**: 11-08-ai-conversation-quota / 11-08-remove-library-published-badge
+**Branch**: `main`
+
+### Summary
+
+Built the conversation quota system after measuring real ElevenLabs billing: 12 historical sessions fit cost ≈ 6.83 credits/sec (~410 credits/min ≈ $0.082/min), with no per-session fixed fee — so quota is tracked in seconds of real talk time. New users lazily receive a one-time 15-minute beta gift (AppSetting `conversation_gift_minutes`); token issuance pre-checks balance (≥60s, else 402 `quota_exhausted`), records a pending `conversation_sessions` row with the upstream conversation_id, and settlement prefers the server-verified `call_duration_secs` from the ElevenLabs conversations API with a clamped client-reported fallback (settled_unverified) plus `backend/scripts/reconcile_conversation_usage.py` (--dry-run) for orphans and corrections. Frontend: quota card on /conversation, dynamic session limit min(600, balance) with distinct end wording, session-end reporting (keepalive on pagehide/unmount), new /recharge page (balance, redeem code, static packages with contact-CS copy for phase 1, transactions), Profile entry balance, Admin redeem-code tab (generate plaintext-once, masked list). SW keeps /api/v1/quota/ NetworkOnly before the general api-cache. check pass fixed two issues: missing `id` in /quota/me transactions (frontend used it as React key) and a `with_for_update` row lock on redemption. Library cards no longer show the 已发布 badge (admin publication states untouched). Note: `deploy/release_conversation.py` layer list predates quota imports in conversation.py — voice-only layered releases must extend the list or use full `deploy.sh --backend` (spec updated). Untracked `experience-optimization-demo` files and refreshed design/ screenshots in the tree belong to a parallel session and were deliberately left uncommitted.
+
+### Main Changes
+
+- backend: models/quota.py, utils/quota.py, routers/quota.py, conversation.py (402 + session-end), admin.py (redeem codes), scripts/reconcile_conversation_usage.py, tests/test_quota.py (21 cases)
+- web: lib/quota.ts, pages/Recharge.*, Conversation.* (quota card/limit/reporting), Profile.*, Admin.* (codes tab), App.tsx (/recharge), vite.config.ts (SW), types, tests (recharge/admin-redeem/conversation updates)
+- spec: .trellis/spec/frontend/realtime-conversation.md §2/§3/§4 + new §8 quota & billing contract
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5bb63b4` | feat(quota): per-second conversation quota with beta gift, settlement and redeem codes |
+| `5ffdaac` | feat(library): drop the 已发布 badge from content cards |
+
+### Testing
+
+- [OK] backend pytest: 266 passed (mocked ElevenLabs, no real charges)
+- [OK] web: lint 0/0, build green, playwright 252 passed + 2 pre-existing flaky under full-suite load (pass in isolation); quota-related specs 36/36 green after final placeholder fix
+- [OK] dist/sw.js rule order verified: conversation → quota → approval → api-cache
+
+### Status
+
+[OK] **Completed**（未部署；生产发布待用户确认后 ./deploy.sh --backend）
+
+### Next Steps
+
+- 部署后端+前端（同批，避免旧前端不扣费窗口）；上线后跑一次对账脚本 --dry-run
+- 在 ElevenLabs 平台确认 Agent 600s 上限仍生效；真人短语音验收计费
+- 生成第一批内测兑换码（Admin → 兑换码）
+- 后续：接真实支付（quota_transactions 结构已预留）

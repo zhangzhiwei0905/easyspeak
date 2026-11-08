@@ -253,12 +253,6 @@
   margin-top: 5px;
   font-family: var(--font-mono);
 }
-.lib-card__done {
-  color: var(--color-success);
-  font-weight: 500;
-  margin-left: 7px;
-  font-family: inherit;
-}
 
 /* ===== 统一页首 hero（复习 / 测验 等大标题页共用） ===== */
 .page-hero {

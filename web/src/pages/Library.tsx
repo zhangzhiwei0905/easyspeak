@@ -4,7 +4,7 @@ import { Search } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { DailyListResponse, CategoryItem } from '../types/api'
-import { formatDateCn, isToday, todayStr } from '../lib/format'
+import { formatDateCn, isToday } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import PageHeader from '../components/PageHeader'
 import ThemeCover from '../components/ThemeCover'
@@ -125,9 +125,6 @@ export default function Library() {
                 </div>
                 <div className="lib-card__meta">
                   {c.phrase_count} 个短语 · {c.word_count} 个单词
-                  {c.date <= todayStr() && (
-                    <span className="lib-card__done">已发布</span>
-                  )}
                 </div>
               </div>
               <span className="hint" style={{ fontSize: 18 }}>›</span>

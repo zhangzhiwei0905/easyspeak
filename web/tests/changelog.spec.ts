@@ -4,8 +4,14 @@ import { mockApp } from './fixtures'
 
 test('current release notes include the deployed learning quality changes', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  for (const change of ['发布时自动预热', '干扰项', '首刷零等待', '重试', '白名单校验误杀']) {
+  expect(LATEST_CHANGELOG.version).toBe('0.4.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-08')
+  for (const change of ['按秒额度', '15 分钟内测赠送', '充值与兑换码记录', '移除多余发布标记', '打卡与成就动画', '新版成就插画', '准备状态与等待耗时', '取消和原地重试', '本机草稿与联网状态', '旧请求覆盖新题目']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+  const distractorRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.7')
+  for (const change of ['发布时自动预热', '干扰项', '首刷零等待', '重试', '白名单校验误杀']) {
+    expect(distractorRelease?.summary).toContain(change)
   }
   const coversRelease = APP_CHANGELOG.find((entry) => entry.version === '0.3.6')
   for (const change of ['封面素材', '套用大类默认图', 'WebP', '长缓存']) {

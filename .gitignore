@@ -64,3 +64,4 @@ english_history.json
 *.log
 logs/
 .omx/
+.stitch/deployments/

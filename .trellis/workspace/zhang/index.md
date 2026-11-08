@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 17
+- **Total Sessions**: 18
 - **Last Active**: 2026-11-08
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~591 | Active |
+| `journal-1.md` | ~624 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 18 | 2026-11-08 | 部署封面预览/事件循环修复到生产 | `ce1b889` | `main` |
 | 17 | 2026-11-08 | 封面预览 404 与封面页事件循环阻塞修复 | `ab23e6f` | `main` |
 | 16 | 2026-11-07 | Publish-time distractor prewarm; AI distractor root-cause fixes; v0.3.7 deployed | `51f639d`, `d2234c5` | `main` |
 | 15 | 2026-11-06 | Cover asset admin page, category backfill, webp pipeline; v0.3.6 deployed | `fd0869e`, `a45f28d` | `main` |

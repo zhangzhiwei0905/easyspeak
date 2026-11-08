@@ -589,3 +589,36 @@ Diagnosed three reported issues. (1) Cover preview broken: public image endpoint
 ### Next Steps
 
 - None - task complete
+
+
+## Session 18: 部署封面预览/事件循环修复到生产
+
+**Date**: 2026-11-08
+**Task**: 部署封面预览/事件循环修复到生产
+**Branch**: `main`
+
+### Summary
+
+Deployed ab23e6f to production via ./deploy.sh --backend after a verified pg_dump backup (easyspeak-pre-coverfix-20261108-121000, sha256 c27010cf). Live checks: health ok; category images 200 image/webp with max-age=600; /admin/covers returns ?v= cache-buster URLs whose size components match the 11-06 recompression record; versioned URLs serve exact byte counts; realistic covers-tab load (10 category images + covers concurrently) kept /api/v1/health at 0.9-26ms and covers at 7ms — no event-loop freeze; logs clean. No hidden lesson currently has a cover, so the hidden-preview path is test-covered until the next future-lesson cover generation. Deployment record in docs/deployments/2026-11-08-cover-preview-eventloop.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ce1b889` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

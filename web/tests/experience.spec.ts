@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { content, mockApp, phrases } from './fixtures'
+import { choice, content, mockApp, phrases } from './fixtures'
 import { submitLearningResult, type SavedLearningResult } from '../src/lib/learningPersistence'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -182,6 +182,67 @@ test('empty quiz shows a useful empty state', async ({ page }) => {
   await expect(page.getByText('暂无错题', { exact: true })).toBeVisible()
 })
 
+test('quiz preparation supports cancel, in-place retry and ignores stale responses', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => {
+    ;(window as unknown as { quizPreparationMarker: string }).quizPreparationMarker = 'same-page'
+  })
+  let attempts = 0
+  let staleResponsesFinished = 0
+  let acceptQuestions = false
+  let releaseStale: () => void = () => undefined
+  const staleResponses = new Promise<void>((resolve) => { releaseStale = resolve })
+  await page.route('**/api/v1/quiz/generate', async (route) => {
+    attempts++
+    if (!acceptQuestions) {
+      await staleResponses
+      await route.fulfill({ json: [{ ...choice, prompt: '已取消请求的旧题目' }] })
+      staleResponsesFinished++
+      return
+    }
+    return route.fulfill({ json: [choice] })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await expect(page.getByRole('heading', { name: '正在准备本轮测验' })).toBeVisible()
+  await expect(page.getByText('主题测验', { exact: true })).toBeVisible()
+  await expect(page.getByText('已等待 1 秒', { exact: true })).toBeVisible()
+  await page.screenshot({ path: path.join(screenshots, 'quiz-preparation-390.png'), fullPage: true, animations: 'disabled' })
+  await page.getByRole('button', { name: '取消等待', exact: true }).click()
+  await expect(page.getByText('已取消准备', { exact: true })).toBeVisible()
+  acceptQuestions = true
+  await page.getByRole('button', { name: '重新准备', exact: true }).click()
+  await expect(page.getByText('barista 是什么意思？', { exact: true })).toBeVisible()
+  releaseStale()
+  await expect.poll(() => staleResponsesFinished).toBeGreaterThanOrEqual(1)
+  await expect(page.getByText('已取消请求的旧题目', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('barista 是什么意思？', { exact: true })).toBeVisible()
+  expect(attempts).toBeGreaterThanOrEqual(2)
+  expect(await page.evaluate(() => (window as unknown as { quizPreparationMarker: string }).quizPreparationMarker)).toBe('same-page')
+})
+
+test('failed quiz generation retries without reloading the page', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => {
+    ;(window as unknown as { quizRetryMarker: string }).quizRetryMarker = 'same-page'
+  })
+  let attempts = 0
+  let shouldFail = true
+  await page.route('**/api/v1/quiz/generate', (route) => {
+    attempts++
+    return shouldFail
+      ? route.fulfill({ status: 503, json: { detail: '暂时无法准备题目' } })
+      : route.fulfill({ json: [choice] })
+  })
+  await page.goto('/quiz-play?mode=theme')
+  await expect(page.getByText('暂时无法准备题目', { exact: true })).toBeVisible()
+  shouldFail = false
+  await page.getByRole('button', { name: '重新加载', exact: true }).click()
+  await expect(page.getByText('barista 是什么意思？', { exact: true })).toBeVisible()
+  expect(attempts).toBeGreaterThanOrEqual(2)
+  expect(await page.evaluate(() => (window as unknown as { quizRetryMarker: string }).quizRetryMarker)).toBe('same-page')
+})
+
 test('phone SMS login sends a code, registers and enters the app', async ({ page }) => {
   const calls = await mockApp(page, { auth: false })
   await page.goto('/')
@@ -217,7 +278,7 @@ test('login, offline status, text zoom and keyboard focus', async ({ page }) => 
   await page.evaluate(() => window.dispatchEvent(new Event('offline')))
   // navigator.onLine is driven by the browser context, not by the event alone.
   await page.context().setOffline(true)
-  await expect(page.getByText('当前离线，已缓存内容可供查看')).toBeVisible()
+  await expect(page.getByText('当前离线，静态缓存与本机学习草稿仍保留；课程内容需联网加载')).toBeVisible()
   await page.context().setOffline(false)
 })
 

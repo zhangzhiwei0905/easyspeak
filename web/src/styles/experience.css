@@ -427,6 +427,16 @@ html[data-theme='dark'] .vocabulary-card { box-shadow: none; border-color: var(-
 @keyframes skeletonPulse { to { opacity: .4; } }
 .app-notice { position: fixed; z-index: 80; top: calc(var(--sat) + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px; box-shadow: var(--shadow-float); font-size: 14px; }
 .app-notice button { min-height: 44px; }
+.quiz-loading { width: 100%; max-width: 680px; margin: 0 auto; text-align: center; }
+.quiz-loading__copy { padding: 22px 0 16px; }
+.quiz-loading__icon { width: 56px; height: 56px; display: inline-grid; place-items: center; color: var(--color-primary); background: var(--tint-primary); border: 2px solid var(--color-outline); border-radius: 50%; }
+.quiz-loading h1 { margin: 18px 0 8px; font-size: 23px; line-height: 1.4; }
+.quiz-loading p { margin: 0 0 20px; color: var(--color-text-secondary); font-size: 14px; line-height: 1.6; }
+.quiz-loading__elapsed { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.quiz-loading__steps { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 20px; padding: 14px 0; border-block: 1px solid var(--color-border); font-size: 13px; }
+.quiz-loading__steps span { display: inline-flex; align-items: center; gap: 5px; }
+.quiz-loading__steps span:first-child { color: var(--color-success); }
+.quiz-load-actions { display: grid; gap: 10px; width: min(100%, 360px); margin-top: 20px; }
 .anim-in { animation: contentEnter .2s ease backwards; }
 @keyframes contentEnter { from { opacity: 0; } to { opacity: 1; } }
 @media (max-width: 767px) {

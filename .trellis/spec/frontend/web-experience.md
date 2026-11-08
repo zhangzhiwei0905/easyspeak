@@ -17,6 +17,7 @@ learning persistence, development proxies or PWA behavior.
 - Compatibility: `/review` -> `/practice/review`; `/quiz` -> `/practice/quiz`.
 - `readDraft(contentId, type): LearnDraft | null`.
 - `submitLearningResult(result, post, persist): Promise<void>`.
+- `AchievementCelebration({ feedback, variant?: 'default' | 'ceremony' })`.
 - `GET /favorites?type=phrase|word&size=100&page=N` supplies complete favorite entries.
 - Existing `POST /learn/progress` and `POST /learn/report` remain separate endpoints.
 
@@ -86,6 +87,15 @@ learning persistence, development proxies or PWA behavior.
   Shared content entrances animate opacity only.
 - Drafts expire after 24 hours. Saved result payloads persist separately
   with `progressSaved` and `reportSaved` acknowledgement flags.
+- Quiz generation keeps its navbar, actual elapsed seconds, explicit cancellation
+  and in-place retry. A monotonically increasing request ID invalidates late
+  responses after cancellation, retry, param changes or unmount. Do not claim
+  unknown server progress or use `location.reload()` for generation retry.
+- `AchievementCelebration` defaults to static feedback for Review/QuizResult.
+  Only LearnSession passes `variant="ceremony"` after both saves. Its check-in,
+  first-badge bounce and sparse particles run once, use current artwork/tier
+  metadata, retain earned dialog buttons, and become static without particles
+  under reduced motion. Additional awards stay in the accessible list.
 - Favorite search loads every page, then filters locally. Ignore stale
   requests when changing type; preserve the selected item in URL query state.
 - Vocabulary input owns local text during IME composition. Do not write URL
@@ -118,7 +128,7 @@ learning persistence, development proxies or PWA behavior.
   simulate a preview or override backend unlock flags on the client.
 - Achievement visuals default to `collection` in Profile and demo; `classic`
   is an internal fallback, not a competing user-facing mode. Artwork lives under
-  `/achievements/fresh/`, with six bases and sixteen unique progressive images.
+  `/achievements/concept-20261106/`, with six bases and sixteen unique progressive images.
   Tier definitions and family-specific `stageName` values live in
   `lib/achievementTiers.ts`; `quiz_accuracy` and comeback are single-tier.
   Do not restore bronze/gold/diamond/royal naming, metallic ornaments or Roman
@@ -152,6 +162,9 @@ learning persistence, development proxies or PWA behavior.
   wiring (Android back button, credential mirroring to
   `@capacitor/preferences`) lives in `src/lib/native.ts` and is awaited in
   `main.tsx` before the first render.
+- Offline copy uses `__MOBILE_BUILD__`: native builds mention local drafts and
+  network-required course loading, never PWA course cache. Web copy may mention
+  static cache but not server synchronization. Reconnection never replays writes.
 - Frontend-only deployment against an API without `/conversation/token` uses
   `EASYSPEAK_CONVERSATION=0`, which excludes the voice entry/route through
   `__CONVERSATION_ENABLED__`. Default development remains enabled. Never
@@ -224,6 +237,7 @@ learning persistence, development proxies or PWA behavior.
 | Dialog StrictMode cleanup close arrives after reopening | Ignore the stale close event while the dialog is open |
 | Preview selects a later streak milestone | Recommend only a higher target in the same achievement family |
 | Empty quiz | Render a usable empty state with a route back |
+| Cancelled/superseded quiz generation completes late | Ignore it; keep the recovery view or newest questions |
 | Old favorite request completes late | Do not overwrite the current type |
 | User is practicing during an available update | Do not offer/reload into the update |
 
@@ -257,7 +271,11 @@ descriptions. Reject competitive naming in the rendered UI.
 
 `tests/achievement-feedback.spec.ts` checks save-before-feedback, partial-save
 recovery without repeated progress, per-session merging, old-server compatibility,
-actual detail versus preview labels and native/PWA icon dimensions.
+actual detail versus preview labels, learning-only finite/reduced-motion ceremony,
+current artwork and native/PWA icon dimensions.
+
+`tests/experience.spec.ts` checks generation cancellation, retry without reload,
+stale-response isolation, honest elapsed time and build-accurate offline copy.
 
 `tests/playful-style.spec.ts` covers the real application at all six widths in
 both appearances, local fonts, clipped labels, theme metadata, contrast, local
@@ -287,6 +305,17 @@ await Promise.all([saveProgress(), saveReport()])
 
 // Correct: acknowledge each existing endpoint independently.
 await submitLearningResult(pendingResult, api.post)
+```
+
+```tsx
+// Wrong: a cancelled request can overwrite the next generation attempt.
+api.post('/quiz/generate', body).then(setQuestions)
+
+// Correct: only the current generation ID may update state.
+const requestId = ++loadRequestId.current
+api.post('/quiz/generate', body).then((questions) => {
+  if (loadRequestId.current === requestId) setQuestions(questions)
+})
 ```
 
 ```tsx

@@ -1,0 +1,2 @@
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Check both-save celebration gating, current artwork, native/PWA copy, reduced motion and six-width layouts."}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"Check that quiz submission, learning writes and audio/navigation behavior remain unchanged."}

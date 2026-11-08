@@ -19,7 +19,9 @@ export default function AppStatus() {
     }
   }, [])
   const practicing = pathname.startsWith('/learn/') || pathname === '/quiz-play' || pathname.startsWith('/practice') || pathname === '/conversation'
-  if (!online) return <div className="app-notice" role="status"><WifiOff size={18} /><span>当前离线，已缓存内容可供查看</span></div>
+  if (!online) return <div className="app-notice" role="status"><WifiOff size={18} /><span>{__MOBILE_BUILD__
+    ? '当前离线，本机学习草稿仍保留；联网后再加载课程内容'
+    : '当前离线，静态缓存与本机学习草稿仍保留；课程内容需联网加载'}</span></div>
   if (!needsUpdate || practicing) return null
   return (
     <div className="app-notice" role="status">

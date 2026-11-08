@@ -901,7 +901,7 @@ export default function LearnSession() {
               </div>
             ))}
           </div>
-          {saved && <AchievementCelebration feedback={pendingSave.current?.achievementFeedback} />}
+          {saved && <AchievementCelebration variant="ceremony" feedback={pendingSave.current?.achievementFeedback} />}
           <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
             去复习
           </button>

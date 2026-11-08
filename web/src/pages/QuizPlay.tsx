@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, X, Timer, Volume2, Flame } from 'lucide-react'
+import { Check, X, Timer, Volume2, Flame, Clock3, LoaderCircle } from 'lucide-react'
 import { api } from '../lib/api'
 import type { QuizQuestion, QuizResult } from '../types/api'
 import { speak, stopAudio } from '../lib/audio'
@@ -21,6 +21,9 @@ export default function QuizPlay() {
 
   const [questions, setQuestions] = useState<QuizQuestion[] | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [loadCancelled, setLoadCancelled] = useState(false)
+  const [waitSeconds, setWaitSeconds] = useState(0)
   const [idx, setIdx] = useState(0)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
@@ -34,13 +37,19 @@ export default function QuizPlay() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmExit, setConfirmExit] = useState(false)
   const finished = useRef(false)
+  const loadRequestId = useRef(0)
 
   const isLightning = modeParam === 'lightning'
   const isWrong = modeParam === 'wrong_review'
   const title = isWrong ? '错题回顾' : isLightning ? '闪电测验' : '主题测验'
 
   useEffect(() => {
-    let cancelled = false
+    const requestCounter = loadRequestId
+    const requestId = ++requestCounter.current
+    setQuestions(null)
+    setLoadErr(null)
+    setLoadCancelled(false)
+    setWaitSeconds(0)
     const body: Record<string, unknown> = {
       mode: isLightning ? 'random' : isWrong ? 'wrong_review' : 'theme',
       question_count: 10,
@@ -50,10 +59,28 @@ export default function QuizPlay() {
     }
     api
       .post<QuizQuestion[]>('/quiz/generate', body)
-      .then((qs) => { if (!cancelled) setQuestions(qs) })
-      .catch((e: unknown) => { if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败') })
-    return () => { cancelled = true }
-  }, [isLightning, isWrong, categoryParam])
+      .then((qs) => { if (requestCounter.current === requestId) setQuestions(qs) })
+      .catch((e: unknown) => {
+        if (requestCounter.current === requestId) setLoadErr(e instanceof Error ? e.message : '加载失败')
+      })
+    return () => {
+      if (requestCounter.current === requestId) requestCounter.current++
+    }
+  }, [isLightning, isWrong, categoryParam, loadAttempt])
+
+  const waitingForQuestions = !questions && !loadErr && !loadCancelled
+  useEffect(() => {
+    if (!waitingForQuestions) return
+    const timer = window.setInterval(() => setWaitSeconds((seconds) => seconds + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [waitingForQuestions, loadAttempt])
+
+  const retryLoad = () => setLoadAttempt((attempt) => attempt + 1)
+  const cancelLoad = () => {
+    loadRequestId.current++
+    setLoadErr(null)
+    setLoadCancelled(true)
+  }
 
   const q = questions?.[idx]
   const meta = q ? quizTypeMeta(q.question_type) : null
@@ -197,8 +224,9 @@ export default function QuizPlay() {
   if (loadErr)
     return (
       <div className="page page-full focus-page">
-        <Navbar title={title} />
-        <ErrorState message={loadErr} onRetry={() => location.reload()} />
+        <Navbar title={title} onBack={() => navigate('/practice/quiz')} />
+        <ErrorState message={loadErr} onRetry={retryLoad} />
+        <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz')}>返回练习中心</button>
       </div>
     )
   if (questions?.length === 0) return (
@@ -210,10 +238,32 @@ export default function QuizPlay() {
   if (!questions || !q || !meta)
     return (
       <div className="page page-full focus-page">
-        <LoadingDots />
-        <div className="hint" style={{ textAlign: 'center', marginTop: -30 }}>
-          正在为你整理合适的练习题…
-        </div>
+        <Navbar title={title} onBack={() => navigate('/practice/quiz')} />
+        {loadCancelled ? (
+          <EmptyState
+            title="已取消准备"
+            desc="还没有开始答题，也没有产生学习记录。"
+            action={<div className="quiz-load-actions">
+              <button className="btn btn-primary btn-block" onClick={retryLoad}>重新准备</button>
+              <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz')}>返回练习中心</button>
+            </div>}
+          />
+        ) : (
+          <section className="quiz-loading" aria-labelledby="quiz-loading-title">
+            <div className="quiz-loading__copy">
+              <span className="quiz-loading__icon"><LoaderCircle className="spin" size={26} aria-hidden /></span>
+              <h1 id="quiz-loading-title">正在准备本轮测验</h1>
+              <p role="status">出题范围已确定，正在准备题目与选项。</p>
+              <span className="quiz-loading__elapsed"><Clock3 size={15} aria-hidden />已等待 {waitSeconds} 秒</span>
+            </div>
+            <div className="quiz-loading__steps" aria-label="准备状态">
+              <span><Check size={15} aria-hidden />出题范围已确定</span>
+              <span><LoaderCircle className="spin" size={15} aria-hidden />题目与选项准备中</span>
+            </div>
+            <LoadingDots />
+            <button className="btn btn-outline btn-block" onClick={cancelLoad}>取消等待</button>
+          </section>
+        )}
       </div>
     )
 

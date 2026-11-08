@@ -646,20 +646,22 @@ Built the conversation quota system after measuring real ElevenLabs billing: 12 
 |------|---------|
 | `5bb63b4` | feat(quota): per-second conversation quota with beta gift, settlement and redeem codes |
 | `5ffdaac` | feat(library): drop the 已发布 badge from content cards |
+| `1ba3ec2` | chore(release): bump backend version to 0.4.0 for conversation quota |
 
 ### Testing
 
 - [OK] backend pytest: 266 passed (mocked ElevenLabs, no real charges)
 - [OK] web: lint 0/0, build green, playwright 252 passed + 2 pre-existing flaky under full-suite load (pass in isolation); quota-related specs 36/36 green after final placeholder fix
 - [OK] dist/sw.js rule order verified: conversation → quota → approval → api-cache
+- [OK] 线上 smoke（容器内临时用户，已清理）：PG 懒发放 900s+grant 流水、二次调用幂等、无效兑换码 400、余额 0 时 token 402 未触上游
 
 ### Status
 
-[OK] **Completed**（未部署；生产发布待用户确认后 ./deploy.sh --backend）
+[OK] **Completed & Deployed**（v0.4.0，备份 easyspeak-pre-quota-20261108-174539.sql.gz sha256 1d86baa6…，发布记录 docs/deployments/2026-11-08-conversation-quota.md）
 
 ### Next Steps
 
-- 部署后端+前端（同批，避免旧前端不扣费窗口）；上线后跑一次对账脚本 --dry-run
-- 在 ElevenLabs 平台确认 Agent 600s 上限仍生效；真人短语音验收计费
-- 生成第一批内测兑换码（Admin → 兑换码）
+- 首次真人语音通话后跑 reconcile_conversation_usage.py --dry-run 核对服务端计费
+- 在 ElevenLabs 平台确认 Agent 600s 上限仍生效
+- 生成第一批内测兑换码（Admin → 兑换码）；关注 Creator 套餐月度分钟余量（≈18 人 ×15min）
 - 后续：接真实支付（quota_transactions 结构已预留）

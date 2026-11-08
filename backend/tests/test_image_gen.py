@@ -344,6 +344,31 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         image_gen.invalidate_category_cache("travel")
         self.assertNotEqual(image_gen.category_cover_info("travel")[2], v1)
 
+    def test_warm_category_cache_probes_each_category_once(self):
+        probed = []
+
+        def fake_probe(category):
+            probed.append(category)
+            return ("oss", f"https://oss.example/{category}.webp", f"{category}-v")
+
+        with patch.object(image_gen, "_probe_category_cover", side_effect=fake_probe):
+            # 重复大类去重；缺失项全部探测并写入缓存
+            image_gen.warm_category_cache(["travel", "life", "travel"])
+            self.assertEqual(sorted(probed), ["life", "travel"])
+            # 预热后读取直接命中缓存，不再触发探测
+            self.assertEqual(image_gen.category_cover_info("travel"),
+                             ("oss", "https://oss.example/travel.webp", "travel-v"))
+            self.assertEqual(sorted(probed), ["life", "travel"])
+            # TTL 内二次预热是空操作
+            image_gen.warm_category_cache(["travel", "life"])
+            self.assertEqual(sorted(probed), ["life", "travel"])
+        # 主动失效后，预热只重探失效的大类
+        image_gen.invalidate_category_cache("travel")
+        with patch.object(image_gen, "_probe_category_cover", side_effect=fake_probe):
+            image_gen.warm_category_cache(["travel", "life"])
+        self.assertEqual(probed.count("travel"), 2)
+        self.assertEqual(probed.count("life"), 1)
+
     def test_optimize_image_bounds_dimensions_and_converts_to_webp(self):
         from PIL import Image
 

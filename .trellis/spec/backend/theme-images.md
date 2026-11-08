@@ -27,7 +27,15 @@ image serving. Read before changing the image adapter or its storage.
   are stable while regeneration overwrites the object. Admin-facing URLs
   (`category_cover_url`) append `?v={size}-{mtime}` so a regenerated asset
   bypasses the browser cache immediately; the probe (`category_cover_info`)
-  is cached in-process for 60 s and invalidated by `store_image(kind="category")`.
+  is cached in-process for 10 min (aligned with the public cache window) and
+  invalidated by `store_image(kind="category")` — external OSS-console
+  overwrites stay invisible until TTL expiry or explicit invalidation.
+  List pages needing all categories at once (`GET /api/v1/admin/covers`) MUST
+  warm via `warm_category_cache` (concurrent probe of missing entries) instead
+  of looping `find_category_image` serially; OSS HEAD/PUT/DELETE share one
+  pooled `httpx.Client` (`oss._get_client`, thread-safe; tests reset it with
+  `oss._reset_client`) — per-call client construction made a cold covers probe
+  30 sequential TLS handshakes (~6-7 s in production).
 - `POST /api/v1/admin/content/day/{target}/image` → `{job_id, status}` or 503
   when image generation is disabled. `POST …/image/upload` (multipart `file`)
   stores an operator-supplied cover and replaces `image_path`;

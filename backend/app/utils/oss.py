@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import threading
 import time
 from email.utils import parsedate_to_datetime
 from typing import Optional
@@ -23,6 +24,29 @@ logger = logging.getLogger("easyspeak.oss")
 
 PREFIX = "easyspeak"
 _REQUEST_TIMEOUT = 30.0
+
+# 进程级共享客户端：封面页一次冷探测最多 30 个 HEAD，逐个新建客户端
+# 意味着每次都付 DNS+TCP+TLS 握手，是 /admin/covers 秒级延迟的主因。
+# httpx.Client 线程安全，连接池跨调用复用 keep-alive 连接。
+_client: Optional[httpx.Client] = None
+_client_lock = threading.Lock()
+
+
+def _get_client() -> httpx.Client:
+    global _client
+    with _client_lock:
+        if _client is None:
+            _client = httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False)
+        return _client
+
+
+def _reset_client() -> None:
+    """关闭并丢弃共享客户端（测试注入 MockTransport 前后重置用）。"""
+    global _client
+    with _client_lock:
+        client, _client = _client, None
+    if client is not None:
+        client.close()
 
 
 class OssError(Exception):
@@ -77,8 +101,7 @@ def oss_put(key: str, data: bytes, content_type: str) -> None:
     """服务端直传（PUT 签名 URL）。失败抛 OssError。"""
     url = _authed_url("PUT", key, content_type, int(time.time()) + 300)
     try:
-        with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
-            resp = client.put(url, content=data, headers={"Content-Type": content_type})
+        resp = _get_client().put(url, content=data, headers={"Content-Type": content_type})
     except httpx.HTTPError as exc:
         raise OssError(f"OSS 上传连接失败：{exc}") from exc
     if resp.status_code != 200:
@@ -97,8 +120,7 @@ def oss_stat(key: str) -> Optional[tuple[int, int]]:
     """
     url = _authed_url("HEAD", key, "", int(time.time()) + 60)
     try:
-        with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
-            resp = client.head(url)
+        resp = _get_client().head(url)
     except httpx.HTTPError:
         return None
     if resp.status_code != 200:
@@ -121,7 +143,6 @@ def oss_delete(key: str) -> None:
     """尽力删除；失败只记日志（对象留存不影响正确性，可手动清理）。"""
     url = _authed_url("DELETE", key, "", int(time.time()) + 60)
     try:
-        with httpx.Client(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
-            client.delete(url)
+        _get_client().delete(url)
     except httpx.HTTPError:
         logger.warning("oss delete failed for %s", key)

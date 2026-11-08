@@ -501,8 +501,11 @@ def apply_day_category_image(
 
 
 def _cover_categories() -> list[dict]:
-    from app.utils.image_gen import find_category_image
+    from app.utils.image_gen import category_cover_url, find_category_image, warm_category_cache
 
+    # 冷缓存时并发预热全部大类（串行探测最多 10 类 × 3 后缀次 OSS HEAD，
+    # 是本接口延迟的主因）；预热后下面的读取全部命中进程内缓存
+    warm_category_cache(CATEGORY_LABELS.keys())
     items = []
     for key, label in CATEGORY_LABELS.items():
         found = find_category_image(key)
@@ -526,7 +529,8 @@ def list_covers(
     """封面素材总览：大类默认图状态 + 最近/未来内容的封面。
 
     def 端点：主体是同步 DB + 大类图探测（本地 stat / OSS HEAD），放线程池执行，
-    不在事件循环上阻塞（探测最多 10 类 × 3 后缀的同步网络调用）。
+    不在事件循环上阻塞。探测经 warm_category_cache 并发预热 + 进程内 TTL 缓存，
+    OSS HEAD 走共享连接池客户端，冷缓存最坏一轮 ≈ 单个大类的 3 次 HEAD。
     """
     categories = _cover_categories()
     category_urls = {item["key"]: item["url"] for item in categories}

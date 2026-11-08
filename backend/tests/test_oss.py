@@ -54,6 +54,12 @@ class OssSignatureTest(unittest.TestCase):
 
 
 class OssConfiguredTest(unittest.TestCase):
+    def setUp(self):
+        # 共享连接池客户端是进程级缓存，patch httpx.Client 的测试必须前后重置，
+        # 否则上一个测试注入的 MockTransport 客户端会泄漏到下一个测试
+        oss._reset_client()
+        self.addCleanup(oss._reset_client)
+
     def test_not_configured_when_any_env_missing(self):
         for missing in ("OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET"):
             values = dict(
@@ -92,6 +98,27 @@ class OssConfiguredTest(unittest.TestCase):
                               transport=httpx.MockTransport(lambda _: httpx.Response(403, text="denied")), **kw)):
             with self.assertRaises(oss.OssError):
                 oss.oss_put("easyspeak/daily/a.png", b"x", "image/png")
+
+    def test_shared_client_reused_across_stat_calls(self):
+        # 冷探测一轮最多 30 次 HEAD，共享客户端只建一次连接池（免去逐次 TLS 握手）
+        constructed = []
+        factory = httpx.Client
+
+        def counting(**kw):
+            constructed.append(kw)
+            return factory(
+                transport=httpx.MockTransport(
+                    lambda _: httpx.Response(200, headers={"Content-Length": "3",
+                                                           "Last-Modified": "Wed, 15 Nov 2023 06:13:20 GMT"})),
+                **kw)
+
+        with patch("app.utils.oss.get_settings", return_value=_settings()), \
+             patch.object(oss.httpx, "Client", side_effect=counting):
+            first = oss.oss_stat("easyspeak/categories/life.png")
+            second = oss.oss_stat("easyspeak/categories/life.jpg")
+        self.assertEqual(len(constructed), 1)
+        self.assertEqual(first, second)
+        self.assertEqual(first[0], 3)
 
 
 if __name__ == "__main__":

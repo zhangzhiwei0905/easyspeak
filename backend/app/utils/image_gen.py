@@ -13,8 +13,9 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 from urllib.parse import urlsplit
 
 import httpx
@@ -326,8 +327,9 @@ def category_image_filenames(category: str) -> list[str]:
 
 
 # 大类图探测（本地 stat / OSS HEAD）的进程内缓存：封面素材页一次要探测 10 个
-# 大类 × 3 个后缀，OSS HEAD 是同步网络调用，必须避免每请求全量重探。
-_CATEGORY_CACHE_TTL = 60.0
+# 大类 × 3 个后缀。TTL 对齐公开端点的 max-age=600 缓存窗口；应用内写入
+# （store_image kind="category"）会主动 invalidate，长 TTL 只影响外部直改 OSS 的可见延迟。
+_CATEGORY_CACHE_TTL = 600.0
 _category_info_cache: dict[str, tuple[float, Optional[tuple[str, str, str]]]] = {}
 _category_cache_lock = threading.Lock()
 
@@ -383,6 +385,31 @@ def find_category_image(category: str) -> Optional[tuple[str, str]]:
     """兼容入口：只要 (source, location)，版本信息走 category_cover_info。"""
     info = category_cover_info(category)
     return (info[0], info[1]) if info else None
+
+
+def warm_category_cache(categories: Iterable[str]) -> None:
+    """并发预热多个大类的探测缓存，供一次要全量大类状态的列表页使用。
+
+    串行探测时每个大类至少一次 OSS HEAD 往返（无图的大类要试满 3 个后缀），
+    冷缓存下是 /admin/covers 秒级延迟的主因。这里只对缓存缺失/过期的条目
+    并发探测；结果（含 None）照常被 category_cover_info 写入缓存。
+    """
+    now = time.monotonic()
+    missing: list[str] = []
+    seen: set[str] = set()
+    with _category_cache_lock:
+        for category in categories:
+            if category in seen:
+                continue
+            seen.add(category)
+            cached = _category_info_cache.get(category)
+            if not cached or now - cached[0] >= _CATEGORY_CACHE_TTL:
+                missing.append(category)
+    if len(missing) > 1:
+        with ThreadPoolExecutor(max_workers=min(len(missing), 8)) as pool:
+            list(pool.map(category_cover_info, missing))
+    elif missing:
+        category_cover_info(missing[0])
 
 
 def category_cover_url(category: str) -> Optional[str]:

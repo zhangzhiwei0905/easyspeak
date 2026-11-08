@@ -1,0 +1,189 @@
+{
+  "version": "2026-11-06",
+  "name": "EasySpeak / Playful Paper",
+  "palette": {
+    "ink": "#252b3a",
+    "violet": "#6434df",
+    "mint": "#9bf1cd",
+    "yellow": "#ffd05b",
+    "pink": "#ff78c5",
+    "paper": "#fffdf5",
+    "white": "#ffffff",
+    "lilac": "#f1ebff",
+    "muted": "#59657c"
+  },
+  "badges": [
+    {
+      "id": "first_learn",
+      "name": "翻开第一页",
+      "description": "累计学习 1 次",
+      "category": "learning",
+      "target": 1,
+      "svg": "badges/learning-1.svg",
+      "png": "png/learning-1.png"
+    },
+    {
+      "id": "learn_10",
+      "name": "渐入佳境",
+      "description": "累计学习 10 次",
+      "category": "learning",
+      "target": 10,
+      "svg": "badges/learning-10.svg",
+      "png": "png/learning-10.png"
+    },
+    {
+      "id": "learn_30",
+      "name": "知识成林",
+      "description": "累计学习 30 次",
+      "category": "learning",
+      "target": 30,
+      "svg": "badges/learning-30.svg",
+      "png": "png/learning-30.png"
+    },
+    {
+      "id": "streak_3",
+      "name": "小小火光",
+      "description": "连续学习 3 天",
+      "category": "streak",
+      "target": 3,
+      "svg": "badges/streak-3.svg",
+      "png": "png/streak-3.png"
+    },
+    {
+      "id": "streak_7",
+      "name": "温暖一周",
+      "description": "连续学习 7 天",
+      "category": "streak",
+      "target": 7,
+      "svg": "badges/streak-7.svg",
+      "png": "png/streak-7.png"
+    },
+    {
+      "id": "streak_14",
+      "name": "日日有光",
+      "description": "连续学习 14 天",
+      "category": "streak",
+      "target": 14,
+      "svg": "badges/streak-14.svg",
+      "png": "png/streak-14.png"
+    },
+    {
+      "id": "streak_30",
+      "name": "一月长明",
+      "description": "连续学习 30 天",
+      "category": "streak",
+      "target": 30,
+      "svg": "badges/streak-30.svg",
+      "png": "png/streak-30.png"
+    },
+    {
+      "id": "word_10",
+      "name": "拾起新词",
+      "description": "掌握 10 个单词",
+      "category": "word",
+      "target": 10,
+      "svg": "badges/word-10.svg",
+      "png": "png/word-10.png"
+    },
+    {
+      "id": "word_50",
+      "name": "词语渐丰",
+      "description": "掌握 50 个单词",
+      "category": "word",
+      "target": 50,
+      "svg": "badges/word-50.svg",
+      "png": "png/word-50.png"
+    },
+    {
+      "id": "word_100",
+      "name": "百词成诗",
+      "description": "掌握 100 个单词",
+      "category": "word",
+      "target": 100,
+      "svg": "badges/word-100.svg",
+      "png": "png/word-100.png"
+    },
+    {
+      "id": "phrase_10",
+      "name": "一句心意",
+      "description": "掌握 10 个短语",
+      "category": "phrase",
+      "target": 10,
+      "svg": "badges/phrase-10.svg",
+      "png": "png/phrase-10.png"
+    },
+    {
+      "id": "phrase_30",
+      "name": "聊得自然",
+      "description": "掌握 30 个短语",
+      "category": "phrase",
+      "target": 30,
+      "svg": "badges/phrase-30.svg",
+      "png": "png/phrase-30.png"
+    },
+    {
+      "id": "phrase_50",
+      "name": "言语生花",
+      "description": "掌握 50 个短语",
+      "category": "phrase",
+      "target": 50,
+      "svg": "badges/phrase-50.svg",
+      "png": "png/phrase-50.png"
+    },
+    {
+      "id": "quiz_20",
+      "name": "初有把握",
+      "description": "累计答题 20 道",
+      "category": "quiz",
+      "target": 20,
+      "svg": "badges/quiz-20.svg",
+      "png": "png/quiz-20.png"
+    },
+    {
+      "id": "quiz_100",
+      "name": "心中有数",
+      "description": "累计答题 100 道",
+      "category": "quiz",
+      "target": 100,
+      "svg": "badges/quiz-100.svg",
+      "png": "png/quiz-100.png"
+    },
+    {
+      "id": "quiz_500",
+      "name": "稳稳向前",
+      "description": "累计答题 500 道",
+      "category": "quiz",
+      "target": 500,
+      "svg": "badges/quiz-500.svg",
+      "png": "png/quiz-500.png"
+    },
+    {
+      "id": "quiz_accuracy",
+      "name": "认真又准确",
+      "description": "答题 ≥20 道 · 正确率 ≥80%",
+      "category": "quiz",
+      "target": 80,
+      "svg": "badges/quiz-accuracy.svg",
+      "png": "png/quiz-accuracy.png"
+    },
+    {
+      "id": null,
+      "name": "欢迎归来",
+      "description": "补充素材 · 无新增发奖门槛",
+      "category": "comeback",
+      "target": null,
+      "svg": "badges/comeback.svg",
+      "png": "png/comeback.png"
+    }
+  ],
+  "categoryBases": {
+    "learning": "badges/learning-1.svg",
+    "streak": "badges/streak-3.svg",
+    "word": "badges/word-10.svg",
+    "phrase": "badges/phrase-10.svg",
+    "quiz": "badges/quiz-20.svg",
+    "quiz_accuracy": "badges/quiz-accuracy.svg",
+    "comeback": "badges/comeback.svg"
+  },
+  "appIcon": "icons/app-icon.svg"
+}

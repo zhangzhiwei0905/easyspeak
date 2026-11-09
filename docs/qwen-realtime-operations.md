@@ -29,6 +29,28 @@ boundaries. The unauthenticated socket requires an exact allowed Origin and
 limits pending admissions to four per remote IP **per worker**. This is not a
 replacement for ingress-wide connection/IP limits.
 
+## Playback-burst patch evidence (2026-11-09; not deployed by this patch)
+
+0.5.0 is live and ElevenLabs remains the global default. The first separately
+authorized, isolated Qwen synthetic smoke received 305 input frames (195,200 bytes)
+and nine output frames (138,240 bytes, 2.88 seconds of 24 kHz PCM), a correct first
+English user transcript and a partial assistant transcript. It ended after
+7.202924 relay-clock seconds / eight practice-quota seconds, before a second turn,
+observed interruption during playback or complete usage. The browser waited about
+44 seconds unaware of that early end. Its basic-only exit code zero was **not**
+duplex acceptance or an invoice measurement.
+
+An offline actual-adapter regression, imported through Vite with mocked media and
+relay, reproduced `Audio output overload` for nine 320 ms chunks against the old
+two-second browser scheduler. The finite browser-only policy below addresses that
+confirmed failure; it does not establish that every live failure has been removed.
+Deterministic tests cover burst admission, played-only cumulative acknowledgments,
+interruption/capture continuity, continuation, pre-allocation limits and teardown.
+The patch is not a deployed or live-duplex result. A separately approved bounded
+paid test must still verify a second turn, interruption after audio starts,
+continuation, settlement/lease cleanup and usage completeness. Physical/manual
+speaker echo, perception, pronunciation and WebView quality remain separate gates.
+
 ## Configuration and infrastructure prerequisites
 
 Use `backend/.env.example` (never browser `VITE_*` credentials):
@@ -153,9 +175,21 @@ Input PCM frames must be 20–200 ms (640–6400 bytes), even-length, with a 32 
 bucket and 6400-byte burst. Control frames are at most 4 KiB / 20 per second.
 Upstream frames are bounded at 160 KB; client queue has at most 100 events and
 48,000 output samples (two seconds at 24 kHz), and writes time out after one
-second. Browser input bufferedAmount is bounded at 64 KB and scheduled output at
-two seconds. Overflow fails closed; it never builds an unbounded audio backlog.
-Browser playback positions are cumulative per response and coalesced to at most
+second. These are **server transport** limits, not browser playback headroom;
+the upstream reader is not paced or blocked behind playback. Browser input
+bufferedAmount remains bounded at 64 KB. Browser playback accepts finite
+faster-than-realtime bursts: at most **30 seconds of scheduled 24 kHz output**
+and **1,024 outstanding AudioBufferSource nodes**, with a **96,000-byte per-frame**
+PCM16 limit. Duration/node overflow is rejected before AudioBuffer or source
+allocation. Scheduled Float32 PCM is about 2.88 MB at the duration limit, plus
+bounded node and temporary decode overhead. Completed sources disconnect;
+interruption immediately clears outstanding sources and drops old epochs without
+disabling capture. Stop, error and restart release the playback graph and timers;
+old callbacks cannot mutate a new session. Genuine overflow still fails closed;
+there is no unbounded queue, enlarged frame allowance or silent retry/fallback.
+Server queue bounds, quota clocks, hard duration caps and cost accounting are
+unchanged. Browser playback positions count **played, not merely queued** samples,
+are cumulative per response and coalesced to at most
 one advisory control every 100 ms (ten/second), leaving room for genuine ping/stop
 controls under the relay's 20/second envelope. Interruption aggregates partially
 played sources rather than sending a frame per source. Shutdown/failure discards

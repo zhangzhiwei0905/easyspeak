@@ -5,7 +5,7 @@ import { mockApp } from './fixtures'
 
 async function fakeAudioAndRelay(page: Page) {
   await page.addInitScript(() => {
-    const state = { sent: [] as unknown[], sources: [] as { stopped: boolean }[], stopped: 0, captureDisconnected: 0,
+    const state = { sent: [] as unknown[], sources: [] as { stopped: boolean; disconnected: number }[], buffers: 0, stopped: 0, captureDisconnected: 0,
       trace: [] as { at: number; event: unknown }[], closed: 0, denied: false, deferred: false, resolveMedia: null as null | (() => void), ports: [] as unknown[], socket: null as unknown, context: null as unknown, worklet: null as unknown }
     class AudioContextMock {
       currentTime = 0
@@ -17,11 +17,12 @@ async function fakeAudioAndRelay(page: Page) {
       async close() { state.closed++ }
       createMediaStreamSource() { return { connect() {}, disconnect() {} } }
       createBuffer(_channels: number, samples: number, rate: number) {
+        state.buffers++
         return { duration: samples / rate, getChannelData: () => new Float32Array(samples) }
       }
       createBufferSource() {
-        const source = { stopped: false, buffer: null, onended: null, connect() {}, disconnect() {},
-          start() {}, stop() { source.stopped = true } }
+        const source = { stopped: false, disconnected: 0, startedAt: -1, buffer: null, onended: null, connect() {},
+          disconnect() { source.disconnected++ }, start(at: number) { source.startedAt = at }, stop() { source.stopped = true } }
         state.sources.push(source)
         return source
       }
@@ -120,27 +121,224 @@ test('Qwen page waits for readiness, keeps capture during barge-in, discards sta
   })).toEqual({ stopped: 1, closed: 1, disconnected: 1 })
 })
 
-test('exported Qwen transport fails closed on output backlog', async ({ page }) => {
+test('actual Qwen adapter accepts nine 320ms output chunks without disconnecting', async ({ page }) => {
   await mockApp(page)
   await fakeAudioAndRelay(page)
   await page.goto('/conversation')
   const result = await page.evaluate(async (bootstrap) => {
     const path = '/src/lib/qwenConversation.ts'
     const { QwenConversation } = await import(/* @vite-ignore */ path)
-    const events: unknown[] = []
-    const transport = new QwenConversation(() => ({ onState: (value: unknown) => events.push(value), onConnect() {}, onDisconnect() {},
-      onMessage() {}, onError: (value: unknown) => events.push(value) }))
+    const errors: string[] = []
+    const states: unknown[] = []
+    let connected = 0
+    const transport = new QwenConversation(() => ({ onState: (value: unknown) => states.push(value),
+      onConnect: () => connected++, onDisconnect() {}, onMessage() {}, onError: (value: string) => errors.push(value) }))
     await transport.start(bootstrap)
     await new Promise((resolve) => setTimeout(resolve, 10))
     const state = Reflect.get(window, 'audioTest')
     state.socket.event({ type: 'ready' })
-    for (let i = 0; i < 3; i++) state.socket.event({ type: 'audio', epoch: 0, response_id: 'r1', sample_rate: 24000, audio: btoa('\0'.repeat(48000)) })
-    return { events, stopped: state.stopped, closed: state.closed }
+    const audio = btoa('\0'.repeat(15360)) // 7,680 samples = 320 ms at 24 kHz, 2.88 s total.
+    for (let i = 0; i < 9; i++) state.socket.event({ type: 'audio', epoch: 0, response_id: 'r1', sample_rate: 24000, audio })
+    const result = { errors: [...errors], states: [...states], connected, sources: state.sources.length, stopped: state.stopped, closed: state.closed }
+    transport.end()
+    return result
   }, bootstrap)
-  expect(result.events).toContain('Audio output overload')
-  expect(result.stopped).toBe(1)
-  expect(result.closed).toBe(1)
+  expect(result.errors).toEqual([])
+  expect(result.connected).toBe(1)
+  expect(result.states.at(-1)).toEqual({ isSpeaking: true })
+  expect(result.sources).toBe(9)
+  expect(result.stopped).toBe(0)
+  expect(result.closed).toBe(0)
 })
+
+async function startActualQwenTransport(page: Page) {
+  await mockApp(page)
+  await fakeAudioAndRelay(page)
+  await page.goto('/conversation')
+  await page.evaluate(async (bootstrap) => {
+    const path = '/src/lib/qwenConversation.ts'
+    const { QwenConversation } = await import(/* @vite-ignore */ path)
+    const state = Reflect.get(window, 'audioTest')
+    state.events = []
+    state.transport = new QwenConversation(() => ({ onState: (value: unknown) => state.events.push(value),
+      onConnect() {}, onDisconnect() {}, onMessage() {}, onError: (value: string) => state.events.push(value) }))
+    await state.transport.start(bootstrap)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    state.socket.event({ type: 'ready' })
+  }, bootstrap)
+  const time = new Date('2026-11-09T00:00:00Z')
+  await page.clock.install({ time })
+  await page.clock.pauseAt(new Date(time.getTime() + 1000))
+}
+
+test('actual Qwen burst interruption acknowledges cumulative played PCM, frees sources and keeps capture for a new epoch', async ({ page }) => {
+  await startActualQwenTransport(page)
+  await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    const audio = btoa('\0'.repeat(15360))
+    for (let i = 0; i < 9; i++) state.socket.event({ type: 'audio', epoch: 0, response_id: 'r1', sample_rate: 24000, audio })
+    state.context.currentTime = 0.32
+    state.sources[0].onended()
+    state.lateEnded = state.sources[1].onended
+    state.worklet.port.onmessage({ data: new ArrayBuffer(640) })
+  })
+  await page.clock.runFor(100)
+  const interrupt = await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.context.currentTime = 0.5
+    state.socket.event({ type: 'interrupted', epoch: 1 })
+    state.lateEnded() // A queued onended cannot double-count cancelled output.
+    state.socket.event({ type: 'audio', epoch: 0, response_id: 'r1', sample_rate: 24000, audio: btoa('\0'.repeat(15360)) })
+    state.worklet.port.onmessage({ data: new ArrayBuffer(640) })
+    return { sources: state.sources.length, released: state.sources.every((s: { disconnected: number }) => s.disconnected === 1),
+      cancelled: state.sources.slice(1).every((s: { stopped: boolean }) => s.stopped), stopped: state.stopped, captureDisconnected: state.captureDisconnected }
+  })
+  expect(interrupt).toEqual({ sources: 9, released: true, cancelled: true, stopped: 0, captureDisconnected: 0 })
+  await page.clock.runFor(99)
+  expect(await page.evaluate(() => Reflect.get(window, 'audioTest').trace.filter((x: { event: { type: string } }) => x.event.type === 'playback').length)).toBe(1)
+  await page.clock.runFor(1)
+  const continuation = await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'audio', epoch: 1, response_id: 'r2', sample_rate: 24000, audio: btoa('\0'.repeat(15360)) })
+    state.worklet.port.onmessage({ data: new ArrayBuffer(640) })
+    return { acks: state.trace.filter((x: { event: { type: string } }) => x.event.type === 'playback'),
+      startedAt: state.sources[9].startedAt, stopped: state.stopped, captureDisconnected: state.captureDisconnected,
+      inputs: state.sent.filter((x: unknown) => x instanceof ArrayBuffer).length, events: state.events }
+  })
+  expect(continuation.acks.map((x: { event: unknown }) => x.event)).toEqual([
+    { type: 'playback', response_id: 'r1', played_samples: 7680 },
+    { type: 'playback', response_id: 'r1', played_samples: 12000 },
+  ])
+  expect(continuation.acks[1].at - continuation.acks[0].at).toBeGreaterThanOrEqual(100)
+  expect(continuation.startedAt).toBe(0.5)
+  expect(continuation.inputs).toBe(3)
+  expect(continuation.stopped).toBe(0)
+  expect(continuation.captureDisconnected).toBe(0)
+  expect(continuation.events.at(-1)).toEqual({ isSpeaking: true })
+  await page.evaluate(() => Reflect.get(window, 'audioTest').transport.end())
+})
+
+for (const ending of ['stop', 'ended', 'error', 'restart'] as const) {
+  test(`actual Qwen burst ${ending} clears nodes/timers and stale callbacks cannot affect a new session`, async ({ page }) => {
+    await startActualQwenTransport(page)
+    const cleanup = await page.evaluate(async ({ bootstrap, ending }) => {
+      const state = Reflect.get(window, 'audioTest')
+      state.ackCallbacks = []
+      const timeout = window.setTimeout.bind(window)
+      Reflect.set(window, 'setTimeout', (callback: () => void, delay: number) => {
+        if (delay === 100) state.ackCallbacks.push(callback)
+        return timeout(callback, delay)
+      })
+      const audio = btoa('\0'.repeat(15360))
+      for (let i = 0; i < 9; i++) state.socket.event({ type: 'audio', epoch: 0, response_id: 'old', sample_rate: 24000, audio })
+      state.context.currentTime = 0.32
+      const ended = state.sources[0].onended
+      ended()
+      state.oldCallbacks = { ended, sourceEnded: state.sources[1].onended, message: state.socket.onmessage,
+        open: state.socket.onopen, error: state.socket.onerror, close: state.socket.onclose,
+        capture: state.worklet.port.onmessage, ack: state.ackCallbacks[0] }
+      state.oldSocket = state.socket
+      if (ending === 'stop') state.transport.end()
+      else if (ending === 'restart') await state.transport.start(bootstrap)
+      else state.socket.event({ type: ending })
+      const result = { released: state.sources.every((s: { disconnected: number }) => s.disconnected === 1),
+        stopped: state.stopped, closed: state.closed, captureDisconnected: state.captureDisconnected }
+      if (ending !== 'restart') await state.transport.start(bootstrap)
+      return result
+    }, { bootstrap, ending })
+    expect(cleanup).toEqual({ released: true, stopped: 1, closed: 1, captureDisconnected: 1 })
+    await page.clock.runFor(1) // Open the new mock socket without bypassing the actual adapter.
+    const guarded = await page.evaluate(() => {
+      const state = Reflect.get(window, 'audioTest')
+      state.socket.event({ type: 'ready' })
+      const audio = btoa('\0'.repeat(15360))
+      state.socket.event({ type: 'audio', epoch: 0, response_id: 'new', sample_rate: 24000, audio })
+      state.context.currentTime = 0.1
+      state.socket.event({ type: 'interrupted', epoch: 1 })
+      const eventsBefore = state.events.length
+      const sentBefore = state.sent.length
+      state.oldCallbacks.ended()
+      state.oldCallbacks.sourceEnded()
+      state.oldCallbacks.message({ data: JSON.stringify({ type: 'ended' }) })
+      state.oldCallbacks.open()
+      state.oldCallbacks.error()
+      state.oldCallbacks.close()
+      state.oldCallbacks.capture({ data: new ArrayBuffer(640) })
+      state.oldCallbacks.ack()
+      const unchanged = eventsBefore === state.events.length && sentBefore === state.sent.length
+      // A stale timer must not clear the new session's pending timer handle.
+      state.socket.event({ type: 'audio', epoch: 1, response_id: 'new', sample_rate: 24000, audio })
+      state.context.currentTime = 0.2
+      state.socket.event({ type: 'interrupted', epoch: 2 })
+      state.worklet.port.onmessage({ data: new ArrayBuffer(640) })
+      return { unchanged, ackTimersCreated: state.ackCallbacks.length, oldSocketClosed: state.oldSocket.readyState === 3,
+        stopped: state.stopped, closed: state.closed, captureDisconnected: state.captureDisconnected }
+    })
+    expect(guarded).toEqual({ unchanged: true, ackTimersCreated: 2, oldSocketClosed: true, stopped: 1, closed: 1, captureDisconnected: 1 })
+    await page.clock.runFor(10100)
+    const controls = await page.evaluate(() => {
+      const state = Reflect.get(window, 'audioTest')
+      const events = state.sent.filter((x: unknown) => typeof x === 'string').map(JSON.parse)
+      state.transport.end()
+      return { playback: events.filter((x: { type: string }) => x.type === 'playback'),
+        pings: events.filter((x: { type: string }) => x.type === 'ping').length, sentAfterEnd: state.sent.length,
+        released: state.sources.every((s: { disconnected: number }) => s.disconnected === 1) }
+    })
+    expect(controls.playback).toEqual([{ type: 'playback', response_id: 'new', played_samples: 4800 }])
+    expect(controls.pings).toBe(1)
+    expect(controls.released).toBe(true)
+    await page.clock.runFor(20000)
+    expect(await page.evaluate(() => Reflect.get(window, 'audioTest').sent.length)).toBe(controls.sentAfterEnd)
+  })
+}
+
+for (const capacity of ['duration', 'nodes', 'frame', 'odd-frame'] as const) {
+  test(`actual Qwen adapter rejects ${capacity} overflow before buffer/source allocation`, async ({ page }) => {
+    await mockApp(page)
+    await fakeAudioAndRelay(page)
+    await page.goto('/conversation')
+    const result = await page.evaluate(async ({ bootstrap, capacity }) => {
+      const path = '/src/lib/qwenConversation.ts'
+      const { QwenConversation } = await import(/* @vite-ignore */ path)
+      const errors: string[] = []
+      const transport = new QwenConversation(() => ({ onState() {}, onConnect() {}, onDisconnect() {},
+        onMessage() {}, onError: (value: string) => errors.push(value) }))
+      await transport.start(bootstrap)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      const state = Reflect.get(window, 'audioTest')
+      state.socket.event({ type: 'ready' })
+      const send = (bytes: number) => state.socket.event({ type: 'audio', epoch: 0, response_id: 'r1', sample_rate: 24000, audio: btoa('\0'.repeat(bytes)) })
+      const count = capacity === 'nodes' ? 1024 : capacity === 'duration' ? 15 : 1
+      const frameBytes = capacity === 'nodes' ? 2 : 96000
+      for (let i = 0; i < count; i++) send(frameBytes)
+      const boundary = { errors: [...errors], buffers: state.buffers, sources: state.sources.length }
+      // Completed sources release node capacity, even when onended is delivered twice.
+      if (capacity === 'nodes') {
+        state.context.currentTime = 1 / 24000
+        const ended = state.sources[0].onended
+        ended()
+        ended()
+        send(2)
+      }
+      const beforeOverflow = { errors: [...errors], buffers: state.buffers, sources: state.sources.length }
+      send(capacity === 'frame' ? 96002 : capacity === 'odd-frame' ? 1 : 2)
+      return { boundary, beforeOverflow, errors, buffers: state.buffers, sources: state.sources.length,
+        disconnected: state.sources.every((source: { disconnected: number }) => source.disconnected === 1),
+        stopped: state.stopped, closed: state.closed, captureDisconnected: state.captureDisconnected }
+    }, { bootstrap, capacity })
+    const count = capacity === 'nodes' ? 1024 : capacity === 'duration' ? 15 : 1
+    expect(result.boundary).toEqual({ errors: [], buffers: count, sources: count })
+    const allocations = count + (capacity === 'nodes' ? 1 : 0)
+    expect(result.beforeOverflow).toEqual({ errors: [], buffers: allocations, sources: allocations })
+    expect(result.errors).toEqual(['Audio output overload'])
+    expect(result.buffers).toBe(allocations)
+    expect(result.sources).toBe(allocations)
+    expect(result.disconnected).toBe(true)
+    expect(result.stopped).toBe(1)
+    expect(result.closed).toBe(1)
+    expect(result.captureDisconnected).toBe(1)
+  })
+}
 
 test('Qwen permission failure closes context, releases app session and retries without reload', async ({ page }) => {
   const calls = await mockApp(page)

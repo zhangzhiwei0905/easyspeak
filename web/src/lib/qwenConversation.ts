@@ -12,6 +12,11 @@ export type VoiceCallbacks = {
 
 type Playback = { source: AudioBufferSourceNode; start: number; samples: number; responseId: string }
 
+const OUTPUT_SAMPLE_RATE = 24000
+const MAX_OUTPUT_FRAME_BYTES = 96000
+const MAX_SCHEDULED_OUTPUT_SECONDS = 30
+const MAX_PLAYBACK_SOURCES = 1024
+
 /** Browser-only transport; export the boundary so tests never need a paid provider. */
 export class QwenConversation {
   private generation = 0
@@ -68,7 +73,7 @@ export class QwenConversation {
         if (generation !== this.generation) { socket.close(); return }
         socket.send(JSON.stringify({ type: 'authenticate', ticket: bootstrap.connection.ticket }))
         this.heartbeat = setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }))
+          if (generation === this.generation && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }))
         }, 10000)
       }
       capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
@@ -118,19 +123,22 @@ export class QwenConversation {
 
   private playAudio(encoded: string, responseId: string, rate: number) {
     const context = this.context
-    if (!context || rate !== 24000 || typeof responseId !== 'string' || typeof encoded !== 'string') throw new Error('Invalid audio')
+    if (!context || rate !== OUTPUT_SAMPLE_RATE || typeof responseId !== 'string' || typeof encoded !== 'string') throw new Error('Invalid audio')
     const bytes = atob(encoded)
-    if (bytes.length % 2 || bytes.length > 96000 || this.nextTime - context.currentTime > 2) throw new Error('Audio output overload')
+    if (bytes.length % 2 || bytes.length > MAX_OUTPUT_FRAME_BYTES) throw new Error('Audio output overload')
     const samples = bytes.length / 2
     if (!samples) return
-    const buffer = context.createBuffer(1, samples, 24000)
+    const start = Math.max(context.currentTime, this.nextTime)
+    // Browser burst headroom is separate from the relay's two-second transport queue.
+    // Check both budgets before allocating decoded Float32 PCM or a source node.
+    if (start + samples / OUTPUT_SAMPLE_RATE - context.currentTime > MAX_SCHEDULED_OUTPUT_SECONDS
+      || this.playback.size >= MAX_PLAYBACK_SOURCES) throw new Error('Audio output overload')
+    const buffer = context.createBuffer(1, samples, OUTPUT_SAMPLE_RATE)
     const target = buffer.getChannelData(0)
     for (let i = 0; i < samples; i++) {
       const value = bytes.charCodeAt(i * 2) | (bytes.charCodeAt(i * 2 + 1) << 8)
       target[i] = (value > 32767 ? value - 65536 : value) / 32768
     }
-    const start = Math.max(context.currentTime, this.nextTime)
-    if (start + samples / 24000 - context.currentTime > 2) throw new Error('Audio output overload')
     const source = context.createBufferSource()
     source.buffer = buffer // AudioContext performs output-rate resampling; acknowledgments remain at 24k.
     source.connect(context.destination)
@@ -160,8 +168,8 @@ export class QwenConversation {
     // At most ten advisory controls/second, leaving the relay's 20/s budget
     // available for genuine ping/stop controls even during interruption bursts.
     this.playbackTimer = setTimeout(() => {
-      this.playbackTimer = null
       if (generation !== this.generation) return
+      this.playbackTimer = null
       const next = this.pendingPlayback.entries().next().value
       if (next && this.socket?.readyState === WebSocket.OPEN) {
         const [responseId, samples] = next
@@ -175,7 +183,7 @@ export class QwenConversation {
   private clearPlayback() {
     for (const playback of this.playback) {
       const samples = Math.max(0, Math.min(playback.samples,
-        Math.floor(((this.context?.currentTime || 0) - playback.start) * 24000)))
+        Math.floor(((this.context?.currentTime || 0) - playback.start) * OUTPUT_SAMPLE_RATE)))
       this.acknowledge(playback, samples)
       playback.source.onended = null
       playback.source.stop()

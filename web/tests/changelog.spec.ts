@@ -2,17 +2,26 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes include Qwen realtime limits and authentication recovery fixes', () => {
+test('current release notes describe bounded Qwen playback without claiming live acceptance', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.5.0')
-  // 新条目的上线时间精确到秒（真实激活时刻，上海时区）；历史条目保留仅日期格式
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-09 14:28:23')
+  expect(LATEST_CHANGELOG.version).toBe('0.5.1')
+  // 上海时区的发布准备时间；上线前须按后端实际激活时刻校正，不能视为已上线证据。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-09 17:26:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['管理员', 'ElevenLabs 或 Qwen', '默认仍为 ElevenLabs', '仅影响新对话', '后端中继', '打断', '静音', '双方转写', '练习时长与额度结算', '最长 10 分钟', '上下文移除仍有限制', '真人语音与设备体验待验证', '不承诺音质或精确费用节省']) {
+  for (const change of ['普通快速生成音频突发', '对话断开', '30 秒', '1,024 个音源', '打断时清空排队音频', '麦克风持续采集', '服务端传输上限、练习时长与额度结算不变', '默认仍为 ElevenLabs', '真实双向对话、设备体验、打断后续聊与费用验证尚未通过', '不承诺音质或供应商费用节省']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
+})
+
+test('historical release notes retain Qwen limits, authentication fixes and earlier changes', () => {
+  const qwenRelease = APP_CHANGELOG.find((entry) => entry.version === '0.5.0')
+  // 0.5.0 的真实激活时刻保持不变；更早条目保留原日期格式。
+  expect(qwenRelease?.date).toBe('2026-11-09 16:32:33')
+  for (const change of ['管理员', 'ElevenLabs 或 Qwen', '默认仍为 ElevenLabs', '仅影响新对话', '后端中继', '打断', '静音', '双方转写', '练习时长与额度结算', '最长 10 分钟', '上下文移除仍有限制', '真人语音与设备体验待验证', '不承诺音质或精确费用节省']) {
+    expect(qwenRelease?.summary).toContain(change)
+  }
   for (const change of ['旧访问码', '重复登录请求', '练习中心和个人页加载失败', '旧请求或登录动画状态阻塞']) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(qwenRelease?.summary).toContain(change)
   }
   const coversPerformanceRelease = APP_CHANGELOG.find((entry) => entry.version === '0.4.1')
   expect(coversPerformanceRelease?.date).toBe('2026-11-08 20:04:59')

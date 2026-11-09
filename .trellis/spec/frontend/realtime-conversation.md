@@ -197,12 +197,26 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
   frames are 20 ms/640 bytes. Silence on mute, capture stays active during output.
   Playback schedules 24 kHz buffers through AudioContext device resampling.
 - Relay permits even 640–6400-byte PCM frames with a 32 KB/s bucket, bounded
-  controls and 2-second output backlog. Browser bounds input bufferedAmount and
-  scheduled output. Overflow/errors close and release mic/context/socket, not
-  silently accumulate audio. Heartbeat ten seconds; stale client closes at 30.
+  controls and an unchanged **2-second server transport queue**. Never pace/block
+  the upstream reader behind browser playback; that delays cancellation events.
+  Browser input bufferedAmount remains bounded at 64 KB. Browser playback has
+  separate finite burst headroom: **30 seconds of scheduled 24 kHz audio** and
+  **1,024 outstanding source nodes**, retaining **96,000 bytes per PCM16 frame**.
+  Reject duration/node overflow before AudioBuffer/source allocation. Scheduled
+  Float32 PCM is about 2.88 MB at the duration cap, plus bounded node/temporary
+  decode overhead. Completion disconnects nodes; interruption releases all
+  outstanding nodes immediately without disabling capture, and rejects old epochs.
+  Stop/error/restart clear nodes, timers and positions; stale callbacks cannot
+  affect a later session. Overflow/errors close and release mic/context/socket,
+  never silently accumulate or retry/fallback. Server clocks, cost and session
+  caps are unchanged. Heartbeat ten seconds; stale client closes at 30.
 - `speech_started` cancels active generation, advances epoch, drops stale queued
-  audio and stops browser sources. `played_samples` is elapsed 24 kHz playback,
-  advisory only, never billing authority. The last assistant line shows interrupted.
+  audio and stops browser sources. `played_samples` is cumulative per response,
+  counts elapsed 24 kHz playback (not queued samples), and is advisory only, never
+  billing authority. Aggregate partial sources and throttle globally to one control
+  per 100 ms, including across response IDs/interruption bursts. Teardown discards
+  pending advisory positions rather than delaying stop. The last assistant line
+  shows interrupted.
 - **No documented Qwen history truncation/delete event was verified.** Do not send
   `conversation.item.truncate` or claim model context was rewound. Unplayed content
   may remain in context after local playback cancellation; disclose this limitation.
@@ -226,6 +240,14 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
 - Stable test seams: `web/src/lib/elevenLabsConversation.ts` (SDK wrapper), exported
   `QwenConversation` transport, actual public worklet source and mocked upstream
   event fixtures. Do not mock Vite optimized dependency filenames.
+- `web/tests/qwen-conversation.spec.ts` imports the actual Vite adapter with media
+  mocks: nine 320 ms chunks reproduce the former `Audio output overload`, then
+  verify finite burst admission, partial-playback interruption/capture, continuation,
+  duration/node boundaries before allocation, per-frame rejection and stop/error/
+  restart callback isolation. These offline tests do not establish live duplex or
+  physical/manual speech quality. The first authorized synthetic live smoke saw
+  ASR plus 2.88 seconds of output but no second turn/interruption/complete usage;
+  its basic-only success exit was not duplex acceptance. Keep these gates distinct.
 - Run browser regression with `EASYSPEAK_SCREENSHOT_DIR` pointing to a fresh `/tmp`
   directory; existing screenshot tests otherwise overwrite dirty design assets.
   Real provider/device/echo/continuation and PostgreSQL tests remain separate gates.

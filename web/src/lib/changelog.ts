@@ -14,7 +14,7 @@ export interface ChangelogEntry {
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
     version: '0.5.1',
-    date: '2026-11-09 17:26:00',
+    date: '2026-11-09 17:33:57',
     summary: '修复 Qwen 普通快速生成音频突发导致对话断开的问题：浏览器播放缓冲上限为 30 秒、1,024 个音源，打断时清空排队音频，麦克风持续采集。服务端传输上限、练习时长与额度结算不变，默认仍为 ElevenLabs。真实双向对话、设备体验、打断后续聊与费用验证尚未通过，不承诺音质或供应商费用节省。',
   },
   {

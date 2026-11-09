@@ -1,6 +1,20 @@
-# Production release plan — ingress ready; authentication follow-up approved
+# Production release plan — 0.5.1 live; usage acceptance open
 
-## Authorization and preflight
+## Current rollout status
+
+User approved P1/P2 on 2026-11-09 before staging. P1 is committed as `c170f47` (exact seven paths). 0.5.1 API activated **2026-11-09 17:33:57 Asia/Shanghai** and canonical atomic web `20261109-173357` is publicly checksum-verified. The corresponding current changelog/test timestamp correction is included under the already approved same-version release-evidence exception; 0.5.0's actual 16:32:33 is preserved. P2 records both actual releases and the failed complete-usage gate; it supersedes the unexecuted original evidence group 3, not existing commits.
+
+Actual synthetic browser/public-WSS observations: two English turns, playing-time interruption and continued music-topic speech, no relay error; 37 practice seconds settled from trusted relay time, lease released. **Strict combined smoke exit 1**: one usage record for two responses, `usage_complete=false`; supplier invoice, physical-device quality and multi-worker runtime remain open. Both providers are ready but ElevenLabs remains selected. No default switch or further paid retry. See the 0.5.1 deployment record for full results/rollback; the task stays in progress and is not archived.
+
+## Historical rollout status before the approved patch
+
+0.5.0 API activated **2026-11-09 16:32:33 Asia/Shanghai**, matching atomic web release verified. Isolated PostgreSQL migration rehearsal, operator-installed nginx, existing JWT compatibility and fresh/stale-auth production browser checks passed. Practice/profile restoration is verified; ElevenLabs remains default. The first isolated paid Qwen smoke returned ASR/audio but disconnected before duplex acceptance (7.20 relay seconds / 8 practice seconds, incomplete usage). A realistic actual-adapter red test confirms the old two-second playback guard rejects a 2.88-second burst.
+
+The browser-only bounded playback fix passes 29 focused / 134 combined tests, lint/build and fresh independent read-only review; parent reran 29 focused tests with 394 design files unchanged. It is not staged/committed/deployed or version-prepared. A new 0.5.1 application release is required. See `research/playback-burst-blocker.md` and `docs/deployments/2026-11-09-qwen-realtime.md`.
+
+The original feature/design/auth groups below were committed with user approval. Their preflight paragraphs are historical. The original release-evidence group 3 has **not** been executed. The proposed two-group amendment at the end would incorporate that outstanding evidence; it is not implicitly authorized by earlier groups.
+
+## Authorization and preflight (historical)
 
 - User approved production deployment under Trellis rules on 2026-11-09, following the proposed at-most-two-minute paid Qwen smoke. Keep ElevenLabs selected by default; no default-provider change is authorized.
 - Live health before release: `0.4.1`. This is a new user-facing capability, so target `0.5.0` (minor bump), not a patch.
@@ -120,3 +134,42 @@ All 65 currently changed or untracked files under `design/` are excluded from al
 4. Deploy backend and web artifacts with a rollback-safe web release; enable the relay WebSocket ingress, validate nginx configuration before reload, then check version, readiness/auth/cache behavior and existing application paths.
 5. Perform a bounded synthetic paid audio smoke (at most two minutes) through the deployed relay with an isolated test identity. Preserve the default provider, clean up the test session, and verify settlement/usage. Do not confuse synthetic transport success with human/device quality acceptance or invoice confirmation.
 6. Record exact live activation timestamp, pre/post versions, migration/ingress evidence, paid-smoke duration/usage limitations and rollback instructions. Pause or roll back on blockers; do not claim unperformed physical-device or invoice checks.
+
+## Playback patch amendment — approved on 2026-11-09
+
+The user explicitly confirmed these P1/P2 groups after reviewing the seven-path/ten-path summary and linked full plan. Only the exact groups below may now be staged/committed after their checks. This amendment supersedes the **unexecuted** original group 3 by incorporating its 0.5.0 evidence, not by amending existing commits. Existing production deployment and total at-most-two-minute paid-smoke approval remain the outer boundary; no global Qwen activation or larger paid budget is authorized.
+
+### P1. `fix(conversation): tolerate bounded Qwen playback bursts`
+
+Exact seven paths:
+
+- `web/src/lib/qwenConversation.ts`
+- `web/tests/qwen-conversation.spec.ts`
+- `.trellis/spec/frontend/realtime-conversation.md`
+- `docs/qwen-realtime-operations.md`
+- `backend/app/config.py` — only required 0.5.1 version preparation, no backend behavior/schema/billing change.
+- `web/src/lib/changelog.ts` — new truthful 0.5.1 entry and pending correction of 0.5.0 to its actual 16:32:33 activation; preserve other history.
+- `web/tests/changelog.spec.ts` — matching exact version/notes/timestamp expectations.
+
+The four playback/spec/operations files are implemented and reviewed. The three version/release-note files are not yet prepared for 0.5.1; approval does not waive the release checks. Record the canonical preparation identifier distinctly from actual activation and apply only permitted same-version timestamp correction once actual evidence is available.
+
+### P2. `docs(release): record 0.5.x rollout and duplex acceptance evidence`
+
+Exact ten paths, with 0.5.1 deployment record created only if publication is actually performed:
+
+- `docs/deployments/2026-11-09-qwen-realtime.md`
+- `docs/deployments/2026-11-09-qwen-realtime-0.5.1.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/prd.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/design.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implementation-report.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/independent-review.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/task.json`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/release-plan.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/research/playback-burst-blocker.md`
+
+Necessary post-activation same-version timestamp corrections to the two changelog files remain the release-versioning exception already described in original group 3; do not alter the actual 0.5.0 timestamp again or pretend the planned patch date proves activation.
+
+After confirmation: prepare/recheck 0.5.1, commit only P1 paths, protect the currently deployed 0.5.0 image/environment/web and fresh user data, publish rollback-safely, then run at most one further strictly capped isolated paid smoke within the total authorized budget. Its mandatory criteria are a second final English user turn, interruption after output begins, continued nonzero output, settled server-clock quota, released lease and honest upstream usage completeness. Detect early disconnects instead of trusting the previous basic-only exit code. Preserve the ElevenLabs default. Finish P2 with actual outcomes, even if another blocker prevents acceptance; no archive/overall completion claim while required gates fail.
+
+Exclude every `design/` path, credentials/environment/backups, temporary scripts, traces/audio/test outputs, dependency changes and unrelated modifications. No amend or push. Human-device echo/continuation/WebView, unsupported history truncation and invoice-cost acceptance remain explicitly separate.

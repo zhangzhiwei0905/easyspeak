@@ -1,5 +1,17 @@
 # Independent code review — 2026-11-09
 
+## Current release disposition
+
+The independently reviewed patch is committed as `c170f47` and **0.5.1 is deployed** (API activation 2026-11-09 17:33:57 Asia/Shanghai). Fresh final version checks passed lint/build/four changelog tests. Public runtime observations prove two-turn synthetic English dialogue, interruption during actual playback and continued audio, with correct trusted settlement and released lease. The strict combined test nevertheless exits 1: only one supplier usage record for two audio responses, `usage_complete=false`; complete cost acceptance remains open. Existing auth recovery and no-store admin checks passed; ElevenLabs stays default. This is not an additional independent review or invoice/device certification. See `docs/deployments/2026-11-09-qwen-realtime-0.5.1.md`.
+
+## Playback-burst review — historical pre-deployment snapshot
+
+Fresh read-only reviewer found **no issues**, verdict **OK with notes** for the four-file browser playback patch. It inspected actual source/tests and saved red/green logs, but executed no tests or remote operations and did not authorize staging/deployment/provider activation. Artifact `/Users/zhang/.pi/agent/sessions/--Users-zhang-Documents-VscodeFiles-easyspeak--/subagent-artifacts/outputs/dc532b45-5a9d-4e9f-bc4e-9683715bd715/qwen-playback-burst-independent-review.md`.
+
+Verified finite 30-second / 1,024-source checks before audio allocation, unchanged 96,000-byte frame limit, immediate interruption/epoch drop with live capture, played-only cumulative throttled advisories, completion deduplication and generation-safe timer/heartbeat cleanup. Actual-adapter tests reproduce the old guard with nine 320 ms chunks and cover partial playback, capacity boundaries without allocation, capture continuity and stale callbacks. Worker: **29 Qwen / 134 combined tests**, lint/build; parent: **29 Qwen in 31.3s**, diff check, **394 design files unchanged**. See `research/playback-burst-blocker.md` for anchors and logs.
+
+Current production is **0.5.0**, auth/profile/practice online acceptance and PostgreSQL/ingress checks passed. First paid Qwen smoke proved basic ASR/audio only and failed duplex acceptance; usage was incomplete. The playback patch is not committed/version-prepared/deployed and requires 0.5.1 plus explicit commit approval and a strict paid retest within the total two-minute authorization. Keep ElevenLabs default. Review OK does not prove human echo/latency/perception, WebView behavior, invoice cost or history truncation. Sections below preserve earlier review snapshots, not current no-deployment assertions.
+
 ## Authentication release-blocker follow-up — OK
 
 Fresh read-only review initially found two P1 and one P2 lifecycle defects after the first auth implementation: obsolete startup work blocked successful replacement login; protected 401 during explicit exchange invalidated that exchange; logout during animation left a permanent success screen. The retained writer fixed all three. Follow-up verdict **OK**, all findings closed, no concrete introduced issue in the five-file scope.
@@ -75,7 +87,7 @@ Line numbers describe the reviewed revision and may move in future changes.
   containment of later runs.
 - Exact command ledger: `implementation-report.md`.
 
-## Open gates
+## Original feature open gates (historical snapshot)
 
 - Original screenshot preservation was violated by the first full browser run.
   Initial 32 dirty design entries became 59; original dirty bytes were not

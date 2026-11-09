@@ -1,5 +1,9 @@
 # Qwen Realtime with administrator-controlled voice provider switching
 
+## Current delivery status (2026-11-09)
+
+0.5.1 is deployed (actual API activation 17:33:57 Asia/Shanghai), including the independently reviewed playback fix; 0.5.0 authentication restoration remains verified online. Administrator selection/readiness is available and ElevenLabs remains default. The actual public-WSS synthetic test observed two English turns, interruption while AI audio played, continued speech and trusted settlement/lease release. **The strict combined gate still failed**: one usage record for two audio responses, `usage_complete=false`; complete supplier costs, physical/manual quality and multi-worker runtime are not accepted. Keep the task in progress; do not fabricate completion or silently enable Qwen. See the 0.5.1 deployment record. User approved the exact P1/P2 groups before staging.
+
 ## Goal
 
 Add Qwen realtime English speaking practice while retaining ElevenLabs. Administrators can select the global provider in the existing admin console without redeploying. Preserve a full-duplex experience while keeping practice-time accounting and operating cost controllable.
@@ -79,4 +83,10 @@ release verification. Record evidence in `research/online-auth-incident.md`.
 
 ## Planning status
 
-Backend relay, implementation and offline independent review are complete; task status is `in_progress`. User-approved work commits exist locally, but no live application deployment has occurred. Rollout remains gated on the authentication incident above and authorized nginx administration. `design.md`, `implement.md`, release plan and research notes record the execution contracts and evidence.
+Version 0.5.0 is deployed: API activation was 2026-11-09 16:32:33 Asia/Shanghai, the matching atomic web release is live, operator-applied nginx ingress is verified, and authenticated practice/profile plus stale-auth browser acceptance passed. ElevenLabs remains selected globally. Task status remains `in_progress` because live Qwen duplex acceptance has not passed.
+
+### Live Qwen playback release blocker
+
+The first isolated paid smoke returned an exact English user transcript and nonzero 24 kHz output, then ended after 7.20 relay-clock seconds (8 quota seconds). It received 2.88 seconds of output in a burst, no second user turn, no observed interruption during output, and no complete upstream usage. A test process exit code of zero represented only basic connection/audio/settlement checks and is not duplex acceptance. Evidence and the adapter's `Audio output overload` guard implicate its two-second scheduling limit; reproduce with the actual adapter before changing it.
+
+Prepare a 0.5.1 patch with finite browser playback headroom for normal provider bursts, immediate interruption/epoch clearing and capture continuity. Keep server transport bounds, authoritative cutoff, billing and default provider unchanged. Re-run deterministic overload/cleanup regressions and independent review before release. Follow-up paid testing must stay within the user's total two-minute authorization; do not promise an invoice estimate from the incomplete first session. Human-device echo, perception and pronunciation quality remain separate acceptance gates.

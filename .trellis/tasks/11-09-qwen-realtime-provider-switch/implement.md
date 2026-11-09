@@ -1,4 +1,6 @@
-# Implementation plan — code reviewed; asset and operational gates open
+# Implementation plan — 0.5.1 live; full usage acceptance pending
+
+Current: P1/P2 approved by user; `c170f47` committed the exact application group. API 0.5.1 activated 2026-11-09 17:33:57 Asia/Shanghai and canonical web is live. Synthetic public-WSS playback interruption/second-turn continuation, trusted settlement and online auth/admin checks passed as observations; strict combined smoke still exits 1 because one usage record is missing (`usage_complete=false`). Preserve this failure and keep task in progress; see `docs/deployments/2026-11-09-qwen-realtime-0.5.1.md`. No default switch or additional paid retry. Older sections below include historical execution snapshots.
 
 ## Follow-up: workspace-less Beijing compatibility (2026-11-09)
 
@@ -100,8 +102,20 @@ Do not touch pre-existing dirty screenshot/design changes. No commit, paid smoke
 - [x] Factual realtime spec update; undocumented Qwen truncation remains unsupported and disclosed.
 - [x] Disclose screenshot-preservation violation and obtain disposition: user accepted screenshot loss and waived recovery on 2026-11-09. Original bytes were not restored. Read-only check found no changed/untracked media/fonts outside design/ or runtime references to affected screenshots. Contained rerun proves no further design changes.
 - [x] Independent code review; all three P1 findings and the P2 finding fixed, regression-tested and independently verified. Parent reran 55 focused backend tests successfully.
-- [ ] Final Trellis finish gates: uncommitted task work; no archive or auto-commit. Asset recovery was waived by the user, not performed.
-- [ ] Real PostgreSQL/ingress/device/paid smoke validation (operator-owned, separate approval; not performed).
+- [ ] Final Trellis finish gates: full supplier usage/invoice, physical/manual quality and multi-worker runtime remain open; no archive or auto-commit. Asset recovery was waived by the user, not performed.
+- [x] Actual PostgreSQL clone/repeated migration, operator-installed ingress, rollback-safe API/web publication, online authentication and bounded paid synthetic speech checks performed; exact partial/failure evidence retained in both deployment records.
+- [ ] Complete the remaining device/manual quality, multi-worker runtime and full supplier usage/invoice acceptance; a successful connection or two-turn observation alone is not full acceptance.
 
 See `implementation-report.md` for exact validation counts, deviations, operational
 limitations and the separately disclosed design-asset preservation incident.
+
+## Live playback blocker / planned 0.5.1
+
+0.5.0 API and web are now live; online fresh/stale-auth acceptance passed and ElevenLabs stays default. The first isolated Qwen paid session returned ASR/audio but disconnected before a second turn: 2.88 seconds of output received, 7.20 relay seconds / 8 practice-quota seconds, incomplete usage. Its basic-only smoke exit code is not duplex acceptance.
+
+- [x] Reproduce a normal >2-second provider burst against the actual adapter: nine 320 ms chunks fail pre-fix with `Audio output overload`.
+- [x] Implement separate finite browser burst headroom (30 seconds plus 1,024 outstanding nodes), reject true overflow before allocation, and preserve immediate epoch clearing/capture/cumulative advisory acknowledgments. The server two-second transport queue and accounting are unchanged.
+- [x] Exercise burst playback, partial playback then interruption, node/duration overflow and stop/error/restart cleanup. Worker: 29 Qwen / 134 combined Qwen+conversation+auth+changelog tests, lint/build passed. Parent: 29 Qwen in 31.3s, diff check passed, 394 design files unchanged. Fresh independent read-only review: no issues, narrow code OK; not live duplex acceptance. See `research/playback-burst-blocker.md`.
+- [x] Obtain explicit approval for the new batched patch/evidence commit plan before staging; P1 committed as `c170f47`, 0.5.1 prepared, actual 0.5.0 16:32:33 timestamp preserved.
+- [x] Publish 0.5.1 rollback-safely (actual activation 17:33:57) and perform the strict isolated paid retest within the cumulative two-minute budget. Observe two English turns, interruption during playback, continuation and settlement/lease cleanup; preserve the strict exit 1 caused by incomplete usage and leave ElevenLabs globally selected.
+- [ ] Resolve full supplier-usage/invoice acceptance: only one usage notification for two responses; `usage_complete=false`. Do not change the saved failed test to a pass or substitute practice seconds/partial tokens for an invoice.

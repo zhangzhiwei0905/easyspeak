@@ -1,6 +1,20 @@
 # Implementation and verification — in progress
 
-## Current release-blocker closure (2026-11-09)
+## Current production and acceptance (2026-11-09)
+
+**0.5.1 is live**, actual API activation **2026-11-09 17:33:57 Asia/Shanghai**, atomic web `20261109-173357`; source application commit `c170f47`. All existing JWT endpoint checks, public no-store admin readiness and both stale-auth browser scenarios passed. ElevenLabs remains selected. The actual public WSS test observed two English turns, interruption while output was playing and 22 continued audio frames in the new epoch, with zero relay errors; settlement was 37 practice seconds from 36.31609251199916 trusted relay seconds and the lease was released.
+
+**Complete combined acceptance remains failed**: strict smoke exit 1 because only one usage record arrived for two responses (`usage_complete=false`). Do not relabel this as full acceptance or infer an invoice from 37 seconds/partial tokens. No further paid retry was started; maximum caps of the two tests total 105 seconds within the approved cumulative two minutes. Physical quality, complete supplier usage/invoice and multi-worker runtime remain open. See `docs/deployments/2026-11-09-qwen-realtime-0.5.1.md` for exact artifacts, results, provenance, limitations and rollback. User approved P1/P2 before staging; this record is part of P2, not task closure.
+
+## Historical 0.5.0 production and pre-patch snapshot
+
+**0.5.0 is live**, API activated 2026-11-09 16:32:33 Asia/Shanghai and matching atomic web release verified. The isolated PostgreSQL upgrade rehearsal passed twice with 19 existing table counts and quota/ledger preservation; operator-installed nginx is verified. Fresh/stale-auth online browser acceptance restored profile/practice, with real protected API 200 responses and no pre-login protected calls. ElevenLabs remains globally selected. Exact artifacts, safeguards, rollback and evidence are in `docs/deployments/2026-11-09-qwen-realtime.md`.
+
+The first isolated paid Qwen smoke returned exact English ASR and 2.88 seconds of 24 kHz audio but ended after 7.20 relay seconds / 8 practice seconds, before a second turn/interruption or complete upstream usage. Its basic-only exit zero is **not duplex acceptance**. Actual invoice cost is unknown. A subsequent actual-adapter regression confirmed normal bursts trigger the old two-second `Audio output overload` guard. A four-file browser-only patch now has finite 30-second / 1,024-source headroom, unchanged frame/server/cost bounds, immediate interruption and stale callback isolation. Worker 29 Qwen / 134 combined tests, lint/build; parent 29 Qwen in 31.3s, diff check and 394 unchanged design hashes; fresh independent read-only review found no issues. Patch code is **not staged, committed, version-prepared or deployed**. 0.5.1 preparation, explicit new commit approval and strict bounded live duplex retest remain open. See `research/playback-burst-blocker.md`.
+
+All sections below are historical snapshots unless explicitly identified as current; earlier no-deployment or unperformed-rehearsal statements do not describe the present release. Physical/manual quality, multi-worker runtime, supplier invoice and unsupported history-truncation limitations remain separate gates.
+
+## Authentication release-blocker closure (pre-activation snapshot)
 
 The existing online authentication defect is repaired offline: credential exchanges bypass recovery, protected retry is bounded/single-flight, revision guards isolate old work, explicit login owns replacement, authenticated current-session notifications retire obsolete startup readiness, SMS/logout remove legacy codes, and invalidated animations restore the form. Writer: **74 auth**, **84 existing page** regressions, lint/build passed. Parent: **74 auth in 34.9s**, **3 changelog in 2.7s**, lint/build passed; design **394/394, zero differences**. Fresh read-only follow-up review closed **2 P1 + 1 P2**, no new issue in the five-file scope. Reviewer inspected source/tests but executed no tests. Evidence is recorded in `independent-review.md` and `research/online-auth-incident.md`.
 
@@ -74,7 +88,7 @@ gates. The earlier design-asset incident is not repaired by these results.
   provider invoicing, real mobile WebViews or physical microphone/speaker quality.
   Real PostgreSQL migration and nginx runtime validation remain operator gates.
 
-## Unrelated design-asset preservation incident (unresolved)
+## Historical design-asset preservation incident (recovery waived by user)
 
 The original run's full `npm test` was terminated by the outer 30-minute subagent
 limit after at least 96 passing cases. Existing tests wrote screenshots to their

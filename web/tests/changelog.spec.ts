@@ -5,8 +5,8 @@ import { mockApp } from './fixtures'
 test('current release notes describe bounded Qwen playback without claiming live acceptance', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
   expect(LATEST_CHANGELOG.version).toBe('0.5.1')
-  // 上海时区的发布准备时间；上线前须按后端实际激活时刻校正，不能视为已上线证据。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-09 17:26:00')
+  // 上海时区的后端容器实际激活时刻，与本次发布证据一致。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-09 17:33:57')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of ['普通快速生成音频突发', '对话断开', '30 秒', '1,024 个音源', '打断时清空排队音频', '麦克风持续采集', '服务端传输上限、练习时长与额度结算不变', '默认仍为 ElevenLabs', '真实双向对话、设备体验、打断后续聊与费用验证尚未通过', '不承诺音质或供应商费用节省']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)

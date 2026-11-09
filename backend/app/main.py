@@ -83,6 +83,8 @@ async def lifespan(app: FastAPI):
     _ensure_word_enrichment_columns()
     _ensure_daily_image_column()
     _ensure_generation_revision_column()
+    from app.utils.conversation_schema import ensure_conversation_schema
+    ensure_conversation_schema(engine)
     from app.database import SessionLocal
     from app.utils.publication import bootstrap_publication, release_due_content
     from app.utils.gen_jobs import backfill_revision_links, recover_interrupted_jobs
@@ -94,8 +96,15 @@ async def lifespan(app: FastAPI):
     # 内容自动补货（替代服务器 cron，生成走后台管理的提示词与模型）
     from app.utils.autofill import autofill_loop
     autofill_task = asyncio.ensure_future(autofill_loop())
-    yield
-    autofill_task.cancel()
+    from app.utils.qwen_relay import recovery_loop, shutdown_relays
+    recovery_task = asyncio.create_task(recovery_loop())
+    try:
+        yield
+    finally:
+        autofill_task.cancel()
+        recovery_task.cancel()
+        await shutdown_relays()
+        await asyncio.gather(autofill_task, recovery_task, return_exceptions=True)
 
 
 def create_app() -> FastAPI:

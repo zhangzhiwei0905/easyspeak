@@ -233,21 +233,33 @@ async def settle_session(db: Session, openid: str, conversation_id: str,
     if session is None or session.openid != openid:
         raise SessionNotFound(conversation_id)
 
+    if session.status == "settled":
+        quota = ensure_quota(db, openid)
+        return {"consumed_seconds": net_deducted_seconds(db, openid, conversation_id),
+                "verified": True, "balance_seconds": quota.balance_seconds}
+
+    if session.provider != "elevenlabs":
+        from app.utils.conversation_sessions import now, session_result
+        session.stop_requested_at = now()
+        db.commit()
+        return session_result(db, session)
+
+    # Network work precedes the database write lock; re-read all accounting under it.
+    detail = await fetch_conversation_detail(api_base, api_key, conversation_id)
+    server_duration = parse_server_duration(detail)
+    from app.utils.conversation_sessions import lock_quota, release_lease
+    ensure_quota(db, openid)
+    quota = lock_quota(db, openid)
+    db.refresh(session)
     client_duration = _clamp_client_duration(client_duration_seconds)
     if client_duration is not None:
         session.client_duration_seconds = client_duration
-
-    quota = ensure_quota(db, openid)
     previous = net_deducted_seconds(db, openid, conversation_id)
-
+    release_lease(db, session)
     if session.status == "settled":
-        # 已核实结算：幂等返回既有结果
         db.commit()
         return {"consumed_seconds": previous, "verified": True,
                 "balance_seconds": quota.balance_seconds}
-
-    detail = await fetch_conversation_detail(api_base, api_key, conversation_id)
-    server_duration = parse_server_duration(detail)
 
     if session.status == "settled_unverified":
         # 暂扣过的会话：只有拿到权威数据才修正（多退少补），否则维持既有结果
@@ -275,6 +287,7 @@ async def settle_session(db: Session, openid: str, conversation_id: str,
                                    note="服务端数据未就绪，按客户端上报暂扣")
         session.server_duration_seconds = None
         session.status = "settled_unverified"
+        session.duration_source = "client_unverified"
         session.settled_at = datetime.now(timezone.utc)
     else:
         # 两边都没有时长：保持 pending 不扣，等对账脚本兜底
@@ -293,6 +306,7 @@ def _mark_settled(session: ConversationSession, server_duration: int,
                   detail: Optional[dict]) -> None:
     """把权威时长/费用写回会话行并置为 settled（不 commit）。"""
     session.server_duration_seconds = server_duration
+    session.duration_source = "provider_reported"
     if isinstance(detail, dict):
         cost = detail.get("cost")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):

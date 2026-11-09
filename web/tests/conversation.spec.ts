@@ -1,9 +1,16 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mockApp } from './fixtures'
 
-// Replace only the paid SDK boundary; keep routing, auth and token fetch real.
+// End while mocked API routes still exist; teardown pagehide must not hit Vite's proxy.
+test.afterEach(async ({ page }) => {
+  const end = page.getByRole('button', { name: '结束对话', exact: true })
+  if (await end.isVisible()) await end.click()
+  await page.goto('about:blank')
+})
+
+// Replace only the paid SDK boundary; exercise the application provider adapter.
 async function mockConversationSdk(page: Page) {
-  await page.route('**/node_modules/.vite/deps/@elevenlabs_react.js*', async (route) => {
+  await page.route('**/src/lib/elevenLabsConversation.ts*', async (route) => {
     const source = await page.request.get('/src/pages/Conversation.tsx')
     const reactPath = (await source.text()).match(/from "(\/node_modules\/\.vite\/deps\/react\.js[^"]*)"/)?.[1]
     if (!reactPath) throw new Error('Could not locate the app React module')
@@ -67,13 +74,13 @@ test('unauthenticated visitors cannot enter voice or request tokens', async ({ p
   await page.goto('/conversation')
   await expect(page.locator('.gate__form')).toBeVisible()
   await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0)
-  expect(calls.some(({ path }) => path === '/conversation/token')).toBe(false)
+  expect(calls.some(({ path }) => path === '/conversation/sessions')).toBe(false)
 })
 
 test('real SDK page shows missing configuration and retries authenticated token fetch', async ({ page }) => {
   await mockApp(page)
   let attempts = 0
-  await page.route('**/api/v1/conversation/token', (route) => {
+  await page.route('**/api/v1/conversation/sessions', (route) => {
     attempts++
     expect(route.request().headers().authorization).toBe('Bearer local-browser-test')
     return route.fulfill({ status: 503, json: { detail: '实时对话尚未配置' } })
@@ -91,8 +98,8 @@ test('real SDK page shows missing configuration and retries authenticated token 
 test('SDK permission failure remains retryable without reloading', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-perm', balance_seconds: 900, session_limit_seconds: 600 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-perm', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-perm' }, balance_seconds: 900, session_limit_seconds: 600 },
   }))
   await page.goto('/conversation')
   await page.evaluate(() => { Reflect.get(window, 'voice').failure = true })
@@ -112,10 +119,10 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })
     let requested = false
-    await page.route('**/api/v1/conversation/token', async (route) => {
+    await page.route('**/api/v1/conversation/sessions', async (route) => {
       requested = true
       await held
-      await route.fulfill({ json: { token: 'late-token', conversation_id: 'conv-late', balance_seconds: 900, session_limit_seconds: 600 } })
+      await route.fulfill({ json: { version: 1, session_id: 'conv-late', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'late-token', conversation_id: 'conv-late' }, balance_seconds: 900, session_limit_seconds: 600 } })
     })
     await page.goto('/conversation')
     await page.getByRole('button', { name: '开始对话' }).click()
@@ -131,7 +138,7 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
       await expect(page.getByRole('status')).toHaveText('本次对话已结束')
       await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
     }
-    const received = page.waitForResponse('**/api/v1/conversation/token')
+    const received = page.waitForResponse('**/api/v1/conversation/sessions')
     release()
     await received
     // Flush the pending fetch handler before inspecting the SDK call count.
@@ -143,8 +150,8 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
 test('speaking, mute, transcript updates, empty end and route cleanup work', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-main', balance_seconds: 900, session_limit_seconds: 600 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-main', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-main' }, balance_seconds: 900, session_limit_seconds: 600 },
   }))
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
@@ -179,8 +186,8 @@ test('speaking, mute, transcript updates, empty end and route cleanup work', asy
 test('only the transcript scrolls and every new message stays in view', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-scroll', balance_seconds: 900, session_limit_seconds: 600 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-scroll', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-scroll' }, balance_seconds: 900, session_limit_seconds: 600 },
   }))
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/conversation')
@@ -222,8 +229,8 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
   test(`conversation transcript scroll stays contained at ${width}px`, async ({ page }) => {
     await mockApp(page)
     await mockConversationSdk(page)
-    await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-      json: { token: 'test-token', conversation_id: 'conv-width', balance_seconds: 900, session_limit_seconds: 600 },
+    await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+      json: { version: 1, session_id: 'conv-width', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-width' }, balance_seconds: 900, session_limit_seconds: 600 },
     }))
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/conversation')
@@ -258,8 +265,8 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
 test('session stops at the ten-minute limit', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-limit', balance_seconds: 900, session_limit_seconds: 600 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-limit', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-limit' }, balance_seconds: 900, session_limit_seconds: 600 },
   }))
   await page.clock.install()
   await page.goto('/conversation')
@@ -276,8 +283,8 @@ test('session limit follows the balance and ends with the quota message', async 
   await mockApp(page)
   await mockConversationSdk(page)
   // 无 session_limit_seconds：前端按 min(600, max(60, balance)) 推导 → 300s
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-300', balance_seconds: 300 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-300', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-300' }, balance_seconds: 300, session_limit_seconds: 300 },
   }))
   await page.clock.install()
   await page.goto('/conversation')
@@ -294,8 +301,8 @@ test('session limit follows the balance and ends with the quota message', async 
 test('session-end is reported with conversation id and client duration', async ({ page }) => {
   const calls = await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-report', balance_seconds: 900, session_limit_seconds: 600 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-report', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-report' }, balance_seconds: 900, session_limit_seconds: 600 },
   }))
   await page.clock.install()
   await page.goto('/conversation')
@@ -306,15 +313,15 @@ test('session-end is reported with conversation id and client duration', async (
   // 结算返回 consumed 65s / balance 685s（fixtures）→ 内联提示 + 额度卡片刷新
   await expect(page.locator('.conversation-summary')).toHaveText('本次消耗 1:05，剩余额度 11:25')
   await expect(page.getByTestId('quota-balance')).toHaveText('11:25')
-  const report = calls.find(({ path }) => path === '/conversation/session-end')
-  expect(report?.body).toEqual({ conversation_id: 'conv-report', client_duration_seconds: 65 })
+  const report = calls.find(({ path }) => path === '/conversation/sessions/conv-report/end')
+  expect(report?.body).toEqual({ client_duration_seconds: 65 })
 })
 
 test('pagehide ends a connected session', async ({ page }) => {
   const calls = await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
-    json: { token: 'test-token', conversation_id: 'conv-hide', balance_seconds: 900, session_limit_seconds: 600 },
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
+    json: { version: 1, session_id: 'conv-hide', provider: 'elevenlabs', connection: { type: 'elevenlabs_webrtc', token: 'test-token', conversation_id: 'conv-hide' }, balance_seconds: 900, session_limit_seconds: 600 },
   }))
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
@@ -324,7 +331,7 @@ test('pagehide ends a connected session', async ({ page }) => {
   await expect.poll(async () => (await voiceState(page)).ends).toBeGreaterThan(before)
   await expect(page.getByRole('status')).toHaveText('本次对话已结束')
   // pagehide 用 fetch keepalive 上报结算（失败静默，由对账兜底）
-  await expect.poll(() => calls.some(({ path }) => path === '/conversation/session-end')).toBe(true)
+  await expect.poll(() => calls.some(({ path }) => path === '/conversation/sessions/conv-hide/end')).toBe(true)
 })
 
 test('quota card renders balance, gift progress and links to recharge', async ({ page }) => {
@@ -364,7 +371,7 @@ test('quota fetch failure degrades to a placeholder card', async ({ page }) => {
 test('402 quota_exhausted guides to recharge and disables start', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  await page.route('**/api/v1/conversation/token', (route) => route.fulfill({
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({
     status: 402,
     json: { detail: { message: '对话额度已用完，充值后可继续口语对话', code: 'quota_exhausted', balance_seconds: 30 } },
   }))

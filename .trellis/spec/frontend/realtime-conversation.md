@@ -7,7 +7,10 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 
 ## 2. Signatures
 
-- `GET /api/v1/conversation/token` requires the existing JWT dependency.
+- `POST /api/v1/conversation/sessions` requires JWT and returns a version-1
+  provider-discriminated bootstrap with app UUID `session_id`, provider, balance,
+  grant and `connection.type` (`elevenlabs_webrtc` or `qwen_relay`). See §9.
+- Legacy `GET /api/v1/conversation/token` still requires JWT and serves ElevenLabs.
 - Response: `{ token, conversation_id, balance_seconds, session_limit_seconds }`;
   insufficient quota returns 402 with a dict detail
   `{ message, code: "quota_exhausted", balance_seconds }` (see §8).
@@ -40,10 +43,11 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
   effect to scroll the region, not the window. Observe region/content resize
   so late fonts, connection-state changes and viewport resizing cannot leave
   the latest reply below the visible region. Disconnect ResizeObserver on cleanup.
-- Client timer stops at `session_limit_seconds` (= min(600, max(60, balance)),
-  fallback 600); Agent must also be configured for a server-side 600-second
-  cap. Browser timers are not an enforceable billing cap — billing settles
-  from server-verified duration (§8).
+- Client timer stops at the admitted `session_limit_seconds` (= min(600, balance),
+  fallback 600). A minimum balance of 60 is required by default. ElevenLabs Agent
+  must also have its 600-second cap configured; its browser timer is not a trusted
+  billing cap. Qwen enforces an independent server monotonic deadline from ready.
+  Practice-time provenance and provider billing telemetry are distinct (§9).
 - Suppress update prompts on `/conversation`. Existing global PWA activation
   behavior remains a separate concern; do not promise uninterrupted upgrades.
 - EasySpeak keeps transcripts in memory. Provider-side retention depends on
@@ -52,16 +56,12 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
   theme. New palette variables need fallbacks to existing tokens; do not
   pull an unrelated theme redesign into a voice-only commit. Login-gate
   tests assert the gate form, not an SMS-specific button label.
-- Voice releases use `deploy/release_conversation.py`, layering only
-  `app/config.py`, `app/main.py` and `app/routers/conversation.py` over the
-  live backend. Since the quota system, `conversation.py` also imports
-  `app/models/quota.py`, `app/utils/quota.py` and `app/routers/quota.py`:
-  either extend the release layer list accordingly or use the full
-  `deploy.sh --backend` deploy for any conversation-touching release.
-  Preserve live credentials/dependencies/JWT/database settings;
-  inject only ElevenLabs values into the private staged environment.
-  Run staged image tests without network and against SQLite before activation.
-  Enable the frontend entry only after server-side real token checks pass.
+- Multi-provider voice requires a **full backend release**, including new models,
+  admin/quota/relay utilities, migration and `websockets==15.0.1`, plus the relay
+  nginx upgrade location. The historical three-file `release_conversation.py`
+  layer is insufficient; do not use it for this change. See
+  `docs/qwen-realtime-operations.md`. Keep credentials private and ElevenLabs
+  selected until separately approved rollout/paid validation.
 - Opt-in paid smoke: `node deploy/verify_conversation_live.mjs
   --allow-paid-session`. It requires the local Vite proxy and a free port
   8000, runs isolated login/data, caps the call and tears down the backend.
@@ -80,7 +80,7 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 | Connected + muted | Visible muted status |
 | Session limit timer (min(600, balance)) | End session; wording distinguishes the 10-minute cap from quota exhaustion |
 | Token 402 `quota_exhausted` | Show backend message + "go recharge" path to `/recharge`; start button disabled as 额度不足 |
-| Session ended (disconnect / manual / pagehide / unmount) | POST `/conversation/session-end` once per conversation (`reportedRef`), keepalive fetch on pagehide; failure is silent — reconciliation is the fallback |
+| Session ended (disconnect / manual / pagehide / unmount) | POST `/conversation/sessions/{session_id}/end` once per app session (`reportedRef`), keepalive fetch on pagehide; Qwen owner/recovery settles trusted time, ElevenLabs retains reconciliation |
 
 ## 5. Good / Base / Bad Cases
 
@@ -148,3 +148,84 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
   `with_for_update` during redemption.
 - Do not display client-timer duration as billed usage without marking it
   unverified; the server-verified number is the only billable truth.
+
+
+## 9. Backend-owned Qwen relay (2026-11-09)
+
+### Bootstrap / ownership / admission
+
+- Admin GET/PUT `/api/v1/admin/conversation/config` uses existing `verify_admin`;
+  provider is only `elevenlabs|qwen`. The DB key `conversation.provider` is separate
+  from text/image settings and defaults to ElevenLabs. Readiness is a local
+  configuration check, never a paid test. A setting change affects new calls only.
+- Sessions durably pin provider/model/region, app UUID and optional upstream ID.
+  Legacy rows migrate as ElevenLabs. A per-user database quota lease admits at
+  most one call across providers/workers; use atomic locks, not a process map.
+- The Qwen connection contains relative relay `path`, opaque `ticket`, `expires_at`.
+  Construct the socket on the API origin. Ticket is 256-bit random, DB SHA-256
+  hash only, one use/30 seconds, and the **first frame** must be
+  `{"type":"authenticate","ticket":"..."}` within three seconds.
+  Never place tickets/JWT/keys in URLs, subprotocols, logs or persistent storage.
+- Exact Origin allowlist and per-worker pending-IP bound protect unauthenticated
+  sockets; deployment-wide rate/concurrency control remains an ingress concern.
+- POST `/conversation/sessions/{session_id}/end` verifies JWT ownership and stored
+  provider. Qwen end persists a stop request, not client duration. The response can
+  still be pending while the relay owner tears down. Refresh quota on settlement.
+
+### Provider and audio protocol
+
+- Model is exactly `qwen3.8-omni-flash-realtime`. A valid nonempty workspace
+  retains the regional WS endpoint:
+  `wss://{workspace}.{cn-beijing|ap-southeast-1}.maas.aliyuncs.com/api-ws/v1/realtime?model=...`.
+  Empty workspace + Beijing alone uses the verified shared endpoint
+  `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime`.
+  Readiness and relay share endpoint validation. Invalid nonempty workspace,
+  unsupported region/model or workspace-less Singapore fail closed: no arbitrary
+  URL or runtime host/region/model/provider fallback. Explicit realtime key and
+  allowed origins remain required; no text/image credential inheritance.
+  Keys stay backend-only; bootstrap/admission contracts are unchanged. Official
+  docs favor workspace hosts; the shared-host zero-audio initialization probe
+  proves neither newer-feature support nor full speech quality/cost.
+- Wait for `session.created`, send server-owned `session.update`, then wait for
+  `session.updated`; **no capture PCM is forwarded before normalized ready**.
+  Initialization is bounded (five-second connection + five-second readiness).
+- Nested input/output PCM configuration: mono PCM16LE 16 kHz input / 24 kHz
+  output, `qwen3-asr-flash-realtime` ASR, `semantic_vad`, voice `Tina` and short
+  English tutor prompt. Clients cannot override prompt/model/VAD/session options.
+- Browser `web/public/conversation-pcm.js` AudioWorklet converts actual device
+  rate (including 44.1/48 kHz) to mono 16 kHz with streaming fractional phase;
+  frames are 20 ms/640 bytes. Silence on mute, capture stays active during output.
+  Playback schedules 24 kHz buffers through AudioContext device resampling.
+- Relay permits even 640–6400-byte PCM frames with a 32 KB/s bucket, bounded
+  controls and 2-second output backlog. Browser bounds input bufferedAmount and
+  scheduled output. Overflow/errors close and release mic/context/socket, not
+  silently accumulate audio. Heartbeat ten seconds; stale client closes at 30.
+- `speech_started` cancels active generation, advances epoch, drops stale queued
+  audio and stops browser sources. `played_samples` is elapsed 24 kHz playback,
+  advisory only, never billing authority. The last assistant line shows interrupted.
+- **No documented Qwen history truncation/delete event was verified.** Do not send
+  `conversation.item.truncate` or claim model context was rewound. Unplayed content
+  may remain in context after local playback cancellation; disclose this limitation.
+- Transcript deltas/finals normalize by role+item ID and replace an existing line;
+  do not append duplicate final lines or add invented pronunciation scoring.
+
+### Settlement / uncertainty / tests
+
+- Qwen trusted monotonic ready-to-close time is rounded up and capped at
+  `min(600, admitted balance)`, settled once under DB quota lock. Five-second trusted monotonic elapsed-seconds
+  checkpoints + renewed lease permit recovery through last persisted activity only.
+  Recovery source `relay_recovery` is unverified; a crash may undercount the last
+  unpersisted interval. Fresh lease must be rechecked under the settlement lock.
+- Qwen per-response token usage (`response.done`, dedup by response ID), completeness,
+  ElevenLabs credits/fiat and application practice seconds are separate fields.
+  Missing/cancelled terminal usage is uncertain, **not free or confirmed zero**.
+  `relay_clock` practice duration is not a provider invoice measurement.
+- ElevenLabs reconciliation filters `provider=elevenlabs`. Missing upstream ID uses
+  app-UUID ledger-key client-unverified bounded fallback, not fabricated provider
+  duration; without upstream identity later provider reconciliation is unavailable.
+- Stable test seams: `web/src/lib/elevenLabsConversation.ts` (SDK wrapper), exported
+  `QwenConversation` transport, actual public worklet source and mocked upstream
+  event fixtures. Do not mock Vite optimized dependency filenames.
+- Run browser regression with `EASYSPEAK_SCREENSHOT_DIR` pointing to a fresh `/tmp`
+  directory; existing screenshot tests otherwise overwrite dirty design assets.
+  Real provider/device/echo/continuation and PostgreSQL tests remain separate gates.

@@ -77,6 +77,7 @@ def reconcile(dry_run: bool) -> int:
     try:
         sessions = (
             db.query(ConversationSession)
+            .filter(ConversationSession.provider == "elevenlabs")
             .filter(ConversationSession.status.in_(RECONCILEABLE))
             .filter(ConversationSession.conversation_id.isnot(None))
             .all()

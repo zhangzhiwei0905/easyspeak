@@ -1,0 +1,227 @@
+import { API_BASE } from './api'
+import type { SessionBootstrap } from '../types/api'
+
+export type VoiceCallbacks = {
+  onConnect: () => void
+  onDisconnect: (details: { reason: string }) => void
+  onError: (message: string, context: unknown) => void
+  onMessage: (event: { message: string; source: string; event_id: string | number }) => void
+  onState: (state: { status?: 'connecting' | 'connected' | 'disconnected' | 'error'; isSpeaking?: boolean }) => void
+  onInterrupted?: () => void
+}
+
+type Playback = { source: AudioBufferSourceNode; start: number; samples: number; responseId: string }
+
+/** Browser-only transport; export the boundary so tests never need a paid provider. */
+export class QwenConversation {
+  private generation = 0
+  private context: AudioContext | null = null
+  private stream: MediaStream | null = null
+  private capture: AudioWorkletNode | null = null
+  private input: MediaStreamAudioSourceNode | null = null
+  private socket: WebSocket | null = null
+  private heartbeat: ReturnType<typeof setInterval> | null = null
+  private ready = false
+  private active = false
+  private epoch = 0
+  private nextTime = 0
+  private playback = new Set<Playback>()
+  private played = new Map<string, number>()
+  private pendingPlayback = new Map<string, number>()
+  private playbackTimer: ReturnType<typeof setTimeout> | null = null
+  private muted = false
+
+  private callbacks: () => VoiceCallbacks
+
+  constructor(callbacks: () => VoiceCallbacks) { this.callbacks = callbacks }
+
+  async start(bootstrap: Extract<SessionBootstrap, { provider: 'qwen' }>) {
+    this.end(false)
+    const generation = ++this.generation
+    this.active = true
+    this.callbacks().onState({ status: 'connecting', isSpeaking: false })
+    try {
+      // Resume before permission work; target-device autoplay policy needs physical validation.
+      const context = new AudioContext()
+      this.context = context
+      await context.resume()
+      if (generation !== this.generation) return
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+      } })
+      if (generation !== this.generation) { stream.getTracks().forEach((track) => track.stop()); return }
+      this.stream = stream
+      await context.audioWorklet.addModule('/conversation-pcm.js')
+      if (generation !== this.generation) return
+      const capture = new AudioWorkletNode(context, 'conversation-pcm')
+      this.capture = capture
+      this.input = context.createMediaStreamSource(stream)
+      this.input.connect(capture)
+      capture.connect(context.destination) // processor output is silence; capture remains alive during playback
+      capture.port.postMessage({ muted: this.muted })
+      const base = new URL(API_BASE, window.location.href)
+      const url = new URL(bootstrap.connection.path, base.origin)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      const socket = new WebSocket(url)
+      this.socket = socket
+      socket.onopen = () => {
+        if (generation !== this.generation) { socket.close(); return }
+        socket.send(JSON.stringify({ type: 'authenticate', ticket: bootstrap.connection.ticket }))
+        this.heartbeat = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }))
+        }, 10000)
+      }
+      capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
+        if (!this.ready || generation !== this.generation || socket.readyState !== WebSocket.OPEN) return
+        if (socket.bufferedAmount > 64000) { this.fail(new Error('Audio input overload')); return }
+        socket.send(data)
+      }
+      socket.onmessage = ({ data }) => {
+        if (generation !== this.generation) return
+        try {
+          if (typeof data !== 'string' || data.length > 160000) throw new Error('Invalid relay event')
+          const event = JSON.parse(data)
+          if (event.type === 'ready') {
+            this.ready = true
+            this.callbacks().onState({ status: 'connected' })
+            this.callbacks().onConnect()
+          } else if (event.type === 'transcript') {
+            if (typeof event.item_id !== 'string' || typeof event.text !== 'string') throw new Error('Invalid transcript')
+            this.callbacks().onMessage({ message: event.text, source: event.role, event_id: event.item_id })
+          } else if (event.type === 'interrupted') {
+            if (!Number.isInteger(event.epoch) || event.epoch < this.epoch) return
+            this.epoch = event.epoch
+            this.clearPlayback()
+            this.callbacks().onInterrupted?.()
+          } else if (event.type === 'audio') {
+            if (!this.ready || !Number.isInteger(event.epoch) || event.epoch < this.epoch) return
+            if (event.epoch > this.epoch) { this.epoch = event.epoch; this.clearPlayback() }
+            this.playAudio(event.audio, event.response_id, event.sample_rate)
+          } else if (event.type === 'ended') {
+            this.end()
+          } else if (event.type === 'error') {
+            this.fail(new Error('Realtime relay failed'))
+          }
+        } catch (error) { this.fail(error) }
+      }
+      socket.onerror = () => { if (generation === this.generation) this.fail(new Error('WebSocket failed')) }
+      socket.onclose = () => { if (generation === this.generation) this.end() }
+    } catch (error) {
+      if (generation === this.generation) this.fail(error)
+    }
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted
+    this.capture?.port.postMessage({ muted })
+  }
+
+  private playAudio(encoded: string, responseId: string, rate: number) {
+    const context = this.context
+    if (!context || rate !== 24000 || typeof responseId !== 'string' || typeof encoded !== 'string') throw new Error('Invalid audio')
+    const bytes = atob(encoded)
+    if (bytes.length % 2 || bytes.length > 96000 || this.nextTime - context.currentTime > 2) throw new Error('Audio output overload')
+    const samples = bytes.length / 2
+    if (!samples) return
+    const buffer = context.createBuffer(1, samples, 24000)
+    const target = buffer.getChannelData(0)
+    for (let i = 0; i < samples; i++) {
+      const value = bytes.charCodeAt(i * 2) | (bytes.charCodeAt(i * 2 + 1) << 8)
+      target[i] = (value > 32767 ? value - 65536 : value) / 32768
+    }
+    const start = Math.max(context.currentTime, this.nextTime)
+    if (start + samples / 24000 - context.currentTime > 2) throw new Error('Audio output overload')
+    const source = context.createBufferSource()
+    source.buffer = buffer // AudioContext performs output-rate resampling; acknowledgments remain at 24k.
+    source.connect(context.destination)
+    const playback = { source, start, samples, responseId }
+    this.playback.add(playback)
+    source.onended = () => {
+      if (!this.playback.delete(playback)) return
+      this.acknowledge(playback, samples)
+      source.disconnect()
+      if (!this.playback.size) this.callbacks().onState({ isSpeaking: false })
+    }
+    source.start(start)
+    this.nextTime = start + buffer.duration
+    this.callbacks().onState({ isSpeaking: true })
+  }
+
+  private acknowledge(playback: Playback, samples: number) {
+    const played = (this.played.get(playback.responseId) || 0) + samples
+    this.played.set(playback.responseId, played)
+    this.pendingPlayback.set(playback.responseId, played)
+    this.schedulePlaybackAck()
+  }
+
+  private schedulePlaybackAck() {
+    if (this.playbackTimer || !this.pendingPlayback.size) return
+    const generation = this.generation
+    // At most ten advisory controls/second, leaving the relay's 20/s budget
+    // available for genuine ping/stop controls even during interruption bursts.
+    this.playbackTimer = setTimeout(() => {
+      this.playbackTimer = null
+      if (generation !== this.generation) return
+      const next = this.pendingPlayback.entries().next().value
+      if (next && this.socket?.readyState === WebSocket.OPEN) {
+        const [responseId, samples] = next
+        this.pendingPlayback.delete(responseId)
+        this.socket.send(JSON.stringify({ type: 'playback', response_id: responseId, played_samples: samples }))
+        this.schedulePlaybackAck()
+      }
+    }, 100)
+  }
+
+  private clearPlayback() {
+    for (const playback of this.playback) {
+      const samples = Math.max(0, Math.min(playback.samples,
+        Math.floor(((this.context?.currentTime || 0) - playback.start) * 24000)))
+      this.acknowledge(playback, samples)
+      playback.source.onended = null
+      playback.source.stop()
+      playback.source.disconnect()
+    }
+    this.playback.clear()
+    this.nextTime = 0
+    this.callbacks().onState({ isSpeaking: false })
+  }
+
+  private fail(error: unknown) {
+    this.end(false)
+    this.callbacks().onState({ status: 'error', isSpeaking: false })
+    this.callbacks().onError(error instanceof Error ? error.message : 'Realtime connection failed', error)
+  }
+
+  end(notify = true) {
+    const active = this.active
+    this.active = false
+    this.generation++
+    this.ready = false
+    this.clearPlayback()
+    // Advisory positions must never delay stop or escape into a subsequent session.
+    if (this.playbackTimer) clearTimeout(this.playbackTimer)
+    this.playbackTimer = null
+    this.pendingPlayback.clear()
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
+    if (this.socket) {
+      this.socket.onclose = this.socket.onerror = this.socket.onmessage = this.socket.onopen = null
+      if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: 'stop' }))
+      this.socket.close()
+      this.socket = null
+    }
+    if (this.capture) { this.capture.port.onmessage = null; this.capture.disconnect(); this.capture = null }
+    this.input?.disconnect()
+    this.input = null
+    this.stream?.getTracks().forEach((track) => track.stop())
+    this.stream = null
+    void this.context?.close().catch(() => {})
+    this.context = null
+    this.played.clear()
+    this.epoch = 0
+    if (notify && active) {
+      this.callbacks().onState({ status: 'disconnected', isSpeaking: false })
+      this.callbacks().onDisconnect({ reason: 'user' })
+    }
+  }
+}

@@ -1,0 +1,49 @@
+"""Idempotent additive migration for pre-provider SQLite and PostgreSQL databases."""
+import uuid
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
+
+
+SESSION_COLUMNS = {
+    "session_id": "VARCHAR(36)", "provider": "VARCHAR(16) NOT NULL DEFAULT 'elevenlabs'",
+    "provider_session_id": "TEXT", "provider_model": "VARCHAR(128)",
+    "provider_region": "VARCHAR(32)", "session_limit_seconds": "INTEGER NOT NULL DEFAULT 600",
+    **{name: "TIMESTAMP" for name in (
+        "started_at", "ended_at", "deadline_at", "last_activity_at", "stop_requested_at",
+        "ticket_expires_at", "ticket_consumed_at")},
+    "relay_active_seconds": "DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "duration_source": "VARCHAR(32)", "ticket_hash": "VARCHAR(64)",
+    "accounted_seconds": "INTEGER NOT NULL DEFAULT 0", "provider_usage": "TEXT",
+    "usage_complete": "BOOLEAN NOT NULL DEFAULT FALSE",
+}
+
+
+def ensure_conversation_schema(engine):
+    for table, columns in (
+        ("conversation_sessions", SESSION_COLUMNS),
+        ("user_quota", {"active_session_id": "VARCHAR(36)", "active_session_expires_at": "TIMESTAMP"}),
+    ):
+        if table not in inspect(engine).get_table_names():
+            continue
+        for name, sql_type in columns.items():
+            if name in {col["name"] for col in inspect(engine).get_columns(table)}:
+                continue
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
+            except SQLAlchemyError:
+                if name not in {col["name"] for col in inspect(engine).get_columns(table)}:
+                    raise
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            # settled_unverified exceeds the legacy VARCHAR(16) declaration.
+            conn.execute(text("ALTER TABLE conversation_sessions ALTER COLUMN status TYPE VARCHAR(32)"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_sessions_ticket_hash ON conversation_sessions(ticket_hash)"))
+        for row in conn.execute(text("SELECT id FROM conversation_sessions WHERE session_id IS NULL")).fetchall():
+            conn.execute(text("UPDATE conversation_sessions SET session_id=:sid WHERE id=:id AND session_id IS NULL"),
+                         {"sid": str(uuid.uuid4()), "id": row[0]})
+        conn.execute(text("UPDATE conversation_sessions SET provider_session_id=conversation_id WHERE provider='elevenlabs' AND provider_session_id IS NULL"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_sessions_session_id ON conversation_sessions(session_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_provider ON conversation_sessions(provider)"))
+        # Old settlements keep their existing ledger; accounting snapshot is informational for ElevenLabs.
+        conn.execute(text("UPDATE conversation_sessions SET duration_source='provider_reported' WHERE provider='elevenlabs' AND status='settled' AND duration_source IS NULL"))

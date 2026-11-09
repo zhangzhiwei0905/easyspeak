@@ -65,6 +65,7 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
   const savedWords = new Set(favoriteWords.map((word) => word.id))
   const savedPhrases = new Set(phrases.map((phrase) => phrase.id))
   const savedDictWords = new Set<string>()
+  let sessionSettled = false
   let reportFailures = options.failReport ? 1 : 0
   let reviewFailures = options.failReview ? 1 : 0
   if (options.auth !== false) await page.addInitScript(() => {
@@ -202,9 +203,15 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/quiz/stats') return json({ total_answered: 128, total_correct: 105, accuracy: 82, streak_days: 7, weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [] })
     if (path === '/quiz/generate') return json(options.emptyQuiz ? [] : [choice, reorder])
     if (path === '/quiz/submit') return json({ total: body.answers.length, correct: body.answers.length, accuracy: 100, details: [] })
-    if (path === '/quota/me') return json(quotaMe)
+    if (path === '/quota/me') return json(sessionSettled
+      ? { ...quotaMe, balance_seconds: 685, consumed_seconds: 215 }
+      : quotaMe)
     if (path === '/quota/redeem') return json({ balance_seconds: 2550, added_seconds: 1800 })
-    if (path === '/conversation/session-end') return json({ consumed_seconds: 65, verified: true, balance_seconds: 685 })
+    if (path === '/conversation/session-end' || /^\/conversation\/sessions\/[^/]+\/end$/.test(path)) {
+      sessionSettled = true
+      return json({ session_id: path.split('/')[3], provider: 'elevenlabs', duration_source: 'provider',
+        status: 'settled', consumed_seconds: 65, verified: true, balance_seconds: 685 })
+    }
     if (path === '/tts') return route.fulfill({ contentType: 'audio/wav', body: silentWave() })
     return json({ detail: `Unhandled fixture: ${path}` }, 404)
   })

@@ -7,6 +7,7 @@ import { LoadingDots, ErrorState } from '../components/States'
 import { toast as showToast } from '../lib/toast'
 import { adminApi, adminStorage, AdminKeyError, apiUrl } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
+import ConversationSettingsPanel from '../components/ConversationSettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import { durationText, formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
@@ -156,7 +157,7 @@ export default function Admin() {
       {tab === 'covers' && <AdminCoversPanel />}
       {tab === 'users' && <UsersPanel />}
       {tab === 'redeem' && <RedeemCodesPanel />}
-      {tab === 'settings' && <AISettingsPanel />}
+      {tab === 'settings' && <><ConversationSettingsPanel /><AISettingsPanel /></>}
     </div>
   )
 }

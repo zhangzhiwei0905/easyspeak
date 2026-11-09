@@ -1,0 +1,689 @@
+"""No-network provider contracts, admission, migration, relay and accounting tests."""
+import asyncio
+import base64
+import hashlib
+import json
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from starlette.websockets import WebSocketState
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.orm import sessionmaker
+
+import app.models
+from app.database import Base, get_db
+from app.models.quota import ConversationSession, UserQuota, QuotaTransaction
+from app.models.user import User
+from app.routers import admin, conversation
+from app.routers.auth import get_current_user
+from app.utils import conversation_provider as providers, conversation_sessions as sessions, qwen_relay as relay, ratelimit
+from app.utils.conversation_schema import ensure_conversation_schema
+from app.utils.provider import set_setting
+from app.utils.quota import ensure_quota, settle_session
+
+
+class FakeUpstream:
+    def __init__(self, events=(), reject=False, missing_updated=False):
+        self.events = list(events)
+        self.received = []
+        self.reject = reject
+        self.missing_updated = missing_updated
+        self.closed = False
+        self.queue = asyncio.Queue()
+        self.queue.put_nowait(json.dumps({"type": "session.created", "session": {"id": "upstream-session"}}))
+
+    async def recv(self):
+        value = await self.queue.get()
+        await asyncio.sleep(0.01)
+        return value
+
+    async def send(self, raw):
+        event = json.loads(raw)
+        self.received.append(event)
+        if event["type"] == "session.update":
+            if self.reject:
+                self.queue.put_nowait(json.dumps({"type": "error", "error": {"message": "secret-never-log"}}))
+            elif not self.missing_updated:
+                self.queue.put_nowait(json.dumps({"type": "session.updated"}))
+                for value in self.events:
+                    self.queue.put_nowait(json.dumps(value))
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        return await self.recv()
+
+
+class QwenRealtimeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.engine = create_engine(f"sqlite:///{self.tmp.name}/test.db", connect_args={"check_same_thread": False, "timeout": 10})
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(self.engine)
+        self.Session = sessionmaker(bind=self.engine, autoflush=False)
+        self.settings = SimpleNamespace(
+            ELEVENLABS_API_KEY="eleven-secret", ELEVENLABS_AGENT_ID="agent",
+            ELEVENLABS_API_BASE="https://example.invalid", CONVERSATION_MIN_START_SECONDS=60,
+            QWEN_REALTIME_API_KEY="qwen-secret", QWEN_REALTIME_WORKSPACE_ID="workspace-123",
+            QWEN_REALTIME_REGION="cn-beijing", QWEN_REALTIME_MODEL=providers.QWEN_MODEL,
+            CONVERSATION_ALLOWED_ORIGINS="http://testserver", CONVERSATION_GIFT_MINUTES=15)
+        for module in (providers, sessions, relay, conversation):
+            patcher = patch.object(module, "get_settings", return_value=self.settings)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(relay, "SessionLocal", self.Session)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ratelimit._buckets.clear()
+        with self.Session() as db:
+            db.add_all([User(openid="learner"), User(openid="other")])
+            db.commit()
+            set_setting(db, providers.PROVIDER_KEY, "qwen")
+            db.commit()
+        self.app = FastAPI()
+        self.app.include_router(conversation.router, prefix="/api/v1/conversation")
+        self.app.include_router(admin.router, prefix="/api/v1/admin")
+        def database():
+            with self.Session() as db:
+                yield db
+        self.app.dependency_overrides[get_db] = database
+        self.app.dependency_overrides[get_current_user] = lambda: User(openid="learner")
+        self.app.dependency_overrides[admin.verify_admin] = lambda: "admin"
+        self.client = TestClient(self.app)
+        self.upstream = None
+
+    def connect(self, events=(), *, expected_url="wss://workspace-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime", **kwargs):
+        @asynccontextmanager
+        async def fake_connect(url, **options):
+            self.assertEqual(url, expected_url)
+            self.assertEqual(options["additional_headers"], {"Authorization": "Bearer qwen-secret"})
+            upstream = FakeUpstream(events, **kwargs)
+            self.upstream = upstream
+            try:
+                yield upstream
+            finally:
+                upstream.closed = True
+        return patch.object(relay, "connect", fake_connect)
+
+    def bootstrap(self):
+        response = self.client.post("/api/v1/conversation/sessions")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        return response.json()
+
+    def socket(self):
+        return self.client.websocket_connect("/api/v1/conversation/relay", headers={"origin": "http://testserver"})
+
+    def auth(self, websocket, bootstrap):
+        websocket.send_json({"type": "authenticate", "ticket": bootstrap["connection"]["ticket"]})
+
+    def test_qwen_endpoint_exact_urls_and_readiness_agree(self):
+        for workspace, region, host in (
+            ("workspace-123", "cn-beijing", "workspace-123.cn-beijing.maas.aliyuncs.com"),
+            ("workspace-123", "ap-southeast-1", "workspace-123.ap-southeast-1.maas.aliyuncs.com"),
+            ("", "cn-beijing", "dashscope.aliyuncs.com"),
+        ):
+            with self.subTest(workspace=workspace, region=region):
+                self.settings.QWEN_REALTIME_WORKSPACE_ID = workspace
+                self.settings.QWEN_REALTIME_REGION = region
+                self.assertEqual(
+                    providers.qwen_url(self.settings, providers.QWEN_MODEL, region),
+                    f"wss://{host}/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime")
+                with self.Session() as db:
+                    self.assertTrue(providers.provider_config(db)["providers"]["qwen"]["ready"])
+
+    def test_qwen_invalid_endpoints_fail_closed_without_admin_fallback(self):
+        invalid = [
+            (workspace, "cn-beijing", providers.QWEN_MODEL)
+            for workspace in (" ", "workspace.invalid", "https://evil.invalid", "user@host",
+                              "x/y", "x?model=other", "x#fragment", "x:443", "x\n", "x" * 101)
+        ] + [
+            ("", "ap-southeast-1", providers.QWEN_MODEL),
+            ("", "us-east-1", providers.QWEN_MODEL),
+            ("workspace-123", "cn-beijing.evil.invalid", providers.QWEN_MODEL),
+            ("workspace-123", "cn-beijing", "other-model"),
+            ("", "cn-beijing", providers.QWEN_MODEL + "&host=evil.invalid"),
+        ]
+        self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
+        with patch.object(relay, "connect") as upstream:
+            for workspace, region, model in invalid:
+                with self.subTest(workspace=workspace, region=region, model=model):
+                    self.settings.QWEN_REALTIME_WORKSPACE_ID = workspace
+                    self.settings.QWEN_REALTIME_REGION = region
+                    self.settings.QWEN_REALTIME_MODEL = model
+                    with self.assertRaisesRegex(ValueError, "Unsupported Qwen realtime configuration"):
+                        providers.qwen_url(self.settings, model, region)
+                    config = self.client.get("/api/v1/admin/conversation/config").json()
+                    self.assertFalse(config["providers"]["qwen"]["ready"])
+                    self.assertTrue(config["providers"]["elevenlabs"]["ready"])
+                    self.assertEqual(config["provider"], "elevenlabs")
+                    self.assertEqual(self.client.put("/api/v1/admin/conversation/config", json={"provider": "qwen"}).status_code, 422)
+            self.assertEqual(self.client.get("/api/v1/admin/conversation/config").json()["provider"], "elevenlabs")
+            upstream.assert_not_called()
+
+    def test_qwen_bootstrap_rejects_invalid_endpoint_before_admission(self):
+        for workspace, region, model in (
+            ("bad.host", "cn-beijing", providers.QWEN_MODEL),
+            ("", "ap-southeast-1", providers.QWEN_MODEL),
+            ("", "unknown", providers.QWEN_MODEL),
+            ("", "cn-beijing", "other-model"),
+        ):
+            with self.subTest(workspace=workspace, region=region, model=model):
+                self.settings.QWEN_REALTIME_WORKSPACE_ID = workspace
+                self.settings.QWEN_REALTIME_REGION = region
+                self.settings.QWEN_REALTIME_MODEL = model
+                with patch.object(relay, "connect") as upstream:
+                    self.assertEqual(self.client.post("/api/v1/conversation/sessions").status_code, 503)
+                    upstream.assert_not_called()
+        with self.Session() as db:
+            self.assertEqual(db.query(ConversationSession).count(), 0)
+
+    def test_qwen_workspace_modes_require_explicit_key_and_origins(self):
+        with self.Session() as db:
+            set_setting(db, "ai.api_key", "text-only-key")
+            db.commit()
+        for workspace in ("", "workspace-123"):
+            for key, origins in (("", "http://testserver"), ("qwen-secret", ""), ("qwen-secret", "   ")):
+                with self.subTest(workspace=workspace, key_present=bool(key), origins=origins):
+                    self.settings.QWEN_REALTIME_WORKSPACE_ID = workspace
+                    self.settings.QWEN_REALTIME_API_KEY = key
+                    self.settings.CONVERSATION_ALLOWED_ORIGINS = origins
+                    config = self.client.get("/api/v1/admin/conversation/config").json()
+                    self.assertFalse(config["providers"]["qwen"]["ready"])
+                    self.assertEqual(self.client.post("/api/v1/conversation/sessions").status_code, 503)
+        with self.Session() as db:
+            self.assertEqual(db.query(ConversationSession).count(), 0)
+
+    def test_empty_workspace_admin_selection_bootstrap_and_relay_admission(self):
+        self.settings.QWEN_REALTIME_WORKSPACE_ID = ""
+        self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
+        with self.Session() as db:
+            set_setting(db, "ai.api_key", "text-only-key")
+            db.commit()
+        with patch.object(relay, "connect") as upstream:
+            response = self.client.put("/api/v1/admin/conversation/config", json={"provider": "qwen"})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.json()["providers"]["qwen"]["ready"])
+            bootstrap = self.bootstrap()
+            upstream.assert_not_called()
+        self.assertEqual(bootstrap["provider"], "qwen")
+        self.assertNotIn("secret", json.dumps(bootstrap))
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.provider_model, providers.QWEN_MODEL)
+            self.assertEqual(row.provider_region, "cn-beijing")
+            self.assertEqual(providers.get_setting(db, "ai.api_key"), "text-only-key")
+        with self.connect(expected_url="wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime"):
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                ws.send_json({"type": "stop"})
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        self.assertTrue(self.upstream.closed)
+        self.assertEqual(self.upstream.received[0]["session"], relay.TUTOR_SESSION)
+
+    def test_admin_selection_auth_readiness_and_independent_storage(self):
+        response = self.client.get("/api/v1/admin/conversation/config")
+        self.assertTrue(response.json()["providers"]["qwen"]["ready"])
+        self.assertNotIn("secret", response.text)
+        self.assertEqual(self.client.put("/api/v1/admin/conversation/config", json={"provider": "invalid"}).status_code, 422)
+        self.settings.QWEN_REALTIME_API_KEY = ""
+        self.assertEqual(self.client.put("/api/v1/admin/conversation/config", json={"provider": "qwen"}).status_code, 422)
+        self.assertEqual(self.client.get("/api/v1/admin/conversation/config").json()["provider"], "qwen")
+        response = self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
+        self.assertEqual(response.json()["provider"], "elevenlabs")
+        self.app.dependency_overrides.pop(admin.verify_admin)
+        self.assertEqual(self.client.get("/api/v1/admin/conversation/config", headers={"X-API-Key": "invalid"}).status_code, 403)
+        self.assertEqual(self.client.put("/api/v1/admin/conversation/config", json={"provider": "qwen"}, headers={"X-API-Key": "invalid"}).status_code, 403)
+
+    def test_snapshot_hash_and_switch_new_calls_only(self):
+        bootstrap = self.bootstrap()
+        self.assertNotIn("secret", json.dumps(bootstrap))
+        self.assertNotIn("?", bootstrap["connection"]["path"])
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.ticket_hash, hashlib.sha256(bootstrap["connection"]["ticket"].encode()).hexdigest())
+            self.assertEqual(row.provider_model, providers.QWEN_MODEL)
+            self.assertEqual(row.provider_region, "cn-beijing")
+        self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
+        self.assertEqual(self.client.post("/api/v1/conversation/sessions").status_code, 409)
+        with self.connect():
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                ws.send_json({"type": "stop"})
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        with patch.object(conversation, "_request_conversation_token", AsyncMock(return_value={"token": "short", "conversation_id": "eleven-id"})):
+            new = self.bootstrap()
+        self.assertEqual(new["provider"], "elevenlabs")
+        ended = self.client.post(f"/api/v1/conversation/sessions/{bootstrap['session_id']}/end", json={}).json()
+        self.assertEqual(ended["provider"], "qwen")
+        self.assertEqual(ended["duration_source"], "relay_clock")
+
+    def test_ownership_is_uniform_and_end_does_not_forge_seconds(self):
+        bootstrap = self.bootstrap()
+        response = self.client.post(f"/api/v1/conversation/sessions/{bootstrap['session_id']}/end", json={"client_duration_seconds": 600})
+        self.assertEqual(response.json()["consumed_seconds"], 0)
+        self.assertEqual(response.json()["status"], "settled")
+        with self.Session() as db:
+            self.assertIsNone(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]))
+            self.assertIsNone(db.query(UserQuota).one().active_session_id)
+        self.app.dependency_overrides[get_current_user] = lambda: User(openid="other")
+        self.assertEqual(self.client.post(f"/api/v1/conversation/sessions/{bootstrap['session_id']}/end", json={}).status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/conversation/sessions/unknown/end", json={}).status_code, 403)
+
+    def test_claimed_ticket_end_requests_owner_stop_without_client_duration(self):
+        bootstrap = self.bootstrap()
+        with self.Session() as db:
+            self.assertEqual(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]), bootstrap["session_id"])
+        response = self.client.post(f"/api/v1/conversation/sessions/{bootstrap['session_id']}/end",
+                                    json={"client_duration_seconds": 600}).json()
+        self.assertEqual(response["consumed_seconds"], 0)
+        self.assertEqual(response["status"], "pending")
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertIsNotNone(row.stop_requested_at)
+            self.assertIsNone(row.client_duration_seconds)
+
+    def test_malformed_first_frames_are_policy_closed_before_upstream(self):
+        with patch.object(relay, "connect") as upstream:
+            for frame in (bytes(640), "[1]", "not json", "x" * 4097):
+                with self.socket() as ws:
+                    if isinstance(frame, bytes): ws.send_bytes(frame)
+                    else: ws.send_text(frame)
+                    with self.assertRaises(WebSocketDisconnect) as closed: ws.receive_json()
+                    self.assertEqual(closed.exception.code, 1008)
+            upstream.assert_not_called()
+
+    def test_ticket_origin_expiry_and_replay_never_open_upstream(self):
+        bootstrap = self.bootstrap()
+        with patch.object(relay, "connect") as upstream:
+            with self.assertRaises(WebSocketDisconnect):
+                with self.client.websocket_connect("/api/v1/conversation/relay", headers={"origin": "http://evil.invalid"}):
+                    pass
+            with self.Session() as db:
+                row = db.query(ConversationSession).one()
+                row.ticket_expires_at = sessions.now() - timedelta(seconds=1)
+                db.commit()
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                with self.assertRaises(WebSocketDisconnect):
+                    ws.receive_json()
+            upstream.assert_not_called()
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            row.ticket_expires_at = sessions.now() + timedelta(seconds=30)
+            db.commit()
+            self.assertEqual(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]), bootstrap["session_id"])
+        with self.Session() as db:
+            self.assertIsNone(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]))
+
+    def test_relay_fixture_transcripts_usage_and_no_history_truncation(self):
+        events = json.loads((Path(__file__).parent / "fixtures/qwen_realtime_events.json").read_text())
+        bootstrap = self.bootstrap()
+        with self.connect(events):
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                received = [ws.receive_json() for _ in range(9)]
+                self.assertEqual(received[0]["type"], "ready")
+                self.assertEqual([event["text"] for event in received if event["type"] == "transcript"], ["Hi", "Hi there", "Hello", "Hello there"])
+                self.assertEqual(sum(event["type"] == "audio" for event in received), 1)
+                self.assertEqual(sum(event["type"] == "interrupted" for event in received), 1)
+                ws.send_bytes(bytes(640))
+                ws.send_json({"type": "ping"})
+                self.assertEqual(ws.receive_json()["type"], "pong")
+                ws.send_json({"type": "stop"})
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        self.assertTrue(self.upstream.closed)
+        self.assertEqual(self.upstream.received[0]["session"], relay.TUTOR_SESSION)
+        self.assertNotIn("conversation.item.truncate", str(self.upstream.received))
+        self.assertTrue(any(event["type"] == "response.cancel" for event in self.upstream.received))
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(len(json.loads(row.provider_usage)), 1)
+            self.assertEqual(json.loads(row.provider_usage)["r1"]["total_tokens"], 12)
+            self.assertIsNone(row.credits_cost)
+            self.assertTrue(row.usage_complete)
+            self.assertEqual(row.duration_source, "relay_clock")
+
+    def test_initialization_rejection_is_free_and_private(self):
+        bootstrap = self.bootstrap()
+        with self.connect(reject=True), self.assertLogs("easyspeak.relay", level="WARNING") as logs:
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        self.assertNotIn("secret-never-log", str(logs.output))
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.accounted_seconds, 0)
+            self.assertIsNone(db.query(UserQuota).one().active_session_id)
+
+    def test_pcm_before_ready_is_rejected_without_charge(self):
+        bootstrap = self.bootstrap()
+        with self.connect(missing_updated=True):
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                ws.send_bytes(bytes(640))
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        self.assertFalse(any(event["type"] == "input_audio_buffer.append" for event in self.upstream.received))
+        with self.Session() as db:
+            self.assertEqual(db.query(ConversationSession).one().accounted_seconds, 0)
+
+    def test_server_deadline_without_client_timer(self):
+        bootstrap = self.bootstrap()
+        with self.Session() as db:
+            db.query(ConversationSession).update({"session_limit_seconds": 1})
+            db.commit()
+        with self.connect():
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.accounted_seconds, 1)
+            self.assertFalse(row.usage_complete)
+            self.assertTrue(self.upstream.closed)
+
+    def test_odd_pcm_and_unknown_control_fail_closed(self):
+        for payload in (b"x", {"type": "session.update", "instructions": "override"}):
+            bootstrap = self.bootstrap()
+            with self.connect():
+                with self.socket() as ws:
+                    self.auth(ws, bootstrap)
+                    self.assertEqual(ws.receive_json()["type"], "ready")
+                    if isinstance(payload, bytes):
+                        ws.send_bytes(payload)
+                    else:
+                        ws.send_json(payload)
+                    self.assertEqual(ws.receive_json()["type"], "error")
+                    self.assertEqual(ws.receive_json()["type"], "ended")
+
+    def test_heartbeat_persists_monotonic_practice_checkpoint(self):
+        bootstrap = self.bootstrap()
+        with self.connect():
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                until, checkpoint = time.monotonic() + 7, 0
+                while time.monotonic() < until:
+                    with self.Session() as db:
+                        checkpoint = db.query(ConversationSession).one().relay_active_seconds
+                    if checkpoint > 0: break
+                    time.sleep(0.05)
+                self.assertGreaterEqual(checkpoint, 4.5)
+                self.assertLess(checkpoint, 7)
+                with self.Session() as db:
+                    self.assertGreater(db.query(UserQuota).one().active_session_expires_at,
+                                       sessions.now() + timedelta(seconds=10))
+        with self.Session() as db:
+            self.assertGreaterEqual(db.query(ConversationSession).one().relay_active_seconds, checkpoint)
+
+    def test_orphan_only_uses_trusted_activity_and_settles_once(self):
+        bootstrap = self.bootstrap()
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            row.started_at = sessions.now() - timedelta(seconds=300)
+            row.last_activity_at = row.started_at + timedelta(seconds=10000)
+            row.relay_active_seconds = 12.1
+            db.query(UserQuota).update({"active_session_expires_at": sessions.now() - timedelta(seconds=1)})
+            db.commit()
+            sessions.recover_orphans(db)
+            sessions.recover_orphans(db)
+            db.refresh(row)
+            self.assertEqual(row.accounted_seconds, 13)
+            self.assertEqual(row.relay_active_seconds, 12.1)
+            self.assertIsNone(row.server_duration_seconds)
+            self.assertEqual(row.duration_source, "relay_recovery")
+            self.assertFalse(row.usage_complete)
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+            self.assertIsNone(db.query(UserQuota).one().active_session_id)
+
+    def test_recovery_rechecks_renewed_lease_under_lock(self):
+        bootstrap = self.bootstrap()
+        with self.Session() as db:
+            sessions.finalize_qwen(db, bootstrap["session_id"], 600, "relay_recovery")
+            row = db.query(ConversationSession).one()
+            self.assertIsNone(row.ended_at)
+            self.assertEqual(row.accounted_seconds, 0)
+
+    def test_control_and_input_traffic_bounds(self):
+        for payload in (bytes(638), bytes(6402), bytes(12800), {"type": "playback", "response_id": "r", "played_samples": -1}):
+            bootstrap = self.bootstrap()
+            with self.connect():
+                with self.socket() as ws:
+                    self.auth(ws, bootstrap)
+                    self.assertEqual(ws.receive_json()["type"], "ready")
+                    if isinstance(payload, bytes): ws.send_bytes(payload)
+                    else: ws.send_json(payload)
+                    self.assertEqual(ws.receive_json()["type"], "error")
+                    self.assertEqual(ws.receive_json()["type"], "ended")
+
+    def test_output_queue_overload_and_missing_usage_are_not_zero_cost(self):
+        events = [{"type": "response.created", "response": {"id": "r1"}},
+                  {"type": "response.audio.delta", "response_id": "r1", "delta": base64.b64encode(bytes(96002)).decode()}]
+        bootstrap = self.bootstrap()
+        with self.connect(events):
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertFalse(row.usage_complete)
+            self.assertIsNone(row.cost_fiat)
+            self.assertIsNone(row.credits_cost)
+
+    def test_slow_downstream_output_queue_fails_closed(self):
+        bootstrap = self.bootstrap()
+        class SlowBrowser:
+            client_state = WebSocketState.CONNECTED
+            def __init__(self): self.events = []
+            async def send_json(self, event):
+                if event["type"] == "audio": await asyncio.sleep(2)
+                self.events.append(event)
+            async def receive(self): await asyncio.Event().wait()
+            async def close(self, **kwargs): pass
+        events = [{"type": "response.created", "response": {"id": "r"}}] + [
+            {"type": "response.audio.delta", "response_id": "r", "delta": base64.b64encode(bytes(48000)).decode()}
+            for _ in range(5)]
+        browser = SlowBrowser()
+        with self.Session() as db:
+            self.assertEqual(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]), bootstrap["session_id"])
+        with self.connect(events): asyncio.run(relay.run_relay(browser, bootstrap["session_id"], self.settings))
+        self.assertTrue(any(event.get("type") == "error" for event in browser.events))
+        self.assertNotIn(bootstrap["session_id"], relay._running)
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertIsNotNone(row.ended_at)
+            self.assertFalse(row.usage_complete)
+
+    def test_normal_sized_pcm_burst_exceeds_bucket(self):
+        bootstrap = self.bootstrap()
+        with self.connect():
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                for _ in range(3): ws.send_bytes(bytes(6400))
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+
+    def test_missing_ready_times_out_without_charge(self):
+        bootstrap = self.bootstrap()
+        with self.connect(missing_updated=True):
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        with self.Session() as db:
+            self.assertEqual(db.query(ConversationSession).one().accounted_seconds, 0)
+
+    def test_identified_elevenlabs_concurrent_settlement_debits_once(self):
+        with self.Session() as db:
+            ensure_quota(db, "learner")
+            row, _, _ = sessions.admit_session(db, "learner", "elevenlabs", "agent", None)
+            row.conversation_id = "eleven-concurrent"
+            db.commit()
+        barrier, errors = threading.Barrier(2), []
+        def finish():
+            try:
+                with self.Session() as db:
+                    barrier.wait()
+                    asyncio.run(settle_session(db, "learner", "eleven-concurrent", 25,
+                                               api_base="unused", api_key="unused"))
+            except Exception as exc: errors.append(exc)
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(return_value=None)):
+            threads = [threading.Thread(target=finish) for _ in range(2)]
+            for thread in threads: thread.start()
+            for thread in threads: thread.join(10)
+        self.assertEqual(errors, [])
+        with self.Session() as db:
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+            self.assertEqual(db.query(UserQuota).one().consumed_seconds, 25)
+
+    def test_missing_elevenlabs_identity_uses_idempotent_unverified_fallback(self):
+        self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
+        with patch.object(conversation, "_request_conversation_token", AsyncMock(return_value={"token": "short"})):
+            bootstrap = self.bootstrap()
+        path = f"/api/v1/conversation/sessions/{bootstrap['session_id']}/end"
+        first = self.client.post(path, json={"client_duration_seconds": 900}).json()
+        second = self.client.post(path, json={"client_duration_seconds": 1}).json()
+        self.assertEqual(first, second)
+        self.assertEqual(first["consumed_seconds"], 600)
+        self.assertEqual(first["status"], "settled_unverified")
+        self.assertFalse(first["verified"])
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertIsNone(row.provider_session_id)
+            self.assertIsNone(row.server_duration_seconds)
+            self.assertIsNone(row.credits_cost)
+            self.assertEqual(row.duration_source, "client_unverified")
+            self.assertIsNone(db.query(UserQuota).one().active_session_id)
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+
+    def test_legacy_missing_identity_end_handle_releases_lease_without_vendor_identity(self):
+        token_mock = AsyncMock(return_value={"token": "short"})
+        detail_mock = AsyncMock(side_effect=AssertionError("App handles must not reach vendor detail"))
+        with patch.object(conversation, "_request_conversation_token", token_mock), patch(
+                "app.utils.quota.fetch_conversation_detail", detail_mock):
+            first = self.client.get("/api/v1/conversation/token")
+            self.assertEqual(first.status_code, 200)
+            handle = first.json()["conversation_id"]
+            self.assertIsInstance(handle, str)
+            with self.Session() as db:
+                row = db.query(ConversationSession).one()
+                self.assertEqual(handle, row.session_id)
+                self.assertIsNone(row.conversation_id)
+                self.assertIsNone(row.provider_session_id)
+            self.assertEqual(self.client.get("/api/v1/conversation/token").status_code, 409)
+            self.app.dependency_overrides[get_current_user] = lambda: User(openid="other")
+            path = "/api/v1/conversation/session-end"
+            self.assertEqual(self.client.post(path, json={"conversation_id": handle,
+                "client_duration_seconds": 50}).status_code, 403)
+            self.app.dependency_overrides[get_current_user] = lambda: User(openid="learner")
+            first_end = self.client.post(path, json={"conversation_id": handle,
+                "client_duration_seconds": 25})
+            duplicate = self.client.post(path, json={"conversation_id": handle,
+                "client_duration_seconds": 200})
+            self.assertEqual(first_end.status_code, 200)
+            self.assertEqual(first_end.json(), duplicate.json())
+            self.assertEqual(first_end.json()["consumed_seconds"], 25)
+            self.assertFalse(first_end.json()["verified"])
+            restarted = self.client.get("/api/v1/conversation/token")
+            self.assertEqual(restarted.status_code, 200)
+            self.assertNotEqual(restarted.json()["conversation_id"], handle)
+            detail_mock.assert_not_called()
+        with self.Session() as db:
+            row = db.query(ConversationSession).filter_by(session_id=handle).one()
+            self.assertIsNone(row.conversation_id)
+            self.assertIsNone(row.server_duration_seconds)
+            self.assertIsNone(row.credits_cost)
+            self.assertEqual(row.duration_source, "client_unverified")
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+            self.assertEqual(db.query(UserQuota).one().consumed_seconds, 25)
+
+    def test_legacy_end_rejects_qwen_app_handle(self):
+        bootstrap = self.bootstrap()
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock()) as detail:
+            response = self.client.post("/api/v1/conversation/session-end", json={
+                "conversation_id": bootstrap["session_id"], "client_duration_seconds": 50})
+            self.assertEqual(response.status_code, 403)
+            detail.assert_not_called()
+        with self.Session() as db:
+            self.assertIsNone(db.query(ConversationSession).one().ended_at)
+
+    def test_concurrent_admission_and_settlement(self):
+        barrier = threading.Barrier(2)
+        results, errors = [], []
+        def admit():
+            try:
+                with self.Session() as db:
+                    ensure_quota(db, "learner")
+                    barrier.wait()
+                    try:
+                        row, _, _ = sessions.admit_session(db, "learner", "qwen", providers.QWEN_MODEL, "cn-beijing")
+                        results.append(row.session_id)
+                    except Exception as exc:
+                        errors.append(exc)
+            except Exception as exc:
+                errors.append(exc)
+        threads = [threading.Thread(target=admit) for _ in range(2)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(10)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(getattr(errors[0], "status_code", None), 409)
+        barrier = threading.Barrier(2)
+        errors.clear()
+        def finish():
+            try:
+                with self.Session() as db:
+                    barrier.wait()
+                    sessions.finalize_qwen(db, results[0], 15)
+            except Exception as exc: errors.append(exc)
+        threads = [threading.Thread(target=finish) for _ in range(2)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(10)
+        self.assertEqual(errors, [])
+        with self.Session() as db:
+            self.assertEqual(db.query(ConversationSession).one().accounted_seconds, 15)
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+
+
+class ConversationMigrationTest(unittest.TestCase):
+    def test_populated_legacy_and_repeated_migration(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        with engine.begin() as conn:
+            conn.execute(text("CREATE TABLE conversation_sessions (id INTEGER PRIMARY KEY, conversation_id VARCHAR(64), status VARCHAR(16))"))
+            conn.execute(text("INSERT INTO conversation_sessions VALUES (1, 'old-id', 'settled')"))
+            conn.execute(text("CREATE TABLE user_quota (openid VARCHAR(64) PRIMARY KEY)"))
+        ensure_conversation_schema(engine)
+        ensure_conversation_schema(engine)
+        with engine.connect() as conn:
+            row = conn.execute(text("SELECT session_id, provider, provider_session_id, duration_source FROM conversation_sessions")).one()
+            self.assertEqual(len(row[0]), 36)
+            self.assertEqual(tuple(row[1:]), ("elevenlabs", "old-id", "provider_reported"))
+        self.assertIn("active_session_id", {col["name"] for col in inspect(engine).get_columns("user_quota")})
+
+    def test_fresh_schema_repeated(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        ensure_conversation_schema(engine)
+        ensure_conversation_schema(engine)

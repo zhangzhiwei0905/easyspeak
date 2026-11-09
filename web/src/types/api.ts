@@ -398,11 +398,18 @@ export interface QuotaRedeemResult {
   added_seconds: number
 }
 
-export interface SessionEndResult {
+export type SessionEndResult = {
+  session_id: string
+  provider: 'elevenlabs' | 'qwen'
+  duration_source: string | null
+} & ({
+  status: 'pending'
+} | {
+  status: 'settled' | 'settled_unverified'
   consumed_seconds: number
   verified: boolean
   balance_seconds: number
-}
+})
 
 /** GET /conversation/token 响应；balance_seconds/session_limit_seconds 为额度扩展字段 */
 export interface ConversationToken {
@@ -417,4 +424,23 @@ export interface QuotaExhaustedDetail {
   message: string
   code: 'quota_exhausted'
   balance_seconds: number
+}
+
+export type SessionBootstrap = {
+  version: 1
+  session_id: string
+  balance_seconds: number
+  session_limit_seconds: number
+} & ({
+  provider: 'elevenlabs'
+  connection: { type: 'elevenlabs_webrtc'; token: string; conversation_id: string | null }
+} | {
+  provider: 'qwen'
+  connection: { type: 'qwen_relay'; path: string; ticket: string; expires_at: string }
+})
+
+export interface ConversationConfig {
+  provider: 'elevenlabs' | 'qwen'
+  source: 'database' | 'default'
+  providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }>
 }

@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, ArrowLeft, ChevronRight, Mic, MicOff, PhoneOff, Radio, RotateCcw, Volume2, Zap } from 'lucide-react'
-import { ConversationProvider, useConversation } from '@elevenlabs/react'
+import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, API_BASE, api, storage } from '../lib/api'
 import {
   LOW_QUOTA_SECONDS, MAX_SESSION_SECONDS, MIN_START_SECONDS,
   formatQuotaClock, resolveSessionLimit,
 } from '../lib/quota'
-import type { ConversationToken, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
+import type { SessionBootstrap, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
 import PageHeader from '../components/PageHeader'
 import './Conversation.css'
 
 type TranscriptLine = {
-  id: number
+  id: string | number
   role: 'user' | 'agent'
   text: string
+  interrupted?: boolean
 }
 
 function sessionError(message: string, context: unknown) {
@@ -46,15 +47,28 @@ function ConversationSession() {
   const [sessionLimit, setSessionLimit] = useState(MAX_SESSION_SECONDS)
   const [quotaExhausted, setQuotaExhausted] = useState(false)
   const [summary, setSummary] = useState<{ consumed: number; balance: number } | null>(null)
+  const [settlementNotice, setSettlementNotice] = useState<string | null>(null)
+  const [provider, setProvider] = useState<SessionBootstrap['provider'] | null>(null)
   const startAttempt = useRef(0)
   const pendingStart = useRef(false)
   const transcriptRef = useRef<HTMLElement | null>(null)
   const transcriptContentRef = useRef<HTMLDivElement | null>(null)
-  // 本次会话的结算上下文：conversation_id 来自 token 响应，页面计时只作上报参考
+  // App-session settlement handle; the page timer is fallback evidence only.
   const conversationIdRef = useRef<string | null>(null)
   const connectedRef = useRef(false)
-  const reportedRef = useRef(false)
+  const endStateRef = useRef<'active' | 'requested' | 'settled' | 'abandoned'>('active')
+  const settlementEpoch = useRef(0)
+  const settlementTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const settlementDeadline = useRef<ReturnType<typeof setTimeout> | null>(null)
   const elapsedRef = useRef(0)
+
+  const cancelSettlement = useCallback(() => {
+    settlementEpoch.current++
+    if (settlementTimer.current) clearTimeout(settlementTimer.current)
+    settlementTimer.current = null
+    if (settlementDeadline.current) clearTimeout(settlementDeadline.current)
+    settlementDeadline.current = null
+  }, [])
 
   /** 进入页面拉额度（懒初始化在后端）；失败静默降级为占位卡片，
    * 不阻塞开始按钮——开始对话时 token 端点仍会硬校验。 */
@@ -74,42 +88,64 @@ function ConversationSession() {
     }
   }, [])
 
-  /** 会话结束上报（onDisconnect/手动结束走 api.post，pagehide/卸载走 fetch keepalive）。
-   * 失败静默——服务端对账脚本兜底结算。 */
+  /** Stop-request acceptance is not settlement. Retry the idempotent end endpoint
+   * for at most ten attempts; every result/timer belongs to this app session. */
   const reportSessionEnd = useCallback((keepalive: boolean) => {
+    if (keepalive) cancelSettlement()
     const conversationId = conversationIdRef.current
-    if (!conversationId || !connectedRef.current || reportedRef.current) return
-    reportedRef.current = true
+    if (!conversationId || endStateRef.current === 'settled' || endStateRef.current === 'abandoned') return
+    if (!keepalive && endStateRef.current === 'requested') return
+    endStateRef.current = keepalive ? 'abandoned' : 'requested'
     connectedRef.current = false
-    const payload = {
-      conversation_id: conversationId,
-      client_duration_seconds: Math.max(0, Math.round(elapsedRef.current)),
-    }
+    const payload = { client_duration_seconds: Math.max(0, Math.round(elapsedRef.current)) }
     if (keepalive) {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       const jwt = storage.getToken()
       if (jwt) headers.Authorization = `Bearer ${jwt}`
-      void fetch(`${API_BASE}/conversation/session-end`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        keepalive: true,
-      }).catch(() => { /* 静默：对账兜底 */ })
+      void fetch(`${API_BASE}/conversation/sessions/${conversationId}/end`, {
+        method: 'POST', headers, body: JSON.stringify(payload), keepalive: true,
+      }).catch(() => { /* Reconciliation remains the fallback after leaving. */ })
       return
     }
-    api.post<SessionEndResult>('/conversation/session-end', payload)
-      .then((result) => {
-        setSummary({ consumed: result.consumed_seconds, balance: result.balance_seconds })
-        setQuota((current) => (current
-          ? {
-            ...current,
-            balance_seconds: result.balance_seconds,
-            consumed_seconds: current.consumed_seconds + result.consumed_seconds,
-          }
-          : current))
-      })
-      .catch(() => { /* 结算失败不打扰用户，对账兜底 */ })
-  }, [])
+    setSettlementNotice('正在结算本次对话…')
+    const epoch = settlementEpoch.current
+    const isCurrent = () => epoch === settlementEpoch.current && conversationId === conversationIdRef.current
+    settlementDeadline.current = setTimeout(() => {
+      if (!isCurrent()) return
+      cancelSettlement()
+      setSettlementNotice('结算暂未完成，请稍后查看额度')
+    }, 15000)
+    let attempts = 0
+    const poll = async () => {
+      attempts++
+      try {
+        const result = await api.post<SessionEndResult>(`/conversation/sessions/${conversationId}/end`, payload)
+        if (!isCurrent()) return
+        if (result.status === 'settled' || result.status === 'settled_unverified') {
+          endStateRef.current = 'settled'
+          if (settlementDeadline.current) clearTimeout(settlementDeadline.current)
+          settlementDeadline.current = null
+          setSettlementNotice(null)
+          setSummary({ consumed: result.consumed_seconds, balance: result.balance_seconds })
+          setQuota((current) => current ? { ...current, balance_seconds: result.balance_seconds } : current)
+          // Refetch authoritative totals rather than adding a deduction twice.
+          try {
+            const refreshed = await api.get<QuotaMe>('/quota/me')
+            if (isCurrent()) { setQuota(refreshed); setQuotaFailed(false) }
+          } catch { /* The settled balance above is still usable. */ }
+          return
+        }
+      } catch { /* Transient errors share the same bounded retry budget. */ }
+      if (!isCurrent()) return
+      if (attempts < 10) {
+        settlementTimer.current = setTimeout(() => { settlementTimer.current = null; void poll() }, 1000)
+      } else {
+        cancelSettlement()
+        setSettlementNotice('结算暂未完成，请稍后查看额度')
+      }
+    }
+    void poll()
+  }, [cancelSettlement])
 
   const conversation = useConversation({
     onMessage: ({ message, source, event_id }) => {
@@ -119,6 +155,12 @@ function ConversationSession() {
         const existing = current.findIndex((item) => item.id === event_id && item.role === line.role)
         if (existing < 0) return [...current, line]
         return current.map((item, index) => index === existing ? line : item)
+      })
+    },
+    onInterrupted: () => {
+      setTranscript((current) => {
+        const lastAgent = current.map((line) => line.role).lastIndexOf('agent')
+        return current.map((line, index) => index === lastAgent ? { ...line, interrupted: true } : line)
       })
     },
     onConnect: () => {
@@ -142,6 +184,7 @@ function ConversationSession() {
       setStarting(false)
       setStartedAt(null)
       setError(sessionError(message, context))
+      reportSessionEnd(false)
     },
   })
 
@@ -219,25 +262,31 @@ function ConversationSession() {
   const startConversation = async () => {
     if (!canStart || pendingStart.current) return
     const attempt = ++startAttempt.current
+    cancelSettlement()
+    conversationIdRef.current = null
+    endStateRef.current = 'active'
     pendingStart.current = true
     setStarting(true)
     setEnded(false)
     setError(null)
     setSummary(null)
+    setSettlementNotice(null)
+    setProvider(null)
     setTranscript([])
     setElapsedSeconds(0)
     elapsedRef.current = 0
     try {
-      const response = await api.get<ConversationToken>('/conversation/token')
-      if (attempt !== startAttempt.current) return
-      conversationIdRef.current = typeof response.conversation_id === 'string' ? response.conversation_id : null
+      const response = await api.post<SessionBootstrap>('/conversation/sessions', {})
+      if (attempt !== startAttempt.current) {
+        void api.post(`/conversation/sessions/${response.session_id}/end`, {}).catch(() => {})
+        return
+      }
+      conversationIdRef.current = response.session_id
       connectedRef.current = false
-      reportedRef.current = false
+      endStateRef.current = 'active'
+      setProvider(response.provider)
       setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
-      conversation.startSession({
-        conversationToken: response.token,
-        connectionType: 'webrtc',
-      })
+      conversation.startSession(response)
     } catch (caught) {
       if (attempt !== startAttempt.current) return
       pendingStart.current = false
@@ -261,6 +310,7 @@ function ConversationSession() {
     startAttempt.current++
     pendingStart.current = false
     endSession()
+    reportSessionEnd(false)
     setStarting(false)
     setStartedAt(null)
     setEnded(true)
@@ -343,6 +393,9 @@ function ConversationSession() {
         </div>
       )}
 
+      {settlementNotice && !isActive && (
+        <p className="conversation-settlement" aria-live="polite">{settlementNotice}</p>
+      )}
       {summary && !isActive && (
         <p className="conversation-summary" aria-live="polite">
           本次消耗 {formatQuotaClock(summary.consumed)}，剩余额度 {formatQuotaClock(summary.balance)}
@@ -365,7 +418,7 @@ function ConversationSession() {
         ) : transcript.map((line) => (
           <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
             <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
-            <p>{line.text}</p>
+            <p>{line.text}{line.interrupted && <small>（已打断）</small>}</p>
           </div>
         ))}
         </div>
@@ -393,7 +446,11 @@ function ConversationSession() {
         )}
       </div>
 
-      <p className="conversation-note">对话由 ElevenLabs 提供，记录保留取决于 Agent 设置。</p>
+      <p className="conversation-note">{provider === 'elevenlabs'
+          ? '对话由 ElevenLabs 提供，记录保留取决于 Agent 设置。'
+          : provider === 'qwen'
+            ? '对话由 Qwen 提供，请勿分享敏感信息。'
+            : '对话由实时语音服务提供，请勿分享敏感信息。'}</p>
     </div>
   )
 }

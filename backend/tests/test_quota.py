@@ -212,6 +212,10 @@ class TokenPreflightTest(QuotaTestBase):
         with patch.object(conversation, "_request_conversation_token", side_effect=fake_token):
             for i in range(10):
                 self.assertEqual(self.client.get("/api/v1/conversation/token").status_code, 200)
+                # End each admitted call before retrying; admission is now serialized per user.
+                with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(return_value=None)):
+                    self.client.post("/api/v1/conversation/session-end", json={
+                        "conversation_id": f"conv-rl-{i + 1}", "client_duration_seconds": 0})
             limited = self.client.get("/api/v1/conversation/token")
 
         self.assertEqual(limited.status_code, 429)

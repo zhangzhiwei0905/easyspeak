@@ -1,0 +1,369 @@
+"""Bounded backend-owned Qwen transport. No raw upstream events reach clients."""
+import asyncio
+import base64
+import json
+import logging
+import time
+from collections import defaultdict
+from datetime import timedelta
+
+from fastapi import WebSocket, WebSocketDisconnect
+from websockets.asyncio.client import connect
+from app.config import get_settings
+from app.database import SessionLocal
+from app.models.quota import ConversationSession
+from app.utils.conversation_provider import qwen_url
+from app.utils.conversation_sessions import consume_ticket, finalize_qwen, now, recover_orphans
+
+logger = logging.getLogger("easyspeak.relay")
+_pending = defaultdict(int)
+_running = {}
+
+TUTOR_SESSION = {
+    "modalities": ["text", "audio"],
+    "instructions": (
+        "You are a friendly English conversation tutor. Use short turns, allow learner pauses, "
+        "and gently correct only after the learner finishes. Keep listening during your speech. "
+        "When interrupted, follow the learner's latest intent; do not assume they heard your unfinished reply."
+    ),
+    "audio": {"input": {"format": {"type": "pcm", "rate": 16000}},
+              "output": {"format": {"type": "pcm", "rate": 24000}, "voice": "Tina"}},
+    "input_audio_transcription": {"model": "qwen3-asr-flash-realtime"},
+    "turn_detection": {"type": "semantic_vad"},
+}
+
+
+class RelayProtocolError(ValueError):
+    pass
+
+
+async def recovery_loop():
+    while True:
+        try:
+            with SessionLocal() as db:
+                recover_orphans(db)
+        except Exception as exc:
+            logger.warning("Qwen recovery delayed: %s", type(exc).__name__)
+        await asyncio.sleep(5)
+
+
+async def shutdown_relays():
+    states = list(_running.values())
+    for stop, _ in states:
+        stop.set()
+    if states:
+        await asyncio.gather(*(done.wait() for _, done in states))
+
+
+def decode_event(raw):
+    if not isinstance(raw, str) or len(raw) > 160_000:
+        raise RelayProtocolError("Invalid upstream frame")
+    event = json.loads(raw)
+    if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+        raise RelayProtocolError("Invalid upstream event")
+    return event
+
+
+async def relay_socket(websocket: WebSocket):
+    settings = get_settings()
+    origins = {value.strip() for value in settings.CONVERSATION_ALLOWED_ORIGINS.split(",") if value.strip()}
+    ip = websocket.client.host if websocket.client else "unknown"
+    if websocket.headers.get("origin") not in origins or _pending[ip] >= 4:
+        await websocket.close(code=1008)
+        return
+    _pending[ip] += 1
+    sid = None
+    try:
+        await websocket.accept()
+        message = await asyncio.wait_for(websocket.receive(), 3)
+        first = message.get("text")
+        if not isinstance(first, str) or len(first) > 4096:
+            raise RelayProtocolError("Invalid admission")
+        auth = json.loads(first)
+        if (not isinstance(auth, dict) or auth.get("type") != "authenticate"
+                or not isinstance(auth.get("ticket"), str) or len(auth["ticket"]) > 128):
+            raise RelayProtocolError("Invalid admission")
+        with SessionLocal() as db:
+            sid = consume_ticket(db, auth["ticket"])
+        if sid is None:
+            raise RelayProtocolError("Invalid admission")
+    except (ValueError, RuntimeError, WebSocketDisconnect, asyncio.TimeoutError):
+        await websocket.close(code=1008)
+        return
+    finally:
+        _pending[ip] -= 1
+        if not _pending[ip]:
+            del _pending[ip]
+    await run_relay(websocket, sid, settings)
+
+
+async def run_relay(websocket, sid, settings):
+    stop, done = asyncio.Event(), asyncio.Event()
+    _running[sid] = (stop, done)
+    started = None
+    limit = 0
+    usage = {}
+    responses = set()
+    missing_usage = False
+    tasks = []
+    ready = False
+    epoch = 0
+    active_response = None
+    suppressed = set()
+    texts = {}
+    queue = asyncio.Queue(maxsize=100)
+    queued_samples = 0
+    last_client = time.monotonic()
+    budget = 6400.0
+    last_input = time.monotonic()
+    control_count = 0
+    control_window = time.monotonic()
+    try:
+        with SessionLocal() as db:
+            session = db.query(ConversationSession).filter_by(session_id=sid).one()
+            url = qwen_url(settings, session.provider_model, session.provider_region)
+            limit = session.session_limit_seconds
+        async with connect(url, additional_headers={"Authorization": f"Bearer {settings.QWEN_REALTIME_API_KEY}"},
+                           open_timeout=5, close_timeout=1, max_size=160_000, max_queue=4,
+                           write_limit=32768, proxy=None) as upstream:
+            async def send_upstream(event):
+                await asyncio.wait_for(upstream.send(json.dumps(event)), 1)
+
+            async def emit(event, samples=0):
+                nonlocal queued_samples
+                if queued_samples + samples > 48000:
+                    raise RelayProtocolError("Output overload")
+                queued_samples += samples
+                try:
+                    queue.put_nowait((event, samples))
+                except asyncio.QueueFull as exc:
+                    raise RelayProtocolError("Output overload") from exc
+
+            async def write_client():
+                nonlocal queued_samples
+                while True:
+                    event, samples = await queue.get()
+                    try:
+                        if event.get("type") == "audio" and event["epoch"] != epoch:
+                            continue
+                        await asyncio.wait_for(websocket.send_json(event), 1)
+                    finally:
+                        queued_samples -= samples
+
+            async def read_client():
+                nonlocal last_client, budget, last_input, control_count, control_window
+                while True:
+                    message = await websocket.receive()
+                    if message["type"] == "websocket.disconnect":
+                        return
+                    stamp = time.monotonic()
+                    last_client = stamp
+                    audio = message.get("bytes")
+                    if audio is not None:
+                        if not ready or len(audio) < 640 or len(audio) % 2 or len(audio) > 6400:
+                            raise RelayProtocolError("Invalid PCM frame")
+                        budget = min(6400, budget + (stamp - last_input) * 32000)
+                        last_input = stamp
+                        if len(audio) > budget:
+                            raise RelayProtocolError("Input overload")
+                        budget -= len(audio)
+                        await send_upstream({"type": "input_audio_buffer.append", "audio": base64.b64encode(audio).decode()})
+                    else:
+                        raw = message.get("text", "")
+                        if len(raw) > 4096:
+                            raise RelayProtocolError("Control overload")
+                        if stamp - control_window >= 1:
+                            control_count, control_window = 0, stamp
+                        control_count += 1
+                        if control_count > 20:
+                            raise RelayProtocolError("Control overload")
+                        event = json.loads(raw)
+                        if not isinstance(event, dict):
+                            raise RelayProtocolError("Invalid control")
+                        kind = event.get("type")
+                        if kind == "stop":
+                            return
+                        if kind == "ping":
+                            await emit({"type": "pong"})
+                        elif kind == "playback":
+                            position = event.get("played_samples")
+                            if (not isinstance(event.get("response_id"), str)
+                                    or not isinstance(position, int) or isinstance(position, bool)
+                                    or not 0 <= position <= 24_000 * 600):
+                                raise RelayProtocolError("Invalid playback position")
+                            # Playback evidence is advisory, never quota evidence. History truncation is unsupported.
+                        else:
+                            raise RelayProtocolError("Unsupported control")
+
+            async def initialize():
+                nonlocal ready, started, limit
+                while True:
+                    event = decode_event(await upstream.recv())
+                    if event["type"] == "session.created":
+                        provider_id = event.get("session", {}).get("id")
+                        if isinstance(provider_id, str) and len(provider_id) <= 1024:
+                            with SessionLocal() as db:
+                                db.query(ConversationSession).filter_by(session_id=sid).update({"provider_session_id": provider_id})
+                                db.commit()
+                        await send_upstream({"type": "session.update", "session": TUTOR_SESSION})
+                        break
+                    if event["type"] == "error":
+                        raise RelayProtocolError("Upstream initialization rejected")
+                while True:
+                    event = decode_event(await upstream.recv())
+                    if event["type"] == "error":
+                        raise RelayProtocolError("Upstream initialization rejected")
+                    if event["type"] == "session.updated":
+                        break
+                with SessionLocal() as db:
+                    from app.utils.conversation_sessions import lock_quota
+                    identity = db.query(ConversationSession.openid).filter_by(session_id=sid).one()
+                    quota = lock_quota(db, identity[0])
+                    session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                    if (session.stop_requested_at or session.ended_at or quota.active_session_id != sid
+                            or quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS):
+                        raise RelayProtocolError("Session stopped during initialization")
+                    limit = min(limit, quota.balance_seconds, 600)
+                    session.session_limit_seconds = limit
+                    session.started_at = session.last_activity_at = now()
+                    session.deadline_at = now() + timedelta(seconds=limit)
+                    quota.active_session_expires_at = now() + timedelta(seconds=15)
+                    db.commit()
+                started = time.monotonic()
+                ready = True
+                await emit({"type": "ready", "session_limit_seconds": limit})
+
+            async def read_upstream():
+                nonlocal epoch, active_response, missing_usage
+                async for raw in upstream:
+                    event = decode_event(raw)
+                    kind = event["type"]
+                    rid = event.get("response_id") or (event.get("response") or {}).get("id")
+                    if rid is not None and (not isinstance(rid, str) or len(rid) > 256):
+                        raise RelayProtocolError("Invalid response identity")
+                    if kind == "response.created" and rid:
+                        if len(responses) >= 256:
+                            raise RelayProtocolError("Too many responses")
+                        responses.add(rid)
+                        active_response = rid
+                    elif kind == "input_audio_buffer.speech_started":
+                        epoch += 1
+                        if active_response:
+                            suppressed.add(active_response)
+                            await send_upstream({"type": "response.cancel"})
+                            active_response = None
+                        await emit({"type": "interrupted", "epoch": epoch})
+                    elif kind == "response.done" and rid:
+                        response = event.get("response", {})
+                        if isinstance(response.get("usage"), dict):
+                            # Retain the upstream token breakdown, not an invented invoice estimate.
+                            record = response["usage"]
+                            if len(json.dumps(record)) > 8192:
+                                raise RelayProtocolError("Usage overload")
+                            if len(usage) >= 256 and rid not in usage:
+                                raise RelayProtocolError("Usage overload")
+                            usage[rid] = record
+                            await emit({"type": "usage", "complete": False})
+                        else:
+                            missing_usage = True
+                        if active_response == rid:
+                            active_response = None
+                    elif kind == "response.audio.delta":
+                        if not rid or rid in suppressed:
+                            continue
+                        audio = event.get("delta", "")
+                        if not isinstance(audio, str) or len(audio) > 128000:
+                            raise RelayProtocolError("Invalid output PCM")
+                        pcm = base64.b64decode(audio, validate=True)
+                        if len(pcm) % 2:
+                            raise RelayProtocolError("Invalid output PCM")
+                        await emit({"type": "audio", "response_id": rid, "epoch": epoch,
+                                    "sample_rate": 24000, "audio": audio}, len(pcm) // 2)
+                    elif kind in ("conversation.item.input_audio_transcription.delta", "conversation.item.input_audio_transcription.completed",
+                                  "response.audio_transcript.delta", "response.audio_transcript.done"):
+                        if rid in suppressed:
+                            continue
+                        item = event.get("item_id") or rid
+                        if not isinstance(item, str) or len(item) > 256:
+                            raise RelayProtocolError("Invalid transcript identity")
+                        role = "user" if kind.startswith("conversation.") else "agent"
+                        key = (role, item)
+                        final = kind.endswith((".completed", ".done"))
+                        text = event.get("transcript", "") if final else texts.get(key, "") + event.get("delta", "")
+                        if not isinstance(text, str) or len(text) > 16000 or (key not in texts and len(texts) >= 512):
+                            raise RelayProtocolError("Transcript overload")
+                        texts[key] = text
+                        await emit({"type": "transcript", "item_id": item, "role": role, "text": text, "final": final})
+                    elif kind == "error":
+                        code = event.get("error", {}).get("code", "")
+                        if code not in ("response_cancel_not_active", "response_cancel_not_active_error"):
+                            raise RelayProtocolError("Upstream rejected session")
+
+            async def monitor():
+                while True:
+                    await asyncio.sleep(5)
+                    if time.monotonic() - last_client > 30:
+                        return
+                    with SessionLocal() as db:
+                        from app.utils.conversation_sessions import lock_quota
+                        identity = db.query(ConversationSession.openid).filter_by(session_id=sid).one()
+                        quota = lock_quota(db, identity[0])
+                        session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                        if session.stop_requested_at or session.ended_at or quota.active_session_id != sid:
+                            db.rollback()
+                            return
+                        session.last_activity_at = now()
+                        session.relay_active_seconds = min(limit, max(0, time.monotonic() - started))
+                        session.provider_usage = json.dumps(usage)
+                        session.usage_complete = False
+                        quota.active_session_expires_at = now() + timedelta(seconds=15)
+                        db.commit()
+
+            tasks = [asyncio.create_task(write_client()), asyncio.create_task(read_client())]
+            init = asyncio.create_task(initialize())
+            setup_deadline = asyncio.create_task(asyncio.sleep(5))
+            tasks.extend([init, setup_deadline])
+            # Setup has a total <=10-second budget (5-second connect + 5-second session readiness).
+            finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in finished:
+                task.result()
+            if init not in finished:
+                if setup_deadline in finished:
+                    raise RelayProtocolError("Readiness timeout")
+                return
+            setup_deadline.cancel()
+            tasks.remove(setup_deadline)
+            await asyncio.gather(setup_deadline, return_exceptions=True)
+            tasks.extend([asyncio.create_task(read_upstream()), asyncio.create_task(monitor()),
+                          asyncio.create_task(asyncio.sleep(limit)), asyncio.create_task(stop.wait())])
+            finished, _ = await asyncio.wait([task for task in tasks if task is not init], return_when=asyncio.FIRST_COMPLETED)
+            for task in finished:
+                task.result()
+            if active_response:
+                await send_upstream({"type": "response.cancel"})
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # Only exception class is logged: upstream exceptions may embed credentials, frames or URLs.
+        logger.warning("Qwen relay stopped: %s", type(exc).__name__)
+        try:
+            await asyncio.wait_for(websocket.send_json({"type": "error", "message": "实时对话连接中断，请重试"}), 1)
+        except Exception:
+            pass
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        seconds = min(limit, time.monotonic() - started) if started is not None else 0
+        try:
+            with SessionLocal() as db:
+                finalize_qwen(db, sid, seconds, usage=json.dumps(usage),
+                              complete=bool(responses) and responses.issubset(usage) and not missing_usage)
+            try:
+                await asyncio.wait_for(websocket.send_json({"type": "ended"}), 1)
+                await websocket.close(code=1000)
+            except Exception:
+                pass
+        finally:
+            _running.pop(sid, None)
+            done.set()

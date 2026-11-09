@@ -3,10 +3,10 @@ import json
 import logging
 import re
 import secrets
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date, datetime, timedelta
 from app.utils.activity import shanghai_today, utc_iso
-from fastapi import APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
+from fastapi import Response, APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -1305,3 +1305,29 @@ async def list_redeem_codes(
             for r in rows
         ],
     }
+
+
+class ConversationConfigUpdate(BaseModel):
+    provider: Literal["elevenlabs", "qwen"]
+
+    class Config:
+        extra = "forbid"
+
+
+@router.get("/conversation/config")
+async def get_conversation_config(response: Response, db: Session = Depends(get_db), _: str = Depends(verify_admin)):
+    from app.utils.conversation_provider import provider_config
+    response.headers["Cache-Control"] = "no-store"
+    return provider_config(db)
+
+
+@router.put("/conversation/config")
+async def put_conversation_config(payload: ConversationConfigUpdate, response: Response,
+                                  db: Session = Depends(get_db), _: str = Depends(verify_admin)):
+    from app.utils.conversation_provider import provider_config, PROVIDER_KEY
+    response.headers["Cache-Control"] = "no-store"
+    if not provider_config(db)["providers"][payload.provider]["ready"]:
+        raise HTTPException(422, "该语音供应商尚未配置完成", headers={"Cache-Control": "no-store"})
+    set_setting(db, PROVIDER_KEY, payload.provider)
+    db.commit()
+    return provider_config(db)

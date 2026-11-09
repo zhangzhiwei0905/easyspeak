@@ -1,0 +1,199 @@
+"""Database-owned admission, trusted Qwen accounting and orphan recovery."""
+import hashlib
+import math
+import secrets
+import time
+import uuid
+from datetime import datetime, timedelta
+from sqlalchemy import or_, update
+from sqlalchemy.exc import OperationalError
+from fastapi import HTTPException
+from app.config import get_settings
+from app.models.quota import ConversationSession, UserQuota
+from app.utils.quota import ensure_quota, apply_deduction
+
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+def now():
+    # DB DateTime columns are timezone-naive in both supported dialects; store UTC.
+    return datetime.utcnow()
+
+
+def lock_quota(db, openid):
+    db.execute(update(UserQuota).where(UserQuota.openid == openid).values(
+        consumed_seconds=UserQuota.consumed_seconds))
+    db.expire_all()
+    return db.query(UserQuota).filter_by(openid=openid).one()
+
+
+def release_lease(db, session):
+    db.execute(update(UserQuota).where(UserQuota.openid == session.openid,
+        UserQuota.active_session_id == session.session_id).values(
+        active_session_id=None, active_session_expires_at=None))
+
+
+def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, complete=False):
+    identity = db.query(ConversationSession.openid).filter_by(session_id=session_id, provider="qwen").first()
+    if not identity:
+        return
+    quota = lock_quota(db, identity[0])
+    session = db.query(ConversationSession).filter_by(session_id=session_id).one()
+    if session.ended_at is not None:
+        db.commit()
+        return
+    if source == "relay_recovery":
+        # Re-check under the same lock as heartbeats/admission, not a stale recovery scan.
+        if (quota.active_session_id == session_id and quota.active_session_expires_at
+                and quota.active_session_expires_at > now()):
+            db.commit()
+            return
+        seconds = session.relay_active_seconds or 0
+    session.relay_active_seconds = min(session.session_limit_seconds, max(0, seconds))
+    target = min(session.session_limit_seconds, max(0, math.ceil(session.relay_active_seconds)))
+    delta = max(0, target - session.accounted_seconds)
+    charged = apply_deduction(db, quota, delta, "consume", session.session_id,
+                             verified=source == "relay_clock", note=source) if delta else 0
+    session.accounted_seconds += charged
+    # server_duration_seconds is reserved for provider-reported ElevenLabs time.
+    session.duration_source = source
+    session.ended_at = now()
+    session.settled_at = now()
+    session.status = "settled" if source == "relay_clock" else "settled_unverified"
+    if usage is not None:
+        session.provider_usage = usage
+    session.usage_complete = complete
+    release_lease(db, session)
+    db.commit()
+
+
+def settle_unidentified_elevenlabs(db, session_id, openid, client_duration):
+    """Retain legacy client-unverified fallback when a token has no provider ID.
+
+    The app UUID is the ledger key. Without an upstream identity this cannot be
+    reconciled as provider-reported time; never create a fake provider identity.
+    """
+    from app.utils.quota import net_deducted_seconds
+    quota = lock_quota(db, openid)
+    session = db.query(ConversationSession).filter_by(
+        session_id=session_id, openid=openid, provider="elevenlabs").one()
+    if session.conversation_id:
+        raise ValueError("Provider identity is available")
+    previous = net_deducted_seconds(db, openid, session_id)
+    if session.status == "pending" and client_duration is not None:
+        seconds = min(600, session.session_limit_seconds, max(0, int(client_duration)))
+        charged = apply_deduction(db, quota, seconds, "consume", session_id, verified=False,
+                                  note="Client fallback; ElevenLabs token omitted provider identity")
+        session.client_duration_seconds = seconds
+        session.accounted_seconds = charged
+        session.status = "settled_unverified"
+        session.duration_source = "client_unverified"
+        session.settled_at = session.ended_at = now()
+        previous = charged
+    release_lease(db, session)
+    balance = quota.balance_seconds
+    db.commit()
+    return {"session_id": session_id, "provider": "elevenlabs", "consumed_seconds": previous,
+            "verified": False, "balance_seconds": balance, "duration_source": session.duration_source,
+            "status": session.status}
+
+
+def recover_orphans(db, openid=None):
+    query = db.query(ConversationSession).filter_by(provider="qwen", ended_at=None)
+    if openid:
+        query = query.filter_by(openid=openid)
+    for session in query.all():
+        quota = db.query(UserQuota).filter_by(openid=session.openid).first()
+        expiry = quota.active_session_expires_at if quota and quota.active_session_id == session.session_id else None
+        if expiry is not None and expiry > now():
+            continue
+        seconds = session.relay_active_seconds or 0
+        finalize_qwen(db, session.session_id, seconds, "relay_recovery")
+
+
+def admit_session(db, openid, provider, model, region):
+    settings = get_settings()
+    ensure_quota(db, openid)
+    recover_orphans(db, openid)
+    for attempt in range(3):
+        try:
+            quota = lock_quota(db, openid)
+            if quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS:
+                db.rollback()
+                raise HTTPException(402, {"message": "对话额度不足，请充值后再试", "code": "quota_exhausted",
+                                          "balance_seconds": quota.balance_seconds}, headers=NO_STORE)
+            sid = str(uuid.uuid4())
+            stamp = now()
+            claimed = db.execute(update(UserQuota).where(
+                UserQuota.openid == openid,
+                or_(UserQuota.active_session_id.is_(None), UserQuota.active_session_expires_at <= stamp)
+            ).values(active_session_id=sid, active_session_expires_at=stamp + timedelta(seconds=30))).rowcount
+            if not claimed:
+                db.rollback()
+                raise HTTPException(409, "已有进行中的对话，请结束后重试", headers=NO_STORE)
+            limit = min(600, quota.balance_seconds)
+            ticket = secrets.token_urlsafe(32) if provider == "qwen" else None
+            session = ConversationSession(
+                session_id=sid, openid=openid, provider=provider, provider_model=model,
+                provider_region=region, session_limit_seconds=limit,
+                ticket_hash=hashlib.sha256(ticket.encode()).hexdigest() if ticket else None,
+                ticket_expires_at=stamp + timedelta(seconds=30) if ticket else None,
+            )
+            db.add(session)
+            balance = quota.balance_seconds
+            db.commit()
+            return session, ticket, balance
+        except OperationalError:
+            db.rollback()
+            if attempt == 2:
+                raise HTTPException(503, "会话繁忙，请稍后重试", headers=NO_STORE)
+            time.sleep(0.025 * (attempt + 1))
+
+
+def consume_ticket(db, ticket):
+    digest = hashlib.sha256(ticket.encode()).hexdigest()
+    identity = db.query(ConversationSession.openid).filter_by(ticket_hash=digest, provider="qwen").first()
+    if not identity:
+        db.rollback()
+        return None
+    quota = lock_quota(db, identity[0])
+    stamp = now()
+    session = db.query(ConversationSession).filter_by(ticket_hash=digest, provider="qwen").first()
+    if (session is None or quota.active_session_id != session.session_id
+            or quota.active_session_expires_at is None or quota.active_session_expires_at <= stamp
+            or quota.balance_seconds < get_settings().CONVERSATION_MIN_START_SECONDS):
+        db.rollback()
+        return None
+    consumed = db.execute(update(ConversationSession).where(
+        ConversationSession.id == session.id, ConversationSession.ticket_consumed_at.is_(None),
+        ConversationSession.ticket_expires_at > stamp, ConversationSession.ended_at.is_(None),
+        ConversationSession.stop_requested_at.is_(None)
+    ).values(ticket_consumed_at=stamp)).rowcount
+    if not consumed:
+        db.rollback()
+        return None
+    session.session_limit_seconds = min(session.session_limit_seconds, quota.balance_seconds, 600)
+    # Initialization is bounded by 10 seconds, leaving recovery grace.
+    quota.active_session_expires_at = stamp + timedelta(seconds=20)
+    sid = session.session_id
+    db.commit()
+    return sid
+
+
+def fail_setup(db, session):
+    if session.provider == "qwen":
+        finalize_qwen(db, session.session_id, 0)
+    else:
+        session.ended_at = now()
+        session.status = "settled"
+        session.duration_source = "setup_failure"
+        release_lease(db, session)
+        db.commit()
+
+
+def session_result(db, session):
+    quota = ensure_quota(db, session.openid)
+    return {"session_id": session.session_id, "provider": session.provider,
+            "duration_source": session.duration_source, "status": session.status,
+            "consumed_seconds": session.accounted_seconds, "verified": session.duration_source == "relay_clock",
+            "balance_seconds": quota.balance_seconds}

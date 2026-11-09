@@ -1,4 +1,5 @@
 """AI 对话额度模型：账户、流水、会话记录、兑换码（design.md §2，全部新增表不改旧表）。"""
+import uuid
 from sqlalchemy import Column, Integer, String, Text, Float, Boolean, DateTime, ForeignKey
 from datetime import datetime, timezone
 from app.database import Base
@@ -10,6 +11,8 @@ class UserQuota(Base):
 
     openid = Column(String(64), ForeignKey("users.openid"), primary_key=True)
     balance_seconds = Column(Integer, nullable=False, default=0)   # 扣减时 clamp 到 0，不为负
+    active_session_id = Column(String(36), nullable=True)
+    active_session_expires_at = Column(DateTime, nullable=True)
     gifted_seconds = Column(Integer, nullable=False, default=0)    # 累计赠送（含兑换码）
     consumed_seconds = Column(Integer, nullable=False, default=0)  # 累计消耗
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
@@ -44,12 +47,31 @@ class ConversationSession(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     openid = Column(String(64), ForeignKey("users.openid"), nullable=False, index=True)
     conversation_id = Column(String(64), nullable=True, unique=True, index=True)
+    session_id = Column(String(36), nullable=False, unique=True, default=lambda: str(uuid.uuid4()))
+    provider = Column(String(16), nullable=False, default="elevenlabs", index=True)
+    provider_session_id = Column(Text, nullable=True)
+    provider_model = Column(String(128), nullable=True)
+    provider_region = Column(String(32), nullable=True)
+    session_limit_seconds = Column(Integer, nullable=False, default=600)
+    started_at = Column(DateTime, nullable=True)
+    ended_at = Column(DateTime, nullable=True)
+    deadline_at = Column(DateTime, nullable=True)
+    last_activity_at = Column(DateTime, nullable=True)
+    relay_active_seconds = Column(Float, nullable=False, default=0)
+    stop_requested_at = Column(DateTime, nullable=True)
+    duration_source = Column(String(32), nullable=True)
+    ticket_hash = Column(String(64), nullable=True, unique=True, index=True)
+    ticket_expires_at = Column(DateTime, nullable=True)
+    ticket_consumed_at = Column(DateTime, nullable=True)
+    accounted_seconds = Column(Integer, nullable=False, default=0)
+    provider_usage = Column(Text, nullable=True)
+    usage_complete = Column(Boolean, nullable=False, default=False)
     token_issued_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     client_duration_seconds = Column(Integer, nullable=True)  # 前端上报（暂扣依据）
     server_duration_seconds = Column(Integer, nullable=True)  # ElevenLabs 核实（权威）
     credits_cost = Column(Integer, nullable=True)             # ElevenLabs cost（积分）
     cost_fiat = Column(Float, nullable=True)
-    status = Column(String(16), nullable=False, default="pending", index=True)
+    status = Column(String(32), nullable=False, default="pending", index=True)
     settled_at = Column(DateTime, nullable=True)
 
     def __repr__(self):

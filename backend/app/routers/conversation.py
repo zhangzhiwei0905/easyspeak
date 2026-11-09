@@ -1,7 +1,6 @@
-"""Authenticated proxy for ElevenLabs Conversational AI WebRTC tokens."""
+"""Authenticated provider-pinned voice sessions and legacy ElevenLabs token proxy."""
 import hashlib
 import logging
-from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
@@ -14,7 +13,7 @@ from app.database import get_db
 from app.models.quota import ConversationSession
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.utils.quota import SessionNotFound, ensure_quota, settle_session
+from app.utils.quota import SessionNotFound, settle_session
 from app.utils.ratelimit import rate_limited
 
 router = APIRouter()
@@ -84,17 +83,8 @@ async def get_conversation_token(
     if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
         raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试", headers=headers)
 
-    quota = ensure_quota(db, user.openid)
-    if quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS:
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "message": "对话额度不足，请充值后再试",
-                "code": "quota_exhausted",
-                "balance_seconds": quota.balance_seconds,
-            },
-            headers=headers,
-        )
+    from app.utils.conversation_sessions import admit_session, fail_setup
+    session, _, balance = admit_session(db, user.openid, "elevenlabs", settings.ELEVENLABS_AGENT_ID, None)
 
     try:
         data = await _request_conversation_token(
@@ -104,27 +94,32 @@ async def get_conversation_token(
             f"easyspeak:{hashlib.sha256(user.openid.encode()).hexdigest()[:24]}",
         )
     except httpx.HTTPStatusError as exc:
+        fail_setup(db, session)
         logger.warning(
             "ElevenLabs token request failed: status=%s",
             exc.response.status_code,
         )
         raise HTTPException(status_code=502, detail="实时对话服务暂时不可用", headers=headers) from exc
     except (httpx.HTTPError, ValueError) as exc:
+        fail_setup(db, session)
         logger.warning("ElevenLabs token request failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="实时对话服务暂时不可用", headers=headers) from exc
 
-    db.add(ConversationSession(
-        openid=user.openid,
-        conversation_id=data.get("conversation_id"),
-        token_issued_at=datetime.now(timezone.utc),
-        status="pending",
-    ))
+    from datetime import timedelta
+    from app.utils.conversation_sessions import now
+    from app.models.quota import UserQuota
+    session.conversation_id = data.get("conversation_id")
+    session.provider_session_id = data.get("conversation_id")
+    session.started_at = now()
+    quota = db.query(UserQuota).filter_by(openid=user.openid).one()
+    quota.active_session_expires_at = now() + timedelta(seconds=session.session_limit_seconds + 60)
     db.commit()
 
-    balance = quota.balance_seconds
     return ConversationTokenResponse(
         token=data["token"],
-        conversation_id=data.get("conversation_id"),
+        # Legacy clients need an end handle even when the vendor omits identity.
+        # Keep the app UUID out of upstream identity columns and vendor requests.
+        conversation_id=session.conversation_id or session.session_id,
         balance_seconds=balance,
         # 本次通话上限 = min(600s, 余额)，且不低于开话门槛（前端到时自动挂断）
         session_limit_seconds=min(600, max(settings.CONVERSATION_MIN_START_SECONDS, balance)),
@@ -142,6 +137,18 @@ async def end_conversation_session(
     settings = get_settings()
     response.headers.update({"Cache-Control": "no-store"})
     try:
+        app_session = db.query(ConversationSession).filter_by(session_id=payload.conversation_id).first()
+        if app_session is not None:
+            if app_session.openid != user.openid or app_session.provider != "elevenlabs":
+                raise SessionNotFound(payload.conversation_id)
+            if not app_session.conversation_id:
+                from app.utils.conversation_sessions import settle_unidentified_elevenlabs
+                result = settle_unidentified_elevenlabs(
+                    db, app_session.session_id, user.openid, payload.client_duration_seconds)
+                return SessionEndResponse(**result)
+            # App handles are only issued for missing identities; preserve the
+            # genuine provider-ID path rather than sending an app UUID upstream.
+            raise SessionNotFound(payload.conversation_id)
         result = await settle_session(
             db,
             user.openid,
@@ -155,3 +162,77 @@ async def end_conversation_session(
         logger.warning("session-end rejected: conversation_id=%s", exc)
         raise HTTPException(status_code=403, detail="无权操作该对话会话") from exc
     return SessionEndResponse(**result)
+
+
+class ProviderSessionEndRequest(BaseModel):
+    client_duration_seconds: Optional[int] = Field(default=None, ge=0)
+
+
+@router.post("/sessions")
+async def create_conversation_session(response: Response, user: User = Depends(get_current_user),
+                                      db: Session = Depends(get_db)):
+    from app.utils.conversation_provider import provider_config
+    from app.utils.conversation_sessions import admit_session, NO_STORE
+    from app.models.quota import UserQuota
+    response.headers.update(NO_STORE)
+    config = provider_config(db)
+    provider = config["provider"]
+    if provider not in config["providers"] or not config["providers"][provider]["ready"]:
+        raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
+    if provider == "elevenlabs":
+        token = await get_conversation_token(response, user, db)
+        quota = db.query(UserQuota).filter_by(openid=user.openid).one()
+        session = db.query(ConversationSession).filter_by(session_id=quota.active_session_id).one()
+        return {"version": 1, "session_id": session.session_id, "provider": provider,
+                "balance_seconds": token.balance_seconds, "session_limit_seconds": token.session_limit_seconds,
+                "connection": {"type": "elevenlabs_webrtc", "token": token.token,
+                               "conversation_id": session.conversation_id}}
+    if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
+        raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
+    snapshot = config["providers"][provider]
+    session, ticket, balance = admit_session(db, user.openid, provider, snapshot["model"], snapshot["region"])
+    return {"version": 1, "session_id": session.session_id, "provider": provider,
+            "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
+            "connection": {"type": "qwen_relay", "path": "/api/v1/conversation/relay",
+                           "ticket": ticket, "expires_at": session.ticket_expires_at.isoformat() + "Z"}}
+
+
+@router.post("/sessions/{session_id}/end")
+async def end_provider_session(session_id: str, payload: ProviderSessionEndRequest, response: Response,
+                               user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import (now, recover_orphans, session_result,
+        settle_unidentified_elevenlabs, lock_quota, finalize_qwen, NO_STORE)
+    response.headers.update(NO_STORE)
+    session = db.query(ConversationSession).filter_by(session_id=session_id, openid=user.openid).first()
+    if session is None:
+        raise HTTPException(403, "无权操作该对话会话", headers=NO_STORE)
+    if session.provider == "qwen":
+        if session.ended_at is None:
+            lock_quota(db, user.openid)
+            db.refresh(session)
+            session.stop_requested_at = now()
+            unused_ticket = session.ticket_consumed_at is None
+            db.commit()
+            # No owner/audio for unused tickets: cancel immediately. The quota
+            # lock serializes this check with the single-use ticket claim.
+            if unused_ticket:
+                finalize_qwen(db, session_id, 0)
+            recover_orphans(db, user.openid)
+            db.refresh(session)
+        return session_result(db, session)
+    if not session.conversation_id:
+        return settle_unidentified_elevenlabs(db, session_id, user.openid, payload.client_duration_seconds)
+    settings = get_settings()
+    result = await settle_session(db, user.openid, session.conversation_id, payload.client_duration_seconds,
+                                  api_base=settings.ELEVENLABS_API_BASE, api_key=settings.ELEVENLABS_API_KEY)
+    return {**result, "session_id": session.session_id, "provider": session.provider,
+            "duration_source": session.duration_source, "status": session.status}
+
+
+from fastapi import WebSocket
+
+
+@router.websocket("/relay")
+async def qwen_relay(websocket: WebSocket):
+    from app.utils.qwen_relay import relay_socket
+    await relay_socket(websocket)

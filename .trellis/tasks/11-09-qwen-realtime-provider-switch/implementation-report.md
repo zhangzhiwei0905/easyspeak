@@ -1,0 +1,309 @@
+# Implementation and verification — in progress
+
+## Scope implemented
+
+Backend-owned Qwen relay; independent authenticated DB admin selector; durable
+provider/model/region/session snapshots; compatible additive migration and legacy
+ElevenLabs API responses; DB per-user lease, single-use hashed first-frame ticket,
+trusted Qwen deadline/activity-based accounting and recovery; response usage
+provenance/uncertainty; provider-filtered ElevenLabs reconciliation. Frontend keeps
+the existing layout and transcript/quota lifecycle through provider adapters,
+AudioWorklet PCM capture/resampling, bounded playback and interruption cleanup.
+Nginx upgrade configuration, direct WebSocket dependency and environment/operations
+documentation are included. Default provider is still ElevenLabs.
+
+No deployment, paid smoke, remote production operation or commit was performed.
+`websockets==15.0.1` was installed only in the existing backend venv with explicit
+supervisor approval; the wheel was cached, no unrelated upgrades. Task remains
+`in_progress` for finish/operational gates. Independent code review and
+verification of the four requested fixes have completed. **Latest disposition
+(2026-11-09):** user accepted the screenshot loss and waived recovery; original
+bytes were not restored. Read-only checking found no changed/untracked media or
+fonts outside `design/`, and no runtime references to affected design screenshot
+paths in `web/src`, `web/public`, `backend/app`, or `deploy`. No production deploy
+occurred. Earlier incident descriptions below record the historical state.
+
+**Later credential probe (2026-11-09, user-authorized):** the existing deployed
+Aliyun text/image key successfully listed the target model, received
+`session.created` for `qwen3.8-omni-flash-realtime`, and received `session.updated`
+for the actual tutor configuration. No audio or generation requests, production
+configuration changes or deployment occurred. This establishes initialization
+access, not full speech acceptance or measured cost. The workspace-specific
+endpoint remains unconfigured/untested. See
+`research/existing-aliyun-key-probe.md` for evidence and endpoint-policy caveats.
+
+## Final independent code verification
+
+The independent reviewer verified closure of all three P1 findings (playback
+acknowledgment overload, legacy missing-ID lease release, pending settlement UI)
+and the P2 pinned-provider notice finding. The follow-up found no concrete
+introduced defect in the reviewed scope: code verdict **OK with notes**, not
+production/deployment or overall task acceptance. Parent independently reran
+`cd backend && .venv/bin/python -m unittest tests.test_qwen_realtime tests.test_conversation tests.test_quota`:
+**55 passed in 13.981s**, and `git diff --check` passed. Full writer regression:
+**294 backend / 278 browser / 18 deployment-helper tests passed**, lint/build
+passed. See `independent-review.md` for durable verification evidence and open
+gates. The earlier design-asset incident is not repaired by these results.
+
+## Divergences and known limitations
+
+- ElevenLabs tokens can omit a provider conversation ID. Instead of releasing the
+  lease without deduction, app-session end retains the established bounded
+  **client-unverified** fallback, locked/idempotent under app UUID ledger key. It
+  does not invent an upstream ID/duration/cost; reconciliation cannot resolve that
+  row without an identity. Known-ID legacy reconciliation remains unchanged.
+- Qwen history truncation/deletion is undocumented in verified research. No such
+  event is sent. Interruption cancels playback/generation, but unplayed assistant
+  content may remain in model context. Playback acknowledgments are advisory.
+- Crash recovery charges through last trusted persisted activity, not elapsed
+  wall time until recovery or a fabricated ten-minute duration. Last unpersisted
+  activity and terminal usage can be lost; uncertainty stays explicit.
+- Pending unauthenticated-IP bounds are per worker; ingress-wide rate/connection
+  limits remain an operator responsibility. Workspace credentials should not
+  change during active pinned calls.
+- Historical narrow three-file release helper is not suitable for this full
+  backend change. Operations documentation requires the full backend release
+  process, with dependency/migration/proxy shipped together; no deployment ran.
+- Browser/fixture tests do not validate acoustic echo, live model permissions,
+  provider invoicing, real mobile WebViews or physical microphone/speaker quality.
+  Real PostgreSQL migration and nginx runtime validation remain operator gates.
+
+## Unrelated design-asset preservation incident (unresolved)
+
+The original run's full `npm test` was terminated by the outer 30-minute subagent
+limit after at least 96 passing cases. Existing tests wrote screenshots to their
+default repository `design/` destinations. Initial dirty status contained 31
+pre-existing modified screenshots and one untracked demo directory; resumed
+status had 59 design entries. Parent's initial status evidence was itself
+truncated, so the exact original 31-path list and original dirty **bytes** cannot
+be reconstructed safely. Known initially dirty `brand-navigation-1440.png` and
+`demo-360.png` had later 10:38 timestamps, establishing a real overwrite risk.
+There is no byte backup. This violates the asset-preservation constraint and is
+not hidden by otherwise passing code tests. Parent disclosed the incident to user.
+
+No design file was restored, deleted or regenerated in an attempted repair. Parent
+explicitly directed preserving current bytes. Read-only inventories:
+
+- `/tmp/qwen-design-readonly-inventory.json`: 65 current dirty/untracked files,
+  including nested demo files, with timestamps and sizes.
+- `/tmp/qwen-screenshot-writers.txt`: source-named screenshot writer paths/lines.
+- `/tmp/easyspeak-initial-session-evidence.txt`: recovered initial truncated evidence.
+- `/tmp/qwen-design-before-final-tests.json`: SHA-256 of all 394 current design files
+  before the contained final browser run; compare after to prove no further writes.
+
+Repository-design writers are `achievement-feedback.spec.ts`,
+`achievement-tiers.spec.ts`, `achievements.spec.ts`, `experience.spec.ts` and
+`profile.spec.ts`. All honor existing `EASYSPEAK_SCREENSHOT_DIR`; other screenshots
+write ignored test-results only. Supervisor approved a **full** final run with
+`EASYSPEAK_SCREENSHOT_DIR=/tmp/easyspeak-qwen-browser-screenshots-final`, with
+before/after hash verification. No suites need exclusion under that containment.
+Only the verified orphan of the timed-out run (Vite 5174, PIDs81317/81347, started
+10:37:58) was stopped; unrelated Vite5173 was left untouched.
+
+## Validation ledger
+
+- Original focused backend: 42 tests passed; original full backend with explicit
+  file SQLite: 281 passed in 29.363s. Earlier missing DATABASE_URL/in-memory SQLite
+  threading failures were environmental and resolved by the file DB command.
+- Original focused browser: 33 passed (28 existing + five Qwen/PCM/admin tests).
+- Original lint passed; original TypeScript/build passed with existing large-chunk
+  warning. Earlier TS parameter-property incompatibility was fixed.
+- Additional backend tests exercise actual threaded ElevenLabs settlement locking,
+  missing-ID fallback, renewed-lease recovery race, input/control bounds, missing
+  readiness timeout, slow-downstream output queue failure and unknown usage.
+- Final backend/browser/lint/build/deployment-helper counts and design hash
+  comparison will be recorded below after commands complete.
+
+
+## Final verified results
+
+| Command | Result |
+| --- | --- |
+| `cd backend && .venv/bin/python -m unittest tests.test_qwen_realtime tests.test_conversation tests.test_quota` | 53 passed, 13.637s |
+| `cd backend && DATABASE_URL=sqlite:////tmp/easyspeak-qwen-regression-final3.db .venv/bin/python -m unittest discover -s tests` | 292 passed, 42.767s |
+| `cd web && npx playwright test tests/qwen-conversation.spec.ts tests/conversation.spec.ts` | 35 passed, 24.7s |
+| `cd web && EASYSPEAK_SCREENSHOT_DIR=/tmp/easyspeak-qwen-browser-screenshots-final npm test` | Final run 265 passed, 7.2m; no excluded suites; zero proxy ECONNREFUSED |
+| `cd web && npm run lint` | Passed, no errors |
+| `cd web && npm run build` | Passed, existing >500 kB bundle warning; PWA precache generated |
+| `cd deploy && python3 -m unittest discover -p 'test_*.py'` | 18 passed, 0.045s (16 existing + two ingress/dependency checks) |
+| `git diff --check` | Passed |
+| Read-only SHA-256 comparison of all design files | 394 before / 394 after, zero changed/added/deleted across contained final runs |
+| `git diff --cached --name-only` | Empty; no staged files |
+
+Final backend-specific test file has 24 cases including migration tests. Browser
+Qwen suite has seven cases (two actual worklet rates included), alongside 28
+existing conversation cases. The final full backend includes actual concurrent
+admission, Qwen settlement and ElevenLabs settlement using separate DB sessions,
+not only route mocks. Qwen tests exercise real ASGI socket admission/readiness,
+slow downstream queue failure, input traffic bucket, deadline, terminal usage
+uncertainty, pre-ready rejection, malformed first frames, ownership, single-use
+hashes, initialization timeout, checkpoint persistence and recovery.
+
+Self-review corrected an important recovery issue: UTC subtraction is not trusted
+elapsed time. The relay now persists `relay_active_seconds` from its monotonic
+clock on each heartbeat/finalization. Recovery exclusively uses this snapshot;
+a wall-clock jump of +10,000 seconds still recovers only 13 seconds from a 12.1s
+checkpoint. An actual five-second heartbeat test confirms checkpoint persistence
+and renewed lease. Qwen never populates the ElevenLabs provider-reported duration
+field. A cancelled unused ticket settles zero and releases its lease immediately
+under the same lock as ticket consumption; an already claimed ticket remains
+owner-stop-only and does not accept browser duration.
+
+Intermediate failures were fixed and rerun: original Python3.9 cancellation hang,
+SDK settlement redundant fetch, legacy rate-limit expectation incompatible with
+one-active-call admission, TS erasableSyntaxOnly constructor syntax, fake Vite HMR
+socket polluting a late-microphone assertion, and two unused-import-cleanup errors.
+The final commands above all passed. Earlier full-suite environment failures and
+outer timeout are historical, not hidden successes. There was no paid smoke,
+production contact, deployment, PostgreSQL instance or physical-device test.
+
+Log evidence: `/tmp/qwen-backend-focused-final.log`,
+`/tmp/qwen-backend-full-final3.log`, `/tmp/qwen-browser-focused-final.log`,
+`/tmp/qwen-frontend-full-final2.log`, `/tmp/qwen-lint-final.log`,
+`/tmp/qwen-build-final.log`, `/tmp/qwen-deploy-tests.log` and
+`/tmp/qwen-design-final-comparison.json`. Earlier full browser run also passed
+263 cases before the two additional permission/late-mic regressions were added.
+
+Independent review is still required. Passing code checks do not resolve the
+unrelated screenshot-preservation incident. Overall task stays `in_progress`.
+
+## Independent-review fixes — 2026-11-09 (still in progress)
+
+All three P1 findings and the provider-notice P2 finding were addressed in the
+follow-up writer pass. Independent parent/reviewer verification is still required.
+No paid/network-provider operation, deployment, secret-file inspection, staging or
+commit was performed. The earlier design-asset incident is **not resolved**.
+
+- **Control envelope:** `QwenConversation` accumulates response positions and
+  coalesces advisory playback controls to one per 100 ms. Interruption no longer
+  emits a frame per source. Stop/ping are not queued behind advisory work; terminal
+  end/failure drops unsent advisory positions and cancels timers so they cannot
+  leak to another session. Forty-two real adapter sources, many-chunk interruption,
+  repeated actual `onended` callbacks (including duplicate callbacks), terminal
+  end/failure and restart are tested. Captured timestamped browser controls are
+  replayed by `backend/tests/replay_qwen_controls.py` through the **actual** relay,
+  its unchanged 20 controls/s check and offline upstream—not just a copied JS bound.
+- **Legacy missing identity:** `/conversation/token` now returns the app UUID as
+  the legacy end handle only when no genuine provider ID exists. The fallback
+  checks ownership/provider and uses the existing idempotent, client-unverified
+  settlement path. Upstream identity remains null, the new bootstrap keeps its
+  nullable provider-ID field, and app handles never reach vendor detail or the
+  provider-ID reconciler. Full legacy token/end/duplicate/restart, foreign owner
+  and Qwen-handle rejection tests verify one deduction and no invented verified
+  duration or cost. Genuine-ID tests remain green.
+- **Pending settlement:** `SessionEndResult` discriminates pending from final
+  statuses. The page distinguishes requested/settled, closes transport before
+  manual reporting, polls at one-second retry delay (ten attempts / 15-second
+  deadline), and only displays final results. Finalization refetches authoritative
+  quota totals; it never adds the same consumption twice. Pagehide/unmount/new
+  session invalidate timers and both end/quota callbacks. Regressions exercise
+  pending→settled, no pending-zero final summary, final quota, bounded errors,
+  hanging-request timeout, timer cleanup, and late session-A end/quota results
+  arriving while B is active. Fixtures now carry real settlement statuses and
+  consistent post-settlement quotas.
+- **Notice:** Attribution follows the pinned provider; Qwen text makes no
+  unsupported retention promise. A Qwen-page assertion rejects ElevenLabs text.
+
+### Follow-up validation ledger
+
+Every browser command used an explicitly isolated fresh `/tmp` screenshot
+directory. All existing repository-design screenshot writers were rechecked to
+honor `EASYSPEAK_SCREENSHOT_DIR` (the asset-integrity test only reads design files).
+No design asset was restored, deleted or regenerated.
+
+| Exact command (logs redirected to `/tmp`, then inspected) | Result |
+| --- | --- |
+| `cd backend && .venv/bin/python -m unittest tests.test_qwen_realtime tests.test_conversation tests.test_quota` | 55 passed, 13.750s |
+| `cd web && EASYSPEAK_SCREENSHOT_DIR=$(mktemp -d /tmp/easyspeak-qwen-review-focused.XXXXXX) npx playwright test tests/qwen-conversation.spec.ts tests/conversation.spec.ts --reporter=line` | Initial 45 passed / 1 failed, 43.2s: quota-refresh assertion assumed one initial read, but StrictMode causes two. Fixed assertion to baseline + one final refetch. |
+| `cd web && EASYSPEAK_SCREENSHOT_DIR=$(mktemp -d /tmp/easyspeak-qwen-review-focused2.XXXXXX) npx playwright test tests/qwen-conversation.spec.ts tests/conversation.spec.ts --reporter=line` | 48 passed, 43.7s (includes two further stale-callback regressions) |
+| `cd backend && DATABASE_URL=sqlite:////tmp/easyspeak-qwen-review-full.db .venv/bin/python -m unittest discover -s tests` | 294 passed, 41.890s |
+| `cd web && EASYSPEAK_SCREENSHOT_DIR=$(mktemp -d /tmp/easyspeak-qwen-review-full.XXXXXX) npm test` | 278 passed, 7.5m; all suites included |
+| `cd web && npm run lint` | Passed (twice) |
+| `cd web && npm run build` | Passed (twice); existing >500 kB chunk warning |
+| `cd deploy && python3 -m unittest discover -p 'test_*.py'` | 18 passed, 0.038s |
+| `git diff --check` | Passed |
+| `git diff --cached --name-only` | Empty; no staged files |
+| SHA-256 before/after focused and full browser commands | 394 files before / 394 after, zero changed/added/deleted; 59 dirty design status entries preserved |
+
+Fresh screenshot directories resolved to `/tmp/easyspeak-qwen-review-focused.aH7V1i`,
+`/tmp/easyspeak-qwen-review-focused2.BmAdHk` and
+`/tmp/easyspeak-qwen-review-full.wqbttn`. Hash evidence is
+`/tmp/qwen-review-fixes-design-before.json` and
+`/tmp/qwen-review-fixes-design-comparison.json`. Passing unchanged hashes only
+prove this pass caused no additional damage; they do not repair the original
+32→59 dirty-entry incident.
+
+Evidence logs: `/tmp/qwen-review-backend-focused.log`,
+`/tmp/qwen-review-backend-full.log`, `/tmp/qwen-review-browser-focused.log`,
+`/tmp/qwen-review-browser-focused2.log`, `/tmp/qwen-review-browser-full.log`,
+`/tmp/qwen-review-lint-final.log`, `/tmp/qwen-review-build-final.log`,
+`/tmp/qwen-review-deploy.log`. Full browser output includes eleven localhost Vite
+`ECONNREFUSED` teardown warnings from best-effort keepalive end requests after test
+routes are removed. These are not provider calls and no test failed in the final
+runs; unlike the previous full-run ledger they are explicitly reported here.
+
+Residual rollout gates remain PostgreSQL/ingress/multi-worker runtime validation,
+approved paid smoke and real-device speech/lifecycle quality. Overall task stays
+`in_progress` for independent acceptance and the unresolved asset incident.
+
+## Workspace-less Beijing compatibility follow-up (2026-11-09)
+
+Implemented only the approved endpoint-policy amendment; the original feature was
+not refactored. `backend/app/utils/conversation_provider.py:qwen_url` now supplies
+the single endpoint validation used by both local readiness and the existing
+relay. Exact model/region validation happens first. Valid nonempty workspace
+retains its existing regional `maas` endpoint (Beijing or Singapore); empty
+workspace + Beijing constructs only
+`wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime`.
+Invalid nonempty workspace never falls back. Workspace-less Singapore,
+unsupported model/region and host/URL injection remain rejected. No arbitrary
+URL option, runtime retry, credential inheritance or API contract change was added.
+Explicit realtime key and nonempty origins remain readiness prerequisites.
+
+Five offline regression tests were added to `backend/tests/test_qwen_realtime.py`:
+exact URL/readiness agreement for all three valid combinations; 15 invalid endpoint
+cases with admin selection preserving ElevenLabs; invalid bootstrap before
+admission; explicit key/origins in both workspace modes (a text-only DB key does
+not satisfy readiness); and empty-workspace admin selection, bootstrap, one-use
+admission and actual mocked relay initialization on the exact shared URL. The
+existing workspace relay assertion remains literal; the helper accepts an explicit
+expected URL for the additional shared-host integration case. Existing ElevenLabs,
+workspace relay, admission, settlement and migration regressions remain in the
+focused/full runs.
+
+Validation from the repository root using the existing venv and a fresh local
+file-backed SQLite database (no installs, live calls, production secret access,
+remote connections, browser runs, design writes, staging, commit or deploy):
+
+```bash
+run_dir=$(mktemp -d /tmp/easyspeak-qwen-compat-backend.XXXXXX)
+cd backend
+DATABASE_URL="sqlite:///$run_dir/application.db" .venv/bin/python -m unittest tests.test_qwen_realtime tests.test_conversation tests.test_quota
+DATABASE_URL="sqlite:///$run_dir/application.db" .venv/bin/python -m unittest discover -s tests
+# From repository root:
+git diff --check
+git diff --cached --name-only
+```
+
+- Focused: **60 passed in 14.148s** (previously 55).
+- Full backend: **299 passed in 41.407s** (previously 294).
+- Logs: `/tmp/easyspeak-qwen-compat-backend.imcYgR/focused.log` and
+  `/tmp/easyspeak-qwen-compat-backend.imcYgR/full-backend.log`.
+- `git diff --check`: passed; staged path listing empty. An additional explicit
+  whitespace check covers the follow-up's untracked code/tests/docs because Git's
+  default diff does not include untracked files.
+- `.env.example`, operations guidance, realtime spec, design/implementation and
+  research notes now supersede blanket workspace-required/legacy-host prohibition
+  claims. Frontend code/contracts did not change; browser/lint/build were not rerun.
+
+Official guidance still favors workspace hosts and provides no newer-feature or
+ongoing-support guarantee for the shared compatibility host. The earlier live
+zero-audio initialization probe is not full speech validation. Production remains
+unchanged; deployment/activation, real PostgreSQL/ingress/multi-worker validation,
+paid speech/usage cost, human/device echo/interruption/latency/continuation and
+operational capacity acceptance remain open. Follow-up independent read-only
+review completed: **no issues found**, **OK with operational notes**. It inspected
+current resolver/readiness/relay and five regressions without claiming deployment
+or full speech acceptance. Parent independently reran **60 focused tests in
+13.994s**; log `/tmp/easyspeak-parent-qwen-compat-1gf_wdcj/focused.log`.
+Parent diff/context validation passed. See `independent-review.md`.

@@ -1,0 +1,93 @@
+# Production release plan — approved; blocked on nginx permissions
+
+## Authorization and preflight
+
+- User approved production deployment under Trellis rules on 2026-11-09, following the proposed at-most-two-minute paid Qwen smoke. Keep ElevenLabs selected by default; no default-provider change is authorized.
+- Live health before release: `0.4.1`. This is a new user-facing capability, so target `0.5.0` (minor bump), not a patch.
+- Read-only remote preflight: API running, PostgreSQL healthy; web is a release symlink targeting `/home/zhangzhiwei/apps/easyspeak/releases/web-20261108-202551`. Production root `/home/zhangzhiwei/apps/easyspeak`, Compose under `deploy/`.
+- The narrow legacy ElevenLabs release helper is insufficient: ship all backend/schema/requirements/frontend code plus the relay ingress configuration. Preserve existing assets, settings and database data.
+- User confirmed the following three commit groups on 2026-11-09. Do not push. Release preparation uses the reserved `release_web.py` identifier `20261109-142823`; it is not evidence that activation occurred.
+- Release surfaces are now prepared locally for `0.5.0`. Lint/build passed; focused browser **51 passed** (changelog 3, ElevenLabs conversation 28, Qwen 20), real health/version route check **1 passed** without secrets/upstream/lifespan. Parent inspected version, exact current note/assertions and retained cover-history assertions. All 394 design files had identical before/after hashes; temporary ignored screenshot-directory symlink was restored. Evidence `/tmp/easyspeak-v050-release-c7kp0st9`. These are offline checks, not deployment evidence.
+- Server-local protected backups completed under `/home/zhangzhiwei/apps/easyspeak/backups/qwen-20261109-142823`: `backend.tar.gz`, `deploy.tar.gz`, `database.dump`, `nginx.conf`, `state.json`. Directory mode 0700, files 0600; PostgreSQL dump TOC was successfully read using `pg_restore --list`. No database restore or live migration performed yet.
+- Actual nginx configuration is `/etc/nginx/conf.d/easyspeak.conf`, root-owned and not writable by the deploy account (uid 1001). Existing configuration has Certbot HTTPS and lacks the relay-specific WebSocket location. `sudo -n nginx -t` failed with **`sudo: a password is required`**. No sudo workaround or credential search attempted. Stop before live deployment; require an administrator-approved way to install a TLS-preserving incremental change, validate and reload nginx.
+- Initial backup script had a local syntax error (no remote execution); corrected run created backend/deploy/database backups and stopped on the assumed `sites-enabled` layout. Read-only inspection identified `conf.d`, then nginx backup and state were completed. These are preparation failures, not service failures. Running API/web/provider settings/environment remain unchanged.
+
+## Proposed work commits
+
+### 1. `feat(conversation): add administrator-selectable Qwen realtime relay`
+
+Include the reviewed feature, spec, operations guidance, and release surfaces. The three release-surface files below still need a `0.5.0` entry/version and focused checks after approval. Changelog timestamps must use the actual activation evidence defined by the release-versioning spec, not an invented time.
+
+- `.trellis/spec/frontend/realtime-conversation.md`
+- `backend/.env.example`
+- `backend/app/config.py`
+- `backend/app/main.py`
+- `backend/app/models/quota.py`
+- `backend/app/routers/admin.py`
+- `backend/app/routers/conversation.py`
+- `backend/app/utils/quota.py`
+- `backend/app/utils/conversation_provider.py`
+- `backend/app/utils/conversation_schema.py`
+- `backend/app/utils/conversation_sessions.py`
+- `backend/app/utils/qwen_relay.py`
+- `backend/requirements.txt`
+- `backend/scripts/reconcile_conversation_usage.py`
+- `backend/tests/test_quota.py`
+- `backend/tests/test_qwen_realtime.py`
+- `backend/tests/replay_qwen_controls.py`
+- `backend/tests/fixtures/qwen_realtime_events.json`
+- `deploy/nginx-easyspeak.conf`
+- `deploy/test_nginx_conversation.py`
+- `docs/qwen-realtime-operations.md`
+- `web/public/conversation-pcm.js`
+- `web/src/pages/Admin.tsx`
+- `web/src/pages/Conversation.tsx`
+- `web/src/types/api.ts`
+- `web/src/components/ConversationSettingsPanel.tsx`
+- `web/src/lib/conversation.ts`
+- `web/src/lib/elevenLabsConversation.ts`
+- `web/src/lib/qwenConversation.ts`
+- `web/tests/conversation.spec.ts`
+- `web/tests/qwen-conversation.spec.ts`
+- `web/tests/fixtures.ts`
+- `web/src/lib/changelog.ts` (release update pending)
+- `web/tests/changelog.spec.ts` (release update pending)
+
+### 2. `docs(conversation): record Qwen design and verification evidence`
+
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/check.jsonl`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.jsonl`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/prd.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/design.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implementation-report.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/independent-review.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/task.json`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/research/existing-aliyun-key-probe.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/research/realtime-provider-contracts.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/release-plan.md`
+
+### 3. `docs(release): record Qwen rollout and live acceptance evidence`
+
+After deployment, include only the actual release evidence in:
+
+- `docs/deployments/2026-11-09-qwen-realtime.md` (not yet created)
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implementation-report.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/task.json`
+- `web/src/lib/changelog.ts` and `web/tests/changelog.spec.ts` only if a same-version timestamp correction is necessary; follow the release-versioning correction rule.
+
+No amend or push. Archive/journal commits, if the finish-work gates permit them, stay separate and follow work/release commits.
+
+## Explicit exclusions
+
+All 65 currently changed or untracked files under `design/` are excluded from all proposed commits and deployment. They are unrelated screenshot/demo assets; the prior overwrite recovery waiver is not permission to modify them further. No other unrecognized dirty path was found in the preflight inventory. Never stage by `git add .` or `git add -A`.
+
+## Execution after commit confirmation
+
+1. Prepare release surfaces and rerun relevant release checks; commit exact approved paths, with secrets excluded.
+2. Take a server-local protected database dump and backups of deployed backend, web symlink/artifacts, environment and ingress configuration. Record rollback paths without exposing credentials. Exercise migration on an isolated PostgreSQL copy before live migration.
+3. Set the explicit Qwen realtime key on the server using the existing effective Aliyun key, without exporting it locally or logging it. Use Beijing, empty workspace, exact model, and exact production/WebView origins; do not alter text/image settings or ElevenLabs selection.
+4. Deploy backend and web artifacts with a rollback-safe web release; enable the relay WebSocket ingress, validate nginx configuration before reload, then check version, readiness/auth/cache behavior and existing application paths.
+5. Perform a bounded synthetic paid audio smoke (at most two minutes) through the deployed relay with an isolated test identity. Preserve the default provider, clean up the test session, and verify settlement/usage. Do not confuse synthetic transport success with human/device quality acceptance or invoice confirmation.
+6. Record exact live activation timestamp, pre/post versions, migration/ingress evidence, paid-smoke duration/usage limitations and rollback instructions. Pause or roll back on blockers; do not claim unperformed physical-device or invoice checks.

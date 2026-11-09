@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { closeGate, loginWithPhone, sendSmsCode } from '../lib/auth'
-import { storage } from '../lib/api'
+import { closeGate, loginWithPhone, onGateChange, sendSmsCode } from '../lib/auth'
+import { getAuthSessionRevision, storage } from '../lib/api'
 
 const PHONE_RE = /^1[3-9]\d{9}$/
 
@@ -15,6 +15,7 @@ export default function AccessGate() {
   const [countdown, setCountdown] = useState(0)
   const [success, setSuccess] = useState(false)
   const successTimer = useRef(0)
+  const successRevision = useRef<number | null>(null)
 
   useEffect(() => {
     if (countdown <= 0) return
@@ -39,7 +40,19 @@ export default function AccessGate() {
     }
   }
 
-  useEffect(() => () => window.clearTimeout(successTimer.current), [])
+  useEffect(() => {
+    const unsubscribe = onGateChange(() => {
+      if (successRevision.current !== null && successRevision.current !== getAuthSessionRevision()) {
+        window.clearTimeout(successTimer.current)
+        successRevision.current = null
+        setSuccess(false)
+      }
+    })
+    return () => {
+      unsubscribe()
+      window.clearTimeout(successTimer.current)
+    }
+  }, [])
 
   const submitPhone = async (e: FormEvent) => {
     e.preventDefault()
@@ -50,7 +63,9 @@ export default function AccessGate() {
       await loginWithPhone(phone, smsCode.trim(), { closeGate: false })
       // 展示登录成功动画后再进入应用
       setSuccess(true)
-      successTimer.current = window.setTimeout(() => closeGate(), 1000)
+      const revision = getAuthSessionRevision()
+      successRevision.current = revision
+      successTimer.current = window.setTimeout(() => closeGate(revision), 1000)
     } catch (ex) {
       setErr(ex instanceof Error && ex.message ? ex.message : '登录失败，请重试')
     } finally {

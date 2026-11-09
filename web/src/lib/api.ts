@@ -45,6 +45,10 @@ export const storage = {
     localStorage.setItem(CODE_KEY, c)
     mirrorNative(CODE_KEY, c)
   },
+  clearAccessCode: () => {
+    localStorage.removeItem(CODE_KEY)
+    mirrorNative(CODE_KEY, null)
+  },
   getPhone: () => localStorage.getItem(PHONE_KEY),
   setPhone: (p: string) => {
     localStorage.setItem(PHONE_KEY, p)
@@ -60,6 +64,17 @@ function mirrorNative(key: string, value: string | null) {
   if (value === null) void Preferences.remove({ key })
   else void Preferences.set({ key, value })
 }
+
+// Explicit login attempts, successful session replacement and logout invalidate old work.
+let authSessionRevision = 0
+export const getAuthSessionRevision = () => authSessionRevision
+export const advanceAuthSession = () => ++authSessionRevision
+let pendingExplicitRevision: number | null = null
+export function beginExplicitLogin() {
+  pendingExplicitRevision = advanceAuthSession()
+  return pendingExplicitRevision
+}
+export const isExplicitLoginPending = () => pendingExplicitRevision === authSessionRevision
 
 /** 登录回调由 auth.ts 注入，避免循环依赖 */
 let silentRelogin: (() => Promise<boolean>) | null = null
@@ -78,7 +93,9 @@ async function request<T>(
   path: string,
   body?: unknown,
   retry = true,
+  credentialExchange = false,
 ): Promise<T> {
+  const revision = getAuthSessionRevision()
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const token = storage.getToken()
@@ -95,11 +112,25 @@ async function request<T>(
     throw new ApiError(0, '网络连接失败，请检查网络')
   }
 
-  if (resp.status === 401 && retry && silentRelogin) {
-    const ok = await silentRelogin()
-    if (ok) return request<T>(method, path, body, false)
-    storage.clearToken()
-    unauthorizedHandler?.()
+  const isCurrent = () => revision === getAuthSessionRevision()
+  if (!credentialExchange && !isCurrent()) throw new AuthError()
+
+  if (resp.status === 401 && !credentialExchange) {
+    // The retained token belongs to the old session, not the pending replacement.
+    if (isExplicitLoginPending()) throw new AuthError()
+    // Another request may already have recovered this token. Never recover a retry.
+    if (retry) {
+      const ok = token !== storage.getToken()
+        ? !!storage.getToken()
+        : await silentRelogin?.()
+      if (!isCurrent()) throw new AuthError()
+      if (ok) return request<T>(method, path, body, false)
+    }
+    if (isCurrent() && token === storage.getToken()) {
+      advanceAuthSession()
+      storage.clearToken()
+      unauthorizedHandler?.()
+    }
     throw new AuthError()
   }
 
@@ -121,7 +152,9 @@ async function request<T>(
     throw new ApiError(resp.status, detail, detailPayload)
   }
 
-  return (await resp.json()) as T
+  const data = (await resp.json()) as T
+  if (!credentialExchange && !isCurrent()) throw new AuthError()
+  return data
 }
 
 export const api = {
@@ -132,9 +165,9 @@ export const api = {
   login: (accessCode: string) =>
     request<LoginResponse>('POST', '/auth/web-login', {
       access_code: accessCode,
-    }),
+    }, false, true),
   sendSmsCode: (phone: string) =>
-    request<SmsSendResponse>('POST', '/auth/sms/send', { phone }),
+    request<SmsSendResponse>('POST', '/auth/sms/send', { phone }, false, true),
   smsLogin: (phone: string, code: string) =>
-    request<LoginResponse>('POST', '/auth/sms/login', { phone, code }),
+    request<LoginResponse>('POST', '/auth/sms/login', { phone, code }, false, true),
 }

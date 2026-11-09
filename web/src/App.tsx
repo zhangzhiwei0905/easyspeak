@@ -39,13 +39,28 @@ function TabLayout() {
 
 function Shell() {
   const [gate, setGate] = useState(true)
+  const [authReady, setAuthReady] = useState(false)
   const location = useLocation()
 
   useEffect(() => {
-    ensureAuth()
-    void ensureFavoritesLoaded()
-    return onGateChange(setGate)
+    let active = true
+    const unsubscribe = onGateChange((needed, authenticated) => {
+      setGate(needed)
+      // A current explicit session retires an obsolete, possibly hanging startup check.
+      if (authenticated) setAuthReady(true)
+    })
+    void ensureAuth().finally(() => {
+      if (active) setAuthReady(true)
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
   }, [])
+
+  useEffect(() => {
+    if (authReady && !gate) void ensureFavoritesLoaded()
+  }, [authReady, gate])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -54,7 +69,7 @@ function Shell() {
 
   // 登录门盖住除 /admin 外的所有路由：管理员后台凭 admin key 直接进入，不要求用户登录
   const isAdminPath = location.pathname.startsWith('/admin')
-  if (gate && !isAdminPath) return <AccessGate />
+  if ((!authReady || gate) && !isAdminPath) return <AccessGate />
 
   return (
     <Routes>

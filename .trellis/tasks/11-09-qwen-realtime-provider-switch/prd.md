@@ -26,6 +26,27 @@ model or provider. Keep realtime credentials explicitly backend-configured;
 existing text/image settings remain untouched. No deployment or new paid speech
 test is authorized by this follow-up. Full voice quality/cost remain release gates.
 
+## Release-blocking authentication incident — 2026-11-09
+
+Offline closure: expanded actual-module authentication regressions **74 passed**, existing page regressions **84 passed**, lint/build passed; independent follow-up review closed all three lifecycle findings. Parent reran 74 tests and the three changelog checks. The user approved the additional exact-path commit groups before staging. Production restoration remains to be verified after release; these results do not establish affected-browser recovery.
+
+The user reported that practice and profile fail to load after online login and
+asked to fix the problem while proceeding with deployment. Read-only production
+checks show valid authenticated requests succeed, while missing Authorization
+returns 422. A bounded browser reproduction with a stale legacy access code
+matches those failures: failed web-login recursively invokes silent relogin and
+protected pages mount before startup authentication finishes. Fresh SMS login
+works in an isolated browser. This is an existing authentication defect, not a
+failure introduced by deploying this task (deployment has not occurred).
+
+Repair bounded/single-flight relogin, startup gating and stale-auth isolation;
+SMS login must not retain an invalid legacy access code. Defer protected favorite
+loading until authenticated. Preserve current login UX and tolerate offline/server
+errors as currently intended. Add regression coverage for stale credentials,
+concurrent 401s, explicit login/logout racing old requests, and existing SMS/code
+flows before resuming rollout. Do not claim the user's browser is repaired until
+release verification. Record evidence in `research/online-auth-incident.md`.
+
 ## Requirements
 
 - **R1 — Admin switching:** add a separate voice settings section for `elevenlabs | qwen`, authenticated with existing admin controls. Keep ElevenLabs as default. Save only the provider selection; expose safe readiness information, never keys. Do not make a paid call when saving.
@@ -58,4 +79,4 @@ test is authorized by this follow-up. Full voice quality/cost remain release gat
 
 ## Planning status
 
-Backend relay is confirmed; there are no remaining product choices blocking this design. `design.md`, `implement.md` and research notes define the execution contracts. Both context manifests have real spec/research entries. Final artifact review and implementation activation remain pending; task status is `planning`, and no business code has been changed.
+Backend relay, implementation and offline independent review are complete; task status is `in_progress`. User-approved work commits exist locally, but no live application deployment has occurred. Rollout remains gated on the authentication incident above and authorized nginx administration. `design.md`, `implement.md`, release plan and research notes record the execution contracts and evidence.

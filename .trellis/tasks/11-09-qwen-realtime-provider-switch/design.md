@@ -16,6 +16,22 @@ runtime retry fallback is introduced. This is a deliberately bounded compatibili
 path validated for initialization, not a guarantee of long-term provider support
 or complete voice quality. Existing workspace deployments retain their endpoints.
 
+### Release-blocker amendment — authentication lifecycle
+
+Keep startup protected routes gated until authentication resolves; subscribing to
+a default `gateNeeded = false` must not override an in-flight startup check. Only
+load favorites after authentication. Credential-exchange endpoints must never
+invoke the generic 401 relogin interceptor. Coalesce concurrent silent relogin,
+bound retry to one recovery per protected request, and invalidate old recovery
+results when explicit SMS/code login or logout changes the session. A delayed old
+401/recovery must not clear/overwrite a newly authenticated session or reopen its
+gate. Successful SMS login discards a stale legacy access code. Preserve existing
+network/5xx offline tolerance and login success animation; no backend/auth contract
+or visual redesign is required. Tests must exercise actual request/auth modules
+and route-mount timing, not only fabricate page-success responses.
+
+Current-session authenticated notifications may retire superseded startup work without bypassing a current pending startup check or the SMS animation. Pending explicit login owns its revision: protected requests using the retained old token cannot cancel or silently overwrite that replacement. Completion/failure/new attempts/logout release or supersede ownership with revision guards. An invalidated success animation must cancel its timer and restore a usable form. Actual-App regressions keep obsolete startup responses pending until the replacement session mounts, then release late 200/401 responses; they exercise both explicit/protected response orders and subsequent login after animation invalidation. All three seams passed independent follow-up review.
+
 ## 1. Boundaries and provider selection
 
 Reuse the conversation page, quota ledger, admin authentication and `AppSetting`. Keep realtime configuration independent of text/image model resolution.

@@ -1,5 +1,11 @@
 # Implementation and verification — in progress
 
+## Current release-blocker closure (2026-11-09)
+
+The existing online authentication defect is repaired offline: credential exchanges bypass recovery, protected retry is bounded/single-flight, revision guards isolate old work, explicit login owns replacement, authenticated current-session notifications retire obsolete startup readiness, SMS/logout remove legacy codes, and invalidated animations restore the form. Writer: **74 auth**, **84 existing page** regressions, lint/build passed. Parent: **74 auth in 34.9s**, **3 changelog in 2.7s**, lint/build passed; design **394/394, zero differences**. Fresh read-only follow-up review closed **2 P1 + 1 P2**, no new issue in the five-file scope. Reviewer inspected source/tests but executed no tests. Evidence is recorded in `independent-review.md` and `research/online-auth-incident.md`.
+
+The user approved the additional exact-path auth and incident-documentation commit groups. The operator separately ran the bounded nginx helper using sudo in their own terminal. Parent read-only verification: exact prepared nginx SHA256 `2fd325b20c12537f018ec65f61bafee54ff421c1b47de57e50d937004e63568e`, relay location count one, nginx active, public health 200 / **0.4.1**. Ingress is ready, but application activation, isolated PostgreSQL migration rehearsal, affected-browser checks and bounded paid speech smoke remain unperformed at this snapshot. Earlier paragraphs below are historical evidence, not a claim that no release preparation/commits or operator nginx work occurred.
+
 ## Scope implemented
 
 Backend-owned Qwen relay; independent authenticated DB admin selector; durable

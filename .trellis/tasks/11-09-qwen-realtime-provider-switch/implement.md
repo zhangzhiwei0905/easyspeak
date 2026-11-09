@@ -13,6 +13,14 @@
 - [x] Run offline focused/full backend tests and diff checks; frontend suites only
   if frontend contracts or code change. Never write screenshots into `design/`.
 
+## Release-blocking auth follow-up (2026-11-09)
+
+- [x] Regress stale legacy access-code recursive 401 and premature protected-route mounting, matching the bounded production-browser reproduction.
+- [x] Fix bounded/single-flight auth recovery, session-race isolation, SMS legacy-code cleanup, startup/favorites gating, pending explicit ownership and animation reset without redesign or backend changes.
+- [x] Cover successful code/SMS auth, concurrent 401, network/5xx tolerance, logout and old-request/new-login races: 74 auth and 84 existing browser tests; lint/build passed. Parent independently reran 74 auth tests plus 3 changelog tests.
+- [x] Independently review the auth fix (all three findings closed) and obtain user approval for its additional exact-path commit groups before staging.
+- [ ] Resume release and verify affected protected pages live; offline success is not production restoration.
+
 ## Pre-start gates
 
 - [x] User selected backend-owned WebSocket relay on 2026-11-09; direct Qwen WebRTC is out of scope.

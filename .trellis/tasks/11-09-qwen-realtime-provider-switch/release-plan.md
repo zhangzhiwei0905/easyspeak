@@ -1,4 +1,4 @@
-# Production release plan — approved; blocked on nginx permissions
+# Production release plan — ingress ready; authentication follow-up approved
 
 ## Authorization and preflight
 
@@ -9,7 +9,7 @@
 - User confirmed the following three commit groups on 2026-11-09. Do not push. Release preparation uses the reserved `release_web.py` identifier `20261109-142823`; it is not evidence that activation occurred.
 - Release surfaces are now prepared locally for `0.5.0`. Lint/build passed; focused browser **51 passed** (changelog 3, ElevenLabs conversation 28, Qwen 20), real health/version route check **1 passed** without secrets/upstream/lifespan. Parent inspected version, exact current note/assertions and retained cover-history assertions. All 394 design files had identical before/after hashes; temporary ignored screenshot-directory symlink was restored. Evidence `/tmp/easyspeak-v050-release-c7kp0st9`. These are offline checks, not deployment evidence.
 - Server-local protected backups completed under `/home/zhangzhiwei/apps/easyspeak/backups/qwen-20261109-142823`: `backend.tar.gz`, `deploy.tar.gz`, `database.dump`, `nginx.conf`, `state.json`. Directory mode 0700, files 0600; PostgreSQL dump TOC was successfully read using `pg_restore --list`. No database restore or live migration performed yet.
-- Actual nginx configuration is `/etc/nginx/conf.d/easyspeak.conf`, root-owned and not writable by the deploy account (uid 1001). Existing configuration has Certbot HTTPS and lacks the relay-specific WebSocket location. `sudo -n nginx -t` failed with **`sudo: a password is required`**. No sudo workaround or credential search attempted. Stop before live deployment; require an administrator-approved way to install a TLS-preserving incremental change, validate and reload nginx.
+- Actual nginx configuration is `/etc/nginx/conf.d/easyspeak.conf`, root-owned and not writable by the deploy account (uid 1001). Initial `sudo -n nginx -t` failed with **`sudo: a password is required`**. No privilege bypass or credential search was used. The operator subsequently ran the prepared one-time helper with sudo in their own terminal and reported success. Parent read-only verification confirmed the exact prepared configuration SHA256 `2fd325b20c12537f018ec65f61bafee54ff421c1b47de57e50d937004e63568e`, one exact relay location, nginx `active`, and public health HTTP 200 / version `0.4.1`. HTTPS and all original bytes are retained except the 16-line insertion. This resolves ingress permission installation, not application deployment or voice acceptance.
 - Initial backup script had a local syntax error (no remote execution); corrected run created backend/deploy/database backups and stopped on the assumed `sites-enabled` layout. Read-only inspection identified `conf.d`, then nginx backup and state were completed. These are preparation failures, not service failures. Running API/web/provider settings/environment remain unchanged.
 
 ## Proposed work commits
@@ -78,6 +78,35 @@ After deployment, include only the actual release evidence in:
 - `web/src/lib/changelog.ts` and `web/tests/changelog.spec.ts` only if a same-version timestamp correction is necessary; follow the release-versioning correction rule.
 
 No amend or push. Archive/journal commits, if the finish-work gates permit them, stay separate and follow work/release commits.
+
+## Authentication incident amendment — approved on 2026-11-09
+
+The user subsequently reported post-login practice/profile failures and requested restoration before deployment. This is additional work outside the original feature commit paths. Original feature/documentation commits are already `a9adac8` and `bddfc1d`; do not amend them. The user confirmed the following two additional groups before staging. Deployment itself and the bounded paid Qwen smoke were already authorized; do not request those permissions again.
+
+### A. `fix(auth): bound recovery and isolate authentication lifecycle`
+
+- `web/src/lib/api.ts`
+- `web/src/lib/auth.ts`
+- `web/src/App.tsx`
+- `web/src/components/AccessGate.tsx`
+- `web/tests/auth-lifecycle.spec.ts`
+- `web/src/lib/changelog.ts` (mention the login/loading fix in the unreleased `0.5.0` entry; do not alter older entries)
+- `web/tests/changelog.spec.ts` (verify the added current-release note)
+
+The retained writer reports expanded authentication **74 passed**, existing UX/profile/experience/learning **84 passed**, lint/build passed, and all 394 design files unchanged. Parent independently reran authentication **74 passed (34.9s)** with zero design hash differences. Follow-up independent read-only review closed all three initial lifecycle findings with verdict OK and no new issue in scope. Parent also passed the three changelog tests, lint and build after adding the current auth release note. These are offline results, not proof that the reported user's production browser is fixed.
+
+### B. `docs(auth): record online incident and lifecycle verification`
+
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/prd.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/design.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implementation-report.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/independent-review.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/task.json`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/release-plan.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/research/online-auth-incident.md`
+
+Keep the previously approved post-deployment release-evidence group separate and unchanged. No push, amend, secret material or design assets. The one-time nginx helper is a server-local operations artifact at `/home/zhangzhiwei/apps/easyspeak/backups/qwen-20261109-142823/enable-qwen-nginx.py` (0400, SHA256 `16df18e2efa226293146d60a0d80375108845a480ca02112451d9b12a6dd785c`), not an application source file or a new permanent sudo capability. Its local nine checks covered byte-preserving insertion, malformed inputs, validation failure without reload and reload-failure restoration.
 
 ## Explicit exclusions
 

@@ -1,5 +1,13 @@
 # Independent code review — 2026-11-09
 
+## Authentication release-blocker follow-up — OK
+
+Fresh read-only review initially found two P1 and one P2 lifecycle defects after the first auth implementation: obsolete startup work blocked successful replacement login; protected 401 during explicit exchange invalidated that exchange; logout during animation left a permanent success screen. The retained writer fixed all three. Follow-up verdict **OK**, all findings closed, no concrete introduced issue in the five-file scope.
+
+Closure anchors: `web/src/lib/auth.ts:6-15`, `web/src/lib/auth.ts:58-94`, `web/src/App.tsx:47-72` (current-session readiness without skipping animation); `web/src/lib/api.ts:72-77`, `web/src/lib/api.ts:121-135` (pending replacement ownership and bounded retry); `web/src/components/AccessGate.tsx:43-68` (invalidated animation timer/form). Regressions `web/tests/auth-lifecycle.spec.ts:361-406` hold startup unresolved through new-session mounting, `web/tests/auth-lifecycle.spec.ts:408-461` cover response orders and replacement outcomes, `web/tests/auth-lifecycle.spec.ts:206-229` and `web/tests/auth-lifecycle.spec.ts:463-495` require usable form restoration. Stale/default gate snapshot coverage is `web/tests/auth-lifecycle.spec.ts:497-538`.
+
+Writer executed **74 auth / 84 existing page** tests plus lint/build. Parent independently executed **74 auth (34.9s)**, **3 release-note tests (2.7s)** and lint/build, with 394 design files unchanged. Reviewer inspected current source/diffs/tests but executed no commands or tests. Artifact `/Users/zhang/.pi/agent/sessions/--Users-zhang-Documents-VscodeFiles-easyspeak--/subagent-artifacts/outputs/ea537ce8-6162-4193-8abf-3f730900df0f/auth-release-blocker-followup-review.md`. This is code acceptance, not proof of production restoration or real speech/device quality.
+
 ## Workspace-less Beijing follow-up — independent verification
 
 A separate read-only review of the narrow endpoint-policy follow-up found **no

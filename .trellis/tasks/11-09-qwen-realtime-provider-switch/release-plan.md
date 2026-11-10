@@ -1,6 +1,63 @@
-# Production release plan — 0.5.1 live; usage acceptance open
+# Production release plan — R8 / 0.6.0 published
 
-## Current rollout status
+Executed disposition: approved R1 work commit `8426ce8e9b9757cbc9dd5d2407f26173fca52ccb` preceded deployment; actual API activation **2026-11-10 09:38:00 Asia/Shanghai**, canonical web `20261110-093800`. Actual production-clone/fresh PostgreSQL and public control/UI/auth checks passed without supplier connections. Qwen selection was preserved. The approved R2 evidence group includes this plan and the actual-timestamp-only correction; it does not amend/push prior commits or close supplier/device/multi-worker acceptance. See `docs/deployments/2026-11-10-account-session-termination.md`. The authorization and preflight text below records the conditions as approved, not a renewed deployment request.
+
+## R8 commit and publication plan — approved by user (2026-11-10)
+
+After the exact R1/R2 groups and PostgreSQL-gated deployment were presented, the user confirmed at 2026-11-10 09:28 Shanghai. This authorizes these commits and conditional publication, not additional paid voice tests or provider changes. Account-wide stop/fresh restart is a new user-facing capability: `.trellis/spec/backend/release-versioning.md` requires **0.5.1 → 0.6.0**, not a patch bump. Version/changelog preparation follows this approval; its preparation timestamp is not activation evidence. Preserve the administrator's provider selection as found at rollout; the last observed selection was Qwen by administrator action. Do not restore the historical ElevenLabs default, clear users' sessions or silently switch providers.
+
+Offline code review is OK, including the closed P2 validation/no-store fix. The unchanged full backend suite passed **310 in 42.77s** in a fresh test process configured for serialized SQLite before import; focused backend 50, termination browser 10, related browser 166, lint/build and original design hashes also passed. This does not repair the installed default SQLite mode or certify production PostgreSQL/multi-worker/device behavior. The local PostgreSQL execution probe failed before schema setup because the existing venv lacks its declared driver; its owned container was removed, without installation or remote access.
+
+### R1 — executed work commit (19 exact paths)
+
+Message: `feat(conversation): add account-wide stop and fresh restart`.
+
+- `backend/app/models/quota.py`
+- `backend/app/routers/conversation.py`
+- `backend/app/utils/conversation_schema.py`
+- `backend/app/utils/conversation_sessions.py`
+- `backend/app/utils/qwen_relay.py`
+- `backend/tests/test_qwen_realtime.py`
+- `web/src/lib/conversation.ts`
+- `web/src/lib/elevenLabsConversation.ts`
+- `web/src/pages/Conversation.tsx`
+- `web/src/types/api.ts`
+- `web/tests/fixtures.ts`
+- `web/tests/account-session-termination.spec.ts`
+- `web/tests/qwen-conversation.spec.ts`
+- `web/tests/realtime-fixtures.ts`
+- `.trellis/spec/frontend/realtime-conversation.md`
+- `docs/qwen-realtime-operations.md`
+- `backend/app/config.py` — only the new version after approval
+- `web/src/lib/changelog.ts` — new 0.6.0 entry; preserve all historical entries
+- `web/tests/changelog.spec.ts` — match the new entry/version
+
+### R2 — approved final evidence commit (11 exact paths plus actual-timestamp-only correction)
+
+Message: `docs(release): record account-stop verification and rollout`.
+
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/prd.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/design.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implement.jsonl`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/check.jsonl`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/implementation-report.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/independent-review.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/task.json`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/release-plan.md`
+- `.trellis/tasks/11-09-qwen-realtime-provider-switch/research/account-session-termination.md`
+- `docs/deployments/2026-11-10-account-session-termination.md` — create only for an actual release; if the intended dated path changes, confirm that path before staging
+
+R2 may also include the necessary **same-version actual-activation timestamp correction only** in `web/src/lib/changelog.ts` and `web/tests/changelog.spec.ts`, with provenance from the actual API StartedAt or canonical web release ID. Preparation timestamps are not activation proof. Commit R1 before deployment, never amend/push, and exclude every existing dirty `design/` path, credential, environment file and temporary diagnostic artifact. R2 records actual results, not planned success; do not archive the task while supplier cost/manual-runtime objectives remain open.
+
+### Approved publication conditions — executed before activation
+
+1. Verify the approved exact scope and new-version checks, backup the actual immutable running image and dereferenced code/env plus PostgreSQL and web pointers. Preserve credentials, current provider selection, existing users and quota/ledger data.
+2. Before activation, execute fresh/populated/repeated **actual PostgreSQL** migrations in an isolated local or release environment with the declared driver, importing models/schema only rather than application lifespan or provider calls. Assert old rows, quota/ledger and new attempt/transport constraints. If this fails, stop without activation.
+3. Verify an inactive-call window; do not forcibly clear users' leases. Build an isolated candidate, perform version/health/auth checks, activate with immutable-image/env/backend-pointer rollback and atomic checksum-verified web rollback. Keep additive schema on ordinary rollback; never overwrite newer user data with a blanket database restore.
+4. Validate existing authenticated pages and safe account-control status/authorization/no-store paths without paid voice generation. No new paid test, supplier upgrade, remote physical ElevenLabs closure claim, default-provider change or forced user-session termination is authorized by this proposal. Additional supplier/manual/multi-worker evidence must remain explicitly qualified.
+
+## Historical 0.5.1 rollout status
 
 User approved P1/P2 on 2026-11-09 before staging. P1 is committed as `c170f47` (exact seven paths). 0.5.1 API activated **2026-11-09 17:33:57 Asia/Shanghai** and canonical atomic web `20261109-173357` is publicly checksum-verified. The corresponding current changelog/test timestamp correction is included under the already approved same-version release-evidence exception; 0.5.0's actual 16:32:33 is preserved. P2 records both actual releases and the failed complete-usage gate; it supersedes the unexecuted original evidence group 3, not existing commits.
 

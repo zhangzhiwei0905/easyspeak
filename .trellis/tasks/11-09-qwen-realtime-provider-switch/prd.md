@@ -1,8 +1,12 @@
 # Qwen Realtime with administrator-controlled voice provider switching
 
-## Current delivery status (2026-11-09)
+## Current delivery status (2026-11-10)
 
-0.5.1 is deployed (actual API activation 17:33:57 Asia/Shanghai), including the independently reviewed playback fix; 0.5.0 authentication restoration remains verified online. Administrator selection/readiness is available and ElevenLabs remains default. The actual public-WSS synthetic test observed two English turns, interruption while AI audio played, continued speech and trusted settlement/lease release. **The strict combined gate still failed**: one usage record for two audio responses, `usage_complete=false`; complete supplier costs, physical/manual quality and multi-worker runtime are not accepted. Keep the task in progress; do not fabricate completion or silently enable Qwen. See the 0.5.1 deployment record. User approved the exact P1/P2 groups before staging.
+**0.6.0 is live**, actual API activation 09:38:00 Asia/Shanghai and canonical web `20261110-093800`. R8 account discovery/targeted termination, durable pre-start cancellation and explicit fresh Start shipped after exact R1/R2 approval, work commit `8426ce8` and successful populated/fresh PostgreSQL rehearsal. Public API and deployed UI/auth checks passed without microphone/WebSocket/paid voice calls; Qwen selection and real-user sessions were preserved. Application acknowledgment does not establish supplier physical closure or finished accounting. Full supplier usage/invoice, real-device and multi-worker acceptance remain open, so the broader task stays in progress. See `docs/deployments/2026-11-10-account-session-termination.md`.
+
+## Historical 0.5.1 delivery status (2026-11-09)
+
+0.5.1 is deployed (actual API activation 17:33:57 Asia/Shanghai), including the independently reviewed playback fix; 0.5.0 authentication restoration remains verified online. Administrator selection/readiness is available. ElevenLabs remains the fallback default without a stored selection; the administrator explicitly selected Qwen at 19:19:27 Asia/Shanghai (read-only verification at 19:36:58). This selection does not imply that complete supplier costs have been accepted. The actual public-WSS synthetic test observed two English turns, interruption while AI audio played, continued speech and trusted settlement/lease release. **The strict combined gate still failed**: one usage record for two audio responses, `usage_complete=false`; complete supplier costs, physical/manual quality and multi-worker runtime are not accepted. Keep the task in progress; do not fabricate completion or silently enable Qwen. See the 0.5.1 deployment record. User approved the exact P1/P2 groups before staging.
 
 ## Goal
 
@@ -61,6 +65,8 @@ release verification. Record evidence in `research/online-auth-incident.md`.
 - **R6 — Security:** server-only provider credentials and prompts; JWT-authenticated bootstrap and end, short-lived one-use relay admission, ownership enforcement, no-store responses, bounded traffic/queues and complete resource cleanup. Do not log audio, transcript, tickets or upstream secrets.
 - **R7 — Quality and operations:** mock both provider paths and admin switching, document regional costs plus relay traffic, and separate mocked/synthetic/human quality evidence. Keep ElevenLabs selected until Qwen is explicitly enabled after appropriate validation.
 
+- **R8 — Explicit account-session termination and fresh restart:** the authenticated user can actively terminate their own current application session while connecting, connected, failed or returning after refresh, without waiting for the old admission lease to expire. Termination invalidates the old application session and releases only its own admission claim, independently of delayed cost reconciliation. A subsequent explicit Start creates a new session using the administrator selection resolved for that new request; never reuse the old token, relay ticket or provider snapshot. Duplicate or delayed stop/callback/settlement events must not terminate, unlock, extend or charge the new session incorrectly. Scope is the account, including an old session held in another tab/device, not just a local component ref. Supplier transport termination and application-session termination are separate states. The user confirmed the ElevenLabs compatibility boundary on 2026-11-09: acknowledged application exit/fresh admission is guaranteed, while unconfirmed cross-device ElevenLabs physical disconnection and possible billing overlap remain explicit rather than falsely guaranteed.
+
 ## Acceptance criteria
 
 - [ ] **R1:** authorized admin can view/save the provider; unauthorized users cannot; invalid/unconfigured selection preserves the previous setting; existing text/image settings are untouched.
@@ -74,6 +80,11 @@ release verification. Record evidence in `research/online-auth-incident.md`.
 - [ ] **R6:** no long-lived API key or JWT appears in frontend responses, WebSocket URLs or logs. Cancellation, page exit, errors and worker shutdown release audio/transport resources.
 - [ ] **R7:** backend/admin/migration/relay tests and frontend lint/build/conversation/admin tests pass; responsive and WebView risks are checked and truthfully reported. No paid/manual test is silently invoked.
 
+- [x] **R8:** an owner can discover and terminate their active application session after reload or a 409 conflict, including an expired/pending historical record; another account cannot inspect or terminate it. No-session and repeated stop operations are safe. Verified by mocked regressions and actual public API/deployed no-paid UI checks; remaining device/transport gates below are not implied complete.
+- [ ] **R8:** Stop during bootstrap, microphone permission/setup or playback prevents stale work from reconnecting or acquiring/extending a lease after the stop acknowledgment. Late teardown/usage/end reports from session A cannot mutate admission or UI for session B.
+- [ ] **R8:** after an acknowledged application stop, Start uses the current saved provider and new credentials/session identity. Cover ElevenLabs→Qwen, Qwen→ElevenLabs and same-provider restart. Pending supplier settlement is visible but does not retain the old application lease. Offline/server failures never falsely claim account-wide termination success.
+- [ ] **R8:** Qwen stop reaches the backend-owned relay during setup and conversation; old upstream shutdown and any unconfirmed shutdown are reported honestly. ElevenLabs SDK disconnect is performed on the owning client; remote supplier disconnection must not be claimed without supported evidence/capability.
+
 ## Out of scope
 
 - Pronunciation/phoneme scoring, new pricing tiers, automatic failover and UI redesign.
@@ -81,7 +92,13 @@ release verification. Record evidence in `research/online-auth-incident.md`.
 - Claims of exact provider-invoice duration or sample-accurate removal of unplayed Qwen history without a documented provider mechanism.
 - Production deployment, paid smoke sessions and production provider activation without separate approval.
 
-## Planning status
+## Account termination follow-up — approved for implementation (2026-11-09)
+
+User requested explicit account-level Stop followed by a fresh Start using the current provider. Production inspection found the user-specified phone suffix 7088 held a 19:18:22 ElevenLabs session with no end report until its 19:29:23 lease expiry, despite the 19:19:27 global Qwen selection. The exact 409 originates at `backend/app/utils/conversation_sessions.py:127-133`; it is an account-scoped application guard, not supplier capacity. Findings and the proposed control/settlement split are in `research/account-session-termination.md`.
+
+**Confirmed product boundary:** the user approved immediate, server-acknowledged application-session revocation/release, backend-controlled Qwen shutdown and owning-client ElevenLabs SDK disconnect. Ordinary ElevenLabs client credentials have no verified unconditional cross-device termination facility; documented remote `end_call` monitoring is Enterprise-only and this account's entitlement is unknown. Cross-device ElevenLabs remains compatible with an explicit unconfirmed-upstream state and possible billing-overlap warning, never a false stopped-billing claim. No strict supplier-level no-overlap guarantee, Enterprise upgrade or transport migration is included. Implementation and mocked verification of R8 are now approved; a new exact-path commit plan, versioned deployment and any further paid testing still require the applicable separate approvals. No unresolved product decision remains for this follow-up.
+
+## Planning status — historical 0.5.0 snapshot
 
 Version 0.5.0 is deployed: API activation was 2026-11-09 16:32:33 Asia/Shanghai, the matching atomic web release is live, operator-applied nginx ingress is verified, and authenticated practice/profile plus stale-auth browser acceptance passed. ElevenLabs remains selected globally. Task status remains `in_progress` because live Qwen duplex acceptance has not passed.
 

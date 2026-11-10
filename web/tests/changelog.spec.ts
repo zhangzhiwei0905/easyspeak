@@ -5,8 +5,8 @@ import { mockApp } from './fixtures'
 test('current release notes describe account stop and fresh restart with transport and usage limits', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
   expect(LATEST_CHANGELOG.version).toBe('0.6.0')
-  // 仅为上海时区的发布准备时间；激活后与更新日志一起按实际激活证据校正。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 09:30:09')
+  // 上海时区后端容器实际激活时刻，与正式发布记录一致。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 09:38:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of ['账户级发现与定向结束', '明确结束后需再次点击开始', '管理员当前选择的服务', '持久保留取消记录', '凭据尚未返回', '迟到回调不会影响新对话', '账户结束确认不等于传输已关闭或用量结算已完成', '本机 ElevenLabs 连接通过 SDK 断开', '其他设备的物理连接关闭尚未确认', '仍可能重叠', '不承诺供应商停止计费、完整用量或费用节省']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)

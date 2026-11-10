@@ -2,3 +2,4 @@
 {"file": ".trellis/spec/frontend/realtime-conversation.md", "reason": "Preserve realtime security, lifecycle, transcripts, quota and opt-in release contracts."}
 {"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Preserve component and state management conventions in the shared web conversation and admin pages."}
 {"file": ".trellis/tasks/11-09-qwen-realtime-provider-switch/research/realtime-provider-contracts.md", "reason": "Verified Qwen model/protocol evidence, provider settlement boundaries and unresolved transport trade-off."}
+{"file": ".trellis/tasks/11-09-qwen-realtime-provider-switch/research/account-session-termination.md", "reason": "Approved R8 account termination, causal cancellation fence, quota/transport/settlement split and ElevenLabs capability limits"}

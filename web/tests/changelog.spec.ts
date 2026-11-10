@@ -2,13 +2,13 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe ten plus ten content and proactive Qwen prompt boundaries', () => {
+test('current release notes describe admin management and non-blocking covers', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.7.0')
+  expect(LATEST_CHANGELOG.version).toBe('0.8.0')
   // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 10:55:15')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 11:47:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['10 条短语与 10 个单词', '拒绝其他数量并自动重试', '20 词内容保持不变', '仍可审核、发布和读取', 'Qwen 对话提示', '一个具体追问', 'yes、no、maybe', '明确结束语除外', 'semantic_vad', '未改变播放、打断和额度结算', '短语音过滤或回声误触发', '真实设备效果尚待验证']) {
+  for (const change of ['完整的注册手机号', 'AI 语音剩余时长', '永久清理测试用户', '学习、收藏、额度和对话数据', '已使用兑换码保留核销记录', '未使用的兑换码', '缓存快照立即返回', '后台探测', '全量大类 OSS 检查', '当前页查看大图', '不再跳转离开后台']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

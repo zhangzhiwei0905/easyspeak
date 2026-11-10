@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 25
+- **Total Sessions**: 26
 - **Last Active**: 2026-11-10
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~907 | Active |
+| `journal-1.md` | ~941 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 26 | 2026-11-10 | 管理后台导航重构 | `50160a8`, `aee6d10` | `main` |
 | 25 | 2026-11-10 | Admin user exception diagnostics v0.9.0 | `629ac4f`, `0d0312a`, `60f32c5`, `0ed94cb` | `main` |
 | 24 | 2026-11-10 | 管理后台增强、v0.8.0 发布与任务归档 | `7733d27`, `4f1d37c`, `f9128b7`, `05e8f72` | `main` |
 | 23 | 2026-11-10 | Release v0.7.0 learning mix and proactive Qwen | `9f9a67a`, `7ec08e5`, `2bb639a`, `ac93baf` | `main` |

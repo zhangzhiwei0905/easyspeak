@@ -905,3 +905,37 @@ Implemented ordinary-user exception diagnostics across backend middleware, a fai
 ### Next Steps
 
 - None - task complete
+
+
+## Session 26: 管理后台导航重构
+
+**Date**: 2026-11-10
+**Task**: 管理后台导航重构
+**Branch**: `main`
+
+### Summary
+
+将管理后台一级导航收敛为内容管理、用户管理、系统设置，封面素材与用户记录/异常日志/兑换码分别放入二级导航；切换导航会退出日期编辑。补充 390px 导航层级、日期状态清理和管理后台回归测试，lint/build 通过，35 项相关 Playwright 用例全部通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `50160a8` | (see git log) |
+| `aee6d10` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

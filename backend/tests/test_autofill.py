@@ -73,6 +73,36 @@ class AutofillTest(unittest.TestCase):
         self.assertNotIn(date.today(), missing)
         self.assertEqual(len(missing), autofill.RUNWAY_DAYS)  # 8 天窗口缺 7 天
 
+    def test_existing_courses_and_revisions_remain_stock_without_rewriting(self):
+        today = autofill.shanghai_today()
+        db = self.SessionLocal()
+        for offset in range(4):
+            db.add(DailyContent(
+                date=today + timedelta(days=offset),
+                theme_zh="已有课程",
+                theme_en="Existing course",
+                category="life",
+                category_zh="生活",
+                status="hidden",
+            ))
+        for offset in range(4, autofill.RUNWAY_DAYS + 1):
+            db.add(ContentRevision(
+                id=f"existing-{offset}",
+                target_date=today + timedelta(days=offset),
+                payload_json="{}",
+                base_hash="absent",
+                status="pending",
+            ))
+        db.commit()
+
+        self.assertEqual(autofill.missing_dates(db), [])
+        self.assertEqual(db.query(DailyContent).count(), 4)
+        self.assertEqual(db.query(ContentRevision).count(), 4)
+        self.assertEqual(autofill.trim_beyond_horizon(db), 0)
+        self.assertEqual(db.query(DailyContent).count(), 4)
+        self.assertEqual(db.query(ContentRevision).count(), 4)
+        db.close()
+
     def test_trim_beyond_horizon_keeps_history_and_window(self):
         db = self.SessionLocal()
         for offset in (-3, 0, 3, autofill.RUNWAY_DAYS, autofill.RUNWAY_DAYS + 1, 40):

@@ -103,6 +103,24 @@ class PublicationQualityTest(unittest.TestCase):
         duplicate = self.client.post(f"/api/v1/admin/content/revisions/{revision.id}/publish", headers=ADMIN)
         self.assertEqual(duplicate.json()["released_at"], response.json()["released_at"])
 
+    def test_existing_twenty_word_lesson_remains_readable(self):
+        self.db.add_all([
+            Word(
+                id=index,
+                content_id=1,
+                word=f"compatword{index}",
+                meaning=f"兼容词{index}",
+                phonetic="/test/",
+            )
+            for index in range(2, 21)
+        ])
+        self.db.commit()
+
+        response = self.client.get("/api/v1/daily/content/1")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(len(response.json()["words"]), 20)
+        self.assertIn("refill", [word["word"] for word in response.json()["words"]])
+
     def test_future_approval_waits_until_nine_and_unapproved_never_releases(self):
         target = self.today + timedelta(days=3)
         revision = publication.stage_content(self.db, self.draft(target))

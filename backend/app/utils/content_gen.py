@@ -19,6 +19,8 @@ from app.utils.rotation import EPOCH, rotation_for
 
 PROMPT_KEY = "prompt.daily_content"
 
+DAILY_PHRASE_COUNT = 10
+DAILY_WORD_COUNT = 10
 PHRASE_MIN_WORDS = 2
 PHRASE_MAX_WORDS = 6
 # 一天内容的 JSON 大约 6-8k 字符，用于把已收字符数换算成进度百分比
@@ -31,7 +33,7 @@ DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的进
 日期：{date_str}
 {variation}
 要求：
-1. phrases：恰好 10 条，每条都是「短表达」——地道、常用、能直接嵌入句子的短语或固定搭配。
+1. phrases：恰好 {phrase_count} 条，每条都是「短表达」——地道、常用、能直接嵌入句子的短语或固定搭配。
    - 每条 {min_words}-{max_words} 个英文单词；禁止完整句子（不得同时含主语和谓语动词），不要以句号/问号/感叹号结尾；
      正例：make your point / play devil's advocate / find common ground / talk it through
      反例（禁止）：Here's where I stand. / Let me finish that thought. / Can I add something?
@@ -41,7 +43,7 @@ DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的进
      不确定出处的一律用 "场景编写"，严禁编造。其余 source 写 "场景编写"。
    - 每条含：phrase(英文短表达), meaning(中文), explanation(用法/语境深度解析, 中文, 不超过60字),
      examples(1条英中对照), source。
-2. words：恰好 20 个与小主题相关、B2-C1 难度的单词，含：word, phonetic(国际音标),
+2. words：恰好 {word_count} 个与小主题相关、B2-C1 难度的单词，含：word, phonetic(国际音标),
    part_of_speech, meaning(中文), example(英文例句), example_cn(例句的中文翻译),
    usage_note(中文用法注记), context_meanings(1条: context+meaning。
    context 是中文场景标签；meaning 是与 meaning 字段同风格的自然中文短语，
@@ -137,11 +139,11 @@ def normalize_day(day: dict) -> dict:
 def validate_day(day: dict) -> None:
     """结构 + 短语长度校验，不合规抛 ValueError（消息可直接给模型/管理页看）。"""
     phrases = day.get("phrases") or []
-    if len(phrases) != 10:
-        raise ValueError(f"phrases 必须 10 条，得到 {len(phrases)}")
+    if len(phrases) != DAILY_PHRASE_COUNT:
+        raise ValueError(f"phrases 必须 {DAILY_PHRASE_COUNT} 条，得到 {len(phrases)}")
     words = day.get("words") or []
-    if len(words) != 20:
-        raise ValueError(f"words 必须 20 个，得到 {len(words)}")
+    if len(words) != DAILY_WORD_COUNT:
+        raise ValueError(f"words 必须 {DAILY_WORD_COUNT} 个，得到 {len(words)}")
 
     for i, p in enumerate(phrases):
         text = str(p.get("phrase") or "").strip()
@@ -190,6 +192,7 @@ def build_prompt(db: Session, target: date, exclude_phrases: Optional[set[str]] 
         "{date_str}": target.isoformat(), "{cat}": cat, "{cat_zh}": cat_zh,
         "{variation}": variation,
         "{min_words}": PHRASE_MIN_WORDS, "{max_words}": PHRASE_MAX_WORDS,
+        "{phrase_count}": DAILY_PHRASE_COUNT, "{word_count}": DAILY_WORD_COUNT,
     })
     if exclude_phrases:
         # 逐日独立生成时模型看不到往期，必须显式给出禁用表（影视名句尤其爱重复）

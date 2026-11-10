@@ -81,6 +81,13 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Generation snapshots survive memory eviction/restart. Startup marks unfinished
   jobs interrupted/failed. Autofill counts pending/approved drafts as stock and
   never deletes review history just because a date exceeds its generation window.
+- AI daily generation uses the single `DAILY_PHRASE_COUNT = 10` and
+  `DAILY_WORD_COUNT = 10` contract in `content_gen`; default and persisted prompt
+  templates receive the same counts through `{phrase_count}` / `{word_count}`.
+  `validate_day` rejects any other count and retries the model. This is a
+  generation-time rule only: existing ten-phrase/twenty-word courses and
+  revisions remain stock, publishable, and readable without a migration,
+  trimming, regeneration, or read-time count check.
 - The standalone generation-history UI was removed in v0.3.1; job polling and
   durable records remain. Review responses expose `generation_time_source`
   (`generation_job|legacy_content|unknown`), `generation_started_at`,

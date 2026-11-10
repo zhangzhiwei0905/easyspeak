@@ -38,7 +38,7 @@ PNG_BYTES = base64.b64decode(
 
 
 def make_day_payload(target: date, phrase_text: str = "make your point") -> dict:
-    """构造一份通过校验的生成结果（10 短语 + 20 单词）。"""
+    """构造一份通过校验的生成结果（10 短语 + 10 单词）。"""
     return {
         "date": target.isoformat(),
         "theme_zh": "争论反驳",
@@ -67,7 +67,7 @@ def make_day_payload(target: date, phrase_text: str = "make your point") -> dict
                 "usage_note": "注意与 row 区分",
                 "context_meanings": [{"context": "讨论", "meaning": "论点"}],
             }
-        ] * 20,
+        ] * 10,
     }
 
 
@@ -416,7 +416,7 @@ class AdminContentAiTest(unittest.TestCase):
 
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual(job["result"]["phrases"], 10)
-        self.assertEqual(job["result"]["words"], 20)
+        self.assertEqual(job["result"]["words"], 10)
         self.assertGreater(job["duration_ms"], 0)
         self.assertLess(job["duration_ms"], 60_000)
 
@@ -549,7 +549,7 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertEqual(job["status"], "done", job.get("error"))
         draft = job["result"]
         self.assertEqual(len(draft["phrases"]), 10)
-        self.assertEqual(len(draft["words"]), 20)
+        self.assertEqual(len(draft["words"]), 10)
         # 不落库：当天仍无内容
         self.assertEqual(self.client.get(
             f"/api/v1/admin/content/day/{target.isoformat()}", headers=ADMIN_KEY).status_code, 404)
@@ -618,8 +618,71 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertEqual(resp.json()["items"], [])
 
 
-if __name__ == "__main__":
-    unittest.main()
+class DailyContentContractTest(unittest.IsolatedAsyncioTestCase):
+    def test_validator_requires_ten_phrases_and_ten_words(self):
+        from app.utils.content_gen import validate_day
+
+        target = date.today() + timedelta(days=23)
+        payload = make_day_payload(target)
+        validate_day(payload)
+
+        for field, count in (("phrases", 9), ("words", 9), ("words", 11)):
+            with self.subTest(field=field, count=count):
+                malformed = make_day_payload(target)
+                template = malformed[field][0]
+                malformed[field] = [
+                    dict(template, **{field[:-1]: f"item-{index}"})
+                    for index in range(count)
+                ]
+                with self.assertRaisesRegex(ValueError, f"{field} 必须 10"):
+                    validate_day(malformed)
+
+    def test_default_and_custom_prompts_receive_authoritative_counts(self):
+        from app.utils.content_gen import build_prompt
+
+        target = date.today() + timedelta(days=24)
+        prompt, _ = build_prompt(None, target)
+        self.assertIn("phrases：恰好 10 条", prompt)
+        self.assertIn("words：恰好 10 个", prompt)
+
+        template = "phrases={phrase_count}; words={word_count}; theme={sub_zh}"
+        with patch("app.utils.content_gen.get_setting", return_value=template):
+            custom, _ = build_prompt(None, target)
+        self.assertIn("phrases=10; words=10;", custom)
+        self.assertNotIn("{phrase_count}", custom)
+        self.assertNotIn("{word_count}", custom)
+
+    async def test_generate_retries_old_twenty_word_output(self):
+        from app.utils.content_gen import generate_day_content
+
+        target = date.today() + timedelta(days=25)
+        stale = make_day_payload(target)
+        stale_words = []
+        for index in range(20):
+            word = dict(stale["words"][index % 10])
+            word["word"] = f"stale-word-{index}"
+            stale_words.append(word)
+        stale["words"] = stale_words
+        fresh = make_day_payload(target)
+        cfg = type("Cfg", (), {"base_url": "x", "api_key": "k", "model": "m", "temperature": 0.8})()
+
+        with patch("app.utils.content_gen.resolve_provider", return_value=cfg), \
+             patch("app.utils.content_gen.get_setting", return_value=None), \
+             patch("app.utils.content_gen._all_phrase_set", return_value=set()), \
+             patch("app.utils.content_gen._recent_phrase_list", return_value=[]), \
+             patch(
+                 "app.utils.content_gen._chat",
+                 new=AsyncMock(side_effect=[
+                     json.dumps(stale, ensure_ascii=False),
+                     json.dumps(fresh, ensure_ascii=False),
+                 ]),
+             ) as mocked:
+            day = await generate_day_content(None, target)
+
+        self.assertEqual(mocked.await_count, 2)
+        retry_message = mocked.await_args_list[-1].args[1][-1]["content"]
+        self.assertIn("words 必须 10 个，得到 20", retry_message)
+        self.assertEqual(len(day["words"]), 10)
 
 
 class DuplicateExclusionTest(unittest.IsolatedAsyncioTestCase):
@@ -783,4 +846,9 @@ class ContentGenChatTest(unittest.IsolatedAsyncioTestCase):
         with patch("app.utils.content_gen._chat", new=fake_chat):
             day = await generate_day_content(None, target)
         self.assertEqual(len(day["phrases"]), 10)
+        self.assertEqual(len(day["words"]), 10)
         self.assertEqual(seen, [10, 40, 80])
+
+
+if __name__ == "__main__":
+    unittest.main()

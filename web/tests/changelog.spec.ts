@@ -2,14 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the ultimate achievement and permanent collection', () => {
+test('current release notes describe trimmed feedback and immediate narration', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.11.0')
+  expect(LATEST_CHANGELOG.version).toBe('0.11.1')
   // 上海时区版本化 Web 发布标识，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 18:54:16')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 19:41:59')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['终极成就「满载星光」', '原有 17 项成就', '自动解锁', '同步授予', '永久计入', '自动补发', '不因断签或指标变化重新锁定', '终极成就专区', '收集进度', '个人页成就预览', '星光奖杯徽章']) {
+  for (const change of ['答对音效末尾的多余静音', '自然收尾', '1.32 秒', '0.98 秒', '单词或短语读音', '不额外停顿', '不重叠播放', '快速继续排队', '退出取消', '播放失败恢复', '版本化地址', 'PWA 预缓存']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.11.0 release notes retain ultimate achievement and permanent collection', () => {
+  const ultimateRelease = APP_CHANGELOG.find((entry) => entry.version === '0.11.0')
+  expect(ultimateRelease?.date).toBe('2026-11-10 18:54:16')
+  for (const change of ['终极成就「满载星光」', '原有 17 项成就', '自动解锁', '同步授予', '永久计入', '自动补发', '不因断签或指标变化重新锁定', '终极成就专区', '收集进度', '个人页成就预览', '星光奖杯徽章']) {
+    expect(ultimateRelease?.summary).toContain(change)
   }
 })
 

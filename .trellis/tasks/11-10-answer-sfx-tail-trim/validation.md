@@ -1,8 +1,9 @@
 # Local validation — 2026-11-10
 
-Status: implementation and local quality gates complete; awaiting any separately
-approved commit/release. Task remains in progress, not auto-archived because
-archive/journal operations would create commits. No production change.
+Status: user authorized v0.11.1 release and ordered work commits. Initial local
+validation below is historical; expanded release gates now pass: full Web
+401 tests (8.6 min), backend 344 tests (47.412 s), deployment helpers 24 tests,
+lint/build and diff checks. Production activation and public verification pending.
 
 ## Delivered
 
@@ -32,6 +33,19 @@ archive/journal operations would create commits. No production change.
 
 Initial new-test failures were corrected instrumentation/measurement assumptions
 (capture-phase event ordering and a codec click hiding the old quiet interval).
-Final combined suite has no failures. Full unrelated frontend/backend suites
-were not rerun for this frontend static-audio-only fix. No paid TTS, API mutation,
-version bump, Git commit/push, live deployment or automatic archive occurred.
+Final combined suite has no failures. In the initial local phase, full unrelated frontend/backend suites were not
+rerun, and no version bump, commit or deployment occurred. The authorized
+release phase supersedes that state: full suites above pass and fix commit
+`e6ff0c2` exists. No paid TTS, production business mutation or Git push.
+
+## Release preparation
+
+- Versioned Web identifier: `20261110-194159` (Shanghai `2026-11-10 19:41:59`).
+- APP_VERSION and newest changelog: `0.11.1`; historical entries retained.
+- Build: 91 precache entries; manifest 94 static files; new and all three legacy
+  feedback assets match source and are included in SW precache.
+- Live preflight: `0.11.0`; backend achievement SHA matches local exactly, so the
+  existing fixed two-file wrapper changes only runtime config/version.
+- Logs: `/tmp/easyspeak-sfx-release-{browser,backend,helpers,lint,build}.log`.
+- Artifact folder: `/tmp/easyspeak-sfx-release-20261110-194159`.
+- Activation must follow prepare/build/network-isolated smoke and the idle guard.

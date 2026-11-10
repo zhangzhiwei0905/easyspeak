@@ -1,6 +1,6 @@
 """Exercise the release image against an isolated database, never production."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 
 from fastapi import FastAPI
@@ -16,6 +16,9 @@ from app.models.user import User, UserAchievement
 from app.models.word import Word
 from app.routers import learn, quiz, review, user
 from app.routers.auth import get_current_user
+from app.utils.achievements import STANDARD_ACHIEVEMENTS, ULTIMATE_ACHIEVEMENT_ID
+
+CURRENT_OPENID = "isolated-release-smoke"
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 Base.metadata.create_all(engine)
@@ -43,7 +46,7 @@ def database():
 
 def current_user():
     with sessions() as db:
-        return db.get(User, "isolated-release-smoke")
+        return db.get(User, CURRENT_OPENID)
 
 
 app.dependency_overrides[get_db] = database
@@ -68,7 +71,9 @@ assert feedback["daily_completed"] is True and feedback["active_streak_days"] ==
 assert client.post("/learn/report", json=report_body).json()["achievement_feedback"]["newly_unlocked"] == []
 assert client.post("/learn/report", json={**report_body, "total_items": 0}).status_code == 422
 collection = client.get("/user/achievements").json()["achievements"]
-assert len(collection) == 17
+assert len(collection) == 18
+ultimate = next(item for item in collection if item["id"] == ULTIMATE_ACHIEVEMENT_ID)
+assert not ultimate["unlocked"] and (ultimate["progress"], ultimate["target"]) == (1, 17), ultimate
 first = next(item for item in collection if item["id"] == "first_learn")
 assert first["name"] == "翻开第一页" and first["unlocked"]
 assert first["unlocked_at"].endswith("+00:00"), first
@@ -76,4 +81,27 @@ assert client.get("/review/progress/summary").json()["active_streak_days"] == 1
 assert client.post("/quiz/submit", json={"answers": []}).json()["achievement_feedback"]["newly_unlocked"] == []
 with sessions() as db:
     assert db.query(UserAchievement).count() == 1
-print(json.dumps({"isolated_release_smoke": "passed", "awards": len(collection), "production_database_touched": False}))
+CURRENT_OPENID = "isolated-ultimate-smoke"
+with sessions() as db:
+    db.add(User(openid=CURRENT_OPENID))
+    db.flush()
+    db.add_all([UserAchievement(
+        openid=CURRENT_OPENID, achievement_id=award["id"],
+        unlocked_at=datetime.now(timezone.utc),
+    ) for award in STANDARD_ACHIEVEMENTS if award["id"] != "first_learn"])
+    db.commit()
+
+before = client.get("/user/achievements").json()["achievements"]
+ultimate = next(item for item in before if item["id"] == ULTIMATE_ACHIEVEMENT_ID)
+assert not ultimate["unlocked"] and ultimate["progress"] == 16, ultimate
+final = client.post("/learn/report", json=report_body)
+assert final.status_code == 200, final.text
+awards = final.json()["achievement_feedback"]["newly_unlocked"]
+assert [item["id"] for item in awards] == ["first_learn", ULTIMATE_ACHIEVEMENT_ID], awards
+assert awards[0]["unlocked_at"] == awards[1]["unlocked_at"], awards
+assert (awards[1]["progress"], awards[1]["target"]) == (17, 17), awards
+assert client.post("/learn/report", json=report_body).json()["achievement_feedback"]["newly_unlocked"] == []
+with sessions() as db:
+    assert db.query(UserAchievement).filter_by(openid=CURRENT_OPENID).count() == 18
+print(json.dumps({"isolated_release_smoke": "passed", "awards": len(collection),
+                  "ultimate_same_event": True, "production_database_touched": False}))

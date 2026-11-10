@@ -2,14 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe learning feedback and lookup polish', () => {
+test('current release notes describe the ultimate achievement and permanent collection', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.10.1')
-  // 上海时区静态 Web 发布标识，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 17:37:27')
+  expect(LATEST_CHANGELOG.version).toBe('0.11.0')
+  // 上海时区版本化 Web 发布标识，与正式发布记录一致。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 18:54:16')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['音效结束后立即衔接目标发音', '快速继续', '对错提示改为题内布局', '不再遮挡选项和操作栏', '成就名称恢复普通文字', '点击成就图标', '查看成就', '全部成就', '完整动画', '双击选词查询释义', '单击学习文本保持无操作']) {
+  for (const change of ['终极成就「满载星光」', '原有 17 项成就', '自动解锁', '同步授予', '永久计入', '自动补发', '不因断签或指标变化重新锁定', '终极成就专区', '收集进度', '个人页成就预览', '星光奖杯徽章']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.10.1 release notes retain learning feedback and lookup polish', () => {
+  const feedbackRelease = APP_CHANGELOG.find((entry) => entry.version === '0.10.1')
+  expect(feedbackRelease?.date).toBe('2026-11-10 17:37:27')
+  for (const change of ['音效结束后立即衔接目标发音', '快速继续', '对错提示改为题内布局', '不再遮挡选项和操作栏', '成就名称恢复普通文字', '点击成就图标', '查看成就', '全部成就', '完整动画', '双击选词查询释义', '单击学习文本保持无操作']) {
+    expect(feedbackRelease?.summary).toContain(change)
   }
 })
 

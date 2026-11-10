@@ -20,6 +20,13 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   `deploy/release_web.py` `pack → upload → prepare → activate` (versioned
   symlink swap, hash-verified, rollback tree); release ids are
   `YYYYMMDD-HHMMSS`.
+- Ultimate-achievement release: `deploy/release_ultimate.py` wraps the existing
+  versioned achievement flow with exactly `app/config.py` and
+  `app/utils/achievements.py` as the backend patch. It preserves the live
+  backend/environment, changes only APP_VERSION in the staged environment,
+  verifies every static hash, blocks API restart while admission/transport
+  leases are active, and restores the previous backend on a version mismatch.
+  Isolated smoke requires eighteen awards and same-event ultimate unlocking.
 - Record: `docs/deployments/YYYY-MM-DD-<slug>.md`; the H1 title ends with the
   activation timestamp `YYYYMMDD-HHMMSS` and the `Date:` line carries the same
   second precision (Asia/Shanghai).
@@ -104,6 +111,9 @@ No dedicated unit test (process contract). Enforcement points:
 - Every deployment record's Live evidence section contains: pre-deploy live
   version, post-deploy live version, and the activation timestamp to the
   second.
+- `python3 -m unittest discover -s deploy -p 'test_release_*.py' -v`
+  includes ultimate patch-scope, static manifest, environment preservation,
+  idle guards, stale rollback rejection and wrong-version restoration checks.
 
 ## 7. Wrong Vs Correct
 

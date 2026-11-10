@@ -3,7 +3,10 @@
 Status: user authorized v0.11.1 release and ordered work commits. Initial local
 validation below is historical; expanded release gates now pass: full Web
 401 tests (8.6 min), backend 344 tests (47.412 s), deployment helpers 24 tests,
-lint/build and diff checks. Production activation and public verification pending.
+lint/build and diff checks. Production activation and public verification complete: v0.11.1 live, all 94
+public resource hashes match, deployed-bundle regressions 31 passed (56.4 s).
+See `docs/deployments/2026-11-10-answer-sfx-tail-trim.md` for activation, rollback
+and evidence. Archive/journal follow the third work commit; no Git push.
 
 ## Delivered
 
@@ -48,4 +51,13 @@ release phase supersedes that state: full suites above pass and fix commit
   existing fixed two-file wrapper changes only runtime config/version.
 - Logs: `/tmp/easyspeak-sfx-release-{browser,backend,helpers,lint,build}.log`.
 - Artifact folder: `/tmp/easyspeak-sfx-release-20261110-194159`.
-- Activation must follow prepare/build/network-isolated smoke and the idle guard.
+- Prepare/build/network-isolated smoke passed before idle-guarded API activation
+  at Shanghai 19:52:57 and Web live state 19:53:02; no production DB in smoke.
+- Runtime backend diff only `app/config.py`; other environment content preserved
+  with mode 600; 15 old hashed assets and three old audio files preserved.
+- Public real MP3 + isolated local narration: correct word/phrase playing gaps
+  0.6/0.6 ms, wrong word/phrase 1.3/0.3 ms; decoded correct 980 ms with 67.5 ms
+  quiet ending. Browser timings are not a physical-device/network guarantee.
+- Public 390/1440 Settings/admin, all 94 SHA values, health and startup logs pass;
+  zero page errors, production business writes or paid TTS. Backup verified,
+  rollback prepared but not executed. See deployment record for full hashes.

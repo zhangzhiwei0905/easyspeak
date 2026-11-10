@@ -71,6 +71,16 @@ Both corrections are covered by the final passing run.
 This removes the local asset-induced gap, not arbitrary network stalls, OS audio
 output latency or autoplay restrictions. Native Chromium events are not a
 physical-device listening test; real iOS/Android/PWA listening is still useful.
-At handoff these are local, uncommitted, undeployed changes. No version bump,
-production restart, Git commit/push or automatic Trellis archive was performed.
-A future release must follow the release/versioning and commit approval gates.
+The initial local-only handoff was followed by explicit deployment/commit/archive
+authorization. Released as **v0.11.1**, Web identifier `20261110-194159`; API
+activated at Shanghai `2026-11-10 19:52:57`, Web live at `19:53:02`.
+
+Full Web 401 tests, backend 344 tests, helper 24 tests and lint/build passed.
+Published-bundle regressions 31 passed (56.4 s); all 94 public static SHA values
+match. Native published correct word/phrase gaps were 0.6/0.6 ms; wrong
+word/phrase 1.3/0.3 ms with the same isolated narration fixture. No paid TTS or
+production business mutation; no Git push. Existing clients must refresh/update
+to the new code; legacy resources remain available.
+
+Full release, preservation, activation and guarded rollback evidence:
+`docs/deployments/2026-11-10-answer-sfx-tail-trim.md`.

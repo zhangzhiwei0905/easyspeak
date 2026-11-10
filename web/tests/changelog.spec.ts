@@ -2,13 +2,13 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe admin management and non-blocking covers', () => {
+test('current release notes describe user exception diagnostics and changelog migration', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.8.0')
+  expect(LATEST_CHANGELOG.version).toBe('0.9.0')
   // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 11:44:50')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 15:19:09')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['完整的注册手机号', 'AI 语音剩余时长', '永久清理测试用户', '学习、收藏、额度和对话数据', '已使用兑换码保留核销记录', '未使用的兑换码', '缓存快照立即返回', '后台探测', '全量大类 OSS 检查', '当前页查看大图', '不再跳转离开后台']) {
+  for (const change of ['用户异常', '服务端失败', 'Qwen 对话异常', '浏览器麦克风', '音频', 'WebSocket', '页面异常', '默认查看最近 7 天系统异常', '30 天与业务拒绝', '安全详情', '保留 30 天', '删除测试用户不会清除', '不影响主业务', '敏感原文', '普通用户设置页只显示当前版本号', '管理员「系统设置」']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })
@@ -90,19 +90,62 @@ test('historical release notes retain Qwen limits, authentication fixes and earl
 })
 
 for (const width of [390, 1440]) {
-  test(`Settings shows current release version, date and complete notes at ${width}px`, async ({ page }) => {
+  test(`ordinary Settings only shows the current release version at ${width}px`, async ({ page }) => {
     await mockApp(page)
     await page.route('**/api/v1/health', (route) => route.fulfill({
       json: { status: 'ok', version: LATEST_CHANGELOG.version },
     }))
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/settings')
-    const latest = page.locator('.changelog-item').first()
-    await expect(page.getByText('更新日志', { exact: true })).toBeVisible()
-    await expect(latest.locator('.changelog-item__ver')).toHaveText(`v${LATEST_CHANGELOG.version}`)
-    await expect(latest.locator('.changelog-item__date')).toHaveText(LATEST_CHANGELOG.date)
-    await expect(latest.locator('.changelog-item__summary')).toHaveText(LATEST_CHANGELOG.summary)
+    await expect(page.getByText('当前版本', { exact: true })).toBeVisible()
+    await expect(page.locator('.changelog-current-version')).toHaveText(`v${LATEST_CHANGELOG.version}`)
+    await expect(page.locator('.changelog-item')).toHaveCount(0)
+    await expect(page.getByText('更新日志', { exact: true })).toHaveCount(0)
     await expect(page.locator('.version-info')).toContainText(`后端 v${LATEST_CHANGELOG.version}`)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   })
 }
+
+test('administrator system settings show the complete release history', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  await page.route('**/api/v1/admin/conversation/config', (route) => route.fulfill({
+    json: {
+      provider: 'elevenlabs',
+      source: 'database',
+      providers: {
+        elevenlabs: { ready: true },
+        qwen: { ready: true, model: 'qwen3.8-omni-flash-realtime', region: 'cn-beijing' },
+      },
+    },
+  }))
+  await page.route('**/api/v1/admin/ai/config', (route) => route.fulfill({
+    json: {
+      base_url: 'https://relay.example.com/v1',
+      model: 'test-model',
+      temperature: 0.8,
+      api_key_set: true,
+      api_key_preview: 'sk-****test',
+      sources: { api_key: 'database' },
+      prompts: [],
+      image: {
+        base_url: '',
+        model: '',
+        size: '',
+        api_key_set: false,
+        api_key_preview: '',
+        enabled: false,
+        sources: { base_url: 'inherit', api_key: 'inherit' },
+      },
+    },
+  }))
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '系统设置' }).click()
+  await expect(page.getByText('更新日志', { exact: true })).toBeVisible()
+  await expect(page.locator('.changelog-item')).toHaveCount(APP_CHANGELOG.length)
+  const latest = page.locator('.changelog-item').first()
+  await expect(latest.locator('.changelog-item__ver')).toHaveText(`v${LATEST_CHANGELOG.version}`)
+  await expect(latest.locator('.changelog-item__date')).toHaveText(LATEST_CHANGELOG.date)
+  await expect(latest.locator('.changelog-item__summary')).toHaveText(LATEST_CHANGELOG.summary)
+})

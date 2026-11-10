@@ -30,5 +30,6 @@ Date: 2026-11-10
 - Qwen/conversation/quota focused suite: 72 tests passed.
 - Frontend lint and build passed.
 - Python compile and `git diff --check` passed.
-- Production deployment and physical-device Qwen limits are recorded in the
-  corresponding `docs/deployments/` entry after release.
+- `0.7.0` is live. Exact release evidence and physical-device Qwen limits are
+  recorded in
+  `docs/deployments/2026-11-10-learning-mix-proactive-qwen.md`.

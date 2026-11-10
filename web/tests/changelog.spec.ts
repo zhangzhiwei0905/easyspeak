@@ -6,7 +6,7 @@ test('current release notes describe ten plus ten content and proactive Qwen pro
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
   expect(LATEST_CHANGELOG.version).toBe('0.7.0')
   // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 10:47:57')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 10:55:15')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of ['10 条短语与 10 个单词', '拒绝其他数量并自动重试', '20 词内容保持不变', '仍可审核、发布和读取', 'Qwen 对话提示', '一个具体追问', 'yes、no、maybe', '明确结束语除外', 'semantic_vad', '未改变播放、打断和额度结算', '短语音过滤或回声误触发', '真实设备效果尚待验证']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)

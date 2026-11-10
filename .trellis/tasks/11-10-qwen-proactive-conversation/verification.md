@@ -27,7 +27,8 @@ Date: 2026-11-10
 ## Not Yet Verified
 
 - No new paid provider session was run.
-- No production deployment was made.
+- `0.7.0` was deployed on 2026-11-10; see
+  `docs/deployments/2026-11-10-learning-mix-proactive-qwen.md`.
 - The prompt cannot make an acoustically filtered short turn reach the model.
 - A false/echo-triggered `speech_started` can still cancel an active response.
 - Physical-device continuation, speaker echo, headphone behavior and a real

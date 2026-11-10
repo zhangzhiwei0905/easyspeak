@@ -2,13 +2,13 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe user exception diagnostics and changelog migration', () => {
+test('current release notes describe the consolidated admin navigation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.9.0')
+  expect(LATEST_CHANGELOG.version).toBe('0.10.0')
   // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 15:19:09')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 16:42:32')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['用户异常', '服务端失败', 'Qwen 对话异常', '浏览器麦克风', '音频', 'WebSocket', '页面异常', '默认查看最近 7 天系统异常', '30 天与业务拒绝', '安全详情', '保留 30 天', '删除测试用户不会清除', '不影响主业务', '敏感原文', '普通用户设置页只显示当前版本号', '管理员「系统设置」']) {
+  for (const change of ['管理后台', '内容管理', '用户管理', '系统设置', '封面素材', '用户记录', '用户异常', '兑换码', '切换入口', '退出日期编辑', '移动端']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

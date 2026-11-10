@@ -439,6 +439,18 @@ export type SessionBootstrap = {
   connection: { type: 'qwen_relay'; path: string; ticket: string; expires_at: string }
 })
 
+export type SessionTerminationTarget = { session_id: string } | { start_attempt_id: string }
+
+/** Credential-free control facts; revocation is not supplier closure or settlement. */
+export interface SessionControl {
+  session_id: string | null
+  start_attempt_id: string | null
+  provider: 'elevenlabs' | 'qwen' | null
+  application_state: 'none' | 'active' | 'expired' | 'revoked' | 'ended'
+  transport_state: 'not_started' | 'closed' | 'unconfirmed'
+  settlement_state: string
+}
+
 export interface ConversationConfig {
   provider: 'elevenlabs' | 'qwen'
   source: 'database' | 'default'

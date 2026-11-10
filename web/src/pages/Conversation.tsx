@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AlertCircle, ArrowLeft, ChevronRight, Mic, MicOff, PhoneOff, Radio, RotateCcw, Volume2, Zap } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate } from 'react-router-dom'
-import { ApiError, API_BASE, api, storage } from '../lib/api'
+import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
+import { onGateChange } from '../lib/auth'
 import {
   LOW_QUOTA_SECONDS, MAX_SESSION_SECONDS, MIN_START_SECONDS,
   formatQuotaClock, resolveSessionLimit,
 } from '../lib/quota'
-import type { SessionBootstrap, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
+import type { SessionBootstrap, SessionControl, SessionTerminationTarget, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
 import PageHeader from '../components/PageHeader'
 import './Conversation.css'
 
@@ -34,6 +35,18 @@ function isQuotaExhausted(error: unknown): error is ApiError {
   return detail?.code === 'quota_exhausted'
 }
 
+/** Bound the status wait; an aborted/late HTTP response never updates page state. */
+function readActiveSession(signal: AbortSignal): Promise<SessionControl> {
+  return new Promise((resolve, reject) => {
+    const abort = () => { cleanup(); reject(new Error('Session status cancelled')) }
+    const timer = setTimeout(() => { cleanup(); reject(new Error('Session status timeout')) }, 5000)
+    const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', abort) }
+    if (signal.aborted) { abort(); return }
+    signal.addEventListener('abort', abort, { once: true })
+    api.get<SessionControl>('/conversation/sessions/active').then(resolve, reject).finally(cleanup)
+  })
+}
+
 function ConversationSession() {
   const navigate = useNavigate()
   const [transcript, setTranscript] = useState<TranscriptLine[]>([])
@@ -50,6 +63,24 @@ function ConversationSession() {
   const [settlementNotice, setSettlementNotice] = useState<string | null>(null)
   const [provider, setProvider] = useState<SessionBootstrap['provider'] | null>(null)
   const startAttempt = useRef(0)
+  const mounted = useRef(true)
+  const accountRevision = useRef(getAuthSessionRevision())
+  const accountToken = useRef(storage.getToken())
+  const targetRef = useRef<SessionTerminationTarget | null>(null)
+  const [hasTarget, setHasTarget] = useState(false)
+  const [discovering, setDiscovering] = useState(true)
+  const [discoveryFailed, setDiscoveryFailed] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const [controlNotice, setControlNotice] = useState<string | null>(null)
+  const discoveryRequest = useRef<AbortController | null>(null)
+  const stopEpoch = useRef(0)
+  const stopDeadline = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stopRef = useRef<() => void>(() => {})
+  const setTarget = useCallback((target: SessionTerminationTarget | null) => {
+    targetRef.current = target
+    setHasTarget(target !== null)
+  }, [])
+  const isAccountCurrent = useCallback(() => mounted.current && accountRevision.current === getAuthSessionRevision(), [])
   const pendingStart = useRef(false)
   const transcriptRef = useRef<HTMLElement | null>(null)
   const transcriptContentRef = useRef<HTMLDivElement | null>(null)
@@ -88,6 +119,36 @@ function ConversationSession() {
     }
   }, [])
 
+  const discoverActive = useCallback(async () => {
+    discoveryRequest.current?.abort()
+    const request = new AbortController()
+    discoveryRequest.current = request
+    const epoch = startAttempt.current
+    try {
+      const active = await readActiveSession(request.signal)
+      if (request.signal.aborted || !isAccountCurrent() || epoch !== startAttempt.current || targetRef.current) return
+      setDiscoveryFailed(false)
+      if (active.session_id && (active.application_state === 'active' || active.application_state === 'expired')) {
+        setTarget({ session_id: active.session_id })
+        setProvider(active.provider)
+        setControlNotice('账户有尚未结束的对话，请先结束旧对话，再明确开始新对话。')
+      }
+    } catch {
+      if (!request.signal.aborted && isAccountCurrent() && epoch === startAttempt.current) {
+        setDiscoveryFailed(true)
+        setControlNotice('无法确认账户当前对话，请重试检查；未确认旧对话已结束。')
+      }
+    } finally {
+      if (!request.signal.aborted && isAccountCurrent() && epoch === startAttempt.current) setDiscovering(false)
+    }
+  }, [isAccountCurrent, setTarget])
+  useEffect(() => {
+    // Discovery only updates state after its authenticated network await.
+    // oxlint-disable-next-line react/set-state-in-effect
+    void discoverActive()
+    return () => discoveryRequest.current?.abort()
+  }, [discoverActive])
+
   /** Stop-request acceptance is not settlement. Retry the idempotent end endpoint
    * for at most ten attempts; every result/timer belongs to this app session. */
   const reportSessionEnd = useCallback((keepalive: boolean) => {
@@ -100,7 +161,7 @@ function ConversationSession() {
     const payload = { client_duration_seconds: Math.max(0, Math.round(elapsedRef.current)) }
     if (keepalive) {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-      const jwt = storage.getToken()
+      const jwt = accountRevision.current === getAuthSessionRevision() ? storage.getToken() : accountToken.current
       if (jwt) headers.Authorization = `Bearer ${jwt}`
       void fetch(`${API_BASE}/conversation/sessions/${conversationId}/end`, {
         method: 'POST', headers, body: JSON.stringify(payload), keepalive: true,
@@ -109,7 +170,7 @@ function ConversationSession() {
     }
     setSettlementNotice('正在结算本次对话…')
     const epoch = settlementEpoch.current
-    const isCurrent = () => epoch === settlementEpoch.current && conversationId === conversationIdRef.current
+    const isCurrent = () => isAccountCurrent() && epoch === settlementEpoch.current && conversationId === conversationIdRef.current
     settlementDeadline.current = setTimeout(() => {
       if (!isCurrent()) return
       cancelSettlement()
@@ -145,11 +206,11 @@ function ConversationSession() {
       }
     }
     void poll()
-  }, [cancelSettlement])
+  }, [cancelSettlement, isAccountCurrent])
 
   const conversation = useConversation({
     onMessage: ({ message, source, event_id }) => {
-      if (!message.trim()) return
+      if (!isAccountCurrent() || !message.trim()) return
       setTranscript((current) => {
         const line = { id: event_id, role: source === 'user' ? 'user' as const : 'agent' as const, text: message }
         const existing = current.findIndex((item) => item.id === event_id && item.role === line.role)
@@ -158,12 +219,14 @@ function ConversationSession() {
       })
     },
     onInterrupted: () => {
+      if (!isAccountCurrent()) return
       setTranscript((current) => {
         const lastAgent = current.map((line) => line.role).lastIndexOf('agent')
         return current.map((line, index) => index === lastAgent ? { ...line, interrupted: true } : line)
       })
     },
     onConnect: () => {
+      if (!isAccountCurrent() || !targetRef.current) return
       pendingStart.current = false
       connectedRef.current = true
       elapsedRef.current = 0
@@ -172,28 +235,104 @@ function ConversationSession() {
       setStartedAt(Date.now())
     },
     onDisconnect: (details) => {
+      if (!isAccountCurrent()) return
       pendingStart.current = false
       setStarting(false)
       setStartedAt(null)
       setEnded(true)
       if (details.reason === 'error') setError('实时对话连接中断，请重试')
-      reportSessionEnd(false)
+      stopRef.current()
     },
     onError: (message, context: unknown) => {
+      if (!isAccountCurrent()) return
       pendingStart.current = false
       setStarting(false)
       setStartedAt(null)
       setError(sessionError(message, context))
-      reportSessionEnd(false)
+      stopRef.current()
     },
   })
 
   const { endSession } = conversation
+  const closingLocal = useRef(false)
+  const endConversation = useCallback(async () => {
+    if (closingLocal.current) return
+    const target = targetRef.current
+    const epoch = ++stopEpoch.current
+    startAttempt.current++
+    pendingStart.current = false
+    closingLocal.current = true
+    endSession()
+    closingLocal.current = false
+    setStarting(false)
+    setStartedAt(null)
+    setEnded(true)
+    if (!target) return
+    setStopping(true)
+    setControlNotice('本机媒体已停止，正在请求账户结束…')
+    if (stopDeadline.current) clearTimeout(stopDeadline.current)
+    try {
+      const result = await Promise.race([
+        api.post<SessionControl>('/conversation/sessions/terminate', target),
+        new Promise<never>((_, reject) => {
+          stopDeadline.current = setTimeout(() => reject(new Error('Stop acknowledgment timeout')), 5000)
+        }),
+      ])
+      if (!isAccountCurrent() || epoch !== stopEpoch.current) return
+      if (result.application_state !== 'revoked' && result.application_state !== 'ended') throw new Error('Stop not acknowledged')
+      setTarget(null)
+      setDiscoveryFailed(false)
+      setDiscovering(false)
+      setControlNotice(result.provider === 'elevenlabs'
+        ? '账户对话已结束，可明确开始新对话。其他设备的 ElevenLabs 连接及供应商停止计费尚未确认。'
+        : result.transport_state === 'unconfirmed'
+          ? '账户对话已结束，可明确开始新对话；Qwen 传输关闭尚待确认，结算独立进行。'
+          : '账户对话已结束，可明确开始新对话；结算独立进行。')
+      reportSessionEnd(false)
+    } catch {
+      if (isAccountCurrent() && epoch === stopEpoch.current) {
+        setControlNotice('本机媒体已停止，但账户结束尚未确认。请重试结束；不要假定供应商已停止计费。')
+      }
+    } finally {
+      if (epoch === stopEpoch.current) {
+        if (stopDeadline.current) clearTimeout(stopDeadline.current)
+        stopDeadline.current = null
+        if (isAccountCurrent()) setStopping(false)
+      }
+    }
+  }, [endSession, isAccountCurrent, reportSessionEnd, setTarget])
+  useEffect(() => { stopRef.current = () => { void endConversation() } }, [endConversation])
   const isActive = conversation.status === 'connecting' || conversation.status === 'connected'
   useEffect(() => {
     if (conversation.status === 'error') endSession()
   }, [conversation.status, endSession])
-  const canStart = !isActive && !starting
+  const canStart = !isActive && !starting && !hasTarget && !stopping && !discovering && !discoveryFailed
+  useEffect(() => {
+    const sid = conversationIdRef.current
+    if (!sid || !isActive) return
+    const attempt = startAttempt.current
+    const deadline = Date.now() + (sessionLimit + 30) * 1000
+    const request = new AbortController()
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const current = () => !cancelled && isAccountCurrent() && attempt === startAttempt.current && sid === conversationIdRef.current
+    const check = async () => {
+      try {
+        const active = await readActiveSession(request.signal)
+        if (!current()) return
+        if (!active.application_state) throw new Error('Invalid session status')
+        if (active.session_id !== sid || active.application_state !== 'active') {
+          stopRef.current()
+          return
+        }
+      } catch {
+        if (current()) setControlNotice('暂时无法核实账户对话状态；尚未确认远端连接状态。可主动结束并重试。')
+      }
+      if (current() && Date.now() < deadline) timer = setTimeout(() => { void check() }, 2000)
+    }
+    timer = setTimeout(() => { void check() }, 2000)
+    return () => { cancelled = true; request.abort(); if (timer) clearTimeout(timer) }
+  }, [isActive, isAccountCurrent, sessionLimit])
   // 额度不足：402 之后，或 /quota/me 已知余额低于开话门槛
   const insufficient = quotaExhausted
     || (quota !== null && quota.balance_seconds < MIN_START_SECONDS)
@@ -226,7 +365,7 @@ function ConversationSession() {
       elapsedRef.current = elapsed
       setElapsedSeconds(elapsed)
       if (elapsed >= sessionLimit) {
-        endSession()
+        stopRef.current()
         setError(sessionLimit >= MAX_SESSION_SECONDS
           ? '本次对话已达到 10 分钟上限'
           : '对话额度已用完，本次自动结束')
@@ -238,11 +377,34 @@ function ConversationSession() {
   }, [conversation.status, endSession, sessionLimit, startedAt])
 
   useEffect(() => {
+    mounted.current = true
     const leave = () => {
       // A token fetch can finish after the SDK provider has already unmounted.
       startAttempt.current++
       pendingStart.current = false
-      // 离开页面/卸载：keepalive 尽力上报（未连接时是 no-op）
+      const epoch = ++stopEpoch.current
+      if (stopDeadline.current) clearTimeout(stopDeadline.current)
+      stopDeadline.current = null
+      const target = targetRef.current
+      if (target) {
+        const jwt = accountRevision.current === getAuthSessionRevision() ? storage.getToken() : accountToken.current
+        void fetch(`${API_BASE}/conversation/sessions/terminate`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}) },
+          body: JSON.stringify(target), keepalive: true,
+        }).then(async (response) => {
+          if (!response.ok) throw new Error('Exit stop not acknowledged')
+          const result: SessionControl = await response.json()
+          if (!isAccountCurrent() || epoch !== stopEpoch.current) return
+          if (result.application_state !== 'revoked' && result.application_state !== 'ended') throw new Error('Exit stop not acknowledged')
+          setTarget(null)
+          setStopping(false)
+          setControlNotice(result.provider === 'elevenlabs'
+            ? '账户对话已结束；其他设备的 ElevenLabs 连接及供应商停止计费尚未确认。'
+            : '账户对话已结束；传输关闭与结算独立确认。')
+        }).catch(() => {
+          if (isAccountCurrent() && epoch === stopEpoch.current) setControlNotice('本机媒体已停止，但账户结束尚未确认，请重试结束。')
+        })
+      }
       reportSessionEnd(true)
       endSession()
     }
@@ -254,14 +416,19 @@ function ConversationSession() {
     }
     window.addEventListener('pagehide', onPageHide)
     return () => {
+      mounted.current = false
       window.removeEventListener('pagehide', onPageHide)
       leave()
     }
-  }, [endSession, reportSessionEnd])
+  }, [endSession, reportSessionEnd, isAccountCurrent, setTarget])
 
   const startConversation = async () => {
     if (!canStart || pendingStart.current) return
     const attempt = ++startAttempt.current
+    const attemptId = crypto.randomUUID()
+    stopEpoch.current++
+    setTarget({ start_attempt_id: attemptId })
+    setControlNotice(null)
     cancelSettlement()
     conversationIdRef.current = null
     endStateRef.current = 'active'
@@ -276,11 +443,9 @@ function ConversationSession() {
     setElapsedSeconds(0)
     elapsedRef.current = 0
     try {
-      const response = await api.post<SessionBootstrap>('/conversation/sessions', {})
-      if (attempt !== startAttempt.current) {
-        void api.post(`/conversation/sessions/${response.session_id}/end`, {}).catch(() => {})
-        return
-      }
+      const response = await api.post<SessionBootstrap>('/conversation/sessions', { start_attempt_id: attemptId })
+      if (!isAccountCurrent() || attempt !== startAttempt.current) return
+      setTarget({ session_id: response.session_id })
       conversationIdRef.current = response.session_id
       connectedRef.current = false
       endStateRef.current = 'active'
@@ -288,32 +453,31 @@ function ConversationSession() {
       setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
       conversation.startSession(response)
     } catch (caught) {
-      if (attempt !== startAttempt.current) return
+      if (!isAccountCurrent() || attempt !== startAttempt.current) return
       pendingStart.current = false
       setStarting(false)
       if (isQuotaExhausted(caught)) {
+        setTarget(null)
         const detail = caught.detail as QuotaExhaustedDetail
         setQuotaExhausted(true)
         if (typeof detail.balance_seconds === 'number') {
           setQuota((current) => (current ? { ...current, balance_seconds: detail.balance_seconds } : current))
         }
         setError(caught.message)
+      } else if (caught instanceof ApiError && caught.status === 409) {
+        setTarget(null)
+        setDiscovering(true)
+        setError(caught.message)
+        void discoverActive()
       } else if (caught instanceof ApiError) {
+        // These explicit bootstrap rejections did not leave a live admission.
+        // Network/5xx uncertainty (notably 500) retains the actionable attempt target.
+        if ([403, 422, 429, 502, 503].includes(caught.status)) setTarget(null)
         setError(caught.message)
       } else {
         setError('无法开始实时对话，请重试')
       }
     }
-  }
-
-  const endConversation = () => {
-    startAttempt.current++
-    pendingStart.current = false
-    endSession()
-    reportSessionEnd(false)
-    setStarting(false)
-    setStartedAt(null)
-    setEnded(true)
   }
 
   const goRecharge = () => navigate('/recharge')
@@ -381,15 +545,18 @@ function ConversationSession() {
         </p>
       </section>
 
+      {controlNotice && <p className="conversation-settlement" aria-live="polite">{controlNotice}</p>}
+      {discoveryFailed && <button className="btn btn-outline conversation-action" type="button" onClick={() => { setDiscovering(true); void discoverActive() }}>重试检查账户对话</button>}
+
       {(error || (insufficient && !isActive)) && (
         <div className="conversation-error" role="alert">
           <AlertCircle size={17} aria-hidden />
           <span>{error ?? '对话额度不足，充值后即可继续口语对话'}</span>
           {!isActive && (insufficient ? (
             <button type="button" onClick={goRecharge}>去充值<ChevronRight size={14} aria-hidden /></button>
-          ) : (
+          ) : canStart ? (
             <button type="button" onClick={startConversation}><RotateCcw size={15} aria-hidden />重试</button>
-          ))}
+          ) : null)}
         </div>
       )}
 
@@ -435,9 +602,9 @@ function ConversationSession() {
               <PhoneOff size={18} aria-hidden />结束对话
             </button>
           </>
-        ) : starting || isActive ? (
-          <button className="btn btn-outline conversation-action" type="button" onClick={endConversation}>
-            <PhoneOff size={18} aria-hidden />取消连接
+        ) : starting || isActive || hasTarget ? (
+          <button className="btn btn-outline conversation-action" type="button" onClick={() => { void endConversation() }} disabled={stopping}>
+            <PhoneOff size={18} aria-hidden />{stopping ? '正在确认结束…' : starting || isActive ? '取消连接' : '结束账户当前对话'}
           </button>
         ) : (
           <button className="btn btn-primary btn-lg conversation-start" type="button" onClick={startConversation} disabled={!canStart || insufficient}>
@@ -456,8 +623,10 @@ function ConversationSession() {
 }
 
 export default function Conversation() {
+  const [revision, setRevision] = useState(getAuthSessionRevision)
+  useEffect(() => onGateChange(() => setRevision(getAuthSessionRevision())), [])
   return (
-    <ConversationProvider>
+    <ConversationProvider key={revision}>
       <ConversationSession />
     </ConversationProvider>
   )

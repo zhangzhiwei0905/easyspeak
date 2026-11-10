@@ -10,7 +10,7 @@ SESSION_COLUMNS = {
     "provider_region": "VARCHAR(32)", "session_limit_seconds": "INTEGER NOT NULL DEFAULT 600",
     **{name: "TIMESTAMP" for name in (
         "started_at", "ended_at", "deadline_at", "last_activity_at", "stop_requested_at",
-        "ticket_expires_at", "ticket_consumed_at")},
+        "ticket_expires_at", "ticket_consumed_at", "transport_expires_at", "transport_closed_at")},
     "relay_active_seconds": "DOUBLE PRECISION NOT NULL DEFAULT 0",
     "duration_source": "VARCHAR(32)", "ticket_hash": "VARCHAR(64)",
     "accounted_seconds": "INTEGER NOT NULL DEFAULT 0", "provider_usage": "TEXT",
@@ -19,6 +19,8 @@ SESSION_COLUMNS = {
 
 
 def ensure_conversation_schema(engine):
+    from app.models.quota import ConversationStartAttempt
+    ConversationStartAttempt.__table__.create(engine, checkfirst=True)
     for table, columns in (
         ("conversation_sessions", SESSION_COLUMNS),
         ("user_quota", {"active_session_id": "VARCHAR(36)", "active_session_expires_at": "TIMESTAMP"}),

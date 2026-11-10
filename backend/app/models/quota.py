@@ -59,6 +59,9 @@ class ConversationSession(Base):
     last_activity_at = Column(DateTime, nullable=True)
     relay_active_seconds = Column(Float, nullable=False, default=0)
     stop_requested_at = Column(DateTime, nullable=True)
+    # Relay ownership survives admission release while the old transport drains.
+    transport_expires_at = Column(DateTime, nullable=True)
+    transport_closed_at = Column(DateTime, nullable=True)
     duration_source = Column(String(32), nullable=True)
     ticket_hash = Column(String(64), nullable=True, unique=True, index=True)
     ticket_expires_at = Column(DateTime, nullable=True)
@@ -76,6 +79,17 @@ class ConversationSession(Base):
 
     def __repr__(self):
         return f"<ConversationSession {self.openid} {self.conversation_id} {self.status}>"
+
+
+class ConversationStartAttempt(Base):
+    """Durable owner-scoped fence, including Stop arriving before bootstrap."""
+    __tablename__ = "conversation_start_attempts"
+
+    openid = Column(String(64), ForeignKey("users.openid"), primary_key=True)
+    start_attempt_id = Column(String(36), primary_key=True)
+    session_id = Column(String(36), nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class RedeemCode(Base):

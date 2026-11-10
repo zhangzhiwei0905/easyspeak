@@ -66,6 +66,12 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
   const savedPhrases = new Set(phrases.map((phrase) => phrase.id))
   const savedDictWords = new Set<string>()
   let sessionSettled = false
+  let activeCall: { session_id: string; provider: string } | null = null
+  // Bootstrap is overridden by individual provider tests; observe that external API fixture too.
+  page.on('response', async (response) => {
+    if (!response.url().endsWith('/api/v1/conversation/sessions') || response.status() !== 200) return
+    try { activeCall = await response.json() } catch { /* A cancelled test request has no body. */ }
+  })
   let reportFailures = options.failReport ? 1 : 0
   let reviewFailures = options.failReview ? 1 : 0
   if (options.auth !== false) await page.addInitScript(() => {
@@ -207,6 +213,17 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       ? { ...quotaMe, balance_seconds: 685, consumed_seconds: 215 }
       : quotaMe)
     if (path === '/quota/redeem') return json({ balance_seconds: 2550, added_seconds: 1800 })
+    if (path === '/conversation/sessions/active') return json({
+      session_id: activeCall?.session_id ?? null, provider: activeCall?.provider ?? null, start_attempt_id: null,
+      application_state: activeCall ? 'active' : 'none', transport_state: 'unconfirmed', settlement_state: 'pending',
+    })
+    if (path === '/conversation/sessions/terminate') {
+      const stopped = activeCall
+      activeCall = null
+      return json({ session_id: body.session_id ?? stopped?.session_id ?? null,
+        start_attempt_id: body.start_attempt_id ?? null, provider: stopped?.provider ?? null,
+        application_state: 'revoked', transport_state: 'unconfirmed', settlement_state: 'pending' })
+    }
     if (path === '/conversation/session-end' || /^\/conversation\/sessions\/[^/]+\/end$/.test(path)) {
       sessionSettled = true
       return json({ session_id: path.split('/')[3], provider: 'elevenlabs', duration_source: 'provider',

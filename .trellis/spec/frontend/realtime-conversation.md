@@ -80,7 +80,7 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 | Connected + muted | Visible muted status |
 | Session limit timer (min(600, balance)) | End session; wording distinguishes the 10-minute cap from quota exhaustion |
 | Token 402 `quota_exhausted` | Show backend message + "go recharge" path to `/recharge`; start button disabled as 额度不足 |
-| Session ended (disconnect / manual / pagehide / unmount) | POST `/conversation/sessions/{session_id}/end` once per app session (`reportedRef`), keepalive fetch on pagehide; Qwen owner/recovery settles trusted time, ElevenLabs retains reconciliation |
+| Session ended (disconnect / manual / pagehide / unmount) | Stop local media immediately; target `/conversation/sessions/terminate` by attempt/session, require server acknowledgment before offering fresh Start; `/conversation/sessions/{session_id}/end` separately settles, with bounded retries/keepalive on exit |
 
 ## 5. Good / Base / Bad Cases
 
@@ -251,3 +251,60 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
 - Run browser regression with `EASYSPEAK_SCREENSHOT_DIR` pointing to a fresh `/tmp`
   directory; existing screenshot tests otherwise overwrite dirty design assets.
   Real provider/device/echo/continuation and PostgreSQL tests remain separate gates.
+
+## 10. Account termination and fresh explicit Start (R8, 2026-11-10)
+
+- `POST /conversation/sessions` accepts optional UUID `start_attempt_id`; choose a
+  fresh UUID **before** every explicit Start. Version 1/provider-discriminated
+  bootstrap and legacy no-attempt callers remain compatible. Never reuse an
+  attempt to obtain another paid credential: duplicate/previously cancelled
+  attempts return 409. Legacy callers cannot cancel an unknown future admission.
+- JWT owner-only, `Cache-Control: no-store` controls:
+  - `GET /conversation/sessions/active` discovers the current claim, including an
+    expired actionable claim. No credentials are returned; auth/network failure
+    is **not** an empty account.
+  - `POST /conversation/sessions/terminate` requires exactly one UUID
+    `session_id` or `start_attempt_id`. Never send an untargeted delayed Stop.
+    A nonexistent/foreign explicit session returns 404; repeated owned targets
+    are idempotent. Owner+attempt tombstones may exist before any bootstrap.
+  - Result fields: nullable `session_id`, `start_attempt_id`, `provider`;
+    `application_state=none|active|expired|revoked|ended`,
+    `transport_state=not_started|closed|unconfirmed`, and `settlement_state`
+    (`not_started` or the stored accounting status). These are separate facts.
+- `conversation_start_attempts` durably serializes owner+UUID cancellation and
+  admission under the same quota write lock. A process-local abort/map alone
+  cannot fence a bootstrap arriving after Stop. Stop commits revocation, invalidates
+  unused tickets and compare-releases only its session's admission **before**
+  waiting for transport or any supplier detail/cost. Revocation does not set
+  accounting-final `ended_at`. Token completion must recheck the live claim.
+- Qwen observers start before connect/readiness and read persisted revocation
+  every 200ms, including another worker's Stop; local signaling additionally
+  bounds the REST closure wait to 750ms. Independent transport liveness
+  (`transport_expires_at`) preserves draining A after B admission; recovery and
+  finalizers must not prematurely settle A or release B. A broken worker may
+  still lose final usage; recovery remains explicitly unverified.
+- On entry/409, show discovered old call with an actionable account-end button.
+  Pending bootstrap Stop targets its UUID; connected/discovered Stop targets
+  the pinned app session. Stop never auto-starts. Unknown/offline/500 Stop keeps
+  the same retriable target and reports only local media stopped, not account
+  revocation. Fresh Start after acknowledgment uses the **current saved** admin
+  provider and new credentials, including same-provider restart.
+- Bound status waits to five seconds; cooperating active clients check every two
+  seconds for at most the call limit plus 30 seconds. Revocation closes only
+  their own adapter/target, never the account's replacement B. Cancel/guard
+  checks, status waits and settlement retries on exit/restart/account change.
+  Do not keep protected-path polling after leaving. Late A token/media/SDK
+  callback/transcript/disconnect/settlement/quota responses cannot mutate B.
+  Each ElevenLabs call has an isolated SDK provider; effect replay cannot start
+  and cancel one pending SDK lock. Qwen PCM/transcript/playback rules above stay
+  unchanged.
+- ElevenLabs acknowledgment confirms application revocation only. The owning
+  client ends its SDK connection; cross-device physical disconnection and stopped
+  supplier billing are **unconfirmed**. Enterprise remote `end_call` availability
+  has not been verified. Display this uncertainty distinctly, never “billing
+  stopped.” Real-device/supplier and production multiworker gates remain open.
+- Regression sources: `backend/tests/test_qwen_realtime.py` (durable pre-admission
+  stop, duplicate/concurrent attempts, delayed token, persisted cross-worker stop
+  through connect/readiness/active, ticket replay, ownership, draining accounting,
+  migrations/provider changes); `web/tests/account-session-termination.spec.ts`
+  exercises actual page/adapters with only external SDK/media/API fixtures.

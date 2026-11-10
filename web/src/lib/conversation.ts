@@ -16,6 +16,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
     status: 'disconnected' | 'connecting' | 'connected' | 'error'; isSpeaking: boolean; isMuted: boolean
   }>({ status: 'disconnected', isSpeaking: false, isMuted: false })
   const qwen = useRef<QwenConversation | null>(null)
+  const generation = useRef(0)
   const eleven = useElevenLabs({
     onMessage: (event) => callbacksRef.current.onMessage(event),
     onConnect: () => callbacksRef.current.onConnect(),
@@ -25,12 +26,18 @@ export function useConversation(callbacks: ConversationCallbacks) {
   const elevenRef = useRef(eleven)
   useEffect(() => { elevenRef.current = eleven }, [eleven])
   const startSession = useCallback((bootstrap: SessionBootstrap) => {
+    const epoch = ++generation.current
+    qwen.current?.end()
     providerRef.current = bootstrap.provider
     setProvider(bootstrap.provider)
     if (bootstrap.provider === 'qwen') {
-      if (!qwen.current) qwen.current = new QwenConversation(() => ({
-        ...callbacksRef.current,
-        onState: (state) => setQwenState((current) => ({ ...current, ...state })),
+      qwen.current = new QwenConversation(() => ({
+        onMessage: (event) => { if (epoch === generation.current) callbacksRef.current.onMessage(event) },
+        onConnect: () => { if (epoch === generation.current) callbacksRef.current.onConnect() },
+        onDisconnect: (details) => { if (epoch === generation.current) callbacksRef.current.onDisconnect(details) },
+        onError: (message, context) => { if (epoch === generation.current) callbacksRef.current.onError(message, context) },
+        onInterrupted: () => { if (epoch === generation.current) callbacksRef.current.onInterrupted?.() },
+        onState: (state) => { if (epoch === generation.current) setQwenState((current) => ({ ...current, ...state })) },
       }))
       setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
       qwen.current.setMuted(false)
@@ -40,9 +47,12 @@ export function useConversation(callbacks: ConversationCallbacks) {
     }
   }, [setProvider, setQwenState])
   const endSession = useCallback(() => {
-    if (providerRef.current === 'qwen') qwen.current?.end()
-    else elevenRef.current.endSession()
+    generation.current++
+    qwen.current?.end()
+    elevenRef.current.endSession()
+    setQwenState({ status: 'disconnected', isSpeaking: false, isMuted: false })
   }, [])
+  useEffect(() => () => { generation.current++; qwen.current?.end() }, [])
   const setMuted = useCallback((muted: boolean) => {
     if (providerRef.current === 'qwen') {
       qwen.current?.setMuted(muted)

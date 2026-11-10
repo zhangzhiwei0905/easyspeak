@@ -2,14 +2,23 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe bounded Qwen playback without claiming live acceptance', () => {
+test('current release notes describe account stop and fresh restart with transport and usage limits', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.5.1')
-  // 上海时区的后端容器实际激活时刻，与本次发布证据一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-09 17:33:57')
+  expect(LATEST_CHANGELOG.version).toBe('0.6.0')
+  // 仅为上海时区的发布准备时间；激活后与更新日志一起按实际激活证据校正。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 09:30:09')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['普通快速生成音频突发', '对话断开', '30 秒', '1,024 个音源', '打断时清空排队音频', '麦克风持续采集', '服务端传输上限、练习时长与额度结算不变', '默认仍为 ElevenLabs', '真实双向对话、设备体验、打断后续聊与费用验证尚未通过', '不承诺音质或供应商费用节省']) {
+  for (const change of ['账户级发现与定向结束', '明确结束后需再次点击开始', '管理员当前选择的服务', '持久保留取消记录', '凭据尚未返回', '迟到回调不会影响新对话', '账户结束确认不等于传输已关闭或用量结算已完成', '本机 ElevenLabs 连接通过 SDK 断开', '其他设备的物理连接关闭尚未确认', '仍可能重叠', '不承诺供应商停止计费、完整用量或费用节省']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.5.1 release notes retain bounded Qwen playback without claiming live acceptance', () => {
+  const playbackRelease = APP_CHANGELOG.find((entry) => entry.version === '0.5.1')
+  // 上海时区的后端容器实际激活时刻，与历史发布证据一致。
+  expect(playbackRelease?.date).toBe('2026-11-09 17:33:57')
+  for (const change of ['普通快速生成音频突发', '对话断开', '30 秒', '1,024 个音源', '打断时清空排队音频', '麦克风持续采集', '服务端传输上限、练习时长与额度结算不变', '默认仍为 ElevenLabs', '真实双向对话、设备体验、打断后续聊与费用验证尚未通过', '不承诺音质或供应商费用节省']) {
+    expect(playbackRelease?.summary).toContain(change)
   }
 })
 

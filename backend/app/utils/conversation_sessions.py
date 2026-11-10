@@ -9,7 +9,7 @@ from sqlalchemy import or_, update
 from sqlalchemy.exc import OperationalError
 from fastapi import HTTPException
 from app.config import get_settings
-from app.models.quota import ConversationSession, UserQuota
+from app.models.quota import ConversationSession, ConversationStartAttempt, UserQuota
 from app.utils.quota import ensure_quota, apply_deduction
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -44,8 +44,9 @@ def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, com
         return
     if source == "relay_recovery":
         # Re-check under the same lock as heartbeats/admission, not a stale recovery scan.
-        if (quota.active_session_id == session_id and quota.active_session_expires_at
-                and quota.active_session_expires_at > now()):
+        if ((session.transport_expires_at and session.transport_expires_at > now())
+                or (quota.active_session_id == session_id and quota.active_session_expires_at
+                    and quota.active_session_expires_at > now())):
             db.commit()
             return
         seconds = session.relay_active_seconds or 0
@@ -58,6 +59,8 @@ def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, com
     # server_duration_seconds is reserved for provider-reported ElevenLabs time.
     session.duration_source = source
     session.ended_at = now()
+    if source == "relay_clock":
+        session.transport_closed_at = now()
     session.settled_at = now()
     session.status = "settled" if source == "relay_clock" else "settled_unverified"
     if usage is not None:
@@ -105,19 +108,29 @@ def recover_orphans(db, openid=None):
     for session in query.all():
         quota = db.query(UserQuota).filter_by(openid=session.openid).first()
         expiry = quota.active_session_expires_at if quota and quota.active_session_id == session.session_id else None
-        if expiry is not None and expiry > now():
+        if ((expiry is not None and expiry > now())
+                or (session.transport_expires_at and session.transport_expires_at > now())):
             continue
         seconds = session.relay_active_seconds or 0
         finalize_qwen(db, session.session_id, seconds, "relay_recovery")
 
 
-def admit_session(db, openid, provider, model, region):
+def admit_session(db, openid, provider, model, region, start_attempt_id=None):
     settings = get_settings()
     ensure_quota(db, openid)
     recover_orphans(db, openid)
     for attempt in range(3):
         try:
             quota = lock_quota(db, openid)
+            start_attempt = None
+            if start_attempt_id:
+                start_attempt = db.query(ConversationStartAttempt).filter_by(
+                    openid=openid, start_attempt_id=start_attempt_id).first()
+                if start_attempt:
+                    db.rollback()
+                    raise HTTPException(409, "本次开始请求已处理或已取消，请重新开始", headers=NO_STORE)
+                start_attempt = ConversationStartAttempt(openid=openid, start_attempt_id=start_attempt_id)
+                db.add(start_attempt)
             if quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS:
                 db.rollback()
                 raise HTTPException(402, {"message": "对话额度不足，请充值后再试", "code": "quota_exhausted",
@@ -140,6 +153,8 @@ def admit_session(db, openid, provider, model, region):
                 ticket_expires_at=stamp + timedelta(seconds=30) if ticket else None,
             )
             db.add(session)
+            if start_attempt:
+                start_attempt.session_id = sid
             balance = quota.balance_seconds
             db.commit()
             return session, ticket, balance
@@ -175,6 +190,7 @@ def consume_ticket(db, ticket):
     session.session_limit_seconds = min(session.session_limit_seconds, quota.balance_seconds, 600)
     # Initialization is bounded by 10 seconds, leaving recovery grace.
     quota.active_session_expires_at = stamp + timedelta(seconds=20)
+    session.transport_expires_at = stamp + timedelta(seconds=20)
     sid = session.session_id
     db.commit()
     return sid
@@ -197,3 +213,58 @@ def session_result(db, session):
             "duration_source": session.duration_source, "status": session.status,
             "consumed_seconds": session.accounted_seconds, "verified": session.duration_source == "relay_clock",
             "balance_seconds": quota.balance_seconds}
+
+
+def live_claim(session, quota):
+    return (session.ended_at is None and session.stop_requested_at is None
+            and quota.active_session_id == session.session_id
+            and quota.active_session_expires_at is not None and quota.active_session_expires_at > now())
+
+
+def control_result(session, quota, start_attempt_id=None):
+    """Credential-free application, physical transport and accounting facts."""
+    if session is None:
+        return {"session_id": None, "start_attempt_id": start_attempt_id, "provider": None,
+                "application_state": "revoked" if start_attempt_id else "none",
+                "transport_state": "not_started", "settlement_state": "not_started"}
+    application = ("revoked" if session.stop_requested_at else "ended" if session.ended_at
+                   else "active" if live_claim(session, quota) else "expired")
+    transport = ("unconfirmed" if session.provider == "elevenlabs" else
+                 "closed" if session.transport_closed_at else
+                 "not_started" if session.ticket_consumed_at is None else "unconfirmed")
+    return {"session_id": session.session_id, "start_attempt_id": start_attempt_id,
+            "provider": session.provider, "application_state": application,
+            "transport_state": transport, "settlement_state": session.status}
+
+
+def active_session(db, openid):
+    quota = ensure_quota(db, openid)
+    # The claim can be expired but is still a safe, actionable recovery target.
+    session = db.query(ConversationSession).filter_by(
+        session_id=quota.active_session_id, openid=openid).first() if quota.active_session_id else None
+    return control_result(session, quota)
+
+
+def terminate_session(db, openid, session_id=None, start_attempt_id=None):
+    ensure_quota(db, openid)
+    quota = lock_quota(db, openid)
+    if start_attempt_id:
+        attempt = db.query(ConversationStartAttempt).filter_by(
+            openid=openid, start_attempt_id=start_attempt_id).first()
+        if attempt is None:
+            attempt = ConversationStartAttempt(openid=openid, start_attempt_id=start_attempt_id)
+            db.add(attempt)
+        attempt.cancelled_at = attempt.cancelled_at or now()
+        session_id = attempt.session_id
+    session = db.query(ConversationSession).filter_by(
+        session_id=session_id, openid=openid).first() if session_id else None
+    if session_id and session is None:
+        db.rollback()
+        raise HTTPException(404, "未找到可操作的对话会话", headers=NO_STORE)
+    if session is not None:
+        session.stop_requested_at = session.stop_requested_at or now()
+        session.ticket_expires_at = now()
+        release_lease(db, session)
+    db.commit()  # Admission is released BEFORE any transport wait or billing lookup.
+    db.refresh(quota)
+    return control_result(session, quota, start_attempt_id)

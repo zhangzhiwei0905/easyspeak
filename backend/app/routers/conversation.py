@@ -1,10 +1,14 @@
 """Authenticated provider-pinned voice sessions and legacy ElevenLabs token proxy."""
 import hashlib
 import logging
-from typing import Optional
+from typing import Any, Callable, Coroutine, Optional
+from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -16,7 +20,24 @@ from app.routers.auth import get_current_user
 from app.utils.quota import SessionNotFound, settle_session
 from app.utils.ratelimit import rate_limited
 
-router = APIRouter()
+class ConversationRoute(APIRoute):
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def validation_no_store(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # Validation precedes endpoint headers; retain FastAPI's standard body.
+                from app.utils.conversation_sessions import NO_STORE
+                response = await request_validation_exception_handler(request, exc)
+                response.headers.update(NO_STORE)
+                return response
+
+        return validation_no_store
+
+
+router = APIRouter(route_class=ConversationRoute)
 logger = logging.getLogger("easyspeak.conversation")
 
 
@@ -73,6 +94,11 @@ async def get_conversation_token(
     签发前做额度预检（懒初始化账户；余额低于开话门槛返回 402 quota_exhausted），
     通过后创建 pending 会话行供挂断结算/对账兜底。
     """
+    token, _ = await _issue_elevenlabs_token(response, user, db)
+    return token
+
+
+async def _issue_elevenlabs_token(response, user, db, start_attempt_id=None):
     settings = get_settings()
     headers = {"Cache-Control": "no-store"}
     response.headers.update(headers)
@@ -84,7 +110,8 @@ async def get_conversation_token(
         raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试", headers=headers)
 
     from app.utils.conversation_sessions import admit_session, fail_setup
-    session, _, balance = admit_session(db, user.openid, "elevenlabs", settings.ELEVENLABS_AGENT_ID, None)
+    session, _, balance = admit_session(db, user.openid, "elevenlabs", settings.ELEVENLABS_AGENT_ID, None,
+                                        start_attempt_id)
 
     try:
         data = await _request_conversation_token(
@@ -106,12 +133,15 @@ async def get_conversation_token(
         raise HTTPException(status_code=502, detail="实时对话服务暂时不可用", headers=headers) from exc
 
     from datetime import timedelta
-    from app.utils.conversation_sessions import now
-    from app.models.quota import UserQuota
+    from app.utils.conversation_sessions import now, lock_quota, live_claim
+    quota = lock_quota(db, user.openid)
+    db.refresh(session)
+    if not live_claim(session, quota):
+        db.rollback()
+        raise HTTPException(409, "本次对话已失效，请重新开始", headers=headers)
     session.conversation_id = data.get("conversation_id")
     session.provider_session_id = data.get("conversation_id")
     session.started_at = now()
-    quota = db.query(UserQuota).filter_by(openid=user.openid).one()
     quota.active_session_expires_at = now() + timedelta(seconds=session.session_limit_seconds + 60)
     db.commit()
 
@@ -123,7 +153,7 @@ async def get_conversation_token(
         balance_seconds=balance,
         # 本次通话上限 = min(600s, 余额)，且不低于开话门槛（前端到时自动挂断）
         session_limit_seconds=min(600, max(settings.CONVERSATION_MIN_START_SECONDS, balance)),
-    )
+    ), session
 
 
 @router.post("/session-end", response_model=SessionEndResponse)
@@ -168,21 +198,59 @@ class ProviderSessionEndRequest(BaseModel):
     client_duration_seconds: Optional[int] = Field(default=None, ge=0)
 
 
-@router.post("/sessions")
-async def create_conversation_session(response: Response, user: User = Depends(get_current_user),
-                                      db: Session = Depends(get_db)):
-    from app.utils.conversation_provider import provider_config
-    from app.utils.conversation_sessions import admit_session, NO_STORE
+class SessionStartRequest(BaseModel):
+    start_attempt_id: Optional[UUID] = None
+
+
+class SessionTerminateRequest(BaseModel):
+    session_id: Optional[UUID] = None
+    start_attempt_id: Optional[UUID] = None
+
+
+@router.get("/sessions/active")
+def get_active_session(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import active_session, NO_STORE
+    response.headers.update(NO_STORE)
+    return active_session(db, user.openid)
+
+
+@router.post("/sessions/terminate")
+async def terminate_account_session(payload: SessionTerminateRequest, response: Response,
+                                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import terminate_session, control_result, NO_STORE
+    from app.utils.qwen_relay import request_stop
     from app.models.quota import UserQuota
     response.headers.update(NO_STORE)
+    if (payload.session_id is None) == (payload.start_attempt_id is None):
+        raise HTTPException(422, "必须指定一个会话或开始请求", headers=NO_STORE)
+    # Stop retries are allowed independently of bootstrap rate limits.
+    if rate_limited(f"conversation-stop:{user.openid}", 120, 60_000):
+        raise HTTPException(429, "请求过于频繁，请稍后重试", headers=NO_STORE)
+    result = terminate_session(db, user.openid,
+        str(payload.session_id) if payload.session_id else None,
+        str(payload.start_attempt_id) if payload.start_attempt_id else None)
+    if result["provider"] == "qwen":
+        await request_stop(result["session_id"])
+        db.expire_all()
+        session = db.query(ConversationSession).filter_by(session_id=result["session_id"]).one()
+        quota = db.query(UserQuota).filter_by(openid=user.openid).one()
+        result = control_result(session, quota, result["start_attempt_id"])
+    return result
+
+
+@router.post("/sessions")
+async def create_conversation_session(response: Response, payload: Optional[SessionStartRequest] = None,
+                                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_provider import provider_config
+    from app.utils.conversation_sessions import admit_session, NO_STORE
+    response.headers.update(NO_STORE)
+    start_attempt_id = str(payload.start_attempt_id) if payload and payload.start_attempt_id else None
     config = provider_config(db)
     provider = config["provider"]
     if provider not in config["providers"] or not config["providers"][provider]["ready"]:
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if provider == "elevenlabs":
-        token = await get_conversation_token(response, user, db)
-        quota = db.query(UserQuota).filter_by(openid=user.openid).one()
-        session = db.query(ConversationSession).filter_by(session_id=quota.active_session_id).one()
+        token, session = await _issue_elevenlabs_token(response, user, db, start_attempt_id)
         return {"version": 1, "session_id": session.session_id, "provider": provider,
                 "balance_seconds": token.balance_seconds, "session_limit_seconds": token.session_limit_seconds,
                 "connection": {"type": "elevenlabs_webrtc", "token": token.token,
@@ -190,7 +258,8 @@ async def create_conversation_session(response: Response, user: User = Depends(g
     if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
         raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
     snapshot = config["providers"][provider]
-    session, ticket, balance = admit_session(db, user.openid, provider, snapshot["model"], snapshot["region"])
+    session, ticket, balance = admit_session(db, user.openid, provider, snapshot["model"], snapshot["region"],
+                                            start_attempt_id)
     return {"version": 1, "session_id": session.session_id, "provider": provider,
             "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
             "connection": {"type": "qwen_relay", "path": "/api/v1/conversation/relay",

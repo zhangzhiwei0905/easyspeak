@@ -274,3 +274,71 @@ modifying tracked design assets. Do not claim a successful opt-in paid call,
 PostgreSQL deployment, real device session or nginx reload from these offline
 checks. See the active task's implementation report for actual counts and the
 separately disclosed screenshot-preservation incident from the earlier run.
+
+## R8 account termination / restart compatibility boundary (2026-11-10)
+
+This is implemented application control, **not** deployment authorization or proof
+that supplier billing has ceased. End application admission, physical transport
+closure and accounting settlement are separate facts.
+
+The authenticated owner can GET `/api/v1/conversation/sessions/active`, including
+an expired claim after refresh, and POST `/api/v1/conversation/sessions/terminate`
+with exactly one UUID `session_id` or `start_attempt_id`. Both are no-store and
+return credential-free `application_state`, `transport_state`, `settlement_state`
+plus target/provider identity. Unknown/foreign explicit session IDs return 404;
+owner attempt cancellation is idempotent even without a session. Never substitute
+an untargeted account-wide Stop for an explicit old target: a delayed A Stop must
+not revoke B.
+
+New clients select a new UUID before POST `/conversation/sessions` and pass optional
+`start_attempt_id`. The new `conversation_start_attempts` table has composite
+owner+UUID primary key, nullable app session, cancellation timestamp and creation
+timestamp. Admission and cancellation use the **same quota-row serialization**:
+Stop before admission leaves a durable tombstone; bootstrap seeing any processed
+attempt returns 409 without issuing another supplier credential. Stop after
+admission records revocation, invalidates unused Qwen tickets and releases only
+that session's admission, committing before transport waits or cost/detail calls.
+ElevenLabs token completion rechecks its still-live claim and discards credentials
+if revoked/replaced. No-attempt and legacy token/end APIs retain their contracts,
+but cannot promise cancellation before an unidentified future admission.
+
+The additive SQLite/PostgreSQL schema path adds
+`conversation_sessions.transport_expires_at` / `transport_closed_at`, separate
+from accounting-final `ended_at`, and creates the attempt table idempotently.
+Fresh/legacy/repeated SQLite paths and PostgreSQL DDL compilation are tested;
+this does **not** replace executing migration on a representative PostgreSQL
+instance under operator approval. Attempts/tombstones currently have no pruning
+job: do not delete them while late bootstrap requests might replay.
+
+Qwen begins a persisted-stop observer before upstream connection/readiness, checks
+at 200ms, and cancels those stages as well as active relay work. Same-worker Stop
+signals promptly and waits at most 750ms for closure; acknowledgment can therefore
+still say `transport_state=unconfirmed`. Recovery uses each relay's independent
+20-second initialization / 15-second renewed transport lifetime, not just the
+account's current admission: admitting B must not finalize draining A and discard
+its last trusted time/usage. Old finalization compare-releases A only. Revocation
+alone does not declare accounting final; shutdown/crash may still leave incomplete
+usage and recovery-unverified duration.
+
+The page discovers an old account claim on entry/409, offers explicit account End,
+and offers a **fresh explicit Start only after server acknowledgment**. Offline
+Stop immediately silences local media but retains the same retriable target and
+reports account revocation as unconfirmed. It does not wait for provider cost
+lookup to release admission and never auto-starts. Active cooperating clients
+check their pinned session every two seconds (five-second status timeout, bounded
+by grant plus 30 seconds), close their own adapter when revoked/replaced, and
+cancel/guard polling on leaving/account change. New Start uses the current saved
+admin provider and new credentials; old SDK/media/token/settlement results cannot
+change the replacement call.
+
+For ElevenLabs, owning-client SDK disconnect is implemented. Other-device physical
+ElevenLabs disconnection and stopped provider billing remain explicitly
+**unconfirmed**; Enterprise remote `end_call` entitlement/API availability is not
+verified. Do not describe application acknowledgment as supplier end confirmation.
+Qwen backend transport closure is controlled, but final usage completeness remains
+independent. The existing incomplete supplier usage evidence (one record/two
+outputs), manual-device quality and production multiworker acceptance remain
+open; mocked control tests do not close them. Full backend validation also retains
+unresolved pre-existing content/quiz/favorites failures and a later Python runtime
+segfault; see the implementation handoff rather than treating this patch as
+release-ready.

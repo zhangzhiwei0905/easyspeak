@@ -47,6 +47,17 @@ async def recovery_loop():
         await asyncio.sleep(5)
 
 
+async def request_stop(sid):
+    state = _running.get(sid)
+    if state:
+        stop, done = state
+        stop.set()
+        try:
+            await asyncio.wait_for(done.wait(), 0.75)
+        except asyncio.TimeoutError:
+            pass  # Application revocation is committed; closure is still unconfirmed.
+
+
 async def shutdown_relays():
     states = list(_running.values())
     for stop, _ in states:
@@ -118,6 +129,23 @@ async def run_relay(websocket, sid, settings):
     last_input = time.monotonic()
     control_count = 0
     control_window = time.monotonic()
+    owner = asyncio.current_task()
+
+    async def observe_revocation():
+        # Starts BEFORE connect/readiness, also observes stops committed by other workers.
+        while True:
+            try:
+                await asyncio.wait_for(stop.wait(), 0.2)
+            except asyncio.TimeoutError:
+                with SessionLocal() as db:
+                    session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                    if session.stop_requested_at or session.ended_at:
+                        stop.set()
+            if stop.is_set():
+                owner.cancel()
+                return
+
+    observer = asyncio.create_task(observe_revocation())
     try:
         with SessionLocal() as db:
             session = db.query(ConversationSession).filter_by(session_id=sid).one()
@@ -228,6 +256,7 @@ async def run_relay(websocket, sid, settings):
                     session.started_at = session.last_activity_at = now()
                     session.deadline_at = now() + timedelta(seconds=limit)
                     quota.active_session_expires_at = now() + timedelta(seconds=15)
+                    session.transport_expires_at = now() + timedelta(seconds=15)
                     db.commit()
                 started = time.monotonic()
                 ready = True
@@ -317,6 +346,7 @@ async def run_relay(websocket, sid, settings):
                         session.provider_usage = json.dumps(usage)
                         session.usage_complete = False
                         quota.active_session_expires_at = now() + timedelta(seconds=15)
+                        session.transport_expires_at = now() + timedelta(seconds=15)
                         db.commit()
 
             tasks = [asyncio.create_task(write_client()), asyncio.create_task(read_client())]
@@ -342,7 +372,8 @@ async def run_relay(websocket, sid, settings):
             if active_response:
                 await send_upstream({"type": "response.cancel"})
     except asyncio.CancelledError:
-        raise
+        if not stop.is_set():
+            raise
     except Exception as exc:
         # Only exception class is logged: upstream exceptions may embed credentials, frames or URLs.
         logger.warning("Qwen relay stopped: %s", type(exc).__name__)
@@ -351,6 +382,8 @@ async def run_relay(websocket, sid, settings):
         except Exception:
             pass
     finally:
+        observer.cancel()
+        await asyncio.gather(observer, return_exceptions=True)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -361,7 +394,7 @@ async def run_relay(websocket, sid, settings):
                               complete=bool(responses) and responses.issubset(usage) and not missing_usage)
             try:
                 await asyncio.wait_for(websocket.send_json({"type": "ended"}), 1)
-                await websocket.close(code=1000)
+                await asyncio.wait_for(websocket.close(code=1000), 1)
             except Exception:
                 pass
         finally:

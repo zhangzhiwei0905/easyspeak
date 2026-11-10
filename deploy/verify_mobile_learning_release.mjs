@@ -87,22 +87,71 @@ try {
     await search.press('Enter')
     await expect(page.locator('.search-result-item')).toBeVisible()
     await page.goto('/learn/1/phrase')
-    await expect(page.locator('.learn-card__en')).toBeVisible()
-    await page.locator('.learn-card__en').dblclick()
+    const english = page.locator('.learn-card__en')
+    await expect(english).toBeVisible()
+    await english.click()
     await expect(page.locator('.dict-pop')).toHaveCount(0)
+    await english.dblclick({ position: { x: 12, y: 20 } })
+    if (width === 390) {
+      await expect(page.locator('.dict-pop')).toHaveCount(0)
+    } else {
+      const lookup = page.getByRole('dialog', { name: '词典 for', exact: true })
+      await expect(lookup).toBeVisible()
+      await expect(lookup).toContainText('咖啡师')
+      await page.getByRole('button', { name: '关闭词典', exact: true }).click()
+      await expect(page.locator('.dict-pop')).toHaveCount(0)
+    }
     await page.goto('/conversation')
     await expect(page.getByRole('button', { name: '开始对话' })).toBeVisible()
     await expect(page.locator('body')).not.toContainText('浏览器')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     await page.screenshot({ path: path.join(evidence, `conversation-${width}.png`), animations: 'disabled' })
     await page.goto('/settings')
-    const latest = page.locator('.changelog-item').first()
+    await expect(page.getByText('当前版本', { exact: true })).toBeVisible()
+    await expect(page.locator('.changelog-current-version')).toHaveText(`v${LATEST_CHANGELOG.version}`)
+    await expect(page.locator('.changelog-item')).toHaveCount(0)
+    await page.screenshot({ path: path.join(evidence, `settings-current-version-${width}.png`), animations: 'disabled', fullPage: true })
+
+    await page.evaluate(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+    await page.route('**/api/v1/admin/conversation/config', (route) => route.fulfill({
+      json: {
+        provider: 'elevenlabs',
+        source: 'database',
+        providers: {
+          elevenlabs: { ready: true },
+          qwen: { ready: true, model: 'qwen3.8-omni-flash-realtime', region: 'cn-beijing' },
+        },
+      },
+    }))
+    await page.route('**/api/v1/admin/ai/config', (route) => route.fulfill({
+      json: {
+        base_url: 'https://relay.example.com/v1',
+        model: 'test-model',
+        temperature: 0.8,
+        api_key_set: true,
+        api_key_preview: 'sk-****test',
+        sources: { api_key: 'database' },
+        prompts: [],
+        image: {
+          base_url: '',
+          model: '',
+          size: '',
+          api_key_set: false,
+          api_key_preview: '',
+          enabled: false,
+          sources: { base_url: 'inherit', api_key: 'inherit' },
+        },
+      },
+    }))
+    await page.goto('/admin')
+    await page.getByRole('tab', { name: '系统设置' }).click()
     await expect(page.getByText('更新日志', { exact: true })).toBeVisible()
+    const latest = page.locator('.changelog-item').first()
     await expect(latest.locator('.changelog-item__ver')).toHaveText(`v${LATEST_CHANGELOG.version}`)
     await expect(latest.locator('.changelog-item__date')).toHaveText(LATEST_CHANGELOG.date)
     await expect(latest.locator('.changelog-item__summary')).toHaveText(LATEST_CHANGELOG.summary)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
-    await page.screenshot({ path: path.join(evidence, `settings-changelog-${width}.png`), animations: 'disabled', fullPage: true })
+    await page.screenshot({ path: path.join(evidence, `admin-changelog-${width}.png`), animations: 'disabled', fullPage: true })
     await context.close()
   }
   expect(errors).toEqual([])

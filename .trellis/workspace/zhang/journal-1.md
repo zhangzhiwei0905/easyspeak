@@ -1008,3 +1008,39 @@ Implemented ordinary-user exception diagnostics across backend middleware, a fai
 ### Next Steps
 
 - None - task complete
+
+
+## Session 29: Deploy v0.10.1 learning feedback and lookup
+
+**Date**: 2026-11-10
+**Task**: Deploy v0.10.1 learning feedback and lookup
+**Branch**: `main`
+
+### Summary
+
+Only the learning feedback and desktop lookup polish was published. APP_VERSION moved 0.10.0 -> 0.10.1; Web release 20261110-173727 activated with 92 verified public resources, matching index SHA-256, admin changelog/ordinary version checks at 390/1440px, zero production writes and zero paid calls. The existing API image was recreated only to load APP_VERSION from backend/.env; no backend business code, database, native shell, or parallel design task changed. Original task 11-10-learning-feedback-lookup-polish remains archived; 11-10-ultimate-achievement-badge remains active.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8498778` | (see git log) |
+| `f910405` | (see git log) |
+| `3a09ee1` | (see git log) |
+| `34977ae` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

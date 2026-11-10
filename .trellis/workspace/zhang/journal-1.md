@@ -1114,3 +1114,38 @@ Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct aud
 ### Next Steps
 
 - None - task complete
+
+
+## Session 32: 学习反馈七项优化上线 v0.12.0
+
+**Date**: 2026-11-11
+**Task**: 学习反馈七项优化上线 v0.12.0
+**Branch**: `main`
+
+### Summary
+
+完成并上线用户要求的七项学习反馈/个人统计优化：多成就等宽换行及详情、Enter继续和键盘安全、成功保存后一次完成音效、各题型答后 canonical meaning、复习完成Check对齐、去除重复答对计数、累计学习天数2/4列。三个业务提交366d727/bc1e464/1bcf0de；独立实现/发布复核PASS。全量Web468、后端346、发布工具45、离线音效工具6通过；生产隔离9builder smoke和95资源hash/19旧资源/真实health与schema通过；90线上静态浏览器回归通过，业务API全部拦截模拟，无真实练习/供应商写入。版本0.11.1→0.12.0，Web标识20261110-234040，API上海2026-11-11 00:07:11启动、Web00:07:27前观察激活；仅config/quiz router/quiz schema后端补丁，无迁移，env仅APP_VERSION，0600数据库备份及版本化回滚保留。ElevenLabs第三次单独授权生成成功；未再付费调用。父任务和三个子任务已归档，Qwen保持不动。详见docs/deployments/2026-11-10-learning-feedback-polish.md。未push/native sync；人工试听和真机IME/autoplay/PWA仍待验证。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `366d727` | (see git log) |
+| `bc1e464` | (see git log) |
+| `1bcf0de` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

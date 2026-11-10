@@ -31,7 +31,9 @@ from app.schemas.achievement import AchievementFeedback
 from app.schemas.learn import LearnReportResponse
 from app.schemas.quiz import QuizResult
 from app.schemas.user import ReviewCompleteResponse
-from app.utils.achievements import ACHIEVEMENTS, AchievementEvent
+from app.utils.achievements import (
+    ACHIEVEMENTS, STANDARD_ACHIEVEMENTS, ULTIMATE_ACHIEVEMENT_ID, AchievementEvent,
+)
 from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, activity_snapshot
 
 NOW = datetime(2026, 11, 2, 16, 5, tzinfo=timezone.utc)  # Nov 3, 00:05 in Shanghai.
@@ -121,6 +123,14 @@ class AchievementFeedbackTest(unittest.TestCase):
         response = self.client.get("/user/achievements")
         self.assertEqual(response.status_code, 200, response.text)
         return {row["id"]: row for row in response.json()["achievements"]}
+
+    def seed_standard_awards(self, *, exclude=()):
+        with self.sessions() as db:
+            db.add_all([UserAchievement(
+                openid=OPENID, achievement_id=award["id"],
+                unlocked_at=NOW - timedelta(days=90),
+            ) for award in STANDARD_ACHIEVEMENTS if award["id"] not in exclude])
+            db.commit()
 
     def seed_two_days(self):
         with self.sessions() as db:
@@ -224,7 +234,7 @@ class AchievementFeedbackTest(unittest.TestCase):
                         for i in range(40, 10, -1)])
             db.commit()
         rows = self.collection()
-        self.assertEqual(len(rows), 17)
+        self.assertEqual(len(rows), 18)
         self.assertTrue(rows["learn_30"]["unlocked"])
         self.assertTrue(rows["streak_30"]["unlocked"])
         self.assertEqual(rows["learn_30"]["name"], "知识成林")
@@ -571,6 +581,110 @@ class AchievementFeedbackTest(unittest.TestCase):
                 db.rollback()
         self.assertEqual(self.awards(), {})
 
+    def test_ultimate_progress_counts_only_distinct_known_awards_for_this_user(self):
+        empty = self.collection()[ULTIMATE_ACHIEVEMENT_ID]
+        self.assertFalse(empty["unlocked"])
+        self.assertEqual((empty["progress"], empty["target"], empty["suffix"]), (0, 17, "枚"))
+        self.seed_standard_awards(exclude={"word_100"})
+        with self.sessions() as db:
+            db.add(User(openid="another-collector"))
+            db.flush()
+            db.add_all([UserAchievement(
+                openid="another-collector", achievement_id=award["id"], unlocked_at=NOW,
+            ) for award in STANDARD_ACHIEVEMENTS])
+            db.add_all([
+                UserAchievement(openid=OPENID, achievement_id="first_learn", unlocked_at=NOW),
+                UserAchievement(openid=OPENID, achievement_id="unknown_old_award", unlocked_at=NOW),
+            ])
+            db.commit()
+        ultimate = self.collection()[ULTIMATE_ACHIEVEMENT_ID]
+        self.assertEqual(ultimate["progress"], 16)
+        self.assertFalse(ultimate["unlocked"])
+        self.assertIsNone(ultimate["unlocked_at"])
+        self.assertNotIn(ULTIMATE_ACHIEVEMENT_ID, self.awards())
+
+    def test_ultimate_backfills_full_permanent_history_and_never_relocks(self):
+        self.seed_standard_awards()
+        rows = self.collection()
+        ultimate = rows[ULTIMATE_ACHIEVEMENT_ID]
+        self.assertTrue(all(award["unlocked"] for award in rows.values()))
+        self.assertEqual(ultimate["name"], "满载星光")
+        self.assertEqual(ultimate["category"], "ultimate")
+        self.assertEqual((ultimate["progress"], ultimate["target"]), (17, 17))
+        self.assertEqual(ultimate["unlocked_at"], NOW.isoformat())
+        FixedDateTime.current = NOW + timedelta(days=60)
+        self.assertEqual(self.collection()[ULTIMATE_ACHIEVEMENT_ID], ultimate)
+        with self.sessions() as db:
+            self.assertEqual(db.query(UserAchievement).count(), 18)
+        # Quiet historical backfill at event begin must not masquerade as a new award.
+        with self.sessions() as db:
+            db.query(UserAchievement).filter(
+                UserAchievement.achievement_id == ULTIMATE_ACHIEVEMENT_ID,
+            ).delete()
+            db.commit()
+        feedback = self.post("/quiz/submit", {"answers": [dict(ANSWER, answer="wrong")]})
+        self.assertEqual(feedback["newly_unlocked"], [])
+        self.assertIn(ULTIMATE_ACHIEVEMENT_ID, self.awards())
+
+    def test_every_activity_path_unlocks_last_prerequisite_and_ultimate_together(self):
+        paths = (
+            ("/learn/report", REPORT, "first_learn"),
+            ("/learn/progress", {"content_id": 1, "learn_type": "word",
+                                 "items": [{"item_type": "word", "item_id": 10, "mastery": 4}]}, "word_10"),
+            ("/review/complete", {"item_type": "word", "item_id": 10, "mastery": 4}, "word_10"),
+            ("/quiz/submit", {"answers": [ANSWER]}, "quiz_accuracy"),
+        )
+        for path, payload, last_id in paths:
+            with self.subTest(path=path):
+                with self.sessions() as db:
+                    for model in (UserAchievement, UserProgress, LearnSession, ReviewLog, QuizRecord):
+                        db.query(model).delete()
+                    if last_id == "word_10":
+                        db.add_all([UserProgress(openid=OPENID, word_id=i, mastery=4 if i < 10 else 0)
+                                    for i in range(1, 11)])
+                    if last_id == "quiz_accuracy":
+                        db.add_all([QuizRecord(
+                            openid=OPENID, quiz_type="word_meaning_choice", question_id=1,
+                            correct=i < 15, answered_at=NOW - timedelta(days=1),
+                        ) for i in range(19)])
+                    db.commit()
+                self.seed_standard_awards(exclude={last_id})
+                feedback = self.post(path, payload)
+                self.assertEqual([award["id"] for award in feedback["newly_unlocked"]],
+                                 [last_id, ULTIMATE_ACHIEVEMENT_ID])
+                ultimate = feedback["newly_unlocked"][-1]
+                self.assertEqual((ultimate["progress"], ultimate["target"]), (17, 17))
+                self.assertEqual(self.awards()[last_id], NOW)
+                self.assertEqual(self.awards()[ULTIMATE_ACHIEVEMENT_ID], NOW)
+                self.assertEqual(self.post(path, payload)["newly_unlocked"], [])
+                with self.sessions() as db:
+                    self.assertEqual(db.query(UserAchievement).count(), 18)
+
+    def test_multiple_last_prerequisites_award_ultimate_in_the_same_response(self):
+        self.seed_standard_awards(exclude={"quiz_20", "quiz_accuracy"})
+        with self.sessions() as db:
+            db.add_all([QuizRecord(
+                openid=OPENID, quiz_type="word_meaning_choice", question_id=1,
+                correct=i < 15, answered_at=NOW - timedelta(days=1),
+            ) for i in range(19)])
+            db.commit()
+        feedback = self.post("/quiz/submit", {"answers": [ANSWER]})
+        self.assertEqual([award["id"] for award in feedback["newly_unlocked"]],
+                         ["quiz_20", "quiz_accuracy", ULTIMATE_ACHIEVEMENT_ID])
+        self.assertTrue(self.collection()[ULTIMATE_ACHIEVEMENT_ID]["unlocked"])
+
+    def test_ultimate_and_last_prerequisite_rollback_on_commit_failure(self):
+        self.seed_standard_awards(exclude={"first_learn"})
+        before = self.awards()
+        with patch.object(Session, "commit", side_effect=RuntimeError("commit failed")):
+            response = self.client.post("/learn/report", json=REPORT)
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(self.awards(), before)
+        with self.sessions() as db:
+            self.assertEqual(db.query(LearnSession).count(), 0)
+        self.assertEqual([award["id"] for award in self.post("/learn/report", REPORT)["newly_unlocked"]],
+                         ["first_learn", ULTIMATE_ACHIEVEMENT_ID])
+
     def test_additive_schemas_have_independent_compatible_defaults(self):
         responses = (
             LearnReportResponse(study_streak=0, total_study_days=0),
@@ -581,7 +695,10 @@ class AchievementFeedbackTest(unittest.TestCase):
             self.assertEqual(response.achievement_feedback, AchievementFeedback())
         responses[0].achievement_feedback.daily_completed = True
         self.assertFalse(responses[1].achievement_feedback.daily_completed)
-        self.assertEqual(len(ACHIEVEMENTS), 17)
+        self.assertEqual(len(STANDARD_ACHIEVEMENTS), 17)
+        self.assertEqual(len(ACHIEVEMENTS), 18)
+        self.assertEqual(ACHIEVEMENTS[-1]["id"], ULTIMATE_ACHIEVEMENT_ID)
+        self.assertNotIn(ULTIMATE_ACHIEVEMENT_ID, {award["id"] for award in STANDARD_ACHIEVEMENTS})
 
 
 if __name__ == "__main__":

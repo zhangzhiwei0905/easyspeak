@@ -1,0 +1,29 @@
+{
+  "source_dimensions": [
+    1254,
+    1254
+  ],
+  "source_mode": "RGBA",
+  "source_badge_bounds": [
+    84,
+    131,
+    1178,
+    1174
+  ],
+  "source_components": 1,
+  "retained_component_pixels": 894104,
+  "removed_component_pixels": 0,
+  "palette": [
+    "#252735",
+    "#ffffff",
+    "#9bf1cd",
+    "#ffcf3a",
+    "#ed91c5",
+    "#ceb0f6",
+    "#ac79f2"
+  ],
+  "svg_paths": 40,
+  "viewBox": "0 0 240 240",
+  "silhouette_extent": 198,
+  "method": "AI raster, alpha component cleanup, existing collection palette quantization, VTracer spline tracing"
+}

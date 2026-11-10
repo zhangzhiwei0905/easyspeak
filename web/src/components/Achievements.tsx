@@ -167,6 +167,7 @@ function previewSentence(category: string) {
     case 'quiz':
     case 'quiz_accuracy': return '认真想过的每一道题，都在帮你把不确定变成更熟悉。'
     case 'comeback': return '隔了一段时间，你还是愿意回来。重新开始，也是一种向前。'
+    case 'ultimate': return '每一份坚持，都汇成了你的光。'
     default: return '你给英语留出的一点时间，终于有了可以看见的形状。'
   }
 }

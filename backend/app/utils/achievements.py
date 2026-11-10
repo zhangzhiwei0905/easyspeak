@@ -10,7 +10,9 @@ from app.utils.activity import (
     ActivitySnapshot, activity_snapshot, _as_utc_datetime, _shanghai_day_range,
 )
 
-ACHIEVEMENTS = [
+ULTIMATE_ACHIEVEMENT_ID = "ultimate_all"
+
+STANDARD_ACHIEVEMENTS = [
     # Learning Growth
     {"id": "first_learn", "name": "翻开第一页", "icon": "🌟", "desc": "完成首次学习", "category": "learning", "category_zh": "学习成长"},
     {"id": "learn_10",   "name": "渐入佳境", "icon": "📘", "desc": "累计完成10次学习", "category": "learning", "category_zh": "学习成长"},
@@ -34,6 +36,13 @@ ACHIEVEMENTS = [
     {"id": "quiz_500",   "name": "稳稳向前", "icon": "👑", "desc": "累计答题500道", "category": "quiz", "category_zh": "答题高手"},
     {"id": "quiz_accuracy", "name": "认真又准确", "icon": "🎯", "desc": "累计答题≥20题且正确率≥80%", "category": "quiz", "category_zh": "答题高手"},
 ]
+
+_ULTIMATE_PREREQUISITES = frozenset(ach["id"] for ach in STANDARD_ACHIEVEMENTS)
+# Keep the ultimate last: standard awards must be staged before evaluating it.
+ACHIEVEMENTS = [*STANDARD_ACHIEVEMENTS, {
+    "id": ULTIMATE_ACHIEVEMENT_ID, "name": "满载星光", "icon": "🏆",
+    "desc": "解锁其余全部成就", "category": "ultimate", "category_zh": "终极成就",
+}]
 
 
 def _achievement_metrics(user: User, db: Session, activity: ActivitySnapshot) -> dict[str, int]:
@@ -98,14 +107,14 @@ _ACHIEVEMENT_TARGETS = {
 def _check_achievements(
     user: User, db: Session, activity: ActivitySnapshot,
 ) -> tuple[dict[str, bool], dict[str, dict]]:
-    """Evaluate all achievement conditions against current user stats.
+    """Evaluate standard achievement conditions against current user stats.
 
     Returns ({achievement_id: is_unlocked}, {achievement_id: {progress, target, suffix}}).
     """
     metrics = _achievement_metrics(user, db, activity)
     unlocked: dict[str, bool] = {}
     progress: dict[str, dict] = {}
-    for ach in ACHIEVEMENTS:
+    for ach in STANDARD_ACHIEVEMENTS:
         aid = ach["id"]
         metric, target, suffix = _ACHIEVEMENT_TARGETS[aid]
         value = metrics[metric]
@@ -134,6 +143,13 @@ def collect_achievements(
     new_ids = set()
     for ach in ACHIEVEMENTS:
         aid = ach["id"]
+        if aid == ULTIMATE_ACHIEVEMENT_ID:
+            # Permanent records, including awards staged above, are authoritative.
+            # Unknown/duplicate records and the ultimate itself cannot add progress.
+            earned = len(_ULTIMATE_PREREQUISITES.intersection(persisted))
+            target = len(_ULTIMATE_PREREQUISITES)
+            progress[aid] = {"progress": earned, "target": target, "suffix": "枚"}
+            unlocked[aid] = earned == target
         if unlocked.get(aid) and aid not in persisted:
             # Backfills record discovery time, not an invented historical earning date.
             db.add(UserAchievement(openid=user.openid, achievement_id=aid, unlocked_at=now))

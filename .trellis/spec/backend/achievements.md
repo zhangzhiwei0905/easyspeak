@@ -3,14 +3,16 @@
 ## 1. Scope / Trigger
 
 Applies to achievement qualification, activity dates, historical backfill and
-learning/review/quiz writes. Keep the existing seventeen IDs and thresholds.
-Artwork and stage names are not new qualification rules.
+learning/review/quiz writes. Keep the existing seventeen IDs and thresholds;
+`ultimate_all` (满载星光) is the eighteenth permanent award, for earning all
+seventeen standard awards. Artwork and stage names are not qualification rules.
 
 ## 2. Signatures
 
 - `activity_snapshot(openid, db, now) -> ActivitySnapshot`.
 - `AchievementEvent.begin(user, db, now) -> AchievementEvent`.
 - `event.finish(db, applied=bool) -> AchievementFeedback`.
+- `collect_achievements(user: User, db: Session, now: datetime, activity: ActivitySnapshot) -> tuple[list[Achievement], list[Achievement]]`.
 - `GET /user/achievements -> {"achievements": Achievement[]}`.
 - Additive `achievement_feedback` on `/learn/progress`, `/learn/report`,
   `/review/complete` and `/quiz/submit`.
@@ -34,6 +36,17 @@ Artwork and stage names are not new qualification rules.
   Historical longest consecutive run can backfill a past streak award.
 - `UserAchievement` persistence is authoritative: gaps, mastery regression or
   accuracy decline never re-lock an existing award.
+- `STANDARD_ACHIEVEMENTS` contains the original seventeen entries; derive ultimate
+  prerequisite IDs from it. Append `ultimate_all` last in `ACHIEVEMENTS`, stage
+  standard awards first, then count distinct known prerequisite IDs in this
+  user's persisted map (including awards just staged). Never count raw rows,
+  unknown IDs, other users' awards or the ultimate itself. Never require current
+  metrics to satisfy every standard threshold simultaneously.
+- Ultimate uses category `ultimate`, category_zh `终极成就`, progress/target
+  `earned prerequisites / len(prerequisites)` (currently 17), suffix `枚`.
+  Its last prerequisite and ultimate share one timestamp, transaction and
+  `newly_unlocked` response, in catalog order. Full historical collectors get
+  quiet begin/GET backfill; an earned ultimate never re-locks.
 - Lock the user's row before award evaluation and before applying event writes.
   PostgreSQL `FOR UPDATE` serializes writers; SQLite tests do not demonstrate
   production concurrency safety. No new unique-index migration was introduced.
@@ -64,6 +77,9 @@ Artwork and stage names are not new qualification rules.
 | Missing report content / missing selected type | 404 / 422 before awarding |
 | Commit fails | activity and awards both rollback; no successful feedback |
 | Same award qualifies twice | persist once under the per-user write lock |
+| 16 standard awards plus duplicate/unknown rows | ultimate remains locked at 16/17 |
+| Last prerequisite earned in event | stage prerequisite then ultimate; commit or rollback both |
+| All standard awards already stored, stats regressed | backfill ultimate quietly with discovery timestamp |
 
 ## 5. Good / Base / Bad Cases
 
@@ -84,7 +100,10 @@ the repository root skips that setup and is not a valid full-suite invocation.
 
 `test_achievement_feedback.py` covers transactional rollback, mixed sources,
 Shanghai midnight, permanent awards, quiet backfill, accuracy thresholds,
-duplicate mastery IDs, invalid reports and timezone-aware unlock dates.
+duplicate mastery IDs, invalid reports and timezone-aware unlock dates. Ultimate
+regressions cover 0/17 and 16/17, duplicate/unknown IDs and user isolation,
+regressed metrics, quiet history, all four activity endpoints, multiple final
+prerequisites, repeat requests, shared timestamps and commit-failure rollback.
 Existing review/quiz and cross-endpoint suites must continue to pass.
 
 ## 7. Wrong vs Correct
@@ -103,6 +122,15 @@ event = AchievementEvent.begin(user, db, now)
 # apply validated activity
 feedback = event.finish(db, applied=True)
 db.commit()
+```
+
+```python
+# Wrong: duplicate/unknown rows and the ultimate can inflate this count.
+unlocked = db.query(UserAchievement).filter_by(openid=user.openid).count() >= 17
+
+# Correct: after staging standard awards, compare only their distinct known IDs.
+earned = len(_ULTIMATE_PREREQUISITES.intersection(persisted))
+unlocked = earned == len(_ULTIMATE_PREREQUISITES)
 ```
 
 No idempotency key exists on old activity endpoints. Do not promise exactly-once

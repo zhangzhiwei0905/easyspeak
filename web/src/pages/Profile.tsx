@@ -46,9 +46,12 @@ export default function Profile() {
   const mastered = hasSummary ? (data.mastered_phrases ?? 0) + (data.mastered_words ?? 0) : 0
   const refreshing = summary.loading || achievements.loading
 
-  // 与成就墙同序：已解锁在前（预览优先露出已点亮的徽章），未解锁按进度贴近程度排
+  // 优先露出已获得的终极成就；其余保持成就墙顺序：已解锁在前，未解锁按进度排
   const ordered = orderAchievements(list)
-  const preview = ordered.slice(0, WALL_PREVIEW_COUNT)
+  const earnedUltimate = ordered.find((item) => item.category === 'ultimate' && item.unlocked)
+  const preview = (earnedUltimate
+    ? [earnedUltimate, ...ordered.filter((item) => item.id !== earnedUltimate.id)]
+    : ordered).slice(0, WALL_PREVIEW_COUNT)
   const next = ordered.find((item) => !item.unlocked && achievementProgress(item))
   const nextGap = (() => {
     if (!next) return null
@@ -142,7 +145,8 @@ export default function Profile() {
           )}
           <span className="profile-wall__hint">
             {achievements.error ? '点击重试前先检查网络，成就记录稍后再看'
-              : nextGap ?? (list.length ? '每一枚徽章，都是真实花过的时间' : '完成第一次学习后，这里会长出第一枚徽章')}
+              : earnedUltimate ? '每一份坚持，都汇成了你的光。'
+                : nextGap ?? (list.length ? '每一枚徽章，都是真实花过的时间' : '完成第一次学习后，这里会长出第一枚徽章')}
           </span>
         </button>
       </section>

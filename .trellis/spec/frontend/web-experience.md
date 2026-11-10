@@ -123,10 +123,13 @@ learning persistence, development proxies or PWA behavior.
   and achievements APIs. Monthly calendar dots mean learning or review, not
   quiz-only activity. Preserve an explicit zero `active_streak_days`; use a
   nullish fallback rather than `active_streak_days || study_streak`.
-- Profile achievement rendering is shared with `achievement-demo.html` through
-  `components/Achievements.tsx`. The shared component has no API, auth or storage
-  dependencies. Its preview must not issue requests or change achievement flags.
-  The demo uses in-memory example data and must never call real API endpoints.
+- Profile exposes a compact entry to `/achievement-wall`, with six preview
+  badges using shared `AchievementVisual`. Prioritize an API-unlocked `ultimate`
+  in those six slots, with copy `每一份坚持，都汇成了你的光。`; older catalogs keep
+  the existing order. The wall gives ultimate its own `终极成就` section.
+  Shared visuals/dialogs in `components/Achievements.tsx` also serve
+  `achievement-demo.html`, without API, auth or storage dependencies. The demo
+  uses in-memory data and must not issue requests or change achievement flags.
 - Achievement progress is unknown unless both progress and a positive target
   are finite. A full bar does not imply unlock: `quiz_accuracy` also requires
   at least 20 answers. Keep the API's unlocked flag authoritative.
@@ -135,9 +138,15 @@ learning persistence, development proxies or PWA behavior.
   simulate a preview or override backend unlock flags on the client.
 - Achievement visuals default to `collection` in Profile and demo; `classic`
   is an internal fallback, not a competing user-facing mode. Artwork lives under
-  `/achievements/concept-20261106/`, with six bases and sixteen unique progressive images.
+  `/achievements/concept-20261106/`, with eight category mappings and sixteen
+  unique progressive images. Ultimate art is `ultimate.svg`, copied unchanged
+  from the approved `design/achievement-redesign/ultimate-20261110/ultimate.svg`.
   Tier definitions and family-specific `stageName` values live in
-  `lib/achievementTiers.ts`; `quiz_accuracy` and comeback are single-tier.
+  `lib/achievementTiers.ts`; `quiz_accuracy`, comeback and ultimate are single-tier.
+  `ultimate_all` progress counts permanent prerequisite awards (currently 17),
+  not metric totals. Its full bar must not override the server's unlocked flag;
+  simultaneous last-standard/ultimate feedback uses the existing shared visuals
+  and save-before-celebration flow, without extra GET requests.
   Do not restore bronze/gold/diamond/royal naming, metallic ornaments or Roman
   rank markers: the selected product direction is fresh, noncompetitive growth.
 - Live streak artwork uses current streak only. Historical unlocked awards
@@ -291,7 +300,7 @@ dialog Escape/focus restoration, reduced motion, permanent demo collections
 after a gap, no duplicate day increments and no unrelated mastery grants.
 
 `tests/achievement-tiers.spec.ts` checks five tier families and every level's
-modal, six fresh bases plus sixteen content-distinct illustration files,
+modal, eight category mappings plus sixteen content-distinct illustration files,
 collection defaults in Profile, stable slots and accessible stage/target/status
 descriptions. Reject competitive naming in the rendered UI.
 
@@ -299,6 +308,12 @@ descriptions. Reject competitive naming in the rendered UI.
 recovery without repeated progress, per-session merging, old-server compatibility,
 actual detail versus preview labels, learning-only finite/reduced-motion ceremony,
 current artwork and native/PWA icon dimensions.
+
+`tests/ultimate-achievement.spec.ts` checks the approved SVG checksum, 40 real
+vector paths, separate ultimate wall section, locked 16/17 progress and 17/17
+server-flag authority, six widths, both themes, Escape/focus restoration,
+reduced motion, two-save final-standard/ultimate feedback without extra GET,
+and earned-ultimate priority in the Profile preview.
 
 `tests/experience.spec.ts` checks generation cancellation, retry without reload,
 stale-response isolation, honest elapsed time, build-accurate offline copy and

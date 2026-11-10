@@ -47,7 +47,8 @@ export default function AchievementWall() {
   const percent = list.length ? Math.round((unlockedCount / list.length) * 100) : 0
   const groups = tierFamilies(list)
   const groupedIds = new Set(groups.flatMap((group) => group.items.map((item) => item.id)))
-  const others = list.filter((item) => !groupedIds.has(item.id))
+  const ultimate = list.filter((item) => item.category === 'ultimate')
+  const others = list.filter((item) => !groupedIds.has(item.id) && item.category !== 'ultimate')
 
   const selectedTarget = selected && typeof selected.target === 'number' ? selected.target : null
   const nextTarget = selected && !selected.unlocked && selectedTarget !== null
@@ -63,6 +64,7 @@ export default function AchievementWall() {
   const sections = [
     ...groups.map((group) => ({ key: group.category, name: group.name, items: group.items })),
     ...(others.length ? [{ key: 'more', name: '更多足迹', items: others }] : []),
+    ...(ultimate.length ? [{ key: 'ultimate', name: '终极成就', items: ultimate }] : []),
   ]
 
   return (

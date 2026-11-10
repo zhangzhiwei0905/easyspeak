@@ -34,7 +34,8 @@ test('selected concept bases and sixteen progressive illustrations use editable 
   expect(tierSources).toHaveLength(16)
   expect(new Set(tierSources).size).toBe(16)
   const baseSources = [...new Set(Object.values(ACHIEVEMENT_BADGE_IMAGES))]
-  expect(baseSources).toHaveLength(7)
+  expect(baseSources).toHaveLength(8)
+  expect(baseSources).toContain('/achievements/concept-20261106/ultimate.svg')
   const hashes: string[] = []
   const uniqueSources = [...new Set([...baseSources, ...tierSources])]
   for (const source of uniqueSources) {

@@ -20,6 +20,7 @@ export const ACHIEVEMENT_BADGE_IMAGES: Record<string, string> = {
   quiz: `${ART_ROOT}/quiz-1.svg`,
   quiz_accuracy: `${ART_ROOT}/quiz-accuracy.svg`,
   comeback: `${ART_ROOT}/comeback.svg`,
+  ultimate: `${ART_ROOT}/ultimate.svg`,
 }
 
 interface TierFamily {

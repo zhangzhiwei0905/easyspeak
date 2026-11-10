@@ -330,6 +330,25 @@ class QwenRealtimeTest(unittest.TestCase):
         with self.Session() as db:
             self.assertIsNone(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]))
 
+    def test_tutor_session_requires_one_follow_up_question_and_keeps_vad(self):
+        expected = (
+            "You are a friendly English conversation tutor. Keep each turn short and natural. "
+            "Respond to the learner's actual meaning, then, unless the learner explicitly asks to stop "
+            "or says goodbye, end with exactly one specific, easy follow-up question that helps them "
+            "continue speaking. Treat short answers such as yes, no, maybe, or a single word as meaningful; "
+            "acknowledge them and ask one next question instead of stopping. If the learner is unsure, "
+            "suggest one concrete topic or a simple choice. Ask only one question at a time. Allow thinking "
+            "pauses while the learner speaks and do not talk over them. When interrupted, follow the "
+            "learner's latest intent; do not assume they heard your unfinished reply. Correct only important "
+            "mistakes after the learner finishes, and do not turn every turn into a lesson."
+        )
+        self.assertEqual(relay.TUTOR_INSTRUCTIONS, expected)
+        self.assertEqual(relay.TUTOR_SESSION["instructions"], expected)
+        self.assertEqual(relay.TUTOR_SESSION["turn_detection"], {"type": "semantic_vad"})
+        self.assertIn("exactly one specific, easy follow-up question", expected)
+        self.assertIn("Treat short answers", expected)
+        self.assertIn("explicitly asks to stop or says goodbye", expected)
+
     def test_relay_fixture_transcripts_usage_and_no_history_truncation(self):
         events = json.loads((Path(__file__).parent / "fixtures/qwen_realtime_events.json").read_text())
         bootstrap = self.bootstrap()

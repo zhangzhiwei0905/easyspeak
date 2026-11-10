@@ -192,6 +192,13 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
 - Nested input/output PCM configuration: mono PCM16LE 16 kHz input / 24 kHz
   output, `qwen3-asr-flash-realtime` ASR, `semantic_vad`, voice `Tina` and short
   English tutor prompt. Clients cannot override prompt/model/VAD/session options.
+- The server-owned Qwen `TUTOR_INSTRUCTIONS` require every normal completed turn
+  to end with exactly one specific, easy follow-up question. Short answers such
+  as `yes`, `no`, `maybe` or one word are meaningful and must continue the
+  conversation; explicit stop/goodbye turns are exempt. This is prompt-only:
+  it cannot make a pre-model filtered turn reach the model or prevent an
+  echo-triggered `speech_started` from canceling playback. Tests assert the
+  exact instructions and that `turn_detection` remains `{"type":"semantic_vad"}`.
 - Browser `web/public/conversation-pcm.js` AudioWorklet converts actual device
   rate (including 44.1/48 kHz) to mono 16 kHz with streaming fractional phase;
   frames are 20 ms/640 bytes. Silence on mute, capture stays active during output.
@@ -210,6 +217,16 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
   affect a later session. Overflow/errors close and release mic/context/socket,
   never silently accumulate or retry/fallback. Server clocks, cost and session
   caps are unchanged. Heartbeat ten seconds; stale client closes at 30.
+- Qwen turn-detection evidence must distinguish a model turn that completed
+  normally from an active response canceled by `speech_started`. The 2026-11-10
+  synthetic probe missed a short `Yes.` under `semantic_vad` and
+  `semantic_vad_ec`, but direct WebSocket audio did not exercise speaker echo or
+  physical barge-in. A later user report described Qwen stopping while the
+  learner was silent. Do not equate that report with the short-reply VAD miss.
+  Capture metadata-only phase, transcript-presence, cancellation/completion and
+  device context; never retain raw audio or transcript content in those logs.
+  Do not switch to the more sensitive `server_vad` until silent assistant
+  playback, headphones, speakers and genuine interruption have been tested.
 - `speech_started` cancels active generation, advances epoch, drops stale queued
   audio and stops browser sources. `played_samples` is cumulative per response,
   counts elapsed 24 kHz playback (not queued samples), and is advisory only, never

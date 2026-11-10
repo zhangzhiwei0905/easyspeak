@@ -166,10 +166,13 @@ three seconds, opens upstream within five seconds, waits at most another five
 seconds for `session.created` → server-owned `session.update` →
 `session.updated`. No input audio is forwarded before ready. Session options use
 nested PCM formats, 16 kHz mono PCM16LE input / 24 kHz output, voice `Tina`,
-`qwen3-asr-flash-realtime` input transcription and `semantic_vad`. The short
+`qwen3-asr-flash-realtime` input transcription and `semantic_vad`. The proactive
 English tutor prompt and VAD are server-owned; client prompt/config events are
-rejected. Mute sends silence, not a stopped capture graph; capture keeps listening
-while assistant playback is active.
+rejected. A normal tutor turn must end with exactly one specific, easy follow-up
+question, and short answers such as `yes`, `no` or `maybe` must continue the
+conversation. Explicit stop/goodbye turns are exempt. Mute sends silence, not a
+stopped capture graph; capture keeps listening while assistant playback is
+active.
 
 Input PCM frames must be 20–200 ms (640–6400 bytes), even-length, with a 32 KB/s
 bucket and 6400-byte burst. Control frames are at most 4 KiB / 20 per second.
@@ -239,6 +242,30 @@ item deletion or another history-edit operation. None is sent. Unplayed assistan
 content may remain in model context, even though local playback stopped; the tutor
 prompt warns against assuming it was heard. Human continuation quality is a
 release gate, not something tests or this prompt can guarantee.
+
+### 2026-11-10 short-reply probe and silent-playback report
+
+A user-approved three-session synthetic probe used the actual
+`qwen3.8-omni-flash-realtime` model for 79.036 seconds total. Full synthetic
+sentences produced completed replies with relevant follow-up questions. A
+synthetic `Yes.` produced no `speech_started`, `speech_stopped`, commit,
+transcript or response under three combinations: current prompt plus
+`semantic_vad`, proactive prompt plus `semantic_vad`, and proactive prompt plus
+`semantic_vad_ec`. The probe used direct WebSocket audio and does not prove
+browser microphone, speaker echo or playback behavior. Evidence:
+`.trellis/tasks/11-10-qwen-proactive-conversation/research/live-probe-2026-11-10.md`.
+
+The user subsequently reported that Qwen often stops and waits when the learner
+is not speaking. This may be a false `speech_started` caused by echo/noise, or a
+normally completed tutor turn. The two cases must be separated. Do not treat
+`server_vad` as the fix before testing silent assistant playback with both
+headphones and speakers; it is more acoustically sensitive than the current mode
+and may increase false interruptions. Do not remove `response.cancel` handling
+without evidence because that would delay genuine barge-in and allow stale audio
+to overlap. The implemented prompt-only change adds one follow-up question per
+normal turn and keeps `semantic_vad` plus interruption behavior unchanged. It
+does not claim to fix filtered short speech or echo-triggered cancellation;
+those remain live-validation gates.
 
 Research checked 2026-11-09 lists Beijing prices per million tokens: audio input
 CNY 6 / output 12; text input 1.5 / output 4.5. Accompanying output text is charged

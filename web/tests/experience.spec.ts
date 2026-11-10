@@ -694,12 +694,12 @@ test('spelling correct plays the sfx then the phrase without an extra pause', as
   }
   await page.locator('.focus-actions button').click()
   await expect(page.getByText('拼写正确')).toBeVisible()
-  const sfxAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct.mp3').at(-1)!.t
+  const sfxAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct-20261110.mp3').at(-1)!.t
   // Prefetch and cache hits are not playback: observe actual play() calls.
   await expect.poll(async () => (await playbackMarks())
     .filter((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt).length).toBeGreaterThan(0)
   const speakAt = (await playbackMarks()).find((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt)!.t
-  const endedAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct.mp3:ended').at(-1)!.t
+  const endedAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct-20261110.mp3:ended').at(-1)!.t
   expect(speakAt).toBeGreaterThanOrEqual(endedAt)
   expect(speakAt - endedAt).toBeLessThan(500)
 })

@@ -34,8 +34,14 @@ administrative review controls, and timestamp/date presentation.
 - Self-rated recall has no binary correctness: pronounce the revealed target
   once without a correct/incorrect sound, and queue an early mastery selection
   until that pronunciation finishes.
-- The wrong SFX uses `/audio/error-20261106.mp3`, retaining old URLs for cached
-  clients. Its leading silence is approximately 20 ms rather than 605 ms.
+- Version SFX filenames when changing audio bytes and explicitly include the
+  current files in Vite PWA `includeAssets`; retain old URLs for cached clients.
+  Correct SFX uses `/audio/correct-20261110.mp3` (980 ms decoded, 20 ms fade at
+  the end), replacing the original 1320 ms sound with a roughly 398 ms quiet
+  ending. Its longest ending silence below -40 dB is now about 68 ms. Trim the
+  asset, never guess an early playback cutoff or overlap target pronunciation.
+  Wrong SFX remains `/audio/error-20261106.mp3`, with about 20 ms leading silence
+  rather than 605 ms and about 25 ms quiet ending.
 - Feedback uses a fixed-size icon, 10px gap, shrinkable body and left-aligned
   text. It is an in-flow card region, never a viewport-fixed overlay: it must
   not cover answer options or the fixed action bar. Phonetic word meaning
@@ -108,7 +114,16 @@ administrative review controls, and timestamp/date presentation.
 Run frontend lint, build, and Playwright tests. `learning-quality.spec.ts` verifies
 target media is cued before SFX ends, actual play/end order,
 cancellation/errors, spelling hints, collection sync and six-width feedback
-geometry without option/action overlap. `achievement-feedback.spec.ts` verifies
+geometry without option/action overlap. `answer-audio-assets.spec.ts` decodes
+real MP3 bytes (quiet-ending runs <100 ms) and uses native media playback for
+correct/wrong -> word/phrase handoffs with local deterministic WAV narration.
+Assert prepared target media, `play()` <100 ms after SFX `ended`, native `playing`
+<150 ms after `ended`, no overlap, and one queued advance after narration ends.
+Observe `ended` in a capture listener: a later non-capture listener may run
+AFTER the promise continuation and produce a false negative gap. Measure quiet
+runs in the ending, not only the last quiet suffix: an isolated codec click can
+hide a long silent tail. Verify built SW precache includes new and legacy SFX.
+`achievement-feedback.spec.ts` verifies
 the single completion summary and multi-award content. `publishing-ui.spec.ts`
 covers administrator
 review/withdrawal presentation, exact timestamps, desktop/mobile modal layout

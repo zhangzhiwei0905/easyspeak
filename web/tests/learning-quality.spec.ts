@@ -50,7 +50,7 @@ for (const correct of [true, false]) {
     await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
     await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
     const marks = await mediaMarks(page)
-    const sfx = marks.find((m) => m.event === 'play' && m.src.includes(correct ? 'correct.mp3' : 'error-20261106.mp3'))!
+    const sfx = marks.find((m) => m.event === 'play' && m.src.includes(correct ? 'correct-20261110.mp3' : 'error-20261106.mp3'))!
     const sfxEnd = marks.find((m) => m.event === 'ended' && m.src === sfx.src)!
     const pronunciation = marks.filter((m) => m.event === 'play' && m.src.includes('/tts?'))
     expect(pronunciation).toHaveLength(1)

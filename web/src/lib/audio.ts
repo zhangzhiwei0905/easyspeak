@@ -87,7 +87,7 @@ const sfxPool: Record<'correct' | 'wrong', HTMLAudioElement[]> = {
 
 /** 音效文件名与语义名不一致（wrong 对应 error.mp3），集中映射 */
 const SFX_SRC: Record<'correct' | 'wrong', string> = {
-  correct: '/audio/correct.mp3',
+  correct: '/audio/correct-20261110.mp3',
   wrong: '/audio/error-20261106.mp3',
 }
 
@@ -113,8 +113,8 @@ function sfx(name: 'correct' | 'wrong') {
 export const sfxCorrect = () => sfx('correct')
 export const sfxWrong = () => sfx('wrong')
 
-/** 顺序播放：等音效真正结束后再 resolve（ended/error/3s 兜底）。
- * 用于「答对音效 → 停顿 → 跟读发音」这类需要错开的组合。 */
+/** 顺序播放：等音效真正结束后立即 resolve（ended/error/3s 兜底）。
+ * 使用去除多余静音尾巴的音效，让已预备的跟读发音自然衔接、不重叠。 */
 export function playSfx(name: 'correct' | 'wrong', signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) { resolve(); return }

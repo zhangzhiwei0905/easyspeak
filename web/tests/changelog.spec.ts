@@ -2,13 +2,13 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the consolidated admin navigation', () => {
+test('current release notes describe learning feedback and lookup polish', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.10.0')
-  // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 16:52:18')
+  expect(LATEST_CHANGELOG.version).toBe('0.10.1')
+  // 上海时区静态 Web 发布标识，与正式发布记录一致。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 17:37:27')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['管理后台', '内容管理', '用户管理', '系统设置', '封面素材', '用户记录', '用户异常', '兑换码', '切换入口', '退出日期编辑', '移动端']) {
+  for (const change of ['音效结束后立即衔接目标发音', '快速继续', '对错提示改为题内布局', '不再遮挡选项和操作栏', '成就名称恢复普通文字', '点击成就图标', '查看成就', '全部成就', '完整动画', '双击选词查询释义', '单击学习文本保持无操作']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

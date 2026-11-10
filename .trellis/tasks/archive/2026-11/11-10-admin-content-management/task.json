@@ -1,0 +1,30 @@
+{
+  "id": "admin-content-management",
+  "name": "admin-content-management",
+  "title": "管理后台用户、兑换码与封面素材增强",
+  "description": "",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-11-10",
+  "completedAt": "2026-11-10",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-10-admin-user-management",
+    "11-10-admin-redeem-delete",
+    "11-10-admin-cover-preview"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

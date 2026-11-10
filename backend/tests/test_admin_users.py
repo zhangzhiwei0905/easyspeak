@@ -24,6 +24,7 @@ from app.models.quota import (
 from app.models.quiz import QuizRecord
 from app.models.review_log import ReviewLog
 from app.models.user import User, UserAchievement, UserProgress
+from app.models.user_exception import UserExceptionLog
 from app.routers import admin
 
 ADMIN_KEY = {"X-API-Key": "change-me-in-production"}
@@ -138,6 +139,23 @@ class AdminUsersTest(unittest.TestCase):
                 openid="sms:18162628678", start_attempt_id="settled-attempt",
                 session_id="settled-session", cancelled_at=datetime(2026, 11, 4, 8, 1),
             ),
+            UserExceptionLog(
+                event_id="retained-after-delete",
+                occurred_at=datetime.utcnow(),
+                received_at=datetime.utcnow(),
+                user_id="sms:18162628678",
+                authenticated=True,
+                account_type="sms",
+                account_label="sms:181****8678",
+                phone="18162628678",
+                source="server",
+                module="conversation",
+                kind="system",
+                severity="error",
+                error_code="qwen.relay.output_overload",
+                reason="Qwen 中继输出拥塞",
+                metadata_json="{}",
+            ),
         ])
         db.commit()
         db.close()
@@ -163,6 +181,9 @@ class AdminUsersTest(unittest.TestCase):
         redeem = db.query(RedeemCode).filter_by(code="ES-ABCDEFGHJK").one()
         self.assertIsNone(redeem.used_by)
         self.assertIsNotNone(redeem.used_at)
+        retained = db.query(UserExceptionLog).filter_by(event_id="retained-after-delete").one()
+        self.assertEqual(retained.user_id, "sms:18162628678")
+        self.assertEqual(retained.phone, "18162628678")
         db.close()
 
     def test_delete_user_rejects_live_conversation(self):

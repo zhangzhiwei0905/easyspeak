@@ -603,3 +603,396 @@
   .admin-cover-preview__content { max-height: calc(100dvh - 20px); padding: 10px; }
   .admin-cover-preview img { max-height: calc(100dvh - 102px); }
 }
+
+/* ==================== 用户异常 ==================== */
+.admin-exceptions {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.admin-exceptions__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-exceptions__head h1 {
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.admin-exceptions__head p {
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.admin-exception-health {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.admin-exception-health.is-loading {
+  border-left-color: var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+.admin-exception-health.is-degraded {
+  border-left-color: var(--color-error);
+  background: var(--tint-error);
+  color: var(--color-error);
+}
+
+.admin-exception-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(110px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.admin-exception-filters label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.admin-exception-filters select {
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 9px;
+}
+
+.admin-exception-search {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  border-radius: 6px;
+  padding-left: 12px;
+}
+
+.admin-exception-search:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.admin-exception-search > svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.admin-exception-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+
+.admin-exception-search .btn {
+  align-self: stretch;
+  margin: 4px;
+}
+
+.admin-exception-summary {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.admin-exception-summary b {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-exception-list {
+  min-width: 0;
+  border-top: 2px solid var(--color-outline);
+}
+
+.admin-exception-list__head,
+.admin-exception-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(250px, 1.45fr) 90px 64px auto;
+  gap: 14px;
+  align-items: center;
+}
+
+.admin-exception-list__head {
+  min-height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.admin-exception-row {
+  min-width: 0;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-card);
+}
+
+.admin-exception-row:hover {
+  background: var(--color-surface);
+}
+
+.admin-exception-row > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.admin-exception-row time,
+.admin-exception-row span {
+  color: var(--color-text-hint);
+  font-size: 11px;
+}
+
+.admin-exception-row strong {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.admin-exception-row__identity > span,
+.admin-exception-row__event > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-exception-row__event code {
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.admin-exception-row__source b {
+  font-size: 13px;
+}
+
+.admin-exception-severity {
+  display: inline-flex;
+  justify-content: center;
+  width: fit-content;
+  min-width: 46px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 11px !important;
+  font-weight: 700;
+}
+
+.admin-exception-severity.is-error {
+  background: var(--tint-error);
+  color: var(--color-error);
+}
+
+.admin-exception-severity.is-warning {
+  background: var(--color-amber);
+  color: #253044;
+}
+
+.admin-exception-severity.is-info {
+  background: var(--tint-primary);
+  color: var(--color-text-secondary);
+}
+
+.admin-exception-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 22px;
+  overflow-y: auto;
+  border: 2px solid var(--color-outline);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+}
+
+.admin-exception-dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+
+.admin-exception-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-exception-dialog__head > div {
+  min-width: 0;
+}
+
+.admin-exception-dialog__head h2 {
+  margin-top: 4px;
+  font-size: 20px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.admin-exception-dialog__eyebrow {
+  color: var(--color-error);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-exception-dialog__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 22px;
+  margin: 20px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.admin-exception-dialog__facts > div {
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.admin-exception-dialog__facts dt {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.admin-exception-dialog__facts dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.admin-exception-dialog__metadata {
+  margin-top: 18px;
+}
+
+.admin-exception-dialog__metadata pre {
+  max-height: 260px;
+  margin-top: 8px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-exception-detail-loading {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--color-outline);
+  color: var(--color-bg);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 779px) {
+  .admin-exceptions__head {
+    align-items: center;
+  }
+
+  .admin-exception-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-exception-search {
+    grid-column: 1 / -1;
+  }
+
+  .admin-exception-list__head {
+    display: none;
+  }
+
+  .admin-exception-list {
+    display: grid;
+    gap: 10px;
+    border-top: 0;
+  }
+
+  .admin-exception-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: start;
+    border: 1px solid var(--color-border);
+    border-left: 3px solid var(--color-outline);
+    border-radius: 6px;
+  }
+
+  .admin-exception-row__identity,
+  .admin-exception-row__event {
+    grid-column: 1 / -1;
+  }
+
+  .admin-exception-row__identity > span,
+  .admin-exception-row__event > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-exception-row__source {
+    grid-column: 1;
+  }
+
+  .admin-exception-severity {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: end;
+  }
+
+  .admin-exception-row > .btn {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+
+  .admin-exception-dialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+    padding: 16px;
+  }
+
+  .admin-exception-dialog__facts {
+    grid-template-columns: 1fr;
+  }
+}

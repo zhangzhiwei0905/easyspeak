@@ -282,12 +282,23 @@ for (const capacity of ['duration', 'nodes', 'frame', 'odd-frame'] as const) {
 
 test('Qwen permission failure closes context, releases app session and retries without reload', async ({ page }) => {
   const calls = await mockApp(page)
+  const reports: Array<{ events: Array<{ code: string }> }> = []
+  await page.route('**/api/v1/user-exceptions/client', async (route) => {
+    reports.push(route.request().postDataJSON())
+    await route.fulfill({ status: 202, json: { accepted: 1 } })
+  })
   await fakeAudioAndRelay(page)
   await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: bootstrap }))
   await page.goto('/conversation')
   await page.evaluate(() => { Reflect.get(window, 'audioTest').denied = true })
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByText('麦克风权限未开启，请在系统设置中允许麦克风权限后重试')).toBeVisible()
+  await page.evaluate(async () => {
+    const reporter = await import(/* @vite-ignore */ '/src/lib/userExceptionReporter.ts')
+    await reporter.flushUserExceptionReporter()
+  })
+  await expect.poll(() => reports.flatMap((body) => body.events).map((event) => event.code))
+    .toContain('browser.microphone.permission_denied')
   await expect.poll(() => calls.filter((call) => call.path.endsWith('/qwen-app-id/end')).length).toBe(1)
   expect(await page.evaluate(() => Reflect.get(window, 'audioTest').closed)).toBe(1)
   await page.evaluate(() => { Reflect.get(window, 'audioTest').denied = false })
@@ -369,7 +380,7 @@ test('admin independent voice selector shows readiness, authenticates save and p
     } } })
   })
   await page.goto('/admin')
-  await page.getByRole('tab', { name: 'AI 设置' }).click()
+  await page.getByRole('tab', { name: '系统设置' }).click()
   await expect(page.getByRole('region', { name: '语音对话供应商' })).toBeVisible()
   await page.getByLabel('语音供应商', { exact: true }).selectOption('qwen')
   await page.getByRole('button', { name: '保存语音供应商' }).click()

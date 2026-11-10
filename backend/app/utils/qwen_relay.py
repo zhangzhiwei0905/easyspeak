@@ -5,15 +5,25 @@ import json
 import logging
 import time
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models.quota import ConversationSession
 from app.utils.conversation_provider import qwen_url
 from app.utils.conversation_sessions import consume_ticket, finalize_qwen, now, recover_orphans
+from app.utils.user_exception_events import (
+    QWEN_EVENTS,
+    ExceptionDefinition,
+    UserExceptionEvent,
+    new_event_id,
+    qwen_definition,
+)
+from app.utils.user_exceptions import enqueue_user_exception
+from app.utils.user_identity import UserIdentitySnapshot, identity_from_openid
 
 logger = logging.getLogger("easyspeak.relay")
 _pending = defaultdict(int)
@@ -43,6 +53,39 @@ TUTOR_SESSION = {
 
 class RelayProtocolError(ValueError):
     pass
+
+
+def _record_qwen_failure(
+    definition: ExceptionDefinition,
+    *,
+    sid=None,
+    identity=None,
+    phase="initializing",
+    provider_model=None,
+    provider_region=None,
+    responses=None,
+    usage_complete=False,
+) -> None:
+    metadata = {
+        "phase": phase,
+        "provider": "qwen",
+        "response_count": len(responses or ()),
+        "usage_complete": bool(usage_complete),
+    }
+    if provider_model:
+        metadata["provider_model"] = provider_model
+    if provider_region:
+        metadata["provider_region"] = provider_region
+    enqueue_user_exception(UserExceptionEvent(
+        event_id=new_event_id(),
+        occurred_at=datetime.utcnow(),
+        identity=identity or identity_from_openid(None),
+        source="server",
+        definition=definition,
+        session_id=sid,
+        app_version=getattr(get_settings(), "APP_VERSION", None),
+        metadata=metadata,
+    ))
 
 
 async def recovery_loop():
@@ -77,7 +120,10 @@ async def shutdown_relays():
 def decode_event(raw):
     if not isinstance(raw, str) or len(raw) > 160_000:
         raise RelayProtocolError("Invalid upstream frame")
-    event = json.loads(raw)
+    try:
+        event = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise RelayProtocolError("Invalid upstream frame") from exc
     if not isinstance(event, dict) or not isinstance(event.get("type"), str):
         raise RelayProtocolError("Invalid upstream event")
     return event
@@ -107,6 +153,10 @@ async def relay_socket(websocket: WebSocket):
         if sid is None:
             raise RelayProtocolError("Invalid admission")
     except (ValueError, RuntimeError, WebSocketDisconnect, asyncio.TimeoutError):
+        _record_qwen_failure(
+            qwen_definition("Invalid admission"),
+            phase="admission",
+        )
         await websocket.close(code=1008)
         return
     finally:
@@ -130,6 +180,10 @@ async def run_relay(websocket, sid, settings):
     active_response = None
     suppressed = set()
     texts = {}
+    phase = "initializing"
+    identity = UserIdentitySnapshot(None, False, "anonymous", "未登录", None)
+    provider_model = None
+    provider_region = None
     queue = asyncio.Queue(maxsize=100)
     queued_samples = 0
     last_client = time.monotonic()
@@ -157,6 +211,9 @@ async def run_relay(websocket, sid, settings):
     try:
         with SessionLocal() as db:
             session = db.query(ConversationSession).filter_by(session_id=sid).one()
+            identity = identity_from_openid(session.openid)
+            provider_model = session.provider_model
+            provider_region = session.provider_region
             url = qwen_url(settings, session.provider_model, session.provider_region)
             limit = session.session_limit_seconds
         async with connect(url, additional_headers={"Authorization": f"Bearer {settings.QWEN_REALTIME_API_KEY}"},
@@ -213,7 +270,10 @@ async def run_relay(websocket, sid, settings):
                         control_count += 1
                         if control_count > 20:
                             raise RelayProtocolError("Control overload")
-                        event = json.loads(raw)
+                        try:
+                            event = json.loads(raw)
+                        except (TypeError, ValueError) as exc:
+                            raise RelayProtocolError("Invalid control") from exc
                         if not isinstance(event, dict):
                             raise RelayProtocolError("Invalid control")
                         kind = event.get("type")
@@ -232,7 +292,7 @@ async def run_relay(websocket, sid, settings):
                             raise RelayProtocolError("Unsupported control")
 
             async def initialize():
-                nonlocal ready, started, limit
+                nonlocal ready, started, limit, phase
                 while True:
                     event = decode_event(await upstream.recv())
                     if event["type"] == "session.created":
@@ -268,6 +328,7 @@ async def run_relay(websocket, sid, settings):
                     db.commit()
                 started = time.monotonic()
                 ready = True
+                phase = "active"
                 await emit({"type": "ready", "session_limit_seconds": limit})
 
             async def read_upstream():
@@ -311,7 +372,10 @@ async def run_relay(websocket, sid, settings):
                         audio = event.get("delta", "")
                         if not isinstance(audio, str) or len(audio) > 128000:
                             raise RelayProtocolError("Invalid output PCM")
-                        pcm = base64.b64decode(audio, validate=True)
+                        try:
+                            pcm = base64.b64decode(audio, validate=True)
+                        except ValueError as exc:
+                            raise RelayProtocolError("Invalid output PCM") from exc
                         if len(pcm) % 2:
                             raise RelayProtocolError("Invalid output PCM")
                         await emit({"type": "audio", "response_id": rid, "epoch": epoch,
@@ -382,9 +446,58 @@ async def run_relay(websocket, sid, settings):
     except asyncio.CancelledError:
         if not stop.is_set():
             raise
+    except RelayProtocolError as exc:
+        definition = qwen_definition(str(exc))
+        _record_qwen_failure(
+            definition,
+            sid=sid,
+            identity=identity,
+            phase=phase,
+            provider_model=provider_model,
+            provider_region=provider_region,
+            responses=responses,
+            usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
+        )
+        logger.warning("Qwen relay stopped: code=%s", definition.code)
+        try:
+            await asyncio.wait_for(websocket.send_json({"type": "error", "message": "实时对话连接中断，请重试"}), 1)
+        except Exception:
+            pass
+    except (OSError, ConnectionClosed, asyncio.TimeoutError):
+        definition = (
+            QWEN_EVENTS["readiness_timeout"]
+            if phase == "initializing" and not ready
+            else QWEN_EVENTS["upstream_transport_error"]
+        )
+        _record_qwen_failure(
+            definition,
+            sid=sid,
+            identity=identity,
+            phase=phase,
+            provider_model=provider_model,
+            provider_region=provider_region,
+            responses=responses,
+            usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
+        )
+        logger.warning("Qwen relay stopped: code=%s", definition.code)
+        try:
+            await asyncio.wait_for(websocket.send_json({"type": "error", "message": "实时对话连接中断，请重试"}), 1)
+        except Exception:
+            pass
     except Exception as exc:
-        # Only exception class is logged: upstream exceptions may embed credentials, frames or URLs.
-        logger.warning("Qwen relay stopped: %s", type(exc).__name__)
+        definition = qwen_definition("")
+        _record_qwen_failure(
+            definition,
+            sid=sid,
+            identity=identity,
+            phase=phase,
+            provider_model=provider_model,
+            provider_region=provider_region,
+            responses=responses,
+            usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
+        )
+        # Only the fixed code is logged: upstream exceptions may embed credentials, frames or URLs.
+        logger.warning("Qwen relay stopped: code=%s exception=%s", definition.code, type(exc).__name__)
         try:
             await asyncio.wait_for(websocket.send_json({"type": "error", "message": "实时对话连接中断，请重试"}), 1)
         except Exception:
@@ -397,9 +510,22 @@ async def run_relay(websocket, sid, settings):
         await asyncio.gather(*tasks, return_exceptions=True)
         seconds = min(limit, time.monotonic() - started) if started is not None else 0
         try:
-            with SessionLocal() as db:
-                finalize_qwen(db, sid, seconds, usage=json.dumps(usage),
-                              complete=bool(responses) and responses.issubset(usage) and not missing_usage)
+            try:
+                with SessionLocal() as db:
+                    finalize_qwen(db, sid, seconds, usage=json.dumps(usage),
+                                  complete=bool(responses) and responses.issubset(usage) and not missing_usage)
+            except Exception:
+                _record_qwen_failure(
+                    QWEN_EVENTS["settlement_failed"],
+                    sid=sid,
+                    identity=identity,
+                    phase="finalizing",
+                    provider_model=provider_model,
+                    provider_region=provider_region,
+                    responses=responses,
+                    usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
+                )
+                logger.warning("Qwen relay settlement failed")
             try:
                 await asyncio.wait_for(websocket.send_json({"type": "ended"}), 1)
                 await asyncio.wait_for(websocket.close(code=1000), 1)

@@ -9,6 +9,8 @@ import { adminApi, adminStorage, AdminKeyError, apiUrl } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import ConversationSettingsPanel from '../components/ConversationSettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
+import AdminUserExceptions from '../components/AdminUserExceptions'
+import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type {
@@ -52,7 +54,7 @@ export default function Admin() {
   const [hasKey, setHasKey] = useState(() => Boolean(adminStorage.get()))
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
-  const [tab, setTab] = useState<'content' | 'covers' | 'users' | 'redeem' | 'settings'>('content')
+  const [tab, setTab] = useState<'content' | 'covers' | 'users' | 'exceptions' | 'redeem' | 'settings'>('content')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const applyKey = async () => {
@@ -128,6 +130,14 @@ export default function Admin() {
         </button>
         <button
           role="tab"
+          aria-selected={tab === 'exceptions'}
+          className={`admin-tab${tab === 'exceptions' ? ' is-active' : ''}`}
+          onClick={() => setTab('exceptions')}
+        >
+          用户异常
+        </button>
+        <button
+          role="tab"
           aria-selected={tab === 'redeem'}
           className={`admin-tab${tab === 'redeem' ? ' is-active' : ''}`}
           onClick={() => setTab('redeem')}
@@ -140,7 +150,7 @@ export default function Admin() {
           className={`admin-tab${tab === 'settings' ? ' is-active' : ''}`}
           onClick={() => setTab('settings')}
         >
-          AI 设置
+          系统设置
         </button>
         <button
           className="text-action hint"
@@ -156,8 +166,15 @@ export default function Admin() {
         : <AdminContentWorkspace onPick={setSelectedDate} />)}
       {tab === 'covers' && <AdminCoversPanel />}
       {tab === 'users' && <UsersPanel />}
+      {tab === 'exceptions' && <AdminUserExceptions />}
       {tab === 'redeem' && <RedeemCodesPanel />}
-      {tab === 'settings' && <><ConversationSettingsPanel /><AISettingsPanel /></>}
+      {tab === 'settings' && (
+        <>
+          <ConversationSettingsPanel />
+          <AISettingsPanel />
+          <ChangelogList />
+        </>
+      )}
     </div>
   )
 }

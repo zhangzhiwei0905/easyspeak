@@ -1,10 +1,11 @@
 """WeChat login and JWT auth."""
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, Request
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
 from app.schemas.user import WxLoginResponse, WxLoginRequest, WebLoginRequest
 from app.config import get_settings
+from app.utils.user_identity import identity_from_openid, mask_openid
 from jose import jwt
 
 from datetime import datetime, timedelta, timezone
@@ -15,14 +16,8 @@ router = APIRouter()
 settings = get_settings()
 
 
-def mask_openid(openid: str) -> str:
-    """手机号账号打码（sms:181****8678），其余原样。"""
-    if openid.startswith("sms:") and len(openid) >= 12:
-        return f"{openid[:7]}****{openid[-4:]}"
-    return openid
-
-
 async def get_current_user(
+    request: Request,
     authorization: str = Header(..., alias="Authorization"),
     db: Session = Depends(get_db),
 ) -> User:
@@ -39,6 +34,7 @@ async def get_current_user(
     user = db.query(User).filter(User.openid == openid).first()
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    request.state.identity = identity_from_openid(user.openid)
     return user
 
 

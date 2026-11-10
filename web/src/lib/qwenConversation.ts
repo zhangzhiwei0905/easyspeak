@@ -1,5 +1,10 @@
 import { API_BASE } from './api'
 import type { SessionBootstrap } from '../types/api'
+import {
+  reportBrowserException,
+  type BrowserExceptionCode,
+  type BrowserExceptionDetails,
+} from './userExceptionReporter'
 
 export type VoiceCallbacks = {
   onConnect: () => void
@@ -45,17 +50,20 @@ export class QwenConversation {
     const generation = ++this.generation
     this.active = true
     this.callbacks().onState({ status: 'connecting', isSpeaking: false })
+    let stage: 'context' | 'microphone' | 'worklet' | 'websocket' = 'context'
     try {
       // Resume before permission work; target-device autoplay policy needs physical validation.
       const context = new AudioContext()
       this.context = context
       await context.resume()
       if (generation !== this.generation) return
+      stage = 'microphone'
       const stream = await navigator.mediaDevices.getUserMedia({ audio: {
         channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
       } })
       if (generation !== this.generation) { stream.getTracks().forEach((track) => track.stop()); return }
       this.stream = stream
+      stage = 'worklet'
       await context.audioWorklet.addModule('/conversation-pcm.js')
       if (generation !== this.generation) return
       const capture = new AudioWorkletNode(context, 'conversation-pcm')
@@ -67,6 +75,7 @@ export class QwenConversation {
       const base = new URL(API_BASE, window.location.href)
       const url = new URL(bootstrap.connection.path, base.origin)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      stage = 'websocket'
       const socket = new WebSocket(url)
       this.socket = socket
       socket.onopen = () => {
@@ -78,7 +87,10 @@ export class QwenConversation {
       }
       capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         if (!this.ready || generation !== this.generation || socket.readyState !== WebSocket.OPEN) return
-        if (socket.bufferedAmount > 64000) { this.fail(new Error('Audio input overload')); return }
+        if (socket.bufferedAmount > 64000) {
+          this.fail(new Error('Audio input overload'), 'browser.qwen.input_overload', { stage: 'capture' })
+          return
+        }
         socket.send(data)
       }
       socket.onmessage = ({ data }) => {
@@ -105,14 +117,46 @@ export class QwenConversation {
           } else if (event.type === 'ended') {
             this.end()
           } else if (event.type === 'error') {
-            this.fail(new Error('Realtime relay failed'))
+            // The server has already recorded this relay failure with its stable code.
+            this.fail(new Error('Realtime relay failed'), undefined)
           }
-        } catch (error) { this.fail(error) }
+        } catch (error) {
+          const code = error instanceof Error && error.message === 'Audio output overload'
+            ? 'browser.qwen.output_overload'
+            : 'browser.qwen.invalid_message'
+          this.fail(error, code, { stage: 'message' })
+        }
       }
-      socket.onerror = () => { if (generation === this.generation) this.fail(new Error('WebSocket failed')) }
-      socket.onclose = () => { if (generation === this.generation) this.end() }
+      socket.onerror = () => {
+        if (generation !== this.generation) return
+        this.fail(new Error('WebSocket failed'),
+          this.ready ? 'browser.websocket.runtime_error' : 'browser.websocket.connect_failed',
+          { stage: this.ready ? 'active' : 'connect', websocket_state: socket.readyState })
+      }
+      socket.onclose = () => {
+        if (generation !== this.generation) return
+        this.fail(new Error('WebSocket closed'),
+          this.ready ? 'browser.websocket.runtime_error' : 'browser.websocket.connect_failed',
+          { stage: this.ready ? 'active' : 'connect', websocket_state: socket.readyState })
+      }
     } catch (error) {
-      if (generation === this.generation) this.fail(error)
+      if (generation !== this.generation) return
+      if (stage === 'microphone') {
+        const name = error instanceof Error ? error.name : ''
+        const code: BrowserExceptionCode =
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'browser.microphone.permission_denied'
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+              ? 'browser.microphone.not_found'
+              : 'browser.microphone.unavailable'
+        this.fail(error, code, { stage, error_name: name || undefined })
+      } else if (stage === 'worklet') {
+        this.fail(error, 'browser.audio.worklet_failed', { stage })
+      } else if (stage === 'websocket') {
+        this.fail(error, 'browser.websocket.connect_failed', { stage })
+      } else {
+        this.fail(error, 'browser.audio.context_failed', { stage })
+      }
     }
   }
 
@@ -194,7 +238,15 @@ export class QwenConversation {
     this.callbacks().onState({ isSpeaking: false })
   }
 
-  private fail(error: unknown) {
+  private fail(
+    error: unknown,
+    code?: BrowserExceptionCode,
+    details?: BrowserExceptionDetails,
+  ) {
+    if (code) reportBrowserException(code, {
+      ...details,
+      error_name: details?.error_name || (error instanceof Error ? error.name : undefined),
+    })
     this.end(false)
     this.callbacks().onState({ status: 'error', isSpeaking: false })
     this.callbacks().onError(error instanceof Error ? error.message : 'Realtime connection failed', error)

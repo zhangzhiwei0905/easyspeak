@@ -227,6 +227,13 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
   device context; never retain raw audio or transcript content in those logs.
   Do not switch to the more sensitive `server_vad` until silent assistant
   playback, headphones, speakers and genuine interruption have been tested.
+- Browser relay/audio failures must use the fixed
+  `reportBrowserException()` catalog and remain subject to local dedupe and
+  batching. The server records its own relay failure first; a received
+  `{type:"error"}` must not be re-reported as a browser WebSocket failure.
+  Never include raw error messages, audio, transcripts, ticket/JWT, query
+  strings or upstream frames. See
+  `.trellis/spec/backend/user-exception-diagnostics.md`.
 - `speech_started` cancels active generation, advances epoch, drops stale queued
   audio and stops browser sources. `played_samples` is cumulative per response,
   counts elapsed 24 kHz playback (not queued samples), and is advisory only, never

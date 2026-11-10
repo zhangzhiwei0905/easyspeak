@@ -10,8 +10,10 @@ import './styles/motion.css'
 import App from './App.tsx'
 import { initNative } from './lib/native'
 import { initTheme } from './lib/theme'
+import { installGlobalExceptionHandlers } from './lib/userExceptionReporter'
 
 initTheme()
+installGlobalExceptionHandlers()
 
 // 原生壳的凭证恢复必须先于首帧（与 App 里的 ensureAuth 有竞态）；Web 端立即返回
 initNative().finally(() => {

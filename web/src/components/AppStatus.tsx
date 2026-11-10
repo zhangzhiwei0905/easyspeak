@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Download, WifiOff, X } from 'lucide-react'
+import { reportBrowserException } from '../lib/userExceptionReporter'
 
 export default function AppStatus() {
   const { pathname } = useLocation()
@@ -29,7 +30,14 @@ export default function AppStatus() {
       <span>{error ? '更新失败，请重试' : '有新版本可用'}</span>
       <button className="text-action" disabled={updating} onClick={async () => {
         setUpdating(true)
-        try { await updateServiceWorker(true) } catch { setError(true) } finally { setUpdating(false) }
+        try {
+          await updateServiceWorker(true)
+        } catch {
+          setError(true)
+          reportBrowserException('browser.pwa.update_failed', { stage: 'service_worker_update' })
+        } finally {
+          setUpdating(false)
+        }
       }}>{updating ? '更新中…' : '更新'}</button>
       <button className="icon-button" aria-label="稍后更新" onClick={() => setNeedsUpdate(false)}><X size={18} /></button>
     </div>

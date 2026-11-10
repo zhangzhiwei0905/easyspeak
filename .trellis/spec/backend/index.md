@@ -23,6 +23,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Theme Images](./theme-images.md) | ElevenLabs Flows, opt-in billing, persistent files and native fallback | Filled |
 | [Content Publication](./publication.md) | Reviewed revisions, durable generation jobs, Shanghai release, public gates and quiz/review isolation | Filled |
 | [Release Versioning](./release-versioning.md) | Per-deploy APP_VERSION bumps (patch=optimization, minor=feature), live-version comparison, second-precision records and changelog dates | Filled |
+| [User Exception Diagnostics](./user-exception-diagnostics.md) | Fixed-code failure collection, fail-open persistence, 30-day retention, admin-only diagnostics and changelog placement | Filled |
 
 ---
 

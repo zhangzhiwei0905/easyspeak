@@ -8,6 +8,7 @@
 
 import { toast } from './toast'
 import { API_BASE } from './api'
+import { reportBrowserException } from './userExceptionReporter'
 
 export type Accent = 1 | 2
 /** dict = 有道词典源（单词/短语，重音标准）；fish = Fish Audio 合成（例句，带语气） */
@@ -31,6 +32,20 @@ const SILENCE_WAV =
 
 let ttsEl: HTMLAudioElement | null = null
 
+function reportPlaybackError(error: unknown, stage: string) {
+  if (error instanceof DOMException && error.name === 'AbortError') return
+  reportBrowserException(
+    error instanceof DOMException && error.name === 'NotAllowedError'
+      ? 'browser.audio.playback_blocked'
+      : 'browser.audio.playback_failed',
+    {
+      stage,
+      audio_kind: 'tts',
+      error_name: error instanceof DOMException ? error.name : undefined,
+    },
+  )
+}
+
 function getTtsEl(): HTMLAudioElement {
   if (!ttsEl) {
     ttsEl = new Audio()
@@ -42,6 +57,10 @@ function getTtsEl(): HTMLAudioElement {
     ttsEl.addEventListener('pause', () => patchAudio({ playing: false }))
     ttsEl.addEventListener('error', () => {
       patchAudio({ playing: false, loading: false })
+      reportBrowserException('browser.audio.playback_failed', {
+        stage: 'media_element',
+        audio_kind: 'tts',
+      })
       if (audioState.text) toast('发音暂时不可用，请检查网络后重试')
     })
     const unlock = () => {
@@ -50,7 +69,7 @@ function getTtsEl(): HTMLAudioElement {
       // 必须在真实手势事件内 play 才能解锁
       if (!ttsEl!.src) {
         ttsEl!.src = SILENCE_WAV
-        ttsEl!.play().catch(() => {})
+        ttsEl!.play().catch(() => { /* The first real play still gets a user-facing retry. */ })
       }
     }
     document.addEventListener('touchend', unlock, { passive: true })
@@ -84,10 +103,10 @@ function sfx(name: 'correct' | 'wrong') {
   const idle = pool.find((a) => a.paused)
   if (idle) {
     idle.currentTime = 0
-    idle.play().catch(() => {})
+    idle.play().catch((error: unknown) => reportPlaybackError(error, 'sfx'))
   } else {
     const a = new Audio(SFX_SRC[name])
-    a.play().catch(() => {})
+    a.play().catch((error: unknown) => reportPlaybackError(error, 'sfx'))
   }
 }
 
@@ -115,7 +134,10 @@ export function playSfx(name: 'correct' | 'wrong', signal?: AbortSignal): Promis
     a.addEventListener('ended', finish)
     a.addEventListener('error', finish)
     signal?.addEventListener('abort', finish, { once: true })
-    a.play().catch(finish)
+    a.play().catch((error: unknown) => {
+      reportPlaybackError(error, 'answer_sfx')
+      finish()
+    })
   })
 }
 
@@ -180,6 +202,7 @@ export function speak(text: string, accent: Accent = 2, source?: TtsSource, onEr
   }, 15000)
   el.play().catch((error: unknown) => {
     onError?.()
+    reportPlaybackError(error, 'tts_play')
     if (error instanceof DOMException && error.name === 'AbortError') {
       // 被新的播放/暂停打断：清掉本次加载态
       if (audioState.text === t && audioState.accent === accent) patchAudio({ loading: false })
@@ -225,8 +248,18 @@ export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource
     const promise = fetch(url)
       .then((response) => {
         if (response.ok) prefetchDone.add(url)
+        else reportBrowserException('browser.audio.prefetch_failed', {
+          stage: 'prefetch',
+          audio_kind: 'tts',
+          api_status: response.status,
+        })
       })
-      .catch(() => { /* 预取失败不影响正常点击播放 */ })
+      .catch(() => {
+        reportBrowserException('browser.audio.prefetch_failed', {
+          stage: 'prefetch',
+          audio_kind: 'tts',
+        })
+      })
       .finally(() => {
         prefetchInflight.delete(url)
         prefetchActive -= 1

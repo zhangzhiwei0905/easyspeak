@@ -8,14 +8,14 @@ import time
 _buckets: dict[str, tuple[int, float]] = {}  # key -> (count, reset_at_monotonic)
 
 
-def rate_limited(key: str, limit: int, window_ms: int) -> bool:
+def rate_limited(key: str, limit: int, window_ms: int, cost: int = 1) -> bool:
     """超过 limit 次/窗口返回 True（本次已计入）。"""
     now = time.monotonic()
     entry = _buckets.get(key)
     if entry is None or entry[1] < now:
-        _buckets[key] = (1, now + window_ms / 1000)
-        return False
-    count = entry[0] + 1
+        _buckets[key] = (cost, now + window_ms / 1000)
+        return cost > limit
+    count = entry[0] + max(1, cost)
     _buckets[key] = (count, entry[1])
     if len(_buckets) > 10_000:
         for k, v in list(_buckets.items()):

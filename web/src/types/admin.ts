@@ -331,6 +331,64 @@ export interface AdminUserListResponse {
   items: AdminUser[]
 }
 
+/* ===== 用户异常（只读时间线） ===== */
+
+export type UserExceptionSource = 'server' | 'browser'
+export type UserExceptionKind = 'system' | 'business'
+export type UserExceptionSeverity = 'error' | 'warning' | 'info'
+export type UserExceptionAccountType = 'sms' | 'web' | 'wechat' | 'other' | 'anonymous'
+export type UserExceptionMetadataValue = string | number | boolean
+
+export interface UserException {
+  event_id: string
+  occurred_at: string
+  received_at: string
+  user_id: string | null
+  authenticated: boolean
+  account_type: UserExceptionAccountType
+  account_label: string
+  phone: string | null
+  source: UserExceptionSource
+  module: string
+  kind: UserExceptionKind
+  severity: UserExceptionSeverity
+  error_code: string
+  reason: string
+  request_id: string | null
+  session_id: string | null
+  method: string | null
+  route: string | null
+  status_code: number | null
+  app_version: string | null
+  client_build: string | null
+}
+
+export interface UserExceptionDetail extends UserException {
+  metadata: Record<string, UserExceptionMetadataValue | unknown>
+}
+
+export interface UserExceptionListResponse {
+  total: number
+  page: number
+  pages: number
+  size: number
+  system_count: number
+  business_count: number
+  items: UserException[]
+}
+
+export interface UserExceptionHealth {
+  status: 'ok' | 'degraded'
+  queued: number
+  dropped_count: number
+  failed_batches: number
+  persisted_count: number
+  last_success_at: string | null
+  last_error_at: string | null
+  retained: number
+  oldest_retained_at: string | null
+}
+
 /* ===== 兑换码（对话额度） ===== */
 
 /** POST /admin/redeem-codes 明文结果，仅此一次返回 */

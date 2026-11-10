@@ -1019,6 +1019,15 @@
 .changelog-row {
   font-weight: 500;
 }
+.changelog-current-version {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
 .changelog-list {
   display: flex;
   flex-direction: column;

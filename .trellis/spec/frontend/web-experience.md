@@ -210,14 +210,15 @@ learning persistence, development proxies or PWA behavior.
 - `/quiz/generate` defaults cover all 9 question types including
   `phrase_listening_choice` (backend `DEFAULT_QUESTION_TYPES`); the web and
   miniprogram quiz-play both render listening questions.
-- Release verification surface: Settings renders `APP_CHANGELOG`
-  (`web/src/lib/changelog.ts`, newest first) and the footer appends the live
-  backend version from public `/api/v1/health`. Each release prepends an
-  entry whose `version` matches the backend `APP_VERSION` bump, so a matching
-  pair in Settings proves both layers are current. Version-bump sizing
-  (PATCH for optimizations/fixes, MINOR for new features) and the pre-deploy
-  live-version comparison are contracted in
-  `.trellis/spec/backend/release-versioning.md`.
+- Release verification surface: ordinary Settings renders only
+  `LATEST_CHANGELOG.version`; the footer appends the live backend version from
+  public `/api/v1/health`. The administrator-only "系统设置" tab renders the
+  complete `APP_CHANGELOG` from `web/src/lib/changelog.ts` through
+  `ChangelogList`. Each release prepends an entry whose version matches the
+  backend `APP_VERSION` bump. Verify the ordinary version, the admin entry, and
+  live health together. Version-bump sizing (PATCH for optimizations/fixes,
+  MINOR for new features) and the pre-deploy live-version comparison are
+  contracted in `.trellis/spec/backend/release-versioning.md`.
 - Changelog entry `date` for new releases carries the real activation time to
   the second: `YYYY-MM-DD HH:MM:SS` (Asia/Shanghai), matching the deployment
   record's `YYYYMMDD-HHMMSS` title. Legacy entries predating this rule keep
@@ -228,8 +229,10 @@ learning persistence, development proxies or PWA behavior.
   app and assert the newest entry's version, date AND summary match the actual
   shipped changes; also verify its version against live `/api/v1/health`.
   `deploy/verify_mobile_learning_release.mjs` enforces these checks at 390px
-  and 1440px. Retrospective corrections must retain the actual original
-  release version/date, rather than inventing a new backend version.
+  and 1440px. When release evidence asks for changelog content, read it from
+  the authenticated administrator surface rather than ordinary Settings.
+  Retrospective corrections must retain the actual original release
+  version/date, rather than inventing a new backend version.
 
 ## 4. Validation & Error Matrix
 

@@ -379,16 +379,67 @@ class QwenRealtimeTest(unittest.TestCase):
 
     def test_initialization_rejection_is_free_and_private(self):
         bootstrap = self.bootstrap()
-        with self.connect(reject=True), self.assertLogs("easyspeak.relay", level="WARNING") as logs:
+        captured = []
+        with patch.object(relay, "enqueue_user_exception", side_effect=captured.append), \
+                self.connect(reject=True), self.assertLogs("easyspeak.relay", level="WARNING") as logs:
             with self.socket() as ws:
                 self.auth(ws, bootstrap)
                 self.assertEqual(ws.receive_json()["type"], "error")
                 self.assertEqual(ws.receive_json()["type"], "ended")
         self.assertNotIn("secret-never-log", str(logs.output))
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].definition.code, "qwen.relay.upstream_initialization_rejected")
+        self.assertEqual(captured[0].session_id, bootstrap["session_id"])
+        self.assertEqual(captured[0].identity.user_id, "learner")
+        self.assertNotIn("secret-never-log", json.dumps(captured[0].metadata))
         with self.Session() as db:
             row = db.query(ConversationSession).one()
             self.assertEqual(row.accounted_seconds, 0)
             self.assertIsNone(db.query(UserQuota).one().active_session_id)
+
+    def test_protocol_errors_are_queryable_with_distinct_admin_codes(self):
+        from app.utils import user_exceptions as exception_service
+
+        cases = [
+            ({"reject": True}, "qwen.relay.upstream_initialization_rejected"),
+            ({
+                "events": [
+                    {"type": "response.created", "response": {"id": "r1"}},
+                    {
+                        "type": "response.audio.delta",
+                        "response_id": "r1",
+                        "delta": base64.b64encode(bytes(96002)).decode(),
+                    },
+                ],
+            }, "qwen.relay.invalid_output_pcm"),
+        ]
+        captured = []
+        with patch.object(relay, "enqueue_user_exception", side_effect=captured.append), \
+                patch.object(exception_service, "SessionLocal", self.Session):
+            for options, _code in cases:
+                bootstrap = self.bootstrap()
+                with self.connect(**options):
+                    with self.socket() as ws:
+                        self.auth(ws, bootstrap)
+                        first_type = "error" if options.get("reject") else "ready"
+                        self.assertEqual(ws.receive_json()["type"], first_type)
+                        if first_type == "ready":
+                            self.assertEqual(ws.receive_json()["type"], "error")
+                        self.assertEqual(ws.receive_json()["type"], "ended")
+            exception_service.persist_user_exception_events(captured)
+        response = self.client.get(
+            "/api/v1/admin/user-exceptions",
+            params={"days": 7, "kind": "system"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        items = response.json()["items"]
+        self.assertEqual(
+            {item["error_code"] for item in items},
+            {code for _, code in cases},
+        )
+        self.assertTrue(all(item["session_id"] for item in items))
+        self.assertTrue(all(item["user_id"] == "learner" for item in items))
+        self.assertNotIn("qwen-secret", response.text)
 
     def test_pcm_before_ready_is_rejected_without_charge(self):
         bootstrap = self.bootstrap()
@@ -431,6 +482,21 @@ class QwenRealtimeTest(unittest.TestCase):
                         ws.send_json(payload)
                     self.assertEqual(ws.receive_json()["type"], "error")
                     self.assertEqual(ws.receive_json()["type"], "ended")
+
+    def test_malformed_control_is_recorded_as_invalid_control(self):
+        bootstrap = self.bootstrap()
+        captured = []
+        with patch.object(relay, "enqueue_user_exception", side_effect=captured.append), \
+                self.connect():
+            with self.socket() as ws:
+                self.auth(ws, bootstrap)
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                ws.send_text("{not-json")
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+        self.assertEqual(captured[0].definition.code, "qwen.relay.invalid_control")
+        self.assertEqual(captured[0].session_id, bootstrap["session_id"])
+        self.assertNotIn("not-json", json.dumps(captured[0].metadata))
 
     def test_heartbeat_persists_monotonic_practice_checkpoint(self):
         bootstrap = self.bootstrap()
@@ -509,6 +575,8 @@ class QwenRealtimeTest(unittest.TestCase):
             self.assertIsNone(row.credits_cost)
 
     def test_slow_downstream_output_queue_fails_closed(self):
+        from app.utils import user_exceptions as exception_service
+
         bootstrap = self.bootstrap()
         class SlowBrowser:
             client_state = WebSocketState.CONNECTED
@@ -524,9 +592,18 @@ class QwenRealtimeTest(unittest.TestCase):
         browser = SlowBrowser()
         with self.Session() as db:
             self.assertEqual(sessions.consume_ticket(db, bootstrap["connection"]["ticket"]), bootstrap["session_id"])
-        with self.connect(events): asyncio.run(relay.run_relay(browser, bootstrap["session_id"], self.settings))
+        captured = []
+        with patch.object(relay, "enqueue_user_exception", side_effect=captured.append), \
+                patch.object(exception_service, "SessionLocal", self.Session):
+            with self.connect(events):
+                asyncio.run(relay.run_relay(browser, bootstrap["session_id"], self.settings))
+            self.assertEqual(captured[0].definition.code, "qwen.relay.output_overload")
+            exception_service.persist_user_exception_events(captured)
         self.assertTrue(any(event.get("type") == "error" for event in browser.events))
         self.assertNotIn(bootstrap["session_id"], relay._running)
+        query = self.client.get("/api/v1/admin/user-exceptions", params={"days": 7})
+        self.assertEqual(query.status_code, 200, query.text)
+        self.assertIn("qwen.relay.output_overload", {item["error_code"] for item in query.json()["items"]})
         with self.Session() as db:
             row = db.query(ConversationSession).one()
             self.assertIsNotNone(row.ended_at)

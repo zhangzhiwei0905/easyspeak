@@ -98,13 +98,28 @@ async def lifespan(app: FastAPI):
     autofill_task = asyncio.ensure_future(autofill_loop())
     from app.utils.qwen_relay import recovery_loop, shutdown_relays
     recovery_task = asyncio.create_task(recovery_loop())
+    from app.utils.user_exceptions import (
+        cleanup_loop,
+        start_user_exception_worker,
+        stop_user_exception_worker,
+    )
+    user_exception_task = start_user_exception_worker()
+    user_exception_cleanup_task = asyncio.create_task(cleanup_loop())
     try:
         yield
     finally:
         autofill_task.cancel()
         recovery_task.cancel()
+        user_exception_cleanup_task.cancel()
         await shutdown_relays()
-        await asyncio.gather(autofill_task, recovery_task, return_exceptions=True)
+        await stop_user_exception_worker()
+        await asyncio.gather(
+            autofill_task,
+            recovery_task,
+            user_exception_task,
+            user_exception_cleanup_task,
+            return_exceptions=True,
+        )
 
 
 def create_app() -> FastAPI:
@@ -124,9 +139,14 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    from app.middleware.user_exception import user_exception_middleware
+    app.middleware("http")(user_exception_middleware)
 
     # Register routers
-    from app.routers import daily, auth, review, quiz, admin, learn, user, tts, favorites, dictionary, sms_auth, conversation, quota
+    from app.routers import (
+        daily, auth, review, quiz, admin, learn, user, tts, favorites,
+        dictionary, sms_auth, conversation, quota, user_exceptions,
+    )
     from app.utils.publication import prepare_public_content
     public_dependencies = [Depends(prepare_public_content)]
 
@@ -143,6 +163,7 @@ def create_app() -> FastAPI:
     app.include_router(dictionary.router, prefix="/api/v1/dict", tags=["dict"])
     app.include_router(conversation.router, prefix="/api/v1/conversation", tags=["conversation"])
     app.include_router(quota.router, prefix="/api/v1/quota", tags=["quota"])
+    app.include_router(user_exceptions.router, prefix="/api/v1/user-exceptions", tags=["user-exceptions"])
 
     @app.get("/api/v1/health")
     async def health_check():

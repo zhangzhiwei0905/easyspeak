@@ -47,6 +47,16 @@ from app.routers.auth import mask_openid
 from app.routers.daily import CATEGORY_LABELS
 from app.utils.publication import public_filters, publication_state_expression, content_publication_metadata
 from app.utils.content_gen import PROMPT_KEY as DAILY_PROMPT_KEY
+from app.models.user_exception import UserExceptionLog
+from app.schemas.user_exceptions import (
+    UserExceptionDetail,
+    UserExceptionHealth,
+    UserExceptionList,
+    UserExceptionOut,
+)
+from app.utils.user_exception_events import sanitize_metadata
+from app.utils.user_exceptions import get_collector_health, retention_cutoff
+from app.utils.user_identity import admin_user_identity
 
 router = APIRouter()
 settings = get_settings()
@@ -1077,23 +1087,133 @@ async def add_word(
     return {"status": "ok", "id": row.id}
 
 
+# ==================== 用户异常 ====================
+
+
+def _user_exception_out(row: UserExceptionLog) -> UserExceptionOut:
+    return UserExceptionOut(
+        event_id=row.event_id,
+        occurred_at=utc_iso(row.occurred_at),
+        received_at=utc_iso(row.received_at),
+        user_id=row.user_id,
+        authenticated=row.authenticated,
+        account_type=row.account_type,
+        account_label=row.account_label,
+        phone=row.phone,
+        source=row.source,
+        module=row.module,
+        kind=row.kind,
+        severity=row.severity,
+        error_code=row.error_code,
+        reason=row.reason,
+        request_id=row.request_id,
+        session_id=row.session_id,
+        method=row.method,
+        route=row.route,
+        status_code=row.status_code,
+        app_version=row.app_version,
+        client_build=row.client_build,
+    )
+
+
+@router.get("/user-exceptions/health", response_model=UserExceptionHealth)
+async def user_exception_health(
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    cutoff = retention_cutoff()
+    retained, oldest = db.query(
+        func.count(UserExceptionLog.id), func.min(UserExceptionLog.occurred_at),
+    ).filter(UserExceptionLog.occurred_at >= cutoff).one()
+    health = get_collector_health()
+    return UserExceptionHealth(
+        **health,
+        retained=retained,
+        oldest_retained_at=utc_iso(oldest),
+    )
+
+
+@router.get("/user-exceptions", response_model=UserExceptionList)
+async def list_user_exceptions(
+    days: int = Query(7, ge=1, le=30),
+    kind: Literal["system", "business", "all"] = Query("system"),
+    severity: Optional[Literal["error", "warning", "info"]] = Query(None),
+    source: Optional[Literal["server", "browser"]] = Query(None),
+    module: Optional[str] = Query(None, max_length=32),
+    q: Optional[str] = Query(None, max_length=120),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    now = datetime.utcnow()
+    cutoff = max(retention_cutoff(now), now - timedelta(days=days))
+    filters = [UserExceptionLog.occurred_at >= cutoff]
+    if severity:
+        filters.append(UserExceptionLog.severity == severity)
+    if source:
+        filters.append(UserExceptionLog.source == source)
+    if module:
+        filters.append(UserExceptionLog.module == module.strip())
+    needle = (q or "").strip()
+    if needle:
+        pattern = f"%{needle.lower()}%"
+        filters.append(or_(
+            func.lower(UserExceptionLog.user_id).like(pattern),
+            func.lower(UserExceptionLog.account_label).like(pattern),
+            func.lower(UserExceptionLog.phone).like(pattern),
+            func.lower(UserExceptionLog.error_code).like(pattern),
+        ))
+
+    grouped = dict(
+        db.query(UserExceptionLog.kind, func.count(UserExceptionLog.id))
+        .filter(*filters)
+        .group_by(UserExceptionLog.kind)
+        .all()
+    )
+    query = db.query(UserExceptionLog).filter(*filters)
+    if kind != "all":
+        query = query.filter(UserExceptionLog.kind == kind)
+    total = query.count()
+    rows = (
+        query.order_by(UserExceptionLog.occurred_at.desc(), UserExceptionLog.id.desc())
+        .offset((page - 1) * size)
+        .limit(size)
+        .all()
+    )
+    pages = (total + size - 1) // size
+    return UserExceptionList(
+        total=total,
+        page=page,
+        pages=pages,
+        size=size,
+        system_count=grouped.get("system", 0),
+        business_count=grouped.get("business", 0),
+        items=[_user_exception_out(row) for row in rows],
+    )
+
+
+@router.get("/user-exceptions/{event_id}", response_model=UserExceptionDetail)
+async def get_user_exception(
+    event_id: str,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    row = db.query(UserExceptionLog).filter(
+        UserExceptionLog.event_id == event_id,
+        UserExceptionLog.occurred_at >= retention_cutoff(),
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="异常记录不存在")
+    try:
+        parsed = json.loads(row.metadata_json or "{}")
+    except (TypeError, ValueError):
+        parsed = {}
+    metadata = sanitize_metadata(parsed if isinstance(parsed, dict) else {})
+    return UserExceptionDetail(**_user_exception_out(row).model_dump(), metadata=metadata)
+
+
 # ==================== 用户记录 ====================
-
-
-def _admin_user_identity(openid: str) -> dict:
-    """管理端的稳定账号分类；手机号只在管理员接口中完整展示。"""
-    if openid.startswith("sms:"):
-        phone = openid[4:]
-        return {
-            "phone": phone or None,
-            "account_type": "sms",
-            "account_label": mask_openid(openid),
-        }
-    if openid.startswith("web_"):
-        return {"phone": None, "account_type": "web", "account_label": openid}
-    if openid.startswith("dev_"):
-        return {"phone": None, "account_type": "wechat", "account_label": mask_openid(openid)}
-    return {"phone": None, "account_type": "wechat", "account_label": mask_openid(openid)}
 
 
 @router.get("/users", response_model=AdminUserList)
@@ -1147,7 +1267,7 @@ async def list_users(
 
     items = []
     for user in users:
-        identity = _admin_user_identity(user.openid)
+        identity = admin_user_identity(user.openid)
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),

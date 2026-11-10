@@ -8,7 +8,7 @@ import { useEffect } from 'react'
 import { API_BASE, storage } from '../lib/api'
 import { logout } from '../lib/auth'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
-import { APP_CHANGELOG } from '../lib/changelog'
+import { LATEST_CHANGELOG } from '../lib/changelog'
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: '跟随系统' },
@@ -97,22 +97,10 @@ export default function Settings() {
         <span className="grow" style={{ color: 'var(--color-error)' }}>退出登录</span>
       </button>
 
-      <div className="setting-row setting-row--stack changelog-row">
-        <div className="row" style={{ gap: 8 }}>
-          <History size={16} color="var(--color-text-secondary)" />
-          <span className="grow">更新日志</span>
-        </div>
-        <div className="changelog-list">
-          {APP_CHANGELOG.map((entry) => (
-            <div className="changelog-item" key={entry.version}>
-              <div className="changelog-item__head">
-                <span className="changelog-item__ver">v{entry.version}</span>
-                <span className="changelog-item__date">{entry.date}</span>
-              </div>
-              <div className="changelog-item__summary">{entry.summary}</div>
-            </div>
-          ))}
-        </div>
+      <div className="setting-row">
+        <History size={16} color="var(--color-text-secondary)" />
+        <span className="grow">当前版本</span>
+        <span className="changelog-current-version">v{LATEST_CHANGELOG.version}</span>
       </div>
 
       <div className="version-info" style={{ marginTop: 'auto' }}>

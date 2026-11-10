@@ -20,6 +20,7 @@ from app.schemas.user import (
 )
 from app.utils import aliyun_sms
 from app.utils.ratelimit import rate_limited
+from app.utils.user_identity import identity_from_preauth_phone
 
 from .auth import create_token
 
@@ -45,10 +46,11 @@ def _sms_openid(phone: str) -> str:
 @router.post("/sms/send", response_model=SmsSendResponse)
 async def sms_send(request: Request, body: SmsSendRequest, db: Session = Depends(get_db)):
     """发送短信验证码。响应带 registered：老用户直接发码，新号发码即预备注册。"""
+    phone = body.phone.strip()
+    request.state.preauth_identity = identity_from_preauth_phone(phone)
     if rate_limited(f"sms-send:{_client_ip(request)}", 10, 3600_000):
         raise HTTPException(status_code=429, detail="发送太频繁了，稍后再试")
 
-    phone = body.phone.strip()
     if not PHONE_RE.match(phone):
         raise HTTPException(status_code=400, detail="手机号格式不对")
     if rate_limited(f"sms-target:{phone}", 8, 24 * 3600_000):
@@ -67,11 +69,12 @@ async def sms_send(request: Request, body: SmsSendRequest, db: Session = Depends
 @router.post("/sms/login", response_model=SmsLoginResponse)
 async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depends(get_db)):
     """验证码一键登录/注册：核验通过后老用户发 token，新用户自动建号。"""
+    phone = body.phone.strip()
+    code = body.code.strip()
+    request.state.preauth_identity = identity_from_preauth_phone(phone)
     if rate_limited(f"sms-login:{_client_ip(request)}", 20, 15 * 60_000):
         raise HTTPException(status_code=429, detail="试的次数有点多，稍后再来")
 
-    phone = body.phone.strip()
-    code = body.code.strip()
     if not phone or not code:
         raise HTTPException(status_code=400, detail="请填手机号和验证码")
     if not PHONE_RE.match(phone):

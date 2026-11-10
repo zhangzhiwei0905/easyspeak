@@ -30,12 +30,14 @@ image serving. Read before changing the image adapter or its storage.
   is cached in-process for 10 min (aligned with the public cache window) and
   invalidated by `store_image(kind="category")` — external OSS-console
   overwrites stay invisible until TTL expiry or explicit invalidation.
-  List pages needing all categories at once (`GET /api/v1/admin/covers`) MUST
-  warm via `warm_category_cache` (concurrent probe of missing entries) instead
-  of looping `find_category_image` serially; OSS HEAD/PUT/DELETE share one
-  pooled `httpx.Client` (`oss._get_client`, thread-safe; tests reset it with
-  `oss._reset_client`) — per-call client construction made a cold covers probe
-  30 sequential TLS handshakes (~6-7 s in production).
+  `GET /api/v1/admin/covers` MUST read only the process cache through
+  `cached_category_cover_info()` and enqueue missing/expired categories with
+  `schedule_category_cache_warm()`. The request must not call
+  `category_cover_info()`, `find_category_image()` or wait for the background
+  batch; OSS HEAD/PUT/DELETE share one pooled `httpx.Client`
+  (`oss._get_client`, thread-safe; tests reset it with `oss._reset_client`) —
+  per-call client construction made a cold covers probe 30 sequential TLS
+  handshakes (~6-7 s in production).
 - `POST /api/v1/admin/content/day/{target}/image` → `{job_id, status}` or 503
   when image generation is disabled. `POST …/image/upload` (multipart `file`)
   stores an operator-supplied cover and replaces `image_path`;
@@ -43,7 +45,12 @@ image serving. Read before changing the image adapter or its storage.
 - `POST /api/v1/admin/ai/image-test` really generates one image (paid) and
   reports `{ok, latency_ms, model, reply, error}`.
 - `GET /api/v1/admin/covers` lists category-asset readiness plus recent daily
-  covers (`effective_url` = custom cover or category fallback). Related:
+  covers (`effective_url` = custom cover or category fallback). Category rows
+  are tri-state: `ready=true,status="ready"` for a cached asset,
+  `ready=false,status="missing"` for a cached miss, and
+  `ready=null,status="loading"` for an unknown/expired cache entry. Loading
+  entries use the deterministic `/api/v1/daily/category-image/{category}` URL;
+  cached hits add `?v={size}-{mtime}`. Related:
   `POST /api/v1/admin/covers/apply-category-defaults` (bulk backfill),
   `POST /api/v1/admin/covers/category/{category}/generate|upload`.
 - `DailyContentOut.image_url` and `DailyContentListItem.image_url` stay optional.
@@ -86,6 +93,13 @@ image serving. Read before changing the image adapter or its storage.
   endpoint → legacy cafe/city image, advancing on `onError`.
 - Admin cover management: preview the current cover, regenerate via the image
   job, or upload a PNG/JPEG/WebP ≤10 MiB (content-type must match magic bytes).
+- Cover previews render in an in-page modal `<dialog>`; category cards and daily
+  rows are buttons, never `target="_blank"` anchors. Escape, the close button
+  and backdrop click close it, and focus returns to the triggering button.
+- `schedule_category_cache_warm()` deduplicates categories already fresh or
+  in flight, uses the module-level background executor, and clears in-flight
+  tracking through the future callback. Global test cleanup may clear the
+  snapshot and in-flight set with `invalidate_category_cache()`.
 - Event-loop rule (single-process uvicorn): image endpoints whose body is
   synchronous (DB probes, `find_category_image` OSS HEADs, `store_image` PIL
   re-encode, `apply_category_cover`) MUST be `def` endpoints (FastAPI runs
@@ -111,6 +125,9 @@ image serving. Read before changing the image adapter or its storage.
 | OSS unreachable | Upload fails the image job only; lesson stays usable |
 | Category regenerated | Stable URL serves new bytes within the 10-min cache window; admin URLs get a new `?v=` immediately |
 | Cover missing on old lesson | Bulk/single-day apply copies the category asset (no paid call) |
+| Cold category cache | Covers response returns `loading` immediately and warms in background |
+| Cached category miss | Covers response returns `missing` without re-probing in the request |
+| Category image 404 / decode failure | Frontend replaces the image with “未生成”; daily rows remain usable |
 
 ## 5. Good / Base / Bad Cases
 
@@ -118,6 +135,8 @@ image serving. Read before changing the image adapter or its storage.
 - Base: provider unavailable; lesson remains usable with the category/legacy cover.
 - Bad: return a one-year cached `/image/{id}` URL while overwriting its bytes
   (only local, content-addressed files get the 1-year cache).
+- Bad: call `warm_category_cache()` synchronously in `GET /admin/covers`; a cold
+  cache blocks the whole panel on local stats and OSS HEADs.
 
 ## 6. Tests Required
 
@@ -127,7 +146,9 @@ sanitized payment errors, credentials absent on downloads, bounded
 download/timeouts, disabled no-op, topic races, same-topic reuse, serving,
 optimization to bounded WebP, stale-suffix cleanup, category-cover copy
 idempotency, category endpoint local/OSS/404, filename-match serving
-(incl. hidden-lesson preview and cache-busting versions).
+(incl. hidden-lesson preview and cache-busting versions). Cover tests must also
+assert tri-state cold responses, cached hit/miss snapshots, in-flight warm
+deduplication, and that the covers endpoint schedules without waiting.
 
 `backend/tests/test_oss.py`: V1 signature vectors, key layout, configured
 gating, PUT bytes/content-type, failure mapping. No real paid call in tests.
@@ -135,6 +156,11 @@ gating, PUT bytes/content-type, failure mapping. No real paid call in tests.
 `web/tests/search-mobile-quality.spec.ts` / `web/tests/ux-fixes.spec.ts`:
 image failure falls back and still has nonzero natural dimensions; native
 builds resolve image API paths against `API_BASE`, not the bundle origin.
+
+`web/tests/admin-covers.spec.ts`: a slow category image does not delay daily
+rows; category loading transitions to missing on 404; image buttons open the
+in-page dialog without changing the URL; Escape, close and backdrop restore
+route/focus correctly.
 
 ## 7. Wrong Vs Correct
 
@@ -149,4 +175,14 @@ await client.post(
           "input": {"messages": [{"role": "user", "content": [{"text": prompt}]}]},
           "parameters": {"n": 1, "watermark": False}},
 )
+```
+
+```python
+# Wrong: a list request waits for every category probe.
+warm_category_cache(CATEGORY_LABELS.keys())
+categories = [find_category_image(key) for key in CATEGORY_LABELS]
+
+# Correct: return the snapshot immediately; the executor revalidates later.
+schedule_category_cache_warm(CATEGORY_LABELS.keys())
+categories = [cached_category_cover_info(key) for key in CATEGORY_LABELS]
 ```

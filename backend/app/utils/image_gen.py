@@ -332,6 +332,8 @@ def category_image_filenames(category: str) -> list[str]:
 _CATEGORY_CACHE_TTL = 600.0
 _category_info_cache: dict[str, tuple[float, Optional[tuple[str, str, str]]]] = {}
 _category_cache_lock = threading.Lock()
+_category_warm_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="category-cover-warm")
+_category_warm_inflight: set[str] = set()
 
 
 def invalidate_category_cache(category: Optional[str] = None) -> None:
@@ -339,8 +341,28 @@ def invalidate_category_cache(category: Optional[str] = None) -> None:
     with _category_cache_lock:
         if category is None:
             _category_info_cache.clear()
+            _category_warm_inflight.clear()
         else:
             _category_info_cache.pop(category, None)
+
+
+def _category_cache_is_fresh(
+    cached: Optional[tuple[float, Optional[tuple[str, str, str]]]],
+    now: float,
+) -> bool:
+    return bool(cached and now - cached[0] < _CATEGORY_CACHE_TTL)
+
+
+def cached_category_cover_info(
+    category: str,
+) -> tuple[bool, Optional[tuple[str, str, str]]]:
+    """只读取进程内探测快照；cache miss 时不触发本地 stat 或 OSS HEAD。"""
+    now = time.monotonic()
+    with _category_cache_lock:
+        cached = _category_info_cache.get(category)
+        if not _category_cache_is_fresh(cached, now):
+            return False, None
+        return True, cached[1]
 
 
 def _probe_category_cover(category: str) -> Optional[tuple[str, str, str]]:
@@ -373,7 +395,7 @@ def category_cover_info(category: str) -> Optional[tuple[str, str, str]]:
     now = time.monotonic()
     with _category_cache_lock:
         cached = _category_info_cache.get(category)
-    if cached and now - cached[0] < _CATEGORY_CACHE_TTL:
+    if _category_cache_is_fresh(cached, now):
         return cached[1]
     info = _probe_category_cover(category)
     with _category_cache_lock:
@@ -403,13 +425,58 @@ def warm_category_cache(categories: Iterable[str]) -> None:
                 continue
             seen.add(category)
             cached = _category_info_cache.get(category)
-            if not cached or now - cached[0] >= _CATEGORY_CACHE_TTL:
+            if not _category_cache_is_fresh(cached, now):
                 missing.append(category)
     if len(missing) > 1:
         with ThreadPoolExecutor(max_workers=min(len(missing), 8)) as pool:
             list(pool.map(category_cover_info, missing))
     elif missing:
         category_cover_info(missing[0])
+
+
+def _finish_category_cache_warm(categories: tuple[str, ...], future) -> None:
+    try:
+        error = future.exception()
+    except Exception as exc:  # pragma: no cover - defensive executor contract
+        error = exc
+    if error:
+        logger.warning("category cover cache warm failed: %s", error)
+    with _category_cache_lock:
+        _category_warm_inflight.difference_update(categories)
+
+
+def schedule_category_cache_warm(categories: Iterable[str]) -> None:
+    """后台预热缺失/过期的大类图，不等待探测完成。
+
+    同一批中重复的大类只登记一次；已有后台探测在途时也不会重复提交。
+    """
+    now = time.monotonic()
+    batch: list[str] = []
+    seen: set[str] = set()
+    with _category_cache_lock:
+        for category in categories:
+            if category in seen or category in _category_warm_inflight:
+                continue
+            seen.add(category)
+            cached = _category_info_cache.get(category)
+            if _category_cache_is_fresh(cached, now):
+                continue
+            _category_warm_inflight.add(category)
+            batch.append(category)
+    if not batch:
+        return
+
+    scheduled = tuple(batch)
+    try:
+        future = _category_warm_executor.submit(warm_category_cache, scheduled)
+    except RuntimeError:
+        with _category_cache_lock:
+            _category_warm_inflight.difference_update(scheduled)
+        logger.warning("category cover cache warm executor is unavailable")
+        return
+    future.add_done_callback(
+        lambda completed, items=scheduled: _finish_category_cache_warm(items, completed),
+    )
 
 
 def category_cover_url(category: str) -> Optional[str]:

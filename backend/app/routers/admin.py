@@ -1,5 +1,7 @@
 """Admin API - content import, AI provider config, content CRUD, distractor cache."""
 import json
+import hashlib
+import hmac
 import logging
 import re
 import secrets
@@ -35,7 +37,8 @@ from app.utils.provider import (
 )
 from app.utils.image_gen import (
     MAX_IMAGE_BYTES, ImageGenerationError, apply_category_cover, sniff_image_type,
-    category_cover_url, generate_image, store_image,
+    cached_category_cover_info, category_cover_url, generate_image,
+    schedule_category_cache_warm, store_image,
 )
 from app.utils.ai_client import reset_config_cache
 from app.utils.oss import OssError
@@ -501,21 +504,33 @@ def apply_day_category_image(
 
 
 def _cover_categories() -> list[dict]:
-    from app.utils.image_gen import category_cover_url, find_category_image, warm_category_cache
-
-    # 冷缓存时并发预热全部大类（串行探测最多 10 类 × 3 后缀次 OSS HEAD，
-    # 是本接口延迟的主因）；预热后下面的读取全部命中进程内缓存
-    warm_category_cache(CATEGORY_LABELS.keys())
+    # 冷缓存只登记后台探测；本次响应使用 loading 快照，避免封面页等待 OSS HEAD。
+    schedule_category_cache_warm(CATEGORY_LABELS.keys())
     items = []
     for key, label in CATEGORY_LABELS.items():
-        found = find_category_image(key)
+        cached, info = cached_category_cover_info(key)
+        if cached and info:
+            ready: Optional[bool] = True
+            status = "ready"
+            source = info[0]
+            url = f"/api/v1/daily/category-image/{key}?v={info[2]}"
+        elif cached:
+            ready = False
+            status = "missing"
+            source = None
+            url = None
+        else:
+            ready = None
+            status = "loading"
+            source = None
+            url = f"/api/v1/daily/category-image/{key}"
         items.append({
             "key": key,
             "label": label,
-            "ready": bool(found),
-            "source": found[0] if found else None,
-            # 带 ?v= 版本参数：大类图 URL 固定但对象可覆盖，穿透 max-age=600
-            "url": category_cover_url(key),
+            "ready": ready,
+            "status": status,
+            "source": source,
+            "url": url,
         })
     return items
 
@@ -528,9 +543,8 @@ def list_covers(
 ):
     """封面素材总览：大类默认图状态 + 最近/未来内容的封面。
 
-    def 端点：主体是同步 DB + 大类图探测（本地 stat / OSS HEAD），放线程池执行，
-    不在事件循环上阻塞。探测经 warm_category_cache 并发预热 + 进程内 TTL 缓存，
-    OSS HEAD 走共享连接池客户端，冷缓存最坏一轮 ≈ 单个大类的 3 次 HEAD。
+    def 端点：主体是同步 DB + 缓存快照读取，放线程池执行。冷缓存时只登记
+    后台预热并立即返回 loading 三态，不让页面等待本地 stat / OSS HEAD。
     """
     categories = _cover_categories()
     category_urls = {item["key"]: item["url"] for item in categories}
@@ -1066,6 +1080,22 @@ async def add_word(
 # ==================== 用户记录 ====================
 
 
+def _admin_user_identity(openid: str) -> dict:
+    """管理端的稳定账号分类；手机号只在管理员接口中完整展示。"""
+    if openid.startswith("sms:"):
+        phone = openid[4:]
+        return {
+            "phone": phone or None,
+            "account_type": "sms",
+            "account_label": mask_openid(openid),
+        }
+    if openid.startswith("web_"):
+        return {"phone": None, "account_type": "web", "account_label": openid}
+    if openid.startswith("dev_"):
+        return {"phone": None, "account_type": "wechat", "account_label": mask_openid(openid)}
+    return {"phone": None, "account_type": "wechat", "account_label": mask_openid(openid)}
+
+
 @router.get("/users", response_model=AdminUserList)
 async def list_users(
     db: Session = Depends(get_db),
@@ -1075,6 +1105,7 @@ async def list_users(
     from sqlalchemy import func
 
     from app.models.learn_session import LearnSession
+    from app.models.quota import UserQuota
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
     from app.models.user import User, UserAchievement, UserProgress
@@ -1102,34 +1133,133 @@ async def list_users(
     quizzes = _agg(QuizRecord, func.count(QuizRecord.id), func.max(QuizRecord.answered_at))
     reviews = _agg(ReviewLog, func.count(ReviewLog.id))
     achievements = _agg(UserAchievement, func.count(UserAchievement.id))
+    quota_balances = (
+        dict(
+            db.query(UserQuota.openid, UserQuota.balance_seconds)
+            .filter(UserQuota.openid.in_(openids))
+            .all()
+        )
+        if openids else {}
+    )
 
     def _iso(value):
         return utc_iso(value)
 
-    items = [
-        AdminUserOut(
-            openid=mask_openid(u.openid),
-            nickname=u.nickname or "",
-            created_at=_iso(u.created_at),
-            study_streak=u.study_streak or 0,
-            total_study_days=u.total_study_days or 0,
-            last_study_date=str(u.last_study_date) if u.last_study_date else None,
-            learned_items=progress.get(u.openid, (0, None))[0],
+    items = []
+    for user in users:
+        identity = _admin_user_identity(user.openid)
+        items.append(AdminUserOut(
+            user_id=user.openid,
+            openid=mask_openid(user.openid),
+            phone=identity["phone"],
+            account_type=identity["account_type"],
+            account_label=identity["account_label"],
+            balance_seconds=quota_balances.get(user.openid, 0),
+            nickname=user.nickname or "",
+            created_at=_iso(user.created_at),
+            study_streak=user.study_streak or 0,
+            total_study_days=user.total_study_days or 0,
+            last_study_date=str(user.last_study_date) if user.last_study_date else None,
+            learned_items=progress.get(user.openid, (0, None))[0],
             avg_mastery=(
-                round(progress[u.openid][1], 1)
-                if u.openid in progress and progress[u.openid][1] is not None else None
+                round(progress[user.openid][1], 1)
+                if user.openid in progress and progress[user.openid][1] is not None else None
             ),
-            learn_sessions=learns.get(u.openid, (0, 0, None))[0],
-            learn_seconds=learns.get(u.openid, (0, 0, None))[1],
-            last_learn_at=_iso(learns.get(u.openid, (0, 0, None))[2]),
-            quiz_answers=quizzes.get(u.openid, (0, None))[0],
-            last_quiz_at=_iso(quizzes.get(u.openid, (0, None))[1]),
-            review_count=reviews.get(u.openid, (0,))[0],
-            achievements=achievements.get(u.openid, (0,))[0],
-        )
-        for u in users
-    ]
+            learn_sessions=learns.get(user.openid, (0, 0, None))[0],
+            learn_seconds=learns.get(user.openid, (0, 0, None))[1],
+            last_learn_at=_iso(learns.get(user.openid, (0, 0, None))[2]),
+            quiz_answers=quizzes.get(user.openid, (0, None))[0],
+            last_quiz_at=_iso(quizzes.get(user.openid, (0, None))[1]),
+            review_count=reviews.get(user.openid, (0,))[0],
+            achievements=achievements.get(user.openid, (0,))[0],
+        ))
     return AdminUserList(total=len(items), items=items)
+
+
+@router.delete("/users/{user_id}")
+async def delete_user(
+    user_id: str,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """永久删除测试用户及其业务数据，保留已使用兑换码的核销事实。"""
+    from app.models.favorite import Favorite
+    from app.models.learn_session import LearnSession
+    from app.models.quota import (
+        ConversationSession, ConversationStartAttempt, QuotaTransaction, UserQuota,
+    )
+    from app.models.quiz import QuizRecord
+    from app.models.review_log import ReviewLog
+    from app.models.user import User, UserAchievement, UserProgress
+
+    user = db.query(User).filter(User.openid == user_id).with_for_update().first()
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+
+    stamp = datetime.utcnow()
+    quota = db.query(UserQuota).filter(UserQuota.openid == user_id).first()
+    live_lease = bool(
+        quota
+        and quota.active_session_id
+        and quota.active_session_expires_at
+        and quota.active_session_expires_at > stamp
+    )
+    live_transport = db.query(ConversationSession.id).filter(
+        ConversationSession.openid == user_id,
+        ConversationSession.ended_at.is_(None),
+        or_(
+            ConversationSession.transport_expires_at > stamp,
+            and_(
+                ConversationSession.ticket_consumed_at.is_(None),
+                ConversationSession.ticket_expires_at > stamp,
+            ),
+        ),
+    ).first()
+    pending_start = db.query(ConversationStartAttempt.openid).filter(
+        ConversationStartAttempt.openid == user_id,
+        ConversationStartAttempt.cancelled_at.is_(None),
+        ConversationStartAttempt.session_id.is_(None),
+        ConversationStartAttempt.created_at >= stamp - timedelta(seconds=60),
+    ).first()
+    if live_lease or live_transport or pending_start:
+        raise HTTPException(
+            status_code=409,
+            detail="该用户有进行中的 AI 对话，请先结束对话后再删除",
+        )
+
+    try:
+        redeem_links_cleared = db.query(RedeemCode).filter(
+            RedeemCode.used_by == user_id,
+        ).update({RedeemCode.used_by: None}, synchronize_session=False)
+
+        deleted_rows = 1
+        for model in (
+            ConversationStartAttempt,
+            ConversationSession,
+            QuotaTransaction,
+            UserQuota,
+            Favorite,
+            ReviewLog,
+            QuizRecord,
+            LearnSession,
+            UserAchievement,
+            UserProgress,
+        ):
+            deleted_rows += db.query(model).filter(model.openid == user_id).delete(
+                synchronize_session=False,
+            )
+        db.delete(user)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "status": "ok",
+        "user_id": user_id,
+        "deleted_rows": deleted_rows,
+        "redeem_links_cleared": redeem_links_cleared,
+    }
 
 
 # ==================== 干扰项缓存管理 ====================
@@ -1239,6 +1369,16 @@ def _mask_code(code: str) -> str:
     return f"ES-****-{code[-4:]}"
 
 
+def _redeem_delete_ref(code: str) -> str:
+    """生成不可逆删除引用；后四位仅用于缩小服务端候选集。"""
+    digest = hmac.new(
+        settings.JWT_SECRET_KEY.encode("utf-8"),
+        f"redeem-delete:{code}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:32]
+    return f"{code[-4:]}-{digest}"
+
+
 @router.post("/redeem-codes")
 async def generate_redeem_codes(
     payload: RedeemCodeGenerateRequest,
@@ -1295,6 +1435,7 @@ async def list_redeem_codes(
         "items": [
             {
                 "code_masked": _mask_code(r.code),
+                "delete_ref": _redeem_delete_ref(r.code),
                 "minutes": r.minutes,
                 "batch": r.batch,
                 "note": r.note,
@@ -1305,6 +1446,36 @@ async def list_redeem_codes(
             for r in rows
         ],
     }
+
+
+@router.delete("/redeem-codes/{delete_ref}")
+async def delete_redeem_code(
+    delete_ref: str,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """删除未使用兑换码；已使用码保留核销审计。"""
+    match = re.fullmatch(r"([A-Z2-9]{4})-([a-f0-9]{32})", delete_ref)
+    if not match:
+        raise HTTPException(status_code=404, detail="兑换码不存在")
+    suffix = match.group(1)
+    candidates = (
+        db.query(RedeemCode)
+        .filter(RedeemCode.code.like(f"%{suffix}"))
+        .all()
+    )
+    target = next(
+        (row for row in candidates if hmac.compare_digest(_redeem_delete_ref(row.code), delete_ref)),
+        None,
+    )
+    if not target:
+        raise HTTPException(status_code=404, detail="兑换码不存在")
+    if target.used_by or target.used_at:
+        raise HTTPException(status_code=409, detail="已使用的兑换码不可删除")
+
+    db.delete(target)
+    db.commit()
+    return {"status": "ok", "delete_ref": delete_ref}
 
 
 class ConversationConfigUpdate(BaseModel):

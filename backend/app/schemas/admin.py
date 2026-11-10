@@ -136,8 +136,13 @@ class DayApplyRequest(BaseModel):
 
 
 class AdminUserOut(BaseModel):
-    """注册用户 + 使用情况聚合（管理端「用户记录」）。openid 已打码。"""
+    """注册用户 + 使用情况聚合（管理端「用户记录」）。"""
+    user_id: str
     openid: str
+    phone: Optional[str] = None
+    account_type: str
+    account_label: str
+    balance_seconds: int = 0
     nickname: str = ""
     created_at: Optional[str] = None
     study_streak: int = 0

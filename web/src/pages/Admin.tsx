@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X, ZoomIn } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
 import { LoadingDots, ErrorState } from '../components/States'
@@ -13,7 +13,7 @@ import { durationText, formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
-  AdminUser, AdminUserListResponse, CoverDay, CoversResponse,
+  AdminUser, AdminUserListResponse, CoverCategory, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
   RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
@@ -164,12 +164,90 @@ export default function Admin() {
 
 /* ==================== 封面素材 ==================== */
 
+interface CoverPreviewState {
+  src: string
+  alt: string
+  title: string
+}
+
+function CoverPreviewDialog({ preview, onClose }: {
+  preview: CoverPreviewState
+  onClose: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const overflow = document.body.style.overflow
+    if (!dialog.open) dialog.showModal()
+    document.body.style.overflow = 'hidden'
+    const frame = requestAnimationFrame(() => closeRef.current?.focus())
+    return () => {
+      cancelAnimationFrame(frame)
+      if (dialog.open) dialog.close()
+      document.body.style.overflow = overflow
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="admin-cover-preview"
+      aria-labelledby={titleId}
+      onClose={(event) => {
+        if (!event.currentTarget.open) onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dialogRef.current?.close()
+      }}
+    >
+      <div className="admin-cover-preview__content">
+        <div className="admin-cover-preview__head">
+          <h2 id={titleId}>{preview.title}</h2>
+          <button
+            ref={closeRef}
+            type="button"
+            className="admin-cover-preview__close"
+            aria-label="关闭封面预览"
+            title="关闭封面预览"
+            onClick={() => dialogRef.current?.close()}
+          >
+            <X size={20} aria-hidden />
+          </button>
+        </div>
+        <img src={preview.src} alt={preview.alt} />
+      </div>
+    </dialog>
+  )
+}
+
 function AdminCoversPanel() {
   const { data, loading, error, refresh } = useAdminApi<CoversResponse>(
     () => adminApi.get('/admin/covers'), [],
   )
   const [busy, setBusy] = useState<string | null>(null)
   const [applying, setApplying] = useState(false)
+  const [categoryImageStates, setCategoryImageStates] = useState<
+    Record<string, { url: string; status: 'ready' | 'missing' }>
+  >({})
+  const [dayImageFailures, setDayImageFailures] = useState<Record<string, string>>({})
+  const [preview, setPreview] = useState<CoverPreviewState | null>(null)
+
+  const openPreview = (src: string, alt: string, title: string) => {
+    setPreview({ src, alt, title })
+  }
+
+  const categoryStatus = (category: CoverCategory) => {
+    const known = categoryImageStates[category.key]
+    if (known?.url === category.url) return known.status
+    if (category.status === 'ready' && !category.url) return 'missing'
+    return category.status
+  }
 
   const regenerateCategory = async (category: string) => {
     setBusy(`cat:${category}`)
@@ -272,92 +350,149 @@ function AdminCoversPanel() {
         </button>
       </div>
       <div className="admin-covers__grid">
-        {data.categories.map((category) => (
-          <div key={category.key} className="admin-cover-card">
-            {category.url ? (
-              <a href={apiUrl(category.url) ?? '#'} target="_blank" rel="noreferrer" className="admin-cover-card__media">
-                <img src={apiUrl(category.url) ?? ''} alt={`${category.label} 默认封面`} loading="lazy" />
-              </a>
-            ) : (
-              <div className="admin-cover-card__media is-empty">未生成</div>
-            )}
-            <div className="admin-cover-card__meta">
-              <span>{category.label}</span>
-              <span className={`src-badge${category.ready ? '' : ' is-warn'}`}>{category.ready ? '就绪' : '缺失'}</span>
+        {data.categories.map((category) => {
+          const status = categoryStatus(category)
+          const src = status === 'missing' ? null : apiUrl(category.url)
+          const imageUrl = category.url
+          return (
+            <div key={category.key} className="admin-cover-card">
+              {src ? (
+                <button
+                  type="button"
+                  className="admin-cover-card__media"
+                  aria-label={`查看${category.label}默认封面大图`}
+                  title={`查看${category.label}默认封面大图`}
+                  onClick={() => openPreview(src, `${category.label} 默认封面`, `${category.label}默认封面`)}
+                >
+                  <img
+                    src={src}
+                    alt={`${category.label} 默认封面`}
+                    loading="lazy"
+                    onLoad={() => {
+                      if (imageUrl) {
+                        setCategoryImageStates((states) => ({
+                          ...states,
+                          [category.key]: { url: imageUrl, status: 'ready' },
+                        }))
+                      }
+                    }}
+                    onError={() => {
+                      if (imageUrl) {
+                        setCategoryImageStates((states) => ({
+                          ...states,
+                          [category.key]: { url: imageUrl, status: 'missing' },
+                        }))
+                      }
+                    }}
+                  />
+                  <span className={`admin-cover-card__media-state is-${status}`}>
+                    {status === 'loading'
+                      ? <><Loader2 size={15} className="spin" aria-hidden />加载中</>
+                      : <><ZoomIn size={15} aria-hidden />查看大图</>}
+                  </span>
+                </button>
+              ) : (
+                <div className="admin-cover-card__media is-empty">未生成</div>
+              )}
+              <div className="admin-cover-card__meta">
+                <span>{category.label}</span>
+                <span className={`src-badge${status === 'ready' ? '' : ' is-warn'}`}>
+                  {status === 'ready' ? '就绪' : status === 'loading' ? '加载中' : '缺失'}
+                </span>
+              </div>
+              <div className="admin-cover-card__actions">
+                <button className="text-action" disabled={busy === `cat:${category.key}`}
+                  onClick={() => void regenerateCategory(category.key)}>
+                  {busy === `cat:${category.key}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+                  重新生成
+                </button>
+                <label className="text-action" style={{ cursor: 'pointer' }}>
+                  <Upload size={13} />
+                  上传替换
+                  <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
+                    disabled={busy === `cat:${category.key}`}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (file) void uploadCategory(category.key, file)
+                    }} />
+                </label>
+              </div>
             </div>
-            <div className="admin-cover-card__actions">
-              <button className="text-action" disabled={busy === `cat:${category.key}`}
-                onClick={() => void regenerateCategory(category.key)}>
-                {busy === `cat:${category.key}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-                重新生成
-              </button>
-              <label className="text-action" style={{ cursor: 'pointer' }}>
-                <Upload size={13} />
-                上传替换
-                <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
-                  disabled={busy === `cat:${category.key}`}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (file) void uploadCategory(category.key, file)
-                  }} />
-              </label>
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       <div className="admin-covers__title" style={{ marginTop: 28 }}>每日封面</div>
       <div className="admin-covers__days">
-        {data.days.map((day) => (
-          <div key={day.date} className="admin-cover-row">
-            {day.effective_url ? (
-              <a href={apiUrl(day.effective_url) ?? '#'} target="_blank" rel="noreferrer" className="admin-cover-row__media">
-                <img src={apiUrl(day.effective_url) ?? ''} alt={`${day.theme_zh} 封面`} loading="lazy" />
-              </a>
-            ) : (
-              <div className="admin-cover-row__media is-empty">无图</div>
-            )}
-            <div className="admin-cover-row__info">
-              <div className="admin-cover-row__theme">{day.theme_zh}</div>
-              <div className="hint" style={{ fontSize: 12 }}>
-                {day.date} · {day.category_zh}
-                <span className="src-badge" style={{ marginLeft: 6 }}>
-                  {day.has_cover ? '专属封面' : '大类默认'}
-                </span>
-                {day.publication_state && (
-                  <span className={`admin-status is-${day.publication_state}`} style={{ marginLeft: 6 }}>
-                    {PUBLICATION_LABELS[day.publication_state]}
+        {data.days.map((day) => {
+          const failedUrl = dayImageFailures[day.date]
+          const src = failedUrl === day.effective_url ? null : apiUrl(day.effective_url)
+          return (
+            <div key={day.date} className="admin-cover-row">
+              {src ? (
+                <button
+                  type="button"
+                  className="admin-cover-row__media"
+                  aria-label={`查看${day.theme_zh}封面大图`}
+                  title={`查看${day.theme_zh}封面大图`}
+                  onClick={() => openPreview(src, `${day.theme_zh} 封面`, `${day.theme_zh} · ${day.date}`)}
+                >
+                  <img
+                    src={src}
+                    alt={`${day.theme_zh} 封面`}
+                    loading="lazy"
+                    onError={() => setDayImageFailures((states) => ({
+                      ...states,
+                      [day.date]: day.effective_url ?? '',
+                    }))}
+                  />
+                </button>
+              ) : (
+                <div className="admin-cover-row__media is-empty">无图</div>
+              )}
+              <div className="admin-cover-row__info">
+                <div className="admin-cover-row__theme">{day.theme_zh}</div>
+                <div className="hint" style={{ fontSize: 12 }}>
+                  {day.date} · {day.category_zh}
+                  <span className="src-badge" style={{ marginLeft: 6 }}>
+                    {day.has_cover ? '专属封面' : '大类默认'}
                   </span>
+                  {day.publication_state && (
+                    <span className={`admin-status is-${day.publication_state}`} style={{ marginLeft: 6 }}>
+                      {PUBLICATION_LABELS[day.publication_state]}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="admin-cover-row__actions">
+                <button className="text-action" disabled={busy === `day:${day.date}`}
+                  onClick={() => void regenerateDay(day)}>
+                  {busy === `day:${day.date}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+                  重新生成
+                </button>
+                {!day.has_cover && (
+                  <button className="text-action" disabled={busy === `day:${day.date}`} onClick={() => void applyDay(day)}>
+                    <Check size={13} />套用大类默认
+                  </button>
                 )}
+                <label className="text-action" style={{ cursor: 'pointer' }}>
+                  <Upload size={13} />上传替换
+                  <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
+                    disabled={busy === `day:${day.date}`}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (file) void uploadDay(day, file)
+                    }} />
+                </label>
               </div>
             </div>
-            <div className="admin-cover-row__actions">
-              <button className="text-action" disabled={busy === `day:${day.date}`}
-                onClick={() => void regenerateDay(day)}>
-                {busy === `day:${day.date}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-                重新生成
-              </button>
-              {!day.has_cover && (
-                <button className="text-action" disabled={busy === `day:${day.date}`} onClick={() => void applyDay(day)}>
-                  <Check size={13} />套用大类默认
-                </button>
-              )}
-              <label className="text-action" style={{ cursor: 'pointer' }}>
-                <Upload size={13} />上传替换
-                <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
-                  disabled={busy === `day:${day.date}`}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (file) void uploadDay(day, file)
-                  }} />
-              </label>
-            </div>
-          </div>
-        ))}
+          )
+        })}
         {!data.days.length && <div className="card card--md muted" style={{ fontSize: 13 }}>暂无每日内容。</div>}
       </div>
+      {preview && <CoverPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   )
 }
@@ -1421,6 +1556,25 @@ function UsersPanel() {
   const { data, loading, error, refresh } = useAdminApi<AdminUserListResponse>(
     () => adminApi.get('/admin/users'), [],
   )
+  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  const removeUser = async () => {
+    if (!pendingDelete || deletingId) return
+    const target = pendingDelete
+    setDeletingId(target.user_id)
+    try {
+      await adminApi.del(`/admin/users/${encodeURIComponent(target.user_id)}`)
+      setPendingDelete(null)
+      showToast(`已删除用户 ${target.phone ?? target.account_label}`)
+      refresh()
+    } catch (e) {
+      setPendingDelete(null)
+      showToast(e instanceof Error ? e.message : '删除用户失败')
+    } finally {
+      setDeletingId(null)
+    }
+  }
 
   if (loading) return <LoadingDots />
   if (error) return <ErrorState message={error} onRetry={refresh} />
@@ -1439,8 +1593,9 @@ function UsersPanel() {
           <table className="admin-users__table">
             <thead>
               <tr>
-                <th>用户</th>
+                <th>手机号 / 账号</th>
                 <th>注册时间</th>
+                <th>AI 语音余额</th>
                 <th title="连续打卡：截至最近学习日连续学习的天数">连续打卡</th>
                 <th>累计天数</th>
                 <th>最近学习日</th>
@@ -1452,13 +1607,24 @@ function UsersPanel() {
                 <th>测验答题</th>
                 <th>复习次数</th>
                 <th>成就</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
               {data.items.map((u: AdminUser) => (
-                <tr key={u.openid}>
-                  <td title={u.nickname || undefined}>{u.openid}</td>
+                <tr key={u.user_id}>
+                  <td title={u.nickname || undefined}>
+                    <div className="admin-users__identity">{u.phone ?? u.account_label}</div>
+                    <div className="admin-users__account-meta">
+                      {u.account_type === 'sms' ? '短信账号'
+                        : u.account_type === 'web' ? '网页账号'
+                          : u.account_type === 'wechat' ? '微信账号' : '其他账号'}
+                      {u.phone ? ` · ${u.openid}` : ''}
+                      {u.nickname ? ` · ${u.nickname}` : ''}
+                    </div>
+                  </td>
                   <td>{fmtDateTime(u.created_at)}</td>
+                  <td>{durationText(u.balance_seconds)}</td>
                   <td><b>{u.study_streak}</b> 天</td>
                   <td>{u.total_study_days} 天</td>
                   <td>{u.last_study_date ?? '—'}</td>
@@ -1470,11 +1636,37 @@ function UsersPanel() {
                   <td>{u.quiz_answers}</td>
                   <td>{u.review_count}</td>
                   <td>{u.achievements}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-action admin-users__delete"
+                      aria-label={`删除用户 ${u.phone ?? u.account_label}`}
+                      onClick={() => setPendingDelete(u)}
+                    >
+                      <Trash2 size={14} />删除
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {pendingDelete && (
+        <Confirm
+          title="永久删除这个用户？"
+          desc={(
+            <>
+              将删除 {pendingDelete.phone ?? pendingDelete.account_label} 的学习记录、收藏、额度与对话数据，
+              且无法恢复。已使用兑换码会保留核销记录。
+            </>
+          )}
+          confirmText={deletingId ? '删除中…' : '永久删除'}
+          onConfirm={() => void removeUser()}
+          onCancel={() => {
+            if (!deletingId) setPendingDelete(null)
+          }}
+        />
       )}
     </div>
   )
@@ -1495,6 +1687,8 @@ function RedeemCodesPanel() {
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [generated, setGenerated] = useState<RedeemCodePlain[] | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<RedeemCodeItem | null>(null)
+  const [deletingRef, setDeletingRef] = useState<string | null>(null)
 
   const generate = async () => {
     const n = Number(count)
@@ -1532,6 +1726,25 @@ function RedeemCodesPanel() {
       showToast('已复制全部兑换码')
     } catch {
       showToast('复制失败，请手动选择列表复制')
+    }
+  }
+
+  const removeCode = async () => {
+    if (!pendingDelete || deletingRef) return
+    const target = pendingDelete
+    setDeletingRef(target.delete_ref)
+    try {
+      await adminApi.del(`/admin/redeem-codes/${encodeURIComponent(target.delete_ref)}`)
+      setPendingDelete(null)
+      showToast('兑换码已删除')
+      if (items.length === 1 && page > 1) setPage(page - 1)
+      else refresh()
+    } catch (e) {
+      setPendingDelete(null)
+      showToast(e instanceof Error ? e.message : '删除兑换码失败')
+      refresh()
+    } finally {
+      setDeletingRef(null)
     }
   }
 
@@ -1596,17 +1809,30 @@ function RedeemCodesPanel() {
                     <th>使用者</th>
                     <th>使用时间</th>
                     <th>生成时间</th>
+                    <th>操作</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item, index) => (
-                    <tr key={`${item.code_masked}-${index}`}>
+                  {items.map((item) => (
+                    <tr key={item.delete_ref}>
                       <td className="mono">{item.code_masked}</td>
                       <td>{item.minutes}</td>
                       <td>{item.batch ?? '—'}</td>
                       <td>{item.used_by ?? '—'}</td>
                       <td>{item.used_at ? fmtDateTime(item.used_at) : '—'}</td>
                       <td>{fmtDateTime(item.created_at)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-action admin-users__delete"
+                          disabled={Boolean(item.used_by || item.used_at)}
+                          title={item.used_by || item.used_at ? '已使用，不可删除' : '删除兑换码'}
+                          aria-label={item.used_by || item.used_at ? '已使用，不可删除' : `删除兑换码 ${item.code_masked}`}
+                          onClick={() => setPendingDelete(item)}
+                        >
+                          <Trash2 size={14} />删除
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1627,6 +1853,17 @@ function RedeemCodesPanel() {
           </>
         )}
       </div>
+      {pendingDelete && (
+        <Confirm
+          title="删除这个兑换码？"
+          desc={`${pendingDelete.code_masked} 将被永久删除，之后无法再用于兑换。`}
+          confirmText={deletingRef ? '删除中…' : '删除'}
+          onConfirm={() => void removeCode()}
+          onCancel={() => {
+            if (!deletingRef) setPendingDelete(null)
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -29,7 +29,7 @@ from app.models.distractor_cache import DistractorCache  # noqa: E402
 from app.models.phrase import Phrase  # noqa: E402
 from app.models.word import Word  # noqa: E402
 from app.routers import admin  # noqa: E402
-from app.utils import gen_jobs  # noqa: E402
+from app.utils import gen_jobs, image_gen  # noqa: E402
 
 ADMIN_KEY = {"X-API-Key": "change-me-in-production"}
 PNG_BYTES = base64.b64decode(
@@ -122,12 +122,18 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertEqual(started.status_code, 200, started.text)
         job_id = started.json()["job_id"]
         deadline = time.time() + 10
-        while time.time() < deadline:
-            job = self.client.get(f"/api/v1/admin/generate/job/{job_id}", headers=ADMIN_KEY).json()
-            if job["status"] != "running":
-                return job
+        thread = next(
+            (item for item in threading.enumerate() if item.name == f"gen-job-{job_id}"),
+            None,
+        )
+        while thread and thread.is_alive() and time.time() < deadline:
             time.sleep(0.05)
-        raise AssertionError(f"job {job_id} did not finish in time")
+        if thread and thread.is_alive():
+            raise AssertionError(f"job {job_id} did not finish in time")
+        job = self.client.get(f"/api/v1/admin/generate/job/{job_id}", headers=ADMIN_KEY).json()
+        if job["status"] == "running":
+            raise AssertionError(f"job {job_id} did not persist a terminal state")
+        return job
 
     # ---------- AI 配置 ----------
 
@@ -300,9 +306,11 @@ class AdminContentAiTest(unittest.TestCase):
 
     def test_covers_overview_lists_categories_and_days(self):
         from app.utils import image_gen as image_gen_module
+        from app.routers.daily import CATEGORY_LABELS
         target = date.today() + timedelta(days=1)
         with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
             image_gen_module.store_image(PNG_BYTES, "image/png", kind="category", name="travel")
+            image_gen_module.warm_category_cache(CATEGORY_LABELS.keys())
             resp = self.client.get("/api/v1/admin/covers", headers=ADMIN_KEY)
             self.assertEqual(resp.status_code, 200, resp.text)
             data = resp.json()
@@ -314,10 +322,47 @@ class AdminContentAiTest(unittest.TestCase):
             base, _, version = travel["url"].partition("?v=")
             self.assertEqual(base, "/api/v1/daily/category-image/travel")
             self.assertTrue(version)
+            self.assertEqual(travel["status"], "ready")
             self.assertFalse(life["ready"])
+            self.assertEqual(life["status"], "missing")
             self.assertIsNone(life["url"])
             day = next(item for item in data["days"] if item["date"] == str(target))
             self.assertFalse(day["has_cover"])
+            self.assertEqual(day["effective_url"], travel["url"])
+
+    def test_covers_overview_returns_loading_snapshot_without_waiting(self):
+        from app.routers.daily import CATEGORY_LABELS
+
+        class FakeFuture:
+            def add_done_callback(self, callback):
+                self.callback = callback
+
+        class RecordingExecutor:
+            def __init__(self):
+                self.calls = []
+
+            def submit(self, fn, categories):
+                self.calls.append((fn, categories))
+                return FakeFuture()
+
+        executor = RecordingExecutor()
+        target = date.today() + timedelta(days=1)
+        with tempfile.TemporaryDirectory() as tempdir, self._with_cover_storage(tempdir):
+            with patch.object(image_gen, "_category_warm_executor", executor):
+                started = time.monotonic()
+                resp = self.client.get("/api/v1/admin/covers", headers=ADMIN_KEY)
+                elapsed = time.monotonic() - started
+
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertLess(elapsed, 1.0)
+            self.assertEqual(len(executor.calls), 1)
+            self.assertEqual(executor.calls[0][1], tuple(CATEGORY_LABELS))
+            data = resp.json()
+            self.assertEqual({item["status"] for item in data["categories"]}, {"loading"})
+            self.assertTrue(all(item["ready"] is None for item in data["categories"]))
+            travel = next(item for item in data["categories"] if item["key"] == "travel")
+            self.assertEqual(travel["url"], "/api/v1/daily/category-image/travel")
+            day = next(item for item in data["days"] if item["date"] == str(target))
             self.assertEqual(day["effective_url"], travel["url"])
 
     def test_apply_category_defaults_fills_missing_covers_idempotently(self):

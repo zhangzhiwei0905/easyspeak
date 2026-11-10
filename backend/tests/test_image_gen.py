@@ -369,6 +369,66 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(probed.count("travel"), 2)
         self.assertEqual(probed.count("life"), 1)
 
+    def test_cached_category_snapshot_distinguishes_hit_and_miss(self):
+        probed = []
+
+        def fake_probe(category):
+            probed.append(category)
+            return None if category == "life" else (
+                "oss", f"https://oss.example/{category}.webp", f"{category}-v",
+            )
+
+        with patch.object(image_gen, "_probe_category_cover", side_effect=fake_probe):
+            self.assertEqual(image_gen.cached_category_cover_info("travel"), (False, None))
+            travel = image_gen.category_cover_info("travel")
+            self.assertEqual(
+                image_gen.cached_category_cover_info("travel"),
+                (True, travel),
+            )
+            image_gen.warm_category_cache(["life"])
+
+        self.assertEqual(image_gen.cached_category_cover_info("life"), (True, None))
+        self.assertEqual(probed, ["travel", "life"])
+
+    def test_schedule_category_cache_warm_deduplicates_without_blocking(self):
+        class FakeFuture:
+            def __init__(self):
+                self.callback = None
+
+            def add_done_callback(self, callback):
+                self.callback = callback
+
+            def exception(self):
+                return None
+
+            def finish(self):
+                if self.callback:
+                    self.callback(self)
+
+        class RecordingExecutor:
+            def __init__(self):
+                self.calls = []
+                self.futures = []
+
+            def submit(self, fn, categories):
+                future = FakeFuture()
+                self.calls.append((fn, categories))
+                self.futures.append(future)
+                return future
+
+        executor = RecordingExecutor()
+        with patch.object(image_gen, "_category_warm_executor", executor):
+            image_gen.schedule_category_cache_warm(["travel", "life", "travel"])
+            image_gen.schedule_category_cache_warm(["life", "travel"])
+            self.assertEqual(len(executor.calls), 1)
+            self.assertEqual(executor.calls[0][1], ("travel", "life"))
+
+            executor.futures[0].finish()
+            image_gen.schedule_category_cache_warm(["travel"])
+            self.assertEqual(len(executor.calls), 2)
+            self.assertEqual(executor.calls[1][1], ("travel",))
+            executor.futures[1].finish()
+
     def test_optimize_image_bounds_dimensions_and_converts_to_webp(self):
         from PIL import Image
 

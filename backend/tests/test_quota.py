@@ -444,10 +444,64 @@ class AdminRedeemCodeTest(QuotaTestBase):
         self.assertEqual(body["total"], 1)
         item = body["items"][0]
         self.assertEqual(item["code_masked"], f"ES-****-{code[-4:]}")
+        self.assertRegex(item["delete_ref"], rf"^{code[-4:]}-[a-f0-9]{{32}}$")
         self.assertNotIn(code, resp.text)  # 明文只出现在生成响应
         self.assertEqual(item["minutes"], 10)
         self.assertEqual(item["used_by"], OPENID)
         self.assertIsNotNone(item["used_at"])
+
+    def test_delete_unused_code_succeeds_with_opaque_reference(self):
+        gen = self.client.post(
+            "/api/v1/admin/redeem-codes",
+            json={"count": 1, "minutes": 10},
+            headers=ADMIN_KEY,
+        ).json()
+        code = gen["codes"][0]["code"]
+        item = self.client.get(
+            "/api/v1/admin/redeem-codes?page=1&size=20",
+            headers=ADMIN_KEY,
+        ).json()["items"][0]
+        self.assertNotIn(code, item["delete_ref"])
+
+        resp = self.client.delete(
+            f"/api/v1/admin/redeem-codes/{item['delete_ref']}",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["status"], "ok")
+        db = self.SessionLocal()
+        self.assertIsNone(db.query(RedeemCode).filter_by(code=code).first())
+        db.close()
+
+    def test_delete_used_code_is_rejected_and_record_is_kept(self):
+        gen = self.client.post(
+            "/api/v1/admin/redeem-codes",
+            json={"count": 1, "minutes": 10},
+            headers=ADMIN_KEY,
+        ).json()
+        code = gen["codes"][0]["code"]
+        self.client.post("/api/v1/quota/redeem", json={"code": code})
+        item = self.client.get(
+            "/api/v1/admin/redeem-codes?page=1&size=20",
+            headers=ADMIN_KEY,
+        ).json()["items"][0]
+
+        resp = self.client.delete(
+            f"/api/v1/admin/redeem-codes/{item['delete_ref']}",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json()["detail"], "已使用的兑换码不可删除")
+        db = self.SessionLocal()
+        self.assertIsNotNone(db.query(RedeemCode).filter_by(code=code).first())
+        db.close()
+
+    def test_delete_unknown_code_is_404(self):
+        resp = self.client.delete(
+            "/api/v1/admin/redeem-codes/BBBB-0123456789abcdef0123456789abcdef",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(resp.status_code, 404)
 
     def test_endpoints_require_admin_key(self):
         self.assertEqual(self.client.post("/api/v1/admin/redeem-codes",
@@ -457,6 +511,13 @@ class AdminRedeemCodeTest(QuotaTestBase):
         self.assertEqual(
             self.client.post("/api/v1/admin/redeem-codes",
                              json={"count": 1, "minutes": 10}, headers=wrong).status_code, 403)
+        self.assertEqual(
+            self.client.delete(
+                "/api/v1/admin/redeem-codes/BBBB-0123456789abcdef0123456789abcdef",
+                headers=wrong,
+            ).status_code,
+            403,
+        )
 
 
 if __name__ == "__main__":

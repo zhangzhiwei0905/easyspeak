@@ -114,7 +114,8 @@ export interface AdminDay {
 export interface CoverCategory {
   key: string
   label: string
-  ready: boolean
+  ready: boolean | null
+  status: 'ready' | 'missing' | 'loading'
   source: 'local' | 'oss' | null
   url: string | null
 }
@@ -299,9 +300,16 @@ export interface ContentRevision {
   content?: Omit<DraftDay, 'model'>
 }
 
-/** 用户记录：注册用户 + 使用情况聚合（openid 已打码） */
+/** 用户记录：注册用户 + 使用情况聚合（完整手机号仅管理员可见） */
+export type AdminAccountType = 'sms' | 'web' | 'wechat' | 'other'
+
 export interface AdminUser {
+  user_id: string
   openid: string
+  phone: string | null
+  account_type: AdminAccountType
+  account_label: string
+  balance_seconds: number
   nickname: string
   created_at?: string | null
   study_streak: number
@@ -339,6 +347,7 @@ export interface RedeemCodeGenerateResponse {
 /** GET /admin/redeem-codes 列表项（码脱敏 ES-****-XXXX） */
 export interface RedeemCodeItem {
   code_masked: string
+  delete_ref: string
   minutes: number
   batch: string | null
   used_by: string | null

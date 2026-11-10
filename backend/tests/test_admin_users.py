@@ -16,7 +16,11 @@ if str(ROOT) not in sys.path:
 
 import app.models  # noqa: F401
 from app.database import Base, get_db
+from app.models.favorite import Favorite
 from app.models.learn_session import LearnSession
+from app.models.quota import (
+    ConversationSession, ConversationStartAttempt, QuotaTransaction, RedeemCode, UserQuota,
+)
 from app.models.quiz import QuizRecord
 from app.models.review_log import ReviewLog
 from app.models.user import User, UserAchievement, UserProgress
@@ -54,6 +58,11 @@ class AdminUsersTest(unittest.TestCase):
                     created_at=datetime(2026, 11, 2, 10, 0, tzinfo=timezone.utc)))
         db.add(User(openid="web_owner", created_at=datetime(2026, 10, 27, 8, 0, tzinfo=timezone.utc)))
         db.flush()
+        db.add(UserQuota(openid="sms:18162628678", balance_seconds=1234, gifted_seconds=1500))
+        db.add(RedeemCode(
+            code="ES-ABCDEFGHJK", minutes=30, used_by="sms:18162628678",
+            used_at=datetime(2026, 11, 4, 8, 0, tzinfo=timezone.utc),
+        ))
         db.add_all([
             UserProgress(openid="sms:18162628678", phrase_id=1, mastery=4),
             UserProgress(openid="sms:18162628678", phrase_id=2, mastery=2),
@@ -81,6 +90,11 @@ class AdminUsersTest(unittest.TestCase):
         self.assertIn("web_owner", by_openid)
 
         active = by_openid["sms:181****8678"]
+        self.assertEqual(active["user_id"], "sms:18162628678")
+        self.assertEqual(active["phone"], "18162628678")
+        self.assertEqual(active["account_type"], "sms")
+        self.assertEqual(active["account_label"], "sms:181****8678")
+        self.assertEqual(active["balance_seconds"], 1234)
         self.assertEqual(active["study_streak"], 3)
         self.assertEqual(active["total_study_days"], 5)
         self.assertEqual(active["last_study_date"], "2026-11-03")
@@ -94,6 +108,10 @@ class AdminUsersTest(unittest.TestCase):
         self.assertEqual(active["achievements"], 1)
 
         idle = by_openid["web_owner"]
+        self.assertEqual(idle["phone"], None)
+        self.assertEqual(idle["account_type"], "web")
+        self.assertEqual(idle["account_label"], "web_owner")
+        self.assertEqual(idle["balance_seconds"], 0)
         self.assertEqual(idle["study_streak"], 0)
         self.assertEqual(idle["learned_items"], 0)
         self.assertIsNone(idle["avg_mastery"])
@@ -102,6 +120,91 @@ class AdminUsersTest(unittest.TestCase):
     def test_users_list_requires_admin_key(self):
         resp = self.client.get("/api/v1/admin/users")
         self.assertEqual(resp.status_code, 422)  # 缺 X-API-Key header
+
+    def test_delete_user_purges_owned_data_and_keeps_redeem_audit(self):
+        db = self.SessionLocal()
+        db.add_all([
+            Favorite(openid="sms:18162628678"),
+            QuotaTransaction(
+                openid="sms:18162628678", kind="grant", amount_seconds=1500,
+                balance_after=1500, note="test",
+            ),
+            ConversationSession(
+                openid="sms:18162628678", session_id="settled-session",
+                provider="qwen", status="settled",
+                ended_at=datetime(2026, 11, 4, 8, 0),
+            ),
+            ConversationStartAttempt(
+                openid="sms:18162628678", start_attempt_id="settled-attempt",
+                session_id="settled-session", cancelled_at=datetime(2026, 11, 4, 8, 1),
+            ),
+        ])
+        db.commit()
+        db.close()
+
+        resp = self.client.delete(
+            "/api/v1/admin/users/sms%3A18162628678",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["redeem_links_cleared"], 1)
+
+        db = self.SessionLocal()
+        self.assertIsNone(db.query(User).filter_by(openid="sms:18162628678").first())
+        for model in (
+            UserProgress, UserAchievement, QuizRecord, LearnSession, ReviewLog, Favorite,
+            UserQuota, QuotaTransaction, ConversationSession, ConversationStartAttempt,
+        ):
+            self.assertEqual(
+                db.query(model).filter(model.openid == "sms:18162628678").count(),
+                0,
+                model.__name__,
+            )
+        redeem = db.query(RedeemCode).filter_by(code="ES-ABCDEFGHJK").one()
+        self.assertIsNone(redeem.used_by)
+        self.assertIsNotNone(redeem.used_at)
+        db.close()
+
+    def test_delete_user_rejects_live_conversation(self):
+        db = self.SessionLocal()
+        quota = db.query(UserQuota).filter_by(openid="sms:18162628678").one()
+        quota.active_session_id = "live-session"
+        quota.active_session_expires_at = datetime(2099, 1, 1)
+        db.add(ConversationSession(
+            openid="sms:18162628678", session_id="live-session",
+            provider="qwen", status="pending",
+        ))
+        db.commit()
+        db.close()
+
+        resp = self.client.delete(
+            "/api/v1/admin/users/sms%3A18162628678",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("进行中的 AI 对话", resp.json()["detail"])
+
+        db = self.SessionLocal()
+        self.assertIsNotNone(db.query(User).filter_by(openid="sms:18162628678").first())
+        db.close()
+
+    def test_delete_user_rejects_recent_start_attempt(self):
+        db = self.SessionLocal()
+        db.add(ConversationStartAttempt(
+            openid="web_owner", start_attempt_id="recent-start",
+            created_at=datetime.utcnow(),
+        ))
+        db.commit()
+        db.close()
+
+        resp = self.client.delete("/api/v1/admin/users/web_owner", headers=ADMIN_KEY)
+        self.assertEqual(resp.status_code, 409)
+
+    def test_delete_user_requires_admin_and_unknown_is_404(self):
+        missing = self.client.delete("/api/v1/admin/users/web_owner")
+        self.assertEqual(missing.status_code, 422)
+        unknown = self.client.delete("/api/v1/admin/users/missing", headers=ADMIN_KEY)
+        self.assertEqual(unknown.status_code, 404)
 
 
 if __name__ == "__main__":

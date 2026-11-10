@@ -939,3 +939,39 @@ Implemented ordinary-user exception diagnostics across backend middleware, a fai
 ### Next Steps
 
 - None - task complete
+
+
+## Session 27: 管理后台导航重构发布 v0.10.0
+
+**Date**: 2026-11-10
+**Task**: 管理后台导航重构发布 v0.10.0
+**Branch**: `main`
+
+### Summary
+
+将管理后台收敛为内容管理、用户管理、系统设置三入口；完整后端 339 项、完整 Playwright 388 项及发布后本地/公网管理后台 35 项均通过。完成生产 API 重建、版本校正和 Web 原子发布，线上健康接口返回 0.10.0，最终 Web 发布为 20261110-165218，保留回滚镜像、Web 回滚树及受保护数据库备份。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `50160a8` | (see git log) |
+| `54bba71` | (see git log) |
+| `c8bbc1d` | (see git log) |
+| `5cc4dd2` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

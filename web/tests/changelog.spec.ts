@@ -6,7 +6,7 @@ test('current release notes describe admin management and non-blocking covers', 
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
   expect(LATEST_CHANGELOG.version).toBe('0.8.0')
   // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 11:47:00')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 11:44:50')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of ['完整的注册手机号', 'AI 语音剩余时长', '永久清理测试用户', '学习、收藏、额度和对话数据', '已使用兑换码保留核销记录', '未使用的兑换码', '缓存快照立即返回', '后台探测', '全量大类 OSS 检查', '当前页查看大图', '不再跳转离开后台']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)

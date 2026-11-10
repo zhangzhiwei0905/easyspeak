@@ -975,3 +975,36 @@ Implemented ordinary-user exception diagnostics across backend middleware, a fai
 ### Next Steps
 
 - None - task complete
+
+
+## Session 28: 答题反馈与选词体验优化
+
+**Date**: 2026-11-10
+**Task**: 答题反馈与选词体验优化
+**Branch**: `main`
+
+### Summary
+
+优化答题音效到目标发音的衔接，将反馈改为不遮挡选项的内联区域；重做多成就汇总展示与动画；学习页支持桌面双击选词查义。lint、build 与 88 项 Playwright 回归通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8498778` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

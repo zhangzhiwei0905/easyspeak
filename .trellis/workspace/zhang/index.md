@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 30
+- **Total Sessions**: 31
 - **Last Active**: 2026-11-10
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1081 | Active |
+| `journal-1.md` | ~1116 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 31 | 2026-11-10 | Release v0.11.1 answer audio handoff fix | `e6ff0c2`, `fd66961`, `b1afd26` | `main` |
 | 30 | 2026-11-10 | 终极成就满载星光接入与 v0.11.0 上线 | `fc84f94`, `d9fed66`, `fe5a99f` | `main` |
 | 29 | 2026-11-10 | Deploy v0.10.1 learning feedback and lookup | `8498778`, `f910405`, `3a09ee1`, `34977ae` | `main` |
 | 28 | 2026-11-10 | 答题反馈与选词体验优化 | `8498778` | `main` |

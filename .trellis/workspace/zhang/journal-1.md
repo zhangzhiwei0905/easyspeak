@@ -1079,3 +1079,38 @@ Only the learning feedback and desktop lookup polish was published. APP_VERSION 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 31: Release v0.11.1 answer audio handoff fix
+
+**Date**: 2026-11-10
+**Task**: Release v0.11.1 answer audio handoff fix
+**Branch**: `main`
+
+### Summary
+
+Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct audio 1320->980 ms; quiet ending 398->67.5 ms, wrong unchanged, versioned URL+PWA precache. Full Web 401/backend 344/release helpers 24 passed; lint/build passed. Live 94 static SHA checks and 31 published-bundle regressions passed with real MP3+isolated narration; playing gaps 0.3-1.3 ms, no physical-device/network guarantee. Idle-guarded API 19:52:57 Shanghai, atomic Web 19:53:02; public health 0.11.1. Only backend config/version changed; environment and 15 old hashed assets preserved; DB backup/rollback retained. No paid TTS, production business writes, Git push or Qwen-task archive. Record: docs/deployments/2026-11-10-answer-sfx-tail-trim.md.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e6ff0c2` | (see git log) |
+| `fd66961` | (see git log) |
+| `b1afd26` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

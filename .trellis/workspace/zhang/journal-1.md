@@ -833,3 +833,39 @@ Implemented and released ten phrases plus ten words for new daily AI content whi
 ### Next Steps
 
 - None - task complete
+
+
+## Session 24: 管理后台增强、v0.8.0 发布与任务归档
+
+**Date**: 2026-11-10
+**Task**: 管理后台增强、v0.8.0 发布与任务归档
+**Branch**: `main`
+
+### Summary
+
+完成管理后台完整用户资料、AI 语音余额与安全删除，未使用兑换码删除，以及封面素材快速加载和本页大图预览；同步刷新 design 参考截图。部署 v0.8.0 至正式环境并完成 92 项公开资源与双宽度浏览器验收，备份和回滚产物已记录。归档四个管理后台任务，保留无关的 Qwen Realtime 任务继续进行。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7733d27` | (see git log) |
+| `4f1d37c` | (see git log) |
+| `f9128b7` | (see git log) |
+| `05e8f72` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

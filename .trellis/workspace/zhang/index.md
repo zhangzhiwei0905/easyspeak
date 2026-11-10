@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 22
-- **Last Active**: 2026-11-08
+- **Total Sessions**: 23
+- **Last Active**: 2026-11-10
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~799 | Active |
+| `journal-1.md` | ~835 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 23 | 2026-11-10 | Release v0.7.0 learning mix and proactive Qwen | `9f9a67a`, `7ec08e5`, `2bb639a`, `ac93baf` | `main` |
 | 22 | 2026-11-08 | Release versioning spec and v0.4.1 changelog correction | `bca0d1c` | `main` |
 | 21 | 2026-11-08 | Covers cold-probe performance fix and release 0.4.1 | `0f33dc2` | `main` |
 | 20 | 2026-11-08 | Deploy learning celebration and network UX | `dc06cde` | `main` |

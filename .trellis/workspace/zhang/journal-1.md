@@ -797,3 +797,39 @@ Codified the per-deploy version contract in .trellis/spec/backend/release-versio
 ### Next Steps
 
 - None - task complete
+
+
+## Session 23: Release v0.7.0 learning mix and proactive Qwen
+
+**Date**: 2026-11-10
+**Task**: Release v0.7.0 learning mix and proactive Qwen
+**Branch**: `main`
+
+### Summary
+
+Implemented and released ten phrases plus ten words for new daily AI content while preserving existing twenty-word stock, and strengthened the server-owned Qwen tutor prompt to ask one specific follow-up question per normal turn without changing semantic_vad, interruption, playback, quota or settlement behavior. Verified 316 full backend tests, 81 content-focused tests, 72 Qwen/conversation/quota tests, frontend lint/build, six changelog tests locally and against the public HTTPS deployment. Production moved from 0.6.0 to 0.7.0; actual API activation was 2026-11-10 10:55:15 Asia/Shanghai. Corrected a server APP_VERSION environment override after the first container still reported 0.6.0, published web release 20261110-105515 with matching public index hash, archived both child tasks and the parent, and explicitly retained Qwen physical-device, echo, short-speech and paid-usage validation as unverified. Unrelated dirty design screenshots were never staged.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9f9a67a` | (see git log) |
+| `7ec08e5` | (see git log) |
+| `2bb639a` | (see git log) |
+| `ac93baf` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

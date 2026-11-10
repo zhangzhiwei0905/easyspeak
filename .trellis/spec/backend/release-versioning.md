@@ -46,6 +46,16 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 - The bump ships in the work commit or a dedicated
   `chore(release): bump backend version to <X>` commit — always **before** the
   deploy, never after.
+- `deploy.sh --backend` probes readiness only three seconds after recreating
+  the API container. Treat its printed readiness warning as inconclusive until
+  the operator checks server-local `/api/v1/health`, container state and clean
+  startup logs; do not roll back a healthy release because of the warning
+  alone, and do not report success while health is still failing.
+- The full-deploy Web sync writes in place through the live symlink. Therefore
+  the subsequent `release_web.py` rollback tree contains the full-deploy
+  candidate, not the exact previous versioned frontend. Record the last
+  versioned source commit whenever an exact prior frontend rollback requires a
+  rebuild.
 - Changelog entry dates and deployment-record timestamps carry hours, minutes
   and seconds (Asia/Shanghai). Source of truth: the activation moment —
   `docker inspect easyspeak-api-1 -f '{{.State.StartedAt}}'` (UTC, convert) or
@@ -67,6 +77,8 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 | Two releases would share one version | Forbidden — each deploy must be uniquely identifiable |
 | Changelog top entry != live health version | Release incomplete — prepend the entry and redeploy web (correction rule above) |
 | Record timestamp only precise to the day/minute | Insufficient — same-day releases become indistinguishable; use HH:MM:SS |
+| Full-deploy readiness warning, but local health and logs are healthy | Startup race; keep the release and record the transient warning |
+| Health still fails after logs and a bounded retry | Treat as failed deployment; restore the saved image and environment |
 
 ## 5. Good / Base / Bad Cases
 

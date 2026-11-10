@@ -9,37 +9,37 @@
 
 ## 2. 版本与更新日志
 
-- [ ] 将 `backend/app/config.py` 的 `APP_VERSION` 提升到 `0.10.0`。
-- [ ] 在 `web/src/lib/changelog.ts` 头部添加 `0.10.0` 管理后台导航说明。
-- [ ] 更新 `web/tests/changelog.spec.ts` 的当前版本断言。
+- [x] 将 `backend/app/config.py` 的 `APP_VERSION` 提升到 `0.10.0`。
+- [x] 在 `web/src/lib/changelog.ts` 头部添加 `0.10.0` 管理后台导航说明。
+- [x] 更新 `web/tests/changelog.spec.ts` 的当前版本断言。
 
 ## 3. 验证
 
-- [ ] 运行 Web lint 与生产构建。
-- [ ] 运行管理后台、更新日志和发布验证相关 Playwright 用例。
-- [ ] 运行后端健康接口定向测试，确认版本变更不破坏接口契约。
-- [ ] 运行发布辅助脚本测试与 `git diff --check`。
+- [x] 运行 Web lint 与生产构建。
+- [x] 运行管理后台、更新日志和发布验证相关 Playwright 用例。
+- [x] 运行后端健康接口定向测试，确认版本变更不破坏接口契约。
+- [x] 运行发布辅助脚本测试与 `git diff --check`。
 
 ## 4. API 与 Web 激活
 
-- [ ] 执行 `./deploy.sh --backend` 完成完整发布。
-- [ ] 从 `easyspeak-api-1` 的 `StartedAt` 取得真实激活时刻。
-- [ ] 将真实时刻写回最新更新日志、测试与部署记录。
-- [ ] 重新构建并运行相关测试。
-- [ ] 使用 `deploy/release_web.py` 的 `pack → prepare → activate` 做最终版本化 Web 发布。
-- [ ] 保存当前 Web 归档、`index.html` 哈希与回滚目录。
+- [x] 执行 `./deploy.sh --backend` 完成完整发布。
+- [x] 从 `easyspeak-api-1` 的 `StartedAt` 取得真实激活时刻。
+- [x] 将真实时刻写回最新更新日志、测试与部署记录。
+- [x] 重新构建并运行相关测试。
+- [x] 使用 `deploy/release_web.py` 的 `pack → prepare → activate` 做最终版本化 Web 发布。
+- [x] 保存当前 Web 归档、`index.html` 哈希与回滚目录。
 
 ## 5. 公网验收
 
-- [ ] 验证线上健康版本、公开首页资源和设置页版本号。
-- [ ] 验证公网管理后台三个一级入口、二级入口和 390/1440px 布局。
-- [ ] 确认公开验收不执行生产写操作或付费调用。
+- [x] 验证线上健康版本、公开首页资源和设置页版本号。
+- [x] 验证公网管理后台三个一级入口、二级入口和 390/1440px 布局。
+- [x] 确认公开验收不执行生产写操作或付费调用。
 
 ## 6. 提交与归档
 
-- [ ] 提交版本、日志、测试和部署记录。
-- [ ] 归档 Trellis 发布任务。
-- [ ] 写入工作日志并确认工作区干净。
+- [x] 提交版本、日志、测试和部署记录。
+- [x] 归档 Trellis 发布任务。
+- [x] 写入工作日志并确认工作区干净。
 
 ## 回滚
 

@@ -169,6 +169,22 @@ test('approved future lessons have an explicit state, release time and matching 
   await expect(page.locator('.admin-library__table tbody tr').first()).toContainText('未审批')
 })
 
+test('navigation clears a selected day before switching admin sections', async ({ page }) => {
+  await workspace(page)
+  await page.goto('/admin?view=library')
+  await page.getByRole('button', { name: '管理 课程 20', exact: true }).click()
+  await expect(page.locator('.admin-day__theme')).toHaveText('课程 20')
+
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tab', { name: '内容管理' }).click()
+  await expect(page.locator('.admin-day__theme')).toHaveCount(0)
+  await expect(page.locator('.admin-library')).toBeVisible()
+
+  await page.getByRole('button', { name: '管理 课程 20', exact: true }).click()
+  await page.getByRole('tab', { name: '封面素材' }).click()
+  await expect(page.locator('.admin-day__theme')).toHaveCount(0)
+})
+
 test('generation failures show error details and retry without publishing', async ({ page }) => {
   const { state } = await workspace(page)
   await page.goto('/admin?view=issues')

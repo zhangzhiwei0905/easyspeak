@@ -49,6 +49,7 @@ test('admin covers tab renders loading categories and previews images without na
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '内容管理' }).click()
   await page.getByRole('tab', { name: '封面素材' }).click()
 
   const cards = page.locator('.admin-cover-card')
@@ -107,6 +108,7 @@ test('admin covers tab can apply category defaults in bulk', async ({ page }) =>
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '内容管理' }).click()
   await page.getByRole('tab', { name: '封面素材' }).click()
   await page.getByRole('button', { name: /为无封面的已发布内容套用默认图/ }).click()
   await expect.poll(() => bulkCalls).toBe(1)

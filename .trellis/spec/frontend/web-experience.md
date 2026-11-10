@@ -219,6 +219,14 @@ learning persistence, development proxies or PWA behavior.
   live health together. Version-bump sizing (PATCH for optimizations/fixes,
   MINOR for new features) and the pre-deploy live-version comparison are
   contracted in `.trellis/spec/backend/release-versioning.md`.
+- The `/admin` primary navigation is exactly `内容管理`, `用户管理`, and
+  `系统设置`. Content owns `内容工作台` / `封面素材`; users own `用户记录` /
+  `用户异常` / `兑换码`. Keep these as nested tablists inside the matching
+  primary section rather than restoring six top-level tabs. Switching either
+  navigation level away from a selected day clears `selectedDate`, so a stale
+  `DayEditor` cannot remain mounted under another section. Admin tests scope
+  primary-tab assertions to `.admin-tabs--primary` because nested tablists
+  share the `role="tab"` interaction contract.
 - Changelog entry `date` for new releases carries the real activation time to
   the second: `YYYY-MM-DD HH:MM:SS` (Asia/Shanghai), matching the deployment
   record's `YYYYMMDD-HHMMSS` title. Legacy entries predating this rule keep

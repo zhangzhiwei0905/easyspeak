@@ -54,7 +54,9 @@ export default function Admin() {
   const [hasKey, setHasKey] = useState(() => Boolean(adminStorage.get()))
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
-  const [tab, setTab] = useState<'content' | 'covers' | 'users' | 'exceptions' | 'redeem' | 'settings'>('content')
+  const [tab, setTab] = useState<'content' | 'users' | 'settings'>('content')
+  const [contentTab, setContentTab] = useState<'workspace' | 'covers'>('workspace')
+  const [userTab, setUserTab] = useState<'records' | 'exceptions' | 'redeem'>('records')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const applyKey = async () => {
@@ -75,11 +77,11 @@ export default function Admin() {
   if (!hasKey) {
     return (
       <div className="page page-full">
-        <Navbar title="后台内容管理" onBack={() => navigate('/settings')} />
+        <Navbar title="管理后台" onBack={() => navigate('/settings')} />
         <div className="card card--md admin-keygate">
           <div className="admin-keygate__title">输入管理密钥</div>
           <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-            即后端 .env 里的 ADMIN_API_KEY，用于内容管理与 AI 配置接口。
+            即后端 .env 里的 ADMIN_API_KEY，用于访问管理后台接口。
           </div>
           <input
             className="admin-input"
@@ -100,55 +102,40 @@ export default function Admin() {
   return (
     <div className="page page-full admin">
       <Navbar
-        title="后台内容管理"
+        title="管理后台"
         onBack={() => (selectedDate ? setSelectedDate(null) : navigate('/settings'))}
       />
-      <div className="admin-tabs" role="tablist">
+      <div className="admin-tabs admin-tabs--primary" role="tablist" aria-label="管理后台">
         <button
           role="tab"
           aria-selected={tab === 'content'}
           className={`admin-tab${tab === 'content' ? ' is-active' : ''}`}
-          onClick={() => { setTab('content'); setSelectedDate(null) }}
+          onClick={() => {
+            setTab('content')
+            setSelectedDate(null)
+          }}
         >
           内容管理
         </button>
         <button
           role="tab"
-          aria-selected={tab === 'covers'}
-          className={`admin-tab${tab === 'covers' ? ' is-active' : ''}`}
-          onClick={() => setTab('covers')}
-        >
-          封面素材
-        </button>
-        <button
-          role="tab"
           aria-selected={tab === 'users'}
           className={`admin-tab${tab === 'users' ? ' is-active' : ''}`}
-          onClick={() => setTab('users')}
+          onClick={() => {
+            setTab('users')
+            setSelectedDate(null)
+          }}
         >
-          用户记录
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'exceptions'}
-          className={`admin-tab${tab === 'exceptions' ? ' is-active' : ''}`}
-          onClick={() => setTab('exceptions')}
-        >
-          用户异常
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'redeem'}
-          className={`admin-tab${tab === 'redeem' ? ' is-active' : ''}`}
-          onClick={() => setTab('redeem')}
-        >
-          兑换码
+          用户管理
         </button>
         <button
           role="tab"
           aria-selected={tab === 'settings'}
           className={`admin-tab${tab === 'settings' ? ' is-active' : ''}`}
-          onClick={() => setTab('settings')}
+          onClick={() => {
+            setTab('settings')
+            setSelectedDate(null)
+          }}
         >
           系统设置
         </button>
@@ -161,13 +148,71 @@ export default function Admin() {
         </button>
       </div>
 
-      {tab === 'content' && (selectedDate
-        ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
-        : <AdminContentWorkspace onPick={setSelectedDate} />)}
-      {tab === 'covers' && <AdminCoversPanel />}
-      {tab === 'users' && <UsersPanel />}
-      {tab === 'exceptions' && <AdminUserExceptions />}
-      {tab === 'redeem' && <RedeemCodesPanel />}
+      {tab === 'content' && (
+        <>
+          <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="内容管理">
+            <button
+              role="tab"
+              aria-selected={contentTab === 'workspace'}
+              className={`admin-tab${contentTab === 'workspace' ? ' is-active' : ''}`}
+              onClick={() => {
+                setContentTab('workspace')
+                setSelectedDate(null)
+              }}
+            >
+              内容工作台
+            </button>
+            <button
+              role="tab"
+              aria-selected={contentTab === 'covers'}
+              className={`admin-tab${contentTab === 'covers' ? ' is-active' : ''}`}
+              onClick={() => {
+                setContentTab('covers')
+                setSelectedDate(null)
+              }}
+            >
+              封面素材
+            </button>
+          </div>
+          {contentTab === 'workspace' && (selectedDate
+            ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
+            : <AdminContentWorkspace onPick={setSelectedDate} />)}
+          {contentTab === 'covers' && <AdminCoversPanel />}
+        </>
+      )}
+      {tab === 'users' && (
+        <>
+          <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="用户管理">
+            <button
+              role="tab"
+              aria-selected={userTab === 'records'}
+              className={`admin-tab${userTab === 'records' ? ' is-active' : ''}`}
+              onClick={() => setUserTab('records')}
+            >
+              用户记录
+            </button>
+            <button
+              role="tab"
+              aria-selected={userTab === 'exceptions'}
+              className={`admin-tab${userTab === 'exceptions' ? ' is-active' : ''}`}
+              onClick={() => setUserTab('exceptions')}
+            >
+              用户异常
+            </button>
+            <button
+              role="tab"
+              aria-selected={userTab === 'redeem'}
+              className={`admin-tab${userTab === 'redeem' ? ' is-active' : ''}`}
+              onClick={() => setUserTab('redeem')}
+            >
+              兑换码
+            </button>
+          </div>
+          {userTab === 'records' && <UsersPanel />}
+          {userTab === 'exceptions' && <AdminUserExceptions />}
+          {userTab === 'redeem' && <RedeemCodesPanel />}
+        </>
+      )}
       {tab === 'settings' && (
         <>
           <ConversationSettingsPanel />

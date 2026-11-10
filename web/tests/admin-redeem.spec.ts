@@ -42,6 +42,7 @@ test('admin redeem tab lists history and generates codes once', async ({ page })
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '兑换码' }).click()
 
   // 历史列表：脱敏码 / 分钟 / 批次 / 使用者 / 使用时间（上海时区）
@@ -80,6 +81,7 @@ test('admin redeem form validates ranges without posting', async ({ page }) => {
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '兑换码' }).click()
   await expect(page.getByText('还没有生成过兑换码')).toBeVisible()
 
@@ -119,6 +121,7 @@ test('admin can delete an unused redeem code and stay on a valid page', async ({
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '兑换码' }).click()
   await page.getByRole('button', { name: '下一页' }).click()
   await expect.poll(() => requestedPages).toContain('2')
@@ -148,6 +151,7 @@ test('admin redeem deletion surfaces a protected-code conflict', async ({ page }
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '兑换码' }).click()
   const row = page.locator('.admin-redeem__table tbody tr').nth(1)
   await row.getByRole('button', { name: /删除兑换码/ }).click()

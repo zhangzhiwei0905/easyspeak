@@ -33,6 +33,12 @@ test('admin users tab lists registered users with usage stats', async ({ page })
   await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: usersPayload }))
 
   await page.goto('/admin')
+  await expect(page.locator('.admin-tabs--primary').getByRole('tab')).toHaveText([
+    '内容管理',
+    '用户管理',
+    '系统设置',
+  ])
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '用户记录' }).click()
 
   await expect(page.getByText('共 2 位')).toBeVisible()
@@ -60,6 +66,7 @@ test('admin users tab handles empty list', async ({ page }) => {
   await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: { total: 0, items: [] } }))
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '用户记录' }).click()
   await expect(page.getByText('还没有注册用户')).toBeVisible()
 })
@@ -87,6 +94,7 @@ test('admin can cancel or permanently delete a test user', async ({ page }) => {
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '用户记录' }).click()
   const rows = page.locator('.admin-users__table tbody tr')
   await rows.first().getByRole('button', { name: /删除用户/ }).click()
@@ -118,6 +126,7 @@ test('admin user deletion surfaces an active conversation conflict', async ({ pa
   })
 
   await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
   await page.getByRole('tab', { name: '用户记录' }).click()
   await page.locator('.admin-users__table tbody tr').first().getByRole('button', { name: /删除用户/ }).click()
   await page.getByRole('button', { name: '永久删除' }).click()

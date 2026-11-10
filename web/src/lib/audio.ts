@@ -141,22 +141,75 @@ export function playSfx(name: 'correct' | 'wrong', signal?: AbortSignal): Promis
   })
 }
 
+interface CuedTts {
+  el: HTMLAudioElement
+  text: string
+  accent: Accent
+}
+
+/** Cue the shared TTS element without starting playback. */
+function cueTts(text: string, accent: Accent = 2, source?: TtsSource): CuedTts | null {
+  const el = getTtsEl()
+  el.pause()
+  const t = cleanTtsText(text)
+  if (!t) return null
+  audioState = { text: t, accent, playing: false, loading: true }
+  audioListeners.forEach((listener) => listener())
+  el.src = ttsUrl(text, accent, source)
+  el.load()
+  // 网络挂死兜底：15s 仍未出声就解除 loading，别让按钮永远转圈
+  window.setTimeout(() => {
+    if (audioState.text === t && audioState.accent === accent && audioState.loading) {
+      patchAudio({ loading: false })
+    }
+  }, 15000)
+  return { el, text: t, accent }
+}
+
+function playCuedTts(cued: CuedTts, onError?: () => void): HTMLAudioElement {
+  const { el, text: t, accent } = cued
+  el.play().catch((error: unknown) => {
+    onError?.()
+    reportPlaybackError(error, 'tts_play')
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      // 被新的播放/暂停打断：清掉本次加载态
+      if (audioState.text === t && audioState.accent === accent) patchAudio({ loading: false })
+      return
+    }
+    patchAudio({ playing: false, loading: false })
+    toast(error instanceof DOMException && error.name === 'NotAllowedError'
+      ? '轻触发音按钮开始播放' : '发音播放失败，请重试')
+  })
+  return el
+}
+
 /** A question owns the entire sequence, including cancellation while SFX plays. */
 export async function playAnswerAudio(correct: boolean | null, text: string, signal: AbortSignal): Promise<void> {
   // Register the shared element's gesture unlock before this click bubbles.
   getTtsEl()
   stopAudio()
+  // Let the document gesture unlock observe an empty/silent shared element first.
+  // The target is cued before SFX ends so pronunciation can start without a
+  // second network/decode setup delay.
+  const preparedTarget = Promise.resolve().then(() => {
+    if (signal.aborted || !text.trim()) return null
+    return cueTts(text, 2)
+  })
   if (correct !== null) await playSfx(correct ? 'correct' : 'wrong', signal)
-  if (signal.aborted || !text.trim()) return
+  const cued = await preparedTarget
+  if (signal.aborted || !cued) return
   await new Promise<void>((resolve) => {
+    let settled = false
     const finish = () => {
+      if (settled) return
+      settled = true
       window.clearTimeout(timer)
       el.removeEventListener('ended', finish)
       el.removeEventListener('error', finish)
       signal.removeEventListener('abort', finish)
       resolve()
     }
-    const el = speak(text, 2, undefined, finish)
+    const el = playCuedTts(cued, finish)
     const timer = window.setTimeout(() => { stopAudio(); finish() }, 15000)
     el.addEventListener('ended', finish, { once: true })
     el.addEventListener('error', finish, { once: true })
@@ -186,33 +239,8 @@ export function ttsUrl(text: string, accent: Accent = 2, source?: TtsSource): st
  * 例句传 'fish' 强制合成（单词例句也想走 TTS）
  * 点击即进入 loading 态（按钮转圈），真正出声后翻转为 playing。 */
 export function speak(text: string, accent: Accent = 2, source?: TtsSource, onError?: () => void): HTMLAudioElement {
-  const el = getTtsEl()
-  el.pause()
-  const t = cleanTtsText(text)
-  if (!t) return el
-  audioState = { text: t, accent, playing: false, loading: true }
-  audioListeners.forEach((listener) => listener())
-  const url = ttsUrl(text, accent, source)
-  el.src = url
-  // 网络挂死兜底：15s 仍未出声就解除 loading，别让按钮永远转圈
-  window.setTimeout(() => {
-    if (audioState.text === t && audioState.accent === accent && audioState.loading) {
-      patchAudio({ loading: false })
-    }
-  }, 15000)
-  el.play().catch((error: unknown) => {
-    onError?.()
-    reportPlaybackError(error, 'tts_play')
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      // 被新的播放/暂停打断：清掉本次加载态
-      if (audioState.text === t && audioState.accent === accent) patchAudio({ loading: false })
-      return
-    }
-    patchAudio({ playing: false, loading: false })
-    toast(error instanceof DOMException && error.name === 'NotAllowedError'
-      ? '轻触发音按钮开始播放' : '发音播放失败，请重试')
-  })
-  return el
+  const cued = cueTts(text, accent, source)
+  return cued ? playCuedTts(cued, onError) : getTtsEl()
 }
 
 export function stopAudio() {

@@ -80,6 +80,10 @@ test('learning feedback waits for both saves, survives reload, and shows actual 
   await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '查看拾起新词', exact: true })).toBeVisible()
   await expect(page.getByText('新点亮了 2 枚足迹', { exact: true })).toBeVisible()
+  const ceremony = page.locator('.achievement-celebration--ceremony')
+  await expect(ceremony.getByRole('button', { name: '查看成就', exact: true })).toHaveCount(1)
+  await expect(ceremony.locator('.achievement-celebration__award-copy strong').first())
+    .toHaveCSS('text-decoration-line', 'none')
   await page.getByRole('button', { name: '查看翻开第一页', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('成就解锁')
@@ -87,6 +91,48 @@ test('learning feedback waits for both saves, survives reload, and shows actual 
   await expect(dialog.getByRole('heading', { name: '翻开第一页', exact: true })).toBeVisible()
   expect(reportAttempts).toBe(2)
   expect(progressAttempts).toBe(1)
+})
+
+test('one completion action summarizes every award with artwork, explanations and animation', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/learn/progress', (route) => route.fulfill({
+    json: { ok: true, achievement_feedback: { ...feedback, newly_unlocked: [award, wordAward] } },
+  }))
+  await page.route('**/api/v1/learn/report', (route) => route.fulfill({
+    json: { study_streak: 3, total_study_days: 3, message: '已保存' },
+  }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/learn/1/word')
+  await finishWordLearning(page)
+  const ceremony = page.locator('.achievement-celebration--ceremony')
+  await expect(ceremony.getByRole('button', { name: '查看成就', exact: true })).toBeVisible()
+  await expect(ceremony.locator('.achievement-celebration__award-copy strong').first())
+    .toHaveCSS('text-decoration-line', 'none')
+
+  await ceremony.getByRole('button', { name: '查看成就', exact: true }).click()
+  const summary = page.locator('.achievement-awards-dialog')
+  await expect(summary.getByRole('heading', { name: '这一轮点亮了 2 枚足迹' })).toBeVisible()
+  const awards = summary.locator('.achievement-awards-dialog__list > li')
+  await expect(awards).toHaveCount(2)
+  await expect(summary.locator('.achievement-awards-dialog__list img')).toHaveCount(2)
+  await expect(summary).toContainText('翻开第一页')
+  await expect(summary).toContainText('完成首次学习')
+  await expect(summary).toContainText('拾起新词')
+  await expect(summary).toContainText('掌握10个单词')
+  await expect(awards.first()).toHaveCSS('animation-name', 'achievement-award-card-in')
+  await expect(awards.first()).toHaveCSS('animation-iteration-count', '1')
+  const screenshotDirectory = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '../design/achievement-redesign/screenshots')
+  await mkdir(screenshotDirectory, { recursive: true })
+  await page.screenshot({ path: path.join(screenshotDirectory, 'earned-summary-390.png'), animations: 'disabled' })
+  await summary.getByRole('button', { name: '关闭成就汇总', exact: true }).click()
+  await expect(summary).toHaveCount(0)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await ceremony.getByRole('button', { name: '查看成就', exact: true }).click()
+  const reducedSummary = page.locator('.achievement-awards-dialog')
+  await expect(reducedSummary.locator('.achievement-awards-dialog__list > li').first())
+    .toHaveCSS('animation-name', 'none')
+  await expect(reducedSummary.locator('.confetti i')).toHaveCount(0)
 })
 
 test('review aggregates saved achievements at summary, not in the middle of an answer', async ({ page }) => {

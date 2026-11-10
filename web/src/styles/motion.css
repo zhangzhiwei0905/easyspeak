@@ -114,20 +114,18 @@
   animation: tileIn 0.3s var(--motion-spring);
 }
 
-/* ===== 对错反馈：底部弹起面板（固定在操作栏上方） ===== */
+/* ===== 对错反馈：跟随题卡排版，不覆盖选项或固定操作栏 ===== */
 .feedback {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--sab) + 92px);
-  width: min(720px, calc(100vw - 40px));
-  z-index: 45;
+  position: relative;
+  width: 100%;
+  z-index: auto;
   align-items: flex-start;
   border: 2px solid var(--color-outline);
   border-radius: 8px;
   padding: 13px 16px;
   box-shadow: var(--shadow-float);
-  transform: translateX(-50%);
-  animation: fbUp 0.42s var(--motion-spring) backwards;
+  scroll-margin-block: 16px calc(var(--sab) + 116px);
+  animation: feedbackIn 0.32s var(--motion-out) backwards;
 }
 
 /* ===== 答题反应：答错抖动 / 答对轻弹（作用于内容块，不动含固定栏的卡片） ===== */
@@ -246,8 +244,8 @@
 @keyframes riseUp {
   from { opacity: 0; transform: translateY(10px); }
 }
-@keyframes fbUp {
-  from { transform: translate(-50%, 65%); opacity: 0; }
+@keyframes feedbackIn {
+  from { transform: translateY(12px); opacity: 0; }
 }
 @keyframes shakeX {
   0%, 100% { transform: none; }

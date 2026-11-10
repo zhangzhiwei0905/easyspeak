@@ -17,9 +17,12 @@ administrative review controls, and timestamp/date presentation.
 
 ## 3. Contracts
 
-- Judge -> matching SFX -> target phrase/word pronunciation once -> requested
-  next question. Never add a fixed one-second pause. Await media `ended`, not
-  `play()` resolution, and do not infer playback from prefetch requests.
+- Judge -> matching SFX with target pronunciation cued concurrently -> target
+  phrase/word pronunciation once -> requested next question. The target media
+  source must be loaded/cued before SFX ends, then `play()` starts immediately
+  from that prepared element. Never add a fixed one-second pause. Await media
+  `ended`, not `play()` resolution, and do not infer playback from prefetch
+  requests.
 - Continue is preserved. An early click queues one advance until completion;
   repeated clicks/Enter cannot double-advance. Without Continue, retain feedback.
 - Cancel on question change, exit/unmount and lightning timeout; stop audio at
@@ -34,7 +37,14 @@ administrative review controls, and timestamp/date presentation.
 - The wrong SFX uses `/audio/error-20261106.mp3`, retaining old URLs for cached
   clients. Its leading silence is approximately 20 ms rather than 605 ms.
 - Feedback uses a fixed-size icon, 10px gap, shrinkable body and left-aligned
-  text. Phonetic word meaning appears inside submitted feedback, not before it.
+  text. It is an in-flow card region, never a viewport-fixed overlay: it must
+  not cover answer options or the fixed action bar. Phonetic word meaning
+  appears inside submitted feedback, not before it.
+- Completion feedback keeps achievement names as plain text. Achievement
+  artwork is the detail trigger; exactly one visible `查看成就` action opens a
+  summary containing every award from the current completion, all artwork and
+  explanations. Multi-award summaries use one finite staggered entrance and
+  become static under reduced motion.
 - Mastery controls retain all four values 0/1/3/4 with current outline/radius/
   focus/shadow tokens. Spelling audio hints do not fill tiles or change scores.
 - Word favorite state includes normalized spelling across dictionary/course
@@ -96,8 +106,11 @@ administrative review controls, and timestamp/date presentation.
 ## 6. Tests Required
 
 Run frontend lint, build, and Playwright tests. `learning-quality.spec.ts` verifies
-actual play/end order, cancellation/errors, spelling hints, collection sync and
-six-width feedback alignment. `publishing-ui.spec.ts` covers administrator
+target media is cued before SFX ends, actual play/end order,
+cancellation/errors, spelling hints, collection sync and six-width feedback
+geometry without option/action overlap. `achievement-feedback.spec.ts` verifies
+the single completion summary and multi-award content. `publishing-ui.spec.ts`
+covers administrator
 review/withdrawal presentation, exact timestamps, desktop/mobile modal layout
 and Shanghai dates under UTC/Shanghai/Los_Angeles browser contexts.
 `admin-workspace.spec.ts` verifies switch persistence/failure, no gap UI, paging,

@@ -95,7 +95,11 @@ learning persistence, development proxies or PWA behavior.
   Only LearnSession passes `variant="ceremony"` after both saves. Its check-in,
   first-badge bounce and sparse particles run once, use current artwork/tier
   metadata, retain earned dialog buttons, and become static without particles
-  under reduced motion. Additional awards stay in the accessible list.
+  under reduced motion. Achievement names stay plain text; only artwork opens
+  a single achievement detail. Keep exactly one visible `查看成就` button. It
+  opens a finite animated summary of every award earned in the current
+  completion, including every icon and explanation; do not replace later
+  awards with generic check marks.
 - Favorite search loads every page, then filters locally. Ignore stale
   requests when changing type; preserve the selected item in URL query state.
 - Vocabulary input owns local text during IME composition. Do not write URL
@@ -104,11 +108,14 @@ learning persistence, development proxies or PWA behavior.
 - Global search ignores Enter while composing (including native key code 229),
   invalidates stale requests when input is edited/cleared, and treats persisted
   history as optional, untrusted data.
-- Dictionary lookup is single-tap and keyboard accessible only in expanded
-  phrase content. Active learning English must not open the dictionary.
-  Use `WordLookupText` and the existing word-length contract (1–32 characters).
-  `DictPopup` is portalled to `document.body`; keeping it inside animated cards
-  can let content intercept its buttons despite its high z-index.
+- Expanded phrase content uses explicit, single-tap and keyboard-accessible
+  `.word-lookup` buttons through `WordLookupText`. Active learning English uses
+  `DoubleClickLookupText`: single click stays inert, while desktop
+  (`pointer: fine`) double-click looks up the selected word. Plain learning
+  text must not gain permanent link styling or dotted underlines. Both paths
+  use the existing word-length contract (1–32 characters). `DictPopup` is
+  portalled to `document.body`; keeping it inside animated cards can let content
+  intercept its buttons despite its high z-index.
 - Theme images share `ThemeCover`: generated lesson image, local fallback
   manifest, generated category asset (`GET /daily/category-image/{category}`),
   then legacy cafe/city image. Native API URLs use `API_BASE`.
@@ -294,7 +301,8 @@ actual detail versus preview labels, learning-only finite/reduced-motion ceremon
 current artwork and native/PWA icon dimensions.
 
 `tests/experience.spec.ts` checks generation cancellation, retry without reload,
-stale-response isolation, honest elapsed time and build-accurate offline copy.
+stale-response isolation, honest elapsed time, build-accurate offline copy and
+the single-click/double-click learning lookup split.
 
 `tests/playful-style.spec.ts` covers the real application at all six widths in
 both appearances, local fonts, clipped labels, theme metadata, contrast, local

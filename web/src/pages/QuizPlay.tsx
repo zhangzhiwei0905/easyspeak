@@ -10,6 +10,7 @@ import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
+import AnswerFeedback from '../components/AnswerFeedback'
 
 const LIGHTNING_SECONDS = 180
 
@@ -416,23 +417,15 @@ export default function QuizPlay() {
         )}
 
         {submitted && (
-          <div className={`feedback ${isCorrectNow() ? 'feedback--ok' : 'feedback--bad'}`}>
-            <span className="feedback__ic">
-              {isCorrectNow() ? <Check size={14} /> : <X size={14} />}
-            </span>
-            <div>
-              <div className="feedback__text">
-                {isCorrectNow() ? '回答正确' : '回答错误'}
-              </div>
-              {!isCorrectNow() && (
-                <div className="feedback__sub serif">正确答案：{answerText}</div>
-              )}
-              {q.explanation && <div className="feedback__sub">{q.explanation}</div>}
-              {q.question_type === 'word_phonetic_choice' && q.hint && (
-                <div className="feedback__sub">{q.hint}</div>
-              )}
-            </div>
-          </div>
+          <AnswerFeedback correct={isCorrectNow()} title={isCorrectNow() ? '回答正确' : '回答错误'}>
+            {!isCorrectNow() && (
+              <div className="feedback__sub serif">正确答案：{answerText}</div>
+            )}
+            {q.explanation && <div className="feedback__sub">{q.explanation}</div>}
+            {q.question_type === 'word_phonetic_choice' && q.hint && (
+              <div className="feedback__sub">{q.hint}</div>
+            )}
+          </AnswerFeedback>
         )}
 
         {saveError && <div className="save-status save-status--error" role="alert">交卷失败，答案已保留。{saveError}</div>}

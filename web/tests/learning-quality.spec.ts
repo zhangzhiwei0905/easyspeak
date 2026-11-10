@@ -8,6 +8,11 @@ async function mockMedia(page: Page) {
     const marks: { src: string; event: string; time: number }[] = []
     Object.assign(window, { mediaMarks: marks })
     const timers = new WeakMap<HTMLMediaElement, number>()
+    const nativeLoad = HTMLMediaElement.prototype.load
+    HTMLMediaElement.prototype.load = function () {
+      marks.push({ src: this.src, event: 'load', time: performance.now() })
+      nativeLoad.call(this)
+    }
     HTMLMediaElement.prototype.play = function () {
       const src = this.src
       marks.push({ src, event: 'play', time: performance.now() })
@@ -50,8 +55,11 @@ for (const correct of [true, false]) {
     const pronunciation = marks.filter((m) => m.event === 'play' && m.src.includes('/tts?'))
     expect(pronunciation).toHaveLength(1)
     expect(pronunciation[0].src).toContain('text=barista')
+    const preparedPronunciation = marks.find((m) => m.event === 'load' && m.src === pronunciation[0].src)
+    expect(preparedPronunciation).toBeTruthy()
+    expect(preparedPronunciation!.time).toBeLessThan(sfxEnd.time)
     expect(pronunciation[0].time).toBeGreaterThanOrEqual(sfxEnd.time)
-    expect(pronunciation[0].time - sfxEnd.time).toBeLessThan(200)
+    expect(pronunciation[0].time - sfxEnd.time).toBeLessThan(100)
     expect(marks.some((m) => m.src === pronunciation[0].src && m.event === 'ended')).toBe(true)
     await expect(page.getByText('已答对 1 题')).toHaveCount(correct ? 1 : 0)
   })
@@ -155,11 +163,23 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
     const layout = await page.locator('.feedback').evaluate((el) => {
       const icon = el.querySelector('.feedback__ic')!.getBoundingClientRect()
       const title = el.querySelector('.feedback__text')!.getBoundingClientRect()
-      return { gap: title.left - icon.right, align: getComputedStyle(el).textAlign }
+      const options = el.closest('.quiz-card-main')?.querySelector('.opts')?.getBoundingClientRect()
+      const feedback = el.getBoundingClientRect()
+      const actionBar = document.querySelector('.focus-actions')?.getBoundingClientRect()
+      return {
+        gap: title.left - icon.right,
+        align: getComputedStyle(el).textAlign,
+        position: getComputedStyle(el).position,
+        optionGap: options ? feedback.top - options.bottom : -1,
+        actionGap: actionBar ? actionBar.top - feedback.bottom : -1,
+      }
     })
     expect(layout.gap).toBeGreaterThanOrEqual(8)
     expect(layout.gap).toBeLessThanOrEqual(12)
     expect(layout.align).toBe('left')
+    expect(layout.position).toBe('relative')
+    expect(layout.optionGap).toBeGreaterThanOrEqual(8)
+    expect(layout.actionGap).toBeGreaterThanOrEqual(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath(`feedback-${width}.png`), animations: 'disabled' })
   })

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { AchievementFeedback, ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
@@ -14,6 +14,7 @@ import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
 import AchievementCelebration from '../components/AchievementCelebration'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
+import AnswerFeedback from '../components/AnswerFeedback'
 
 type Mode = 'overview' | 'session' | 'summary'
 
@@ -481,25 +482,20 @@ export default function Review() {
           )}
 
           {submitted && (
-            <div className={`feedback ${quizTypeCorrect() ? 'feedback--ok' : 'feedback--bad'}`}>
-              <span className="feedback__ic">
-                {quizTypeCorrect() ? <Check size={14} /> : <X size={14} />}
-              </span>
-              <div>
-                <div className="feedback__text">
-                  {quizTypeCorrect() ? '答对了' : isChoice ? '答错了' : '再看看'}
+            <AnswerFeedback
+              correct={quizTypeCorrect()}
+              title={quizTypeCorrect() ? '答对了' : isChoice ? '答错了' : '再看看'}
+            >
+              {!quizTypeCorrect() && (
+                <div className="feedback__sub serif">
+                  {isChoice ? `正确答案：${correctOption?.text ?? ''}` : answerText}
                 </div>
-                {!quizTypeCorrect() && (
-                  <div className="feedback__sub serif">
-                    {isChoice ? `正确答案：${correctOption?.text ?? ''}` : answerText}
-                  </div>
-                )}
-                {quiz.explanation && <div className="feedback__sub">{quiz.explanation}</div>}
-                {quiz.question_type === 'word_phonetic_choice' && quiz.hint && (
-                  <div className="feedback__sub">{quiz.hint}</div>
-                )}
-              </div>
-            </div>
+              )}
+              {quiz.explanation && <div className="feedback__sub">{quiz.explanation}</div>}
+              {quiz.question_type === 'word_phonetic_choice' && quiz.hint && (
+                <div className="feedback__sub">{quiz.hint}</div>
+              )}
+            </AnswerFeedback>
           )}
 
           {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}

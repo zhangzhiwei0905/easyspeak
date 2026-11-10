@@ -83,7 +83,7 @@
 
 .achievement-celebration__award {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 20px;
+  grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -97,16 +97,25 @@
   font: inherit;
   letter-spacing: 0;
   text-align: left;
+}
+
+.achievement-celebration__art-button {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
 }
 
-.achievement-celebration__award:focus-visible {
+.achievement-celebration__art-button:focus-visible {
   outline: 2px solid var(--color-primary, #24664f);
   outline-offset: 3px;
-}
-
-.achievement-celebration__award > svg {
-  color: var(--color-text-secondary, #5e6862);
 }
 
 .achievement-celebration__art,
@@ -145,10 +154,8 @@
 }
 
 @media (hover: hover) {
-  .achievement-celebration__award:hover .achievement-celebration__award-copy strong {
-    color: var(--color-primary, #24664f);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  .achievement-celebration__art-button:hover .achievement-celebration__art {
+    transform: translateY(-2px);
   }
 }
 
@@ -247,6 +254,11 @@
   animation: achievement-badge-arrive .78s .48s cubic-bezier(.2, .85, .3, 1.25) both;
 }
 
+.achievement-celebration__burst .achievement-celebration__art-button {
+  width: 142px;
+  height: 142px;
+}
+
 .achievement-celebration--ceremony .is-primary .achievement-celebration__award-copy {
   justify-items: center;
   animation: achievement-ceremony-copy .45s .76s ease-out both;
@@ -272,7 +284,7 @@
   justify-content: center;
   gap: 6px;
   min-height: 40px;
-  margin-top: 8px;
+  margin: 16px auto 0;
   padding: 7px 16px;
   color: var(--color-on-primary);
   background: var(--color-primary);
@@ -281,6 +293,20 @@
   box-shadow: var(--shadow-offset);
   font-size: 13px;
   font-weight: 600;
+}
+
+.achievement-celebration__view > span {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--color-primary);
+  background: var(--color-surface);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.achievement-celebration--ceremony .achievement-celebration__view {
   animation: achievement-ceremony-copy .42s .9s ease-out both;
 }
 
@@ -370,6 +396,180 @@
   100% { opacity: 0; transform: translate(var(--particle-x), var(--particle-y)) scale(1.05) rotate(var(--particle-r)); }
 }
 
+/* One summary contains every award from this completion. */
+.achievement-awards-dialog {
+  position: fixed;
+  inset: 12px;
+  height: fit-content;
+  width: min(620px, calc(100vw - 24px));
+  max-height: min(760px, calc(100dvh - 24px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--color-text-primary, #202623);
+  background: var(--color-surface, #fff);
+  border: 2px solid var(--color-outline, #202623);
+  border-radius: 8px;
+  box-shadow: 8px 8px 0 var(--color-shadow, #202623);
+  font-family: var(--font-sans, sans-serif);
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+
+.achievement-awards-dialog * {
+  box-sizing: border-box;
+}
+
+.achievement-awards-dialog::backdrop {
+  background: rgb(32 38 35 / .42);
+}
+
+.achievement-awards-dialog > .confetti {
+  z-index: 2;
+}
+
+.achievement-awards-dialog__top {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid var(--color-border, #e1e6e2);
+}
+
+.achievement-awards-dialog__top p {
+  margin: 0;
+  color: var(--color-text-secondary, #5e6862);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.achievement-awards-dialog .achievement-icon-button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.achievement-awards-dialog .achievement-icon-button:focus-visible,
+.achievement-awards-dialog__done:focus-visible {
+  outline: 3px solid var(--color-primary, #24664f);
+  outline-offset: 2px;
+}
+
+.achievement-awards-dialog__content {
+  position: relative;
+  z-index: 3;
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+  padding: 26px 28px 28px;
+  text-align: center;
+  overscroll-behavior: contain;
+}
+
+.achievement-awards-dialog__eyebrow {
+  margin: 0;
+  color: var(--color-primary, #24664f);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.achievement-awards-dialog h2 {
+  margin: 4px 0 0;
+  font-size: 25px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.achievement-awards-dialog__intro {
+  margin: 7px 0 0;
+  color: var(--color-text-secondary, #5e6862);
+  font-size: 14px;
+}
+
+.achievement-awards-dialog__list {
+  display: grid;
+  gap: 12px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.achievement-awards-dialog__list > li {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: 104px;
+  padding: 12px 16px;
+  background: var(--color-bg, #f7f8f6);
+  border: 2px solid var(--color-outline, #202623);
+  border-radius: 8px;
+  box-shadow: 3px 3px 0 var(--color-shadow, #202623);
+  animation: achievement-award-card-in .48s cubic-bezier(.2, .85, .3, 1.18) both;
+  animation-delay: calc(var(--award-index) * .09s + .12s);
+}
+
+.achievement-awards-dialog__art {
+  width: 78px;
+  height: 78px;
+}
+
+.achievement-awards-dialog__copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.achievement-awards-dialog__copy h3 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.achievement-awards-dialog__copy p {
+  margin: 5px 0 0;
+  color: var(--color-text-secondary, #5e6862);
+  font-size: 13px;
+}
+
+.achievement-awards-dialog__done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  margin-top: 24px;
+  padding: 9px 20px;
+  color: var(--color-on-primary, #fff);
+  background: var(--color-primary, #24664f);
+  border: 2px solid var(--color-outline, #202623);
+  border-radius: 8px;
+  box-shadow: var(--shadow-offset, 3px 3px 0 #202623);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes achievement-award-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(.96);
+  }
+}
+
 @media (max-width: 420px) {
   .achievement-celebration__checkin {
     gap: 12px;
@@ -384,6 +584,29 @@
   .achievement-celebration__checkin h3 {
     font-size: 21px;
   }
+
+  .achievement-awards-dialog__content {
+    padding: 20px 16px 22px;
+  }
+
+  .achievement-awards-dialog h2 {
+    font-size: 21px;
+  }
+
+  .achievement-awards-dialog__list > li {
+    grid-template-columns: 62px minmax(0, 1fr);
+    gap: 11px;
+    padding: 10px 12px;
+  }
+
+  .achievement-awards-dialog__art {
+    width: 62px;
+    height: 62px;
+  }
+
+  .achievement-awards-dialog__copy h3 {
+    font-size: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -392,11 +615,13 @@
   .achievement-celebration--ceremony .achievement-celebration__header,
   .achievement-celebration__burst .achievement-celebration__art,
   .achievement-celebration--ceremony .is-primary .achievement-celebration__award-copy,
-  .achievement-celebration__view {
+  .achievement-celebration__view,
+  .achievement-awards-dialog__list > li {
     animation: none !important;
   }
 
-  .achievement-celebration__particle {
+  .achievement-celebration__particle,
+  .achievement-awards-dialog > .confetti {
     display: none;
   }
 }

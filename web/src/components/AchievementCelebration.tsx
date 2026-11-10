@@ -1,8 +1,9 @@
-import { useId, useState, type CSSProperties } from 'react'
-import { Check, Eye, Heart, Sparkles, Star } from 'lucide-react'
-import type { AchievementFeedback } from '../types/api'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { Check, Eye, Heart, Sparkles, Star, X } from 'lucide-react'
+import type { Achievement, AchievementFeedback } from '../types/api'
 import { achievementTier } from '../lib/achievementTiers'
 import { AchievementBadge, AchievementDialog, AchievementVisual } from './Achievements'
+import Confetti from './Confetti'
 import './AchievementCelebration.css'
 
 const particles = [
@@ -14,6 +15,99 @@ const particles = [
   { className: 'paper-two', x: '32px', y: '28px', r: '42deg' },
 ]
 
+function AchievementAwardSummary({
+  awards,
+  onClose,
+}: {
+  awards: Achievement[]
+  onClose: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const id = useId()
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const overflow = document.body.style.overflow
+    if (!dialog.open) dialog.showModal()
+    document.body.style.overflow = 'hidden'
+    return () => {
+      if (dialog.open) dialog.close()
+      document.body.style.overflow = overflow
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="achievement-awards-dialog"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-intro`}
+      onClose={(event) => {
+        if (!event.currentTarget.open) onClose()
+      }}
+    >
+      <Confetti count={24} />
+      <div className="achievement-awards-dialog__top">
+        <p>本次新收藏</p>
+        <button
+          className="achievement-icon-button"
+          type="button"
+          aria-label="关闭成就汇总"
+          title="关闭成就汇总"
+          onClick={() => dialogRef.current?.close()}
+        >
+          <X size={20} aria-hidden />
+        </button>
+      </div>
+      <div className="achievement-awards-dialog__content">
+        <p className="achievement-awards-dialog__eyebrow">成就解锁</p>
+        <h2 id={`${id}-title`}>这一轮点亮了 {awards.length} 枚足迹</h2>
+        <p id={`${id}-intro`} className="achievement-awards-dialog__intro">
+          每一枚都来自你这次认真完成的练习。
+        </p>
+        <ul className="achievement-awards-dialog__list">
+          {awards.map((achievement, index) => {
+            const tier = achievementTier(achievement)
+            return (
+              <li
+                key={achievement.id}
+                style={{ '--award-index': index } as CSSProperties}
+              >
+                <AchievementVisual
+                  achievement={achievement}
+                  mode="collection"
+                  className="achievement-awards-dialog__art"
+                />
+                <div className="achievement-awards-dialog__copy">
+                  <h3>{achievement.name}</h3>
+                  {tier && tier.stageName !== achievement.name && (
+                    <span className="achievement-celebration__stage">
+                      <Sparkles size={14} aria-hidden />
+                      {tier.stageName}
+                    </span>
+                  )}
+                  <p>{achievement.desc || achievement.category_zh || '每一次练习，都是积累'}</p>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+        <button
+          className="achievement-awards-dialog__done"
+          type="button"
+          onClick={() => dialogRef.current?.close()}
+        >
+          <Check size={17} aria-hidden />
+          收好这些足迹
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
 export default function AchievementCelebration({
   feedback,
   variant = 'default',
@@ -22,6 +116,7 @@ export default function AchievementCelebration({
   variant?: 'default' | 'ceremony'
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [summaryOpen, setSummaryOpen] = useState(false)
   const id = useId()
   const awards = feedback?.newly_unlocked ?? []
   if (!feedback || (!awards.length && !feedback.daily_completed)) return null
@@ -67,33 +162,45 @@ export default function AchievementCelebration({
             const tier = primary ? achievementTier(achievement) : undefined
             return (
             <li key={achievement.id} className={primary ? 'is-primary' : undefined}>
-              <button
-                type="button"
-                className="achievement-celebration__award"
-                aria-label={`查看${achievement.name}`}
-                aria-describedby={`${id}-condition-${index}`}
-                aria-haspopup="dialog"
-                title={`查看${achievement.name}`}
-                onClick={() => setSelectedId(achievement.id)}
-              >
-                {index < 3
-                  ? primary ? (
-                    <span className="achievement-celebration__burst">
-                      {particles.map((particle) => (
-                        <i
-                          key={particle.className}
-                          aria-hidden
-                          className={`achievement-celebration__particle achievement-celebration__particle--${particle.className}`}
-                          style={{ '--particle-x': particle.x, '--particle-y': particle.y, '--particle-r': particle.r } as CSSProperties}
-                        >
-                          {particle.className === 'star' && <Star size={23} fill="currentColor" />}
-                          {particle.className === 'heart' && <Heart size={21} fill="currentColor" />}
-                        </i>
-                      ))}
+              <div className="achievement-celebration__award">
+                {primary ? (
+                  <span className="achievement-celebration__burst">
+                    {particles.map((particle) => (
+                      <i
+                        key={particle.className}
+                        aria-hidden
+                        className={`achievement-celebration__particle achievement-celebration__particle--${particle.className}`}
+                        style={{ '--particle-x': particle.x, '--particle-y': particle.y, '--particle-r': particle.r } as CSSProperties}
+                      >
+                        {particle.className === 'star' && <Star size={23} fill="currentColor" />}
+                        {particle.className === 'heart' && <Heart size={21} fill="currentColor" />}
+                      </i>
+                    ))}
+                    <button
+                      type="button"
+                      className="achievement-celebration__art-button"
+                      aria-label={`查看${achievement.name}`}
+                      aria-describedby={`${id}-condition-${index}`}
+                      aria-haspopup="dialog"
+                      title={`查看${achievement.name}`}
+                      onClick={() => setSelectedId(achievement.id)}
+                    >
                       <AchievementVisual achievement={achievement} mode="collection" className="achievement-celebration__art" />
-                    </span>
-                  ) : <AchievementVisual achievement={achievement} mode="collection" className="achievement-celebration__art" />
-                  : <span className="achievement-celebration__check"><Check size={20} aria-hidden /></span>}
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="achievement-celebration__art-button"
+                    aria-label={`查看${achievement.name}`}
+                    aria-describedby={`${id}-condition-${index}`}
+                    aria-haspopup="dialog"
+                    title={`查看${achievement.name}`}
+                    onClick={() => setSelectedId(achievement.id)}
+                  >
+                    <AchievementVisual achievement={achievement} mode="collection" className="achievement-celebration__art" />
+                  </button>
+                )}
                 <span className="achievement-celebration__award-copy">
                   <strong>{achievement.name}</strong>
                   {tier && tier.stageName !== achievement.name && (
@@ -101,21 +208,32 @@ export default function AchievementCelebration({
                   )}
                   <span id={`${id}-condition-${index}`}>{achievement.desc || achievement.category_zh || '每一次练习，都是积累'}</span>
                 </span>
-                {primary
-                  ? <span className="achievement-celebration__view"><Eye size={16} aria-hidden />查看成就</span>
-                  : <Eye size={17} aria-hidden />}
-              </button>
+              </div>
             </li>
             )
           })}
         </ul>
       )}
+      {awards.length > 0 && (
+        <button
+          type="button"
+          className="achievement-celebration__view"
+          aria-haspopup="dialog"
+          aria-label="查看成就"
+          onClick={() => setSummaryOpen(true)}
+        >
+          <Eye size={16} aria-hidden />
+          查看成就
+          {awards.length > 1 && <span>{awards.length}</span>}
+        </button>
+      )}
+      {summaryOpen && (
+        <AchievementAwardSummary awards={awards} onClose={() => setSummaryOpen(false)} />
+      )}
       {selected && (
         <AchievementDialog
           achievement={selected}
           purpose="earned"
-          samples={awards}
-          onSelect={(achievement) => setSelectedId(achievement.id)}
           onClose={() => setSelectedId(null)}
         />
       )}

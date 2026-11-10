@@ -101,13 +101,19 @@ test('expanded phrase examples support single-word lookup', async ({ page }) => 
   await expect(page.getByRole('dialog')).toContainText('咖啡师')
 })
 
-test('learning content does not open dictionary lookup from English text', async ({ page }) => {
+test('learning English looks up a selected word only on desktop double-click', async ({ page }) => {
   await mockApp(page)
   await page.goto('/learn/1/phrase')
-  await expect(page.locator('.learn-card__en')).toBeVisible()
-  await page.locator('.learn-card__en').dblclick()
+  const english = page.locator('.learn-card__en')
+  await expect(english).toBeVisible()
+  await english.click()
   await expect(page.locator('.dict-pop')).toHaveCount(0)
-  await expect(page.locator('.dict-hint')).toHaveCount(0)
+  await english.dblclick({ position: { x: 12, y: 20 } })
+  const dialog = page.getByRole('dialog', { name: '词典 for', exact: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('咖啡师')
+  await page.getByRole('button', { name: '关闭词典', exact: true }).click()
+  await expect(page.locator('.dict-pop')).toHaveCount(0)
 })
 
 test('word learning resumes and failed reports survive reload without resaving progress', async ({ page }) => {

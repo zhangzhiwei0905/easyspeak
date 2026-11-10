@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts } from '../lib/audio'
@@ -13,6 +12,8 @@ import CountUp from '../components/CountUp'
 import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import AchievementCelebration from '../components/AchievementCelebration'
+import AnswerFeedback from '../components/AnswerFeedback'
+import DoubleClickLookupText from '../components/DoubleClickLookupText'
 import {
   draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult,
   type LearnDraft as Draft, type LearnPhase as Phase, type QuizEntry, type Attempt, type SavedLearningResult,
@@ -639,7 +640,7 @@ export default function LearnSession() {
       {/* ===== 阶段 1：曝光 ===== */}
       {phase === 'exposure' && exposureItem && (
         <div className="learn-card anim-in" key={exposureItem.id}>
-          <div className="learn-card__en">{itemText(exposureItem)}</div>
+          <DoubleClickLookupText text={itemText(exposureItem)} className="learn-card__en" />
           {exposureItem.type === 'word' && <div className="muted">{exposureItem.phonetic} · {exposureItem.part_of_speech}</div>}
           <div className="row" style={{ gap: 12 }}>
             <SpeakButton text={itemText(exposureItem)} size={16} preload />
@@ -650,14 +651,14 @@ export default function LearnSession() {
           {exposureItem.type === 'phrase' && exposureItem.example_en && (
             <details className="learn-card__ex" open>
               <summary>语境例句</summary>
-              <div className="serif">{exposureItem.example_en}</div>
+              <DoubleClickLookupText text={exposureItem.example_en} className="serif" />
               <div className="muted">{exposureItem.example_cn}</div>
               <SpeakButton text={exposureItem.example_en} source="fish" preload />
             </details>
           )}
           {exposureItem.type === 'word' && exposureItem.example && (
             <div className="learn-card__ex">
-              <div className="serif">{exposureItem.example}</div>
+              <DoubleClickLookupText text={exposureItem.example} className="serif" />
               {exposureItem.example_cn && <div className="muted">{exposureItem.example_cn}</div>}
               <SpeakButton text={exposureItem.example} source="fish" preload />
             </div>
@@ -709,23 +710,18 @@ export default function LearnSession() {
             })}
           </div>
           {submitted && (
-            <div className={`feedback ${selectedKey === quiz.answer ? 'feedback--ok' : 'feedback--bad'}`}>
-              <span className="feedback__ic">
-                {selectedKey === quiz.answer ? <Check size={14} /> : <X size={14} />}
-              </span>
-              <div>
-                <div className="feedback__text">
-                  {selectedKey === quiz.answer ? '回答正确' : '回答错误'}
+            <AnswerFeedback
+              correct={selectedKey === quiz.answer}
+              title={selectedKey === quiz.answer ? '回答正确' : '回答错误'}
+            >
+              {selectedKey !== quiz.answer && (
+                <div className="feedback__sub">
+                  正确答案：{quiz.answer}.{' '}
+                  {quiz.options.find((o) => o.key === quiz.answer)?.text}
                 </div>
-                {selectedKey !== quiz.answer && (
-                  <div className="feedback__sub">
-                    正确答案：{quiz.answer}.{' '}
-                    {quiz.options.find((o) => o.key === quiz.answer)?.text}
-                  </div>
-                )}
-                {quiz.hint && <div className="feedback__sub">{quiz.hint}</div>}
-              </div>
-            </div>
+              )}
+              {quiz.hint && <div className="feedback__sub">{quiz.hint}</div>}
+            </AnswerFeedback>
           )}
           <div className="focus-actions"><button
             className={`btn btn-primary btn-block${submitted ? ' btn-wiggle' : ''}`}
@@ -747,13 +743,13 @@ export default function LearnSession() {
             /* 自评翻卡 */
             flipped ? (
               <>
-                <div className="learn-card__en">{itemText(recallItem)}</div>
+                <DoubleClickLookupText text={itemText(recallItem)} className="learn-card__en" />
                 {recallItem.type === 'word' && <div className="muted">{recallItem.phonetic} · {recallItem.part_of_speech}</div>}
                 <div className="learn-card__zh">{recallItem.meaning}</div>
                 <SpeakButton text={itemText(recallItem)} size={16} preload />
                 {recallItem.type === 'word' && recallItem.example && (
                   <div className="learn-card__ex">
-                    <div className="serif">{recallItem.example}</div>
+                    <DoubleClickLookupText text={recallItem.example} className="serif" />
                     {recallItem.example_cn && <div className="muted">{recallItem.example_cn}</div>}
                     <SpeakButton text={recallItem.example} source="fish" preload />
                   </div>
@@ -819,19 +815,13 @@ export default function LearnSession() {
                 </div>
               )}
               {wordSelectDone && (
-                <div className={`feedback ${wordSelectOk ? 'feedback--ok' : 'feedback--bad'}`}>
-                  <span className="feedback__ic">
-                    {wordSelectOk ? <Check size={14} /> : <X size={14} />}
-                  </span>
-                  <div>
-                    <div className="feedback__text">{wordSelectOk ? '拼写正确' : '再看看'}</div>
-                    {!wordSelectOk && recallItem.stage4_quiz && (
-                      <div className="feedback__sub serif">
-                        {recallItem.stage4_quiz.correct_phrase}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <AnswerFeedback correct={wordSelectOk} title={wordSelectOk ? '拼写正确' : '再看看'}>
+                  {!wordSelectOk && recallItem.stage4_quiz && (
+                    <div className="feedback__sub serif">
+                      {recallItem.stage4_quiz.correct_phrase}
+                    </div>
+                  )}
+                </AnswerFeedback>
               )}
               <div className="focus-actions"><button
                 className={`btn btn-primary btn-block${wordSelectDone ? ' btn-wiggle' : ''}`}

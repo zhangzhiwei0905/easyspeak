@@ -5,12 +5,15 @@ import { api } from '../lib/api'
 import type { QuizQuestion, QuizResult } from '../types/api'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
+import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, quizTypeMeta } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
 import AnswerFeedback from '../components/AnswerFeedback'
+import AnswerDetails from '../components/AnswerDetails'
+import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 
 const LIGHTNING_SECONDS = 180
 
@@ -28,7 +31,6 @@ export default function QuizPlay() {
   const [idx, setIdx] = useState(0)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
-  const [correctCount, setCorrectCount] = useState(0)
   const [streak, setStreak] = useState(0)
   const [reorderWords, setReorderWords] = useState<string[]>([])
   const [tilePool, setTilePool] = useState<{ text: string; used: boolean }[]>([])
@@ -39,6 +41,7 @@ export default function QuizPlay() {
   const [confirmExit, setConfirmExit] = useState(false)
   const finished = useRef(false)
   const loadRequestId = useRef(0)
+  const playCompletion = useCompletionAudio(`${modeParam}:${categoryParam}:${loadAttempt}`)
 
   const isLightning = modeParam === 'lightning'
   const isWrong = modeParam === 'wrong_review'
@@ -152,7 +155,6 @@ export default function QuizPlay() {
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     if (ok) {
-      setCorrectCount((c) => c + 1)
       setStreak((s) => s + 1)
     } else {
       setStreak(0)
@@ -169,6 +171,9 @@ export default function QuizPlay() {
     setSaveError(null)
     try {
       const result = await api.post<QuizResult>('/quiz/submit', { answers })
+      // QuizPlay owns this bounded playback before handoff. Historical result
+      // routes never own a sound or a persisted navigation token.
+      if (!await playCompletion()) return
       navigate('/quiz-result', {
         state: { result, mode: modeParam, category: categoryParam },
         replace: true,
@@ -200,9 +205,7 @@ export default function QuizPlay() {
   /* Web 端回车 = 主按钮：未作答→确认答案，已提交→下一题，交卷失败/时间到→重试交卷 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) return
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      if (e.key !== 'Enter' || ignoreExerciseKey(e)) return
       if (confirmExit) return
       if (saveError || remaining === 0) {
         e.preventDefault()
@@ -282,15 +285,7 @@ export default function QuizPlay() {
             <span className="qplay-meta__label">
               {idx + 1} / {questions.length}
             </span>
-            {correctCount > 0 && (
-              <span
-                key={correctCount}
-                className="qplay-meta__label pop-in"
-                style={{ color: 'var(--color-success)' }}
-              >
-                已答对 {correctCount} 题
-              </span>
-            )}
+
             {streak >= 2 && (
               <span key={streak} className="streak-chip pop-in">
                 <Flame size={12} />
@@ -421,10 +416,8 @@ export default function QuizPlay() {
             {!isCorrectNow() && (
               <div className="feedback__sub serif">正确答案：{answerText}</div>
             )}
-            {q.explanation && <div className="feedback__sub">{q.explanation}</div>}
-            {q.question_type === 'word_phonetic_choice' && q.hint && (
-              <div className="feedback__sub">{q.hint}</div>
-            )}
+            <AnswerDetails meaning={q.meaning} explanation={q.explanation}
+              hint={q.question_type === 'word_phonetic_choice' ? q.hint : undefined} />
           </AnswerFeedback>
         )}
 

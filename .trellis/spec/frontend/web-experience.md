@@ -99,7 +99,11 @@ learning persistence, development proxies or PWA behavior.
   a single achievement detail. Keep exactly one visible `查看成就` button. It
   opens a finite animated summary of every award earned in the current
   completion, including every icon and explanation; do not replace later
-  awards with generic check marks.
+  awards with generic check marks. All completion award slots have equal
+  responsive sizing (auto-fit 132px columns, 16px gap, 104px artwork); no first
+  award full-span override. Mobile wraps remaining awards beside the first two.
+  Keep a single award centered. Review's completion check uses a fixed icon box
+  rather than a text glyph; see `learning-feedback.md` for audio/layout contracts.
 - Favorite search loads every page, then filters locally. Ignore stale
   requests when changing type; preserve the selected item in URL query state.
 - Vocabulary input owns local text during IME composition. Do not write URL
@@ -123,6 +127,11 @@ learning persistence, development proxies or PWA behavior.
   and achievements APIs. Monthly calendar dots mean learning or review, not
   quiz-only activity. Preserve an explicit zero `active_streak_days`; use a
   nullish fallback rather than `active_streak_days || study_streak`.
+  The stat group is ordered 连续学习 / 累计学习 / 已掌握 / 累计答题, in two
+  columns below 768px and four at/above 768px. Cumulative learning displays
+  existing `total_study_days` (learning/review dates, not quiz-only activity),
+  without a new API or duplicate subtitle number. Preserve exact large counts
+  with shrinkable cells/wrapping, including explicit zero and loading/error states.
 - Profile exposes a compact entry to `/achievement-wall`, with six preview
   badges using shared `AchievementVisual`. Prioritize an API-unlocked `ultimate`
   in those six slots, with copy `每一份坚持，都汇成了你的光。`; older catalogs keep
@@ -216,10 +225,13 @@ learning persistence, development proxies or PWA behavior.
   Answer feedback first queues Continue through `useAnswerAudio` so the
   correct/incorrect SFX and one target pronunciation finish before that boundary;
   do not add a fixed pause. See `learning-feedback.md`.
-- Desktop keyboard: exercise pages mirror their primary button on Enter
-  (guards: no modifiers, editable target, Confirm dialog open, or the
-  button's disabled condition). LearnSession stage 4 keeps its own
-  letter/Backspace/Enter handler and is not double-bound.
+- Desktop keyboard: exercise pages mirror their enabled primary button on
+  Enter through `ignoreExerciseKey`: ignore IME/keyCode229, repeat, modifiers,
+  prevented events, editables and open dialogs; focused buttons/links own native
+  Enter. LearnSession has one letter/Backspace/Enter handler including completed
+  spelling Continue, so submit and advance cannot both run for the same event.
+  Recall reveal never auto-selects a mastery value. Answered states use the
+  existing narration queue; see `learning-feedback.md` for details.
 - `loginWithPhone(phone, code, { closeGate: false })` defers closing the
   access gate so the success animation can render; the caller then invokes
   the exported `closeGate()`. Default behavior closes the gate immediately.
@@ -268,6 +280,9 @@ learning persistence, development proxies or PWA behavior.
 | Review submission fails | Preserve selected answer; do not increment counters until success |
 | Favorite mutation fails | Restore previous star state and show a message |
 | Audio fails | End playback state and show retry feedback |
+| Completion SFX fails or is denied | Fail open; bounded handoff, no extra server writes |
+| Quiz completion owner unmounts before response/media ends | Cancel sound and late result navigation |
+| Large/zero Profile counts | Preserve exact values; 2/4-column layout without overflow |
 | Achievement summary unavailable | Show unknown streak, not a fabricated zero |
 | Dialog StrictMode cleanup close arrives after reopening | Ignore the stale close event while the dialog is open |
 | Preview selects a later streak milestone | Recommend only a higher target in the same achievement family |
@@ -314,6 +329,13 @@ vector paths, separate ultimate wall section, locked 16/17 progress and 17/17
 server-flag authority, six widths, both themes, Escape/focus restoration,
 reduced motion, two-save final-standard/ultimate feedback without extra GET,
 and earned-ultimate priority in the Profile preview.
+
+`tests/profile.spec.ts` checks four metrics, cumulative-day/quiz separation,
+explicit active-streak zero, large exact values, loading/empty/error/refresh
+states, six responsive widths in both themes. `tests/completion-polish.spec.ts`
+checks equal award slots and Review's centered completion check;
+`tests/completion-audio.spec.ts` checks saved-only playback ownership, failures,
+late cancellation, history/reload silence and real static asset playback.
 
 `tests/experience.spec.ts` checks generation cancellation, retry without reload,
 stale-response isolation, honest elapsed time, build-accurate offline copy and

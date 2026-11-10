@@ -395,6 +395,19 @@ html[data-theme='dark'] .vocabulary-card { box-shadow: none; border-color: var(-
 .audio-btn { box-shadow: none; width: 64px; height: 64px; }
 .audio-btn::after { content: none; }
 .result-hero__title { font-size: 26px; }
+.result-hero__completion-mark {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: 0 auto;
+  color: var(--color-success);
+  background: var(--tint-success);
+  border: 2px solid var(--color-outline);
+  border-radius: 50%;
+  box-shadow: var(--shadow-offset);
+}
+.result-hero__completion-mark svg { display: block; flex: none; }
 .result-stats { background: var(--color-surface); border: 2px solid var(--color-outline); border-radius: 8px; }
 .wrong-item { background: none; border: 0; border-bottom: 1px solid var(--color-border); padding: 20px 0; border-radius: 0; }
 .profile-grid { display: grid; gap: 32px; }

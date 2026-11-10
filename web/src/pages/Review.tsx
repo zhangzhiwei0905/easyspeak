@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
+import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { AchievementFeedback, ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
 import { shuffle, todayStr, parseDate } from '../lib/format'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
+import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { LoadingDots, ErrorState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
@@ -15,6 +16,8 @@ import PageHeader from '../components/PageHeader'
 import AchievementCelebration from '../components/AchievementCelebration'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 import AnswerFeedback from '../components/AnswerFeedback'
+import AnswerDetails from '../components/AnswerDetails'
+import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 
 type Mode = 'overview' | 'session' | 'summary'
 
@@ -75,8 +78,11 @@ export default function Review() {
   const [confirmExit, setConfirmExit] = useState(false)
   const [achievementFeedback, setAchievementFeedback] = useState<AchievementFeedback>()
   const saving = useRef(false)
+  const [completionSession, setCompletionSession] = useState(0)
+  const playCompletion = useCompletionAudio(`${mode === 'overview' ? 'overview' : 'session'}:${completionSession}`)
 
   const startReview = async () => {
+    setCompletionSession((session) => session + 1)
     setLoadingSession(true)
     setSessionErr(null)
     try {
@@ -216,6 +222,7 @@ export default function Review() {
       setEntryIdx(entryIdx + 1)
     } else {
       setMode('summary')
+      void playCompletion()
     }
   }
 
@@ -243,6 +250,26 @@ export default function Review() {
     const tileIndex = tilePool.findIndex((t) => t.used && t.text === word)
     setTilePool(tilePool.map((t, index) => index === tileIndex ? { ...t, used: false } : t))
   }
+
+  const submitAnswer = () => {
+    if (!quiz || submitted || saving.current || (setupReorder ? !slotsFilled : !selectedKey)) return
+    const ok = quizTypeCorrect()
+    if (!answerAudio.start(ok)) return
+    setSubmitted(true)
+    if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || ignoreExerciseKey(event) || confirmExit) return
+      if (mode !== 'session' || !quiz || submitting) return
+      event.preventDefault()
+      if (submitted) void answerAudio.advance(advance)
+      else submitAnswer()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   /* ===== 渲染：总览 ===== */
   if (mode === 'overview') {
@@ -491,10 +518,8 @@ export default function Review() {
                   {isChoice ? `正确答案：${correctOption?.text ?? ''}` : answerText}
                 </div>
               )}
-              {quiz.explanation && <div className="feedback__sub">{quiz.explanation}</div>}
-              {quiz.question_type === 'word_phonetic_choice' && quiz.hint && (
-                <div className="feedback__sub">{quiz.hint}</div>
-              )}
+              <AnswerDetails meaning={quiz.meaning ?? current.item.meaning} explanation={quiz.explanation}
+                hint={quiz.question_type === 'word_phonetic_choice' ? quiz.hint : undefined} />
             </AnswerFeedback>
           )}
 
@@ -504,12 +529,7 @@ export default function Review() {
             <button
               className="btn btn-primary btn-block"
               disabled={isChoice ? !selectedKey : !slotsFilled}
-              onClick={() => {
-                const ok = quizTypeCorrect()
-                if (!answerAudio.start(ok)) return
-                setSubmitted(true)
-                if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
-              }}
+              onClick={submitAnswer}
             >
               提交答案
             </button>
@@ -548,7 +568,7 @@ export default function Review() {
   return (
     <div className="page page-full focus-page">
       <div className="result-hero">
-        <div className="gate__logo" style={{ width: 60, height: 60, fontSize: 26 }}>✓</div>
+        <div className="result-hero__completion-mark"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
         <div className="result-hero__title" style={{ marginTop: 16 }}>复习完成！</div>
         <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
           平均掌握度 {avg.toFixed(1)} / 4 · {label}

@@ -9,7 +9,12 @@ administrative review controls, and timestamp/date presentation.
 
 - `useAnswerAudio(questionKey, targetText?) -> { start, advance, cancel }`.
 - `playAnswerAudio(correct, text, signal) -> Promise<void>`.
-- `playSfx(name, signal?) -> Promise<void>`.
+- `playSfx(name, signal?) -> Promise<void>`; names: `correct | wrong | completion`.
+- `useCompletionAudio(key: string) -> () => Promise<boolean>`; false means
+  scope cancelled, not a provider/media error.
+- `ignoreExerciseKey(event: KeyboardEvent): boolean` owns shared shortcut guards.
+- `AnswerDetails({ meaning?, explanation?, hint? })` renders trimmed, distinct lines.
+- Backend `QuizQuestion.meaning: Optional[str] = None`; frontend `meaning?: string | null`.
 - `SpeakButton` owns pronunciation controls including spelling hints.
 - `FavoriteStar` accepts optional `word` for course-word identity.
 - `formatDateTime(value)` formats known UTC event fields in Shanghai to seconds.
@@ -31,6 +36,25 @@ administrative review controls, and timestamp/date presentation.
   unlock is registered before asynchronous SFX completion.
 - Backend `tts_text` identifies the actual English target for all nine quiz
   types. Do not speak a Chinese meaning option or whole example by accident.
+- All nine quiz builders supply canonical `meaning`: `word.meaning` or
+  `get_phrase_short_meaning(phrase)`. Review reuses these builders. Contextual
+  correct-option text and usage explanation are separate fields, not substitutes
+  for the target's general meaning. The optional additive field accepts old/null
+  responses without fabricating a definition or changing scoring.
+- Submitted feedback in Learn/Review/Quiz shows the target meaning for correct
+  and incorrect responses. Learn uses its item; Review may fall back to its
+  associated item; Quiz omits absent legacy meaning. `AnswerDetails` trims and
+  removes exact duplicate meaning/explanation/hint lines, preserving distinct
+  usage notes. Do not reveal a hidden meaning early; meaning-to-English prompts
+  still legitimately contain the question's meaning before answering.
+- Enter mirrors the enabled primary exercise action, including finished spelling
+  Continue, through the existing answer-audio queue. One event must not both
+  submit and advance. `ignoreExerciseKey` rejects IME/keyCode 229, repeats,
+  modifiers, prevented events, editables and dialogs; focused native buttons,
+  links and role-buttons own Enter. Learn has one local letter/Backspace/Enter
+  listener. Revealed recall still requires an explicit mastery choice 0/1/3/4.
+- Quiz progress keeps question position and current correct streak, not a
+  redundant cumulative `已答对 x 题` label. Scoring and answer payloads stay unchanged.
 - Self-rated recall has no binary correctness: pronounce the revealed target
   once without a correct/incorrect sound, and queue an early mastery selection
   until that pronunciation finishes.
@@ -42,6 +66,21 @@ administrative review controls, and timestamp/date presentation.
   asset, never guess an early playback cutoff or overlap target pronunciation.
   Wrong SFX remains `/audio/error-20261106.mp3`, with about 20 ms leading silence
   rather than 605 ms and about 25 ms quiet ending.
+- Completion SFX is `/audio/completion-20261110.mp3` (1.500s, final 60ms fade,
+  approximately 110ms below -60dB at the end). It is a static generated asset,
+  never a runtime ElevenLabs call. Preserve raw generation, secret-free attempt
+  provenance/hashes and the exact offline transform. Paid requests require
+  explicit authorization per attempt; failures never trigger an automatic retry.
+- `useCompletionAudio` owns one promise and abort controller per live scope.
+  Learn starts after both progress/report acknowledgements; Review after its
+  final successfully saved answer, with a fresh scope for each round. QuizPlay
+  awaits bounded playback before route handoff; cancelled playback suppresses
+  late navigation. QuizResult/history/reload do not play completion. Partial
+  saves/retries remain quiet until success, and obsolete save callbacks cannot
+  start audio after scope changes/unmount (including repeated key text).
+  Denied/error/stalled media fail open; the existing 3s safety timeout bounds
+  handoff. Do not couple completion to rerender, a persisted token, or every
+  review item save. Preserve answer narration before this separate session event.
 - Feedback uses a fixed-size icon, 10px gap, shrinkable body and left-aligned
   text. It is an in-flow card region, never a viewport-fixed overlay: it must
   not cover answer options or the fixed action bar. Phonetic word meaning
@@ -50,7 +89,12 @@ administrative review controls, and timestamp/date presentation.
   artwork is the detail trigger; exactly one visible `查看成就` action opens a
   summary containing every award from the current completion, all artwork and
   explanations. Multi-award summaries use one finite staggered entrance and
-  become static under reduced motion.
+  become static under reduced motion. Award slots use equal auto-fit 132px
+  columns with 16px gap and 104px artwork; do not force the first award to span
+  the row. Mobile shows adjacent awards and wraps further awards; a single
+  award remains centered. Keep the finite first-award animation and detail buttons.
+  Review's summary uses a centered 30px Lucide Check in a fixed 60px box,
+  not a text glyph whose baseline varies across desktop/mobile fonts.
 - Mastery controls retain all four values 0/1/3/4 with current outline/radius/
   focus/shadow tokens. Spelling audio hints do not fill tiles or change scores.
 - Word favorite state includes normalized spelling across dictionary/course
@@ -97,6 +141,13 @@ administrative review controls, and timestamp/date presentation.
 | TTS autoplay rejects | Retry feedback; release queued advance |
 | Exit while SFX is playing | Cancel future pronunciation |
 | Lightning timeout during feedback | Cancel whole sequence before submission |
+| Missing/null legacy quiz meaning | Omit unavailable line; preserve answer/explanation |
+| Duplicate meaning/explanation/hint | Render one trimmed exact line |
+| Enter while IME/repeating/dialog/editable | No exercise action |
+| Finished spelling Enter during narration | Queue one Continue; never double-submit |
+| Partial learning save or failed final save | No completion sound until retry succeeds |
+| Completion cancelled or save resolves after exit | No new sound or late Quiz result navigation |
+| Completion denied/error/stalled | Release flow, at most 3s wait |
 | Favorite request fails | Revert its own identity only; keep other successful mutations |
 | Missing/invalid timestamp | `-`, never Invalid Date |
 | Stale publication attempt | Show backend conflict; keep review open |
@@ -105,6 +156,9 @@ administrative review controls, and timestamp/date presentation.
 ## 5. Good / Base / Bad Cases
 
 - Good: two quick Continue clicks cause one transition after one pronunciation.
+- Good: contextual option means a specific usage; feedback separately shows canonical meaning.
+- Base: old quiz responses omit meaning and retain their existing explanation.
+- Bad: a completion effect reruns on reload, or plays after only one learning save.
 - Base: dictionary-save the course word, switch tabs, reload: its star stays filled.
 - Bad: using a global favorite snapshot rollback erases a different successful save.
 - Bad: chopping the first 16 characters off a UTC timestamp and labeling it local.
@@ -123,6 +177,20 @@ Observe `ended` in a capture listener: a later non-capture listener may run
 AFTER the promise continuation and produce a false negative gap. Measure quiet
 runs in the ending, not only the last quiet suffix: an isolated codec click can
 hide a long silent tail. Verify built SW precache includes new and legacy SFX.
+`answer-feedback-consistency.spec.ts` covers all nine quiz types, correct/wrong
+meaning visibility, exact deduplication and guarded Enter across the three flows.
+`backend/tests/test_quiz_answer_meaning.py` asserts all builder payloads,
+serialization, old/null compatibility and contextual/general meaning separation.
+`completion-polish.spec.ts` covers 1/2/3/5 awards, equal slots/artwork, wrapping,
+every detail trigger, one complete summary, Escape/focus, light/dark/reduced motion,
+and Review header alignment across six widths. `completion-audio.spec.ts` covers
+all saved-flow gates/retries, duplicate/stale callbacks, session resets,
+history/reload silence, cancellation and no late Quiz navigation, failed media
+and bounded handoff. It also decodes/plays the actual completion MP3 through
+`ended`, verifies 1.49–1.52s decoded duration and <160ms quiet suffix, raw/final
+provenance hashes, explicit precache and four retained legacy URLs. Offline
+`design/achievement-redesign/test_generate_completion_sound.py` must never call
+paid services. Machine audio checks do not establish subjective quality/vocals.
 `achievement-feedback.spec.ts` verifies
 the single completion summary and multi-award content. `publishing-ui.spec.ts`
 covers administrator
@@ -149,4 +217,13 @@ nextQuestion()
 // Correct: one cancellable sequence owns audio and requested advancement.
 answerAudio.start(correct, target)
 void answerAudio.advance(nextQuestion)
+```
+
+```ts
+// Wrong: playback tied to render/history, before both acknowledgements.
+useEffect(() => { void playSfx('completion') }, [result])
+
+// Correct: the live saved session owns one cancellable completion.
+await submitLearningResult(pendingResult, api.post)
+void playCompletion()
 ```

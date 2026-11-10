@@ -22,7 +22,7 @@ export default defineConfig({
     react(),
     ...(mobile || demo ? [] : [VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['audio/correct.mp3', 'audio/correct-20261110.mp3', 'audio/error.mp3', 'audio/error-20261106.mp3'],
+      includeAssets: ['audio/correct.mp3', 'audio/correct-20261110.mp3', 'audio/error.mp3', 'audio/error-20261106.mp3', 'audio/completion-20261110.mp3'],
       manifest: {
         name: 'EasySpeak — 每日英语口语',
         short_name: 'EasySpeak',

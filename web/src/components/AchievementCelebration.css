@@ -70,7 +70,8 @@
 
 .achievement-celebration__awards {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-auto-rows: 1fr;
   gap: 0 24px;
   list-style: none;
   margin: 14px 0 0;
@@ -147,12 +148,6 @@
   font-size: 12px;
 }
 
-@container achievement-celebration (min-width: 600px) {
-  .achievement-celebration__awards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (hover: hover) {
   .achievement-celebration__art-button:hover .achievement-celebration__art {
     transform: translateY(-2px);
@@ -222,51 +217,58 @@
 }
 
 .achievement-celebration--ceremony .achievement-celebration__awards {
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 16px;
   margin-top: 4px;
 }
 
-.achievement-celebration--ceremony .achievement-celebration__awards > .is-primary {
-  grid-column: 1 / -1;
-}
-
-.achievement-celebration--ceremony .achievement-celebration__awards > .is-primary .achievement-celebration__award {
-  display: flex;
-  flex-direction: column;
+.achievement-celebration--ceremony .achievement-celebration__award {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 128px auto;
+  justify-items: center;
+  align-items: center;
   gap: 4px;
+  height: 100%;
   min-height: 0;
-  padding: 4px 0 24px;
+  padding: 4px 0 16px;
   border-top: 0;
   text-align: center;
 }
 
+.achievement-celebration--ceremony .achievement-celebration__art,
+.achievement-celebration--ceremony .achievement-celebration__art-button {
+  width: 104px;
+  height: 104px;
+}
+
+.achievement-celebration--ceremony .achievement-celebration__award-copy {
+  align-self: start;
+  justify-items: center;
+}
+
+.achievement-celebration--ceremony .achievement-celebration__award-copy strong {
+  font-size: 18px;
+  line-height: 1.35;
+}
+
 .achievement-celebration__burst {
   position: relative;
-  width: 176px;
-  height: 164px;
+  width: 128px;
+  max-width: 100%;
+  height: 128px;
+  overflow: clip;
   display: grid;
   place-items: center;
   flex: none;
 }
 
 .achievement-celebration__burst .achievement-celebration__art {
-  width: 142px;
-  height: 142px;
   animation: achievement-badge-arrive .78s .48s cubic-bezier(.2, .85, .3, 1.25) both;
-}
-
-.achievement-celebration__burst .achievement-celebration__art-button {
-  width: 142px;
-  height: 142px;
 }
 
 .achievement-celebration--ceremony .is-primary .achievement-celebration__award-copy {
   justify-items: center;
   animation: achievement-ceremony-copy .45s .76s ease-out both;
-}
-
-.achievement-celebration--ceremony .is-primary .achievement-celebration__award-copy strong {
-  font-size: 24px;
-  line-height: 1.35;
 }
 
 .achievement-celebration__stage {

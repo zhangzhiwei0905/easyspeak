@@ -1,0 +1,29 @@
+{
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "A short cheerful playful victory chime for completing an English learning session. Whimsical ascending marimba and soft sparkling bells, a warm bouncy celebratory flourish with a clean gentle finish. Friendly, fun and satisfying, not a harsh fanfare. Sound effect only, no speech, no vocals, no background ambience, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 1.8,
+    "prompt_influence": 0.3,
+    "loop": false
+  },
+  "asset": "web/public/audio/completion-20261110.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 29300,
+  "sha256": "d61d3076a523e771aa7d82a93c8bdc2a97a85124bf4b1533026528c0769da860",
+  "raw_asset": "design/achievement-redesign/completion-sound-20261110-attempt3-raw.mp3",
+  "processing": {
+    "tool": "ffmpeg",
+    "input": "design/achievement-redesign/completion-sound-20261110-attempt3-raw.mp3",
+    "filter": "atrim=duration=1.5,afade=t=out:st=1.44:d=0.06",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "decoded_duration_seconds": 1.5,
+    "bytes": 25121,
+    "sha256": "6b112125332bf6a8aa7283e9f4d618765c7a31ea0f44bbedb56b272d44a8cc93",
+    "inspection": "Machine decode/metadata/silencedetect only; no subjective listening verification. Raw -40dB decay from 0.739s, -60dB from ~1.39s; trim retains bell decay with final 60ms fade. No extra generation."
+  }
+}

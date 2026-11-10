@@ -151,6 +151,7 @@ export interface QuizQuestion {
   item_type?: 'phrase' | 'word' | null
   tts_text?: string | null
   explanation?: string | null
+  meaning?: string | null
 }
 
 export interface QuizGenerateRequest {

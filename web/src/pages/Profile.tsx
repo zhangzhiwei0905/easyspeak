@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, ChevronRight, Flame, LibraryBig, Mic, RefreshCw, Settings, Target } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronRight, Flame, LibraryBig, Mic, RefreshCw, Settings, Target } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import { formatQuotaClock } from '../lib/quota'
@@ -63,7 +63,7 @@ export default function Profile() {
 
   return (
     <div className="page profile-page">
-      <PageHeader title="我的" subtitle={hasSummary ? `累计学习 ${numberText(data.total_study_days)} 天` : '每一次练习，都留下足迹。'} action={
+      <PageHeader title="我的" subtitle="每一次练习，都留下足迹。" action={
         <div className="profile-header-actions">
           <button className="icon-button" aria-label="刷新学习数据" title="刷新学习数据" disabled={refreshing} onClick={() => {
             summary.refresh()
@@ -85,6 +85,11 @@ export default function Profile() {
                 <span className="profile-hero__label"><Flame size={16} aria-hidden />连续学习</span>
                 <div className="profile-hero__value" data-testid="profile-streak"><strong>{numberText(streak)}</strong><span>天</span></div>
                 <p>{todayActive ? '今天已留下学习记录' : '今天还没有学习记录'}</p>
+              </div>
+              <div className="profile-hero__stat">
+                <span className="profile-hero__label"><CalendarDays size={16} aria-hidden />累计学习</span>
+                <div className="profile-hero__value" data-testid="profile-total-study-days"><strong>{numberText(data.total_study_days)}</strong><span>天</span></div>
+                <p>记录学习与复习的日子</p>
               </div>
               <div className="profile-hero__stat">
                 <span className="profile-hero__label"><LibraryBig size={16} aria-hidden />已掌握</span>

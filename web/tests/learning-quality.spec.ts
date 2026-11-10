@@ -61,7 +61,7 @@ for (const correct of [true, false]) {
     expect(pronunciation[0].time).toBeGreaterThanOrEqual(sfxEnd.time)
     expect(pronunciation[0].time - sfxEnd.time).toBeLessThan(100)
     expect(marks.some((m) => m.src === pronunciation[0].src && m.event === 'ended')).toBe(true)
-    await expect(page.getByText('已答对 1 题')).toHaveCount(correct ? 1 : 0)
+    await expect(page.getByText('已答对 1 题')).toHaveCount(0)
   })
 }
 
@@ -223,7 +223,11 @@ for (const width of [390, 1440]) {
       const narration = (await mediaMarks(page)).slice(beforeReveal)
       expect(narration.filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))).toHaveLength(1)
       expect(narration.some((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))).toBe(true)
-      expect(narration.some((mark) => mark.src.includes('/audio/'))).toBe(false)
+      // Recall remains narration-only; the saved report owns a separate completion.
+      expect(narration.some((mark) => mark.src.includes('/audio/') && !mark.src.endsWith('/audio/completion-20261110.mp3'))).toBe(false)
+      const completions = narration.filter((mark) => mark.event === 'play' && mark.src.endsWith('/audio/completion-20261110.mp3'))
+      expect(completions).toHaveLength(1)
+      expect(completions[0].time).toBeGreaterThanOrEqual(narration.find((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))!.time)
     })
   }
 }

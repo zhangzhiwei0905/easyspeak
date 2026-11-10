@@ -1,0 +1,30 @@
+{
+  "id": "learning-feedback-polish",
+  "name": "learning-feedback-polish",
+  "title": "学习反馈与个人统计体验优化",
+  "description": "",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-11-10",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-10-answer-feedback-consistency",
+    "11-10-completion-feedback-polish",
+    "11-10-profile-study-total"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -21,6 +21,7 @@ class QuizQuestion(BaseModel):
     hint: Optional[str] = None
     item_type: Optional[str] = None  # 'phrase' or 'word'
     tts_text: Optional[str] = None  # text for frontend TTS playback
+    meaning: Optional[str] = None  # canonical target meaning, displayed after answering
     explanation: Optional[str] = None  # detailed explanation for review
 
 

@@ -12,7 +12,7 @@
   background: var(--color-card);
 }
 
-/* 英雄数据卡：最醒目的一屏，三个数字直接给出坚持的反馈 */
+/* 英雄数据卡：移动端两列，桌面端四列，保留完整学习统计 */
 .profile-hero {
   display: flex;
   flex-direction: column;
@@ -23,8 +23,8 @@
 }
 .profile-hero__stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px clamp(14px, 3vw, 30px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px clamp(14px, 3vw, 30px);
 }
 .profile-hero__stat {
   min-width: 0;
@@ -32,7 +32,7 @@
   flex-direction: column;
   gap: 9px;
 }
-.profile-hero__stat + .profile-hero__stat {
+.profile-hero__stat:nth-child(even) {
   padding-left: clamp(14px, 3vw, 30px);
   border-left: 1px solid var(--color-border);
 }
@@ -52,10 +52,13 @@
 }
 .profile-hero__value {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
 }
 .profile-hero__value strong {
+  min-width: 0;
+  max-width: 100%;
   font-family: var(--font-display);
   font-size: 36px;
   line-height: 1.05;
@@ -69,10 +72,12 @@
   font-size: 40px;
 }
 .profile-hero__value > span {
+  flex: none;
   font-size: 13px;
   color: var(--color-text-secondary);
 }
 .profile-hero__stat p {
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--color-text-hint);
@@ -237,6 +242,13 @@
     margin-inline: auto;
     gap: 26px;
   }
+  .profile-hero__stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .profile-hero__stat + .profile-hero__stat {
+    padding-left: clamp(14px, 3vw, 30px);
+    border-left: 1px solid var(--color-border);
+  }
   .profile-hero__stat p {
     font-size: 13px;
   }
@@ -248,9 +260,9 @@
   .profile-hero__value strong { font-size: 30px; }
   .profile-hero__stat--streak .profile-hero__value strong { font-size: 34px; }
   .profile-hero__stats {
-    gap: 6px 10px;
+    column-gap: 10px;
   }
-  .profile-hero__stat + .profile-hero__stat {
+  .profile-hero__stat:nth-child(even) {
     padding-left: 10px;
   }
   .profile-wall__badges .achievement-badge {

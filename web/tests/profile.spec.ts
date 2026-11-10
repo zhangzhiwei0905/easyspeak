@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+import type { ProgressSummary } from '../src/types/api'
 import { mockApp } from './fixtures'
 import path from 'node:path'
 
@@ -15,6 +16,9 @@ test('profile leads with hero metrics and the active streak does not fall back f
   await expect(page.getByRole('heading', { name: '我的', exact: true })).toBeVisible()
   await expect(page.getByTestId('profile-streak')).toContainText('0')
   await expect(page.getByTestId('profile-streak')).not.toContainText('20')
+  await expect(page.getByTestId('profile-total-study-days')).toHaveText('24天')
+  await expect(page.locator('.profile-hero__label')).toHaveText(['连续学习', '累计学习', '已掌握', '累计答题'])
+  await expect(page.locator('.page-heading')).not.toContainText('累计学习')
   await expect(page.getByText('今天还没有学习记录')).toBeVisible()
   await expect(page.getByText('正确率 82%')).toBeVisible()
   // 掌握数 = 短语 + 单词 合计
@@ -161,3 +165,107 @@ test('profile wall preview surfaces unlocked badges first regardless of list ord
   await expect(badges.nth(2)).toHaveClass(/--locked/)
   await expect(page.locator('.profile-wall__more')).toHaveText('+2')
 })
+
+const zeroSummary: ProgressSummary = {
+  study_streak: 20, active_streak_days: 0, total_study_days: 0,
+  mastered_phrases: 0, mastered_words: 0, total_quiz: 0, avg_accuracy: 0,
+  total_phrases: 0, total_words: 0, last_active_date: null,
+  today_activity: { learn_sessions: 0, review_items: 0, quiz_answers: 12 }, streak_sources: [],
+}
+
+async function expectProfileStatLayout(page: Page, width: number) {
+  const geometry = await page.locator('.profile-hero__stats').evaluate((grid) => {
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>('.profile-hero__stat'))
+    const bounds = cards.map((card) => card.getBoundingClientRect())
+    const overflowing = cards.flatMap((card, index) => {
+      const box = bounds[index]
+      return Array.from(card.querySelectorAll<HTMLElement>('.profile-hero__label, strong, .profile-hero__value > span, p'))
+        .filter((item) => {
+          const range = document.createRange()
+          range.selectNodeContents(item)
+          return item.scrollWidth > item.clientWidth + 1 || Array.from(range.getClientRects()).some((rect) => (
+            rect.left < box.left - 1 || rect.right > box.right + 1 || rect.bottom > box.bottom + 1
+          ))
+        }).map((item) => item.textContent)
+    })
+    return {
+      columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+      rows: new Set(bounds.map((box) => Math.round(box.top))).size,
+      overflowing,
+    }
+  })
+  expect(geometry).toEqual({ columns: width < 768 ? 2 : 4, rows: width < 768 ? 2 : 1, overflowing: [] })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+}
+
+for (const theme of ['light', 'dark']) {
+  for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+    test(`profile four stats retain zero, large and unavailable states at ${width}px in ${theme}`, async ({ page }) => {
+      await mockApp(page)
+      await page.addInitScript((appearance) => localStorage.setItem('easyspeak_theme', appearance), theme)
+      await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 })
+      let phase: 'zero' | 'large' | 'loading' | 'empty' = 'zero'
+      let releaseRefresh: (() => void) | undefined
+      const large = 2_147_483_647
+      await page.route('**/api/v1/review/progress/summary', async (route) => {
+        if (phase === 'loading') {
+          await new Promise<void>((resolve) => { releaseRefresh = resolve })
+          return route.fulfill({ status: 503, json: { detail: '统计暂时不可用' } })
+        }
+        if (phase === 'empty') return route.fulfill({ json: null })
+        return route.fulfill({ json: phase === 'zero' ? zeroSummary : {
+          ...zeroSummary, active_streak_days: large, total_study_days: large,
+          mastered_phrases: large, mastered_words: large, total_quiz: large, avg_accuracy: 82,
+        } })
+      })
+      await page.goto('/profile')
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const stats = page.locator('.profile-hero__stat')
+      await expect(stats).toHaveCount(4)
+      await expect(page.getByTestId('profile-streak')).toHaveText('0天')
+      // Quiz-only activity must not be reinterpreted as a cumulative study day.
+      await expect(page.getByTestId('profile-total-study-days')).toHaveText('0天')
+      await expect(stats.nth(2).locator('strong')).toHaveText('0')
+      await expect(stats.nth(3)).toContainText('尚未测验')
+      await expect(page.getByRole('button', { name: '继续今日学习' })).toBeVisible()
+      await expectProfileStatLayout(page, width)
+
+      phase = 'large'
+      await page.getByRole('button', { name: '刷新学习数据' }).click()
+      await expect(page.getByTestId('profile-total-study-days')).toHaveText('2,147,483,647天')
+      await expect(page.getByTestId('profile-streak')).toHaveText('2,147,483,647天')
+      await expect(stats.nth(2).locator('strong')).toHaveText('4,294,967,294')
+      await expect(stats.nth(2)).toContainText('短语 2,147,483,647 · 单词 2,147,483,647')
+      await expect(stats.nth(3)).toContainText('2,147,483,647题')
+      await expect(stats.nth(3)).toContainText('正确率 82%')
+      await expectProfileStatLayout(page, width)
+      await page.screenshot({ path: path.join(screenshots, `profile-stats-large-${theme}-${width}.png`), animations: 'disabled' })
+
+      phase = 'loading'
+      await expect(page.getByRole('button', { name: '刷新学习数据' })).toBeEnabled()
+      await page.getByRole('button', { name: '刷新学习数据' }).click()
+      const hero = page.getByRole('region', { name: '学习数据总览' })
+      try {
+        await expect(hero.getByRole('status', { name: '加载中' })).toBeVisible()
+        await expect(stats).toHaveCount(0)
+        await expect(page.getByTestId('profile-total-study-days')).toHaveCount(0)
+        await expect(page.locator('.page-heading')).not.toContainText('2,147,483,647')
+        await expect(page.getByRole('button', { name: '刷新学习数据' })).toBeDisabled()
+        await expect.poll(() => !!releaseRefresh).toBe(true)
+      } finally {
+        releaseRefresh?.()
+      }
+      await expect(hero.getByRole('alert')).toContainText('统计暂时不可用')
+      await expect(stats).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '成就墙', exact: false })).toBeVisible()
+      await page.screenshot({ path: path.join(screenshots, `profile-stats-error-${theme}-${width}.png`), animations: 'disabled' })
+
+      phase = 'empty'
+      await hero.getByRole('button', { name: '重新加载' }).click()
+      await expect(hero).toContainText('暂无学习统计')
+      await expect(stats).toHaveCount(0)
+      await expect(hero.getByRole('alert')).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()
+    })
+  }
+}

@@ -215,6 +215,7 @@ def _build_phrase_meaning_question(phrase: Phrase, phrase_pool: list[Phrase], ai
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
         tts_text=phrase.phrase,
+        meaning=get_phrase_short_meaning(phrase),
     )
 
 
@@ -249,6 +250,7 @@ def _build_word_phonetic_question(word: Word, word_pool: list[Word], ai_distract
         hint=word.meaning,
         item_type="word",
         tts_text=word.word,
+        meaning=word.meaning,
     )
 
 
@@ -272,6 +274,7 @@ def _build_word_meaning_question(word: Word, word_pool: list[Word], ai_distracto
         hint=word.example,
         item_type="word",
         tts_text=word.word,
+        meaning=word.meaning,
         explanation=word.usage_note,
     )
 
@@ -296,6 +299,7 @@ def _build_meaning_to_word_question(word: Word, word_pool: list[Word], ai_distra
         hint=None,
         item_type="word",
         tts_text=word.word,
+        meaning=word.meaning,
         explanation=word.usage_note,
     )
 
@@ -338,6 +342,7 @@ def _build_word_context_question(word: Word, word_pool: list[Word], ai_distracto
         hint=hint,
         item_type="word",
         tts_text=word.word,
+        meaning=word.meaning,
         explanation=word.usage_note,
     )
 
@@ -382,6 +387,7 @@ def _build_phrase_fill_input_question(phrase: Phrase, phrase_pool: list[Phrase] 
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
         tts_text=phrase.phrase,
+        meaning=get_phrase_short_meaning(phrase),
         explanation=get_phrase_learning_explanation(phrase),
     )
 
@@ -411,6 +417,7 @@ def _build_phrase_listening_question(phrase: Phrase, phrase_pool: list[Phrase], 
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
         tts_text=phrase.phrase,
+        meaning=get_phrase_short_meaning(phrase),
         explanation=get_phrase_learning_explanation(phrase),
     )
 
@@ -439,6 +446,7 @@ def _build_meaning_to_phrase_question(phrase: Phrase, phrase_pool: list[Phrase],
         hint=get_phrase_learning_explanation(phrase),
         item_type="phrase",
         tts_text=phrase.phrase,
+        meaning=get_phrase_short_meaning(phrase),
         explanation=get_phrase_learning_explanation(phrase),
     )
 
@@ -473,6 +481,7 @@ def _build_phrase_reorder_question(phrase: Phrase) -> Optional[QuizQuestion]:
         hint=None,
         item_type="phrase",
         tts_text=phrase.phrase,
+        meaning=get_phrase_short_meaning(phrase),
         explanation=get_phrase_learning_explanation(phrase),
     )
 

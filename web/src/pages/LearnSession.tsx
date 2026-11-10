@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
+import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, durationText, todayCN } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
@@ -13,6 +14,8 @@ import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import AchievementCelebration from '../components/AchievementCelebration'
 import AnswerFeedback from '../components/AnswerFeedback'
+import AnswerDetails from '../components/AnswerDetails'
+import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 import DoubleClickLookupText from '../components/DoubleClickLookupText'
 import {
   draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult,
@@ -73,6 +76,7 @@ export default function LearnSession() {
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
   const answerAudio = useAnswerAudio(`${phase}:${quizIndex}:${recallIndex}`)
+  const playCompletion = useCompletionAudio(`${contentId}:${learnType}`)
 
   const items = useMemo(() => session?.items ?? [], [session])
 
@@ -398,42 +402,21 @@ export default function LearnSession() {
     setMasteryResults((prev) => ({ ...prev, [recallItem.id]: 0 }))
   }
 
-  /* 单词拼写支持键盘输入：字母填入 / 退格删除最后一位 / 回车提交 */
+  /* Spelling letters remain local; Enter follows only an unambiguous primary action. */
   useEffect(() => {
-    if (phase !== 'recall' || !recallItem?.stage4_quiz) return
-    if (recallItem.stage4_quiz.type !== 'letter_select' || wordSelectDone) return
     const onKey = (e: KeyboardEvent) => {
-      if (confirmExit || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === 'Backspace') {
-        e.preventDefault()
-        for (let i = slots.length - 1; i >= 0; i--) {
-          if (slots[i]) { tapSlot(i); break }
-        }
-        return
-      }
-      if (e.key === 'Enter') {
-        if (!slots.some((s) => s === null)) {
+      if (ignoreExerciseKey(e) || confirmExit) return
+      if (phase === 'recall' && recallItem?.stage4_quiz?.type === 'letter_select' && !wordSelectDone) {
+        if (e.key === 'Backspace') {
           e.preventDefault()
-          checkWordSelect(slots)
+          for (let i = slots.length - 1; i >= 0; i--) {
+            if (slots[i]) { tapSlot(i); break }
+          }
+          return
         }
-        return
+        if (/^[a-zA-Z]$/.test(e.key)) { fillLetter(e.key.toLowerCase()); return }
       }
-      if (/^[a-zA-Z]$/.test(e.key)) fillLetter(e.key.toLowerCase())
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, recallItem, slots, tiles, wordSelectDone, confirmExit])
-
-  /* ===== Web 端回车 = 主按钮：曝光「继续」/ 测验「确认·继续」 =====
-     阶段 4 不接管：拼写已有字母/回车流程，自评四键语义不明确 */
-  useEffect(() => {
-    if (phase !== 'exposure' && phase !== 'quiz') return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) return
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
-      if (confirmExit) return
+      if (e.key !== 'Enter') return
       e.preventDefault()
       if (phase === 'exposure') {
         if (!exposureReady || !exposureItem) return
@@ -443,15 +426,23 @@ export default function LearnSession() {
           setPhase('quiz')
           setQuizIndex(0)
         }
-      } else if (activeQuizEntry && quiz) {
+      } else if (phase === 'quiz' && activeQuizEntry && quiz) {
         if (submitted) void answerAudio.advance(nextQuiz)
         else if (selectedKey) submitQuiz()
+      } else if (phase === 'recall' && recallItem) {
+        if (slots.length > 0) {
+          if (wordSelectDone) void answerAudio.advance(() => rateMastery(wordSelectOk ? 4 : 0))
+          else if (!slots.some((s) => s === null)) checkWordSelect(slots)
+        } else if (!flipped) {
+          answerAudio.start(null, itemText(recallItem))
+          setFlipped(true)
+        }
+        // Revealed self-recall requires an explicit mastery selection, never a default rating.
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, exposureReady, exposureItem, exposureIndex, items.length, activeQuizEntry, quiz, submitted, selectedKey, confirmExit])
+  })
 
   const checkWordSelect = (filled: (string | null)[]) => {
     if (!recallItem || !recallItem.stage4_quiz) return
@@ -475,6 +466,7 @@ export default function LearnSession() {
     try {
       await submitLearningResult(pendingSave.current, api.post)
       setSaved(true)
+      void playCompletion()
       try { localStorage.removeItem(draftKey(pendingSave.current.report.content_id, pendingSave.current.report.learn_type)) } catch { /* Current result remains visible. */ }
     } catch {
       setSaveError('学习记录保存失败，当前结果已保留，请重试')
@@ -482,7 +474,7 @@ export default function LearnSession() {
       saving.current = false
       setSubmitting(false)
     }
-  }, [])
+  }, [playCompletion])
 
   const finishSession = useCallback((resultsOverride?: Record<number, number>) => {
     if (!contentId || !learnType || submitting || pendingSave.current) return
@@ -720,7 +712,7 @@ export default function LearnSession() {
                   {quiz.options.find((o) => o.key === quiz.answer)?.text}
                 </div>
               )}
-              {quiz.hint && <div className="feedback__sub">{quiz.hint}</div>}
+              <AnswerDetails meaning={activeQuizEntry.item.meaning} hint={quiz.hint} />
             </AnswerFeedback>
           )}
           <div className="focus-actions"><button
@@ -816,6 +808,7 @@ export default function LearnSession() {
               )}
               {wordSelectDone && (
                 <AnswerFeedback correct={wordSelectOk} title={wordSelectOk ? '拼写正确' : '再看看'}>
+                  <AnswerDetails meaning={recallItem.meaning} />
                   {!wordSelectOk && recallItem.stage4_quiz && (
                     <div className="feedback__sub serif">
                       {recallItem.stage4_quiz.correct_phrase}

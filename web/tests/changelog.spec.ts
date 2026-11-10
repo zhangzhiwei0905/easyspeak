@@ -2,14 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe trimmed feedback and immediate narration', () => {
+test('current release notes describe all seven feedback and cumulative study improvements', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.11.1')
-  // 上海时区版本化 Web 发布标识，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 19:41:59')
+  expect(LATEST_CHANGELOG.version).toBe('0.12.0')
+  // 上海时区版本化 Web 发布标识；API 实际激活时刻另行记录。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 23:40:40')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['答对音效末尾的多余静音', '自然收尾', '1.32 秒', '0.98 秒', '单词或短语读音', '不额外停顿', '不重叠播放', '快速继续排队', '退出取消', '播放失败恢复', '版本化地址', 'PWA 预缓存']) {
+  for (const change of ['多枚新成就等宽并排', '小屏自动换行', '单枚详情与汇总查看', '支持 Enter', '拼写提交与继续分步处理', '输入法、长按和弹窗不误推进', '自评等级仍需明确选择', '成功保存后播放一次完成音效', '历史结果不重播', '播放失败不阻塞', '各题型作答后展示', '中文释义', '与解释和正确答案区分', '缺失时不捏造', '复习完成图标、标题与说明统一居中', '移除“已答对”计数', '题号、进度和连对提示', '累计学习 N 天', '连续学习、已掌握、累计答题', '小屏两列、宽屏四列', '不将测验单独计为学习天数', '仍待人工验证']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.11.1 release notes retain trimmed feedback and immediate narration', () => {
+  const trimmedRelease = APP_CHANGELOG.find((entry) => entry.version === '0.11.1')
+  expect(trimmedRelease?.date).toBe('2026-11-10 19:41:59')
+  for (const change of ['答对音效末尾的多余静音', '自然收尾', '1.32 秒', '0.98 秒', '单词或短语读音', '不额外停顿', '不重叠播放', '快速继续排队', '退出取消', '播放失败恢复', '版本化地址', 'PWA 预缓存']) {
+    expect(trimmedRelease?.summary).toContain(change)
   }
 })
 

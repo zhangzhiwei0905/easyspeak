@@ -27,6 +27,16 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   verifies every static hash, blocks API restart while admission/transport
   leases are active, and restores the previous backend on a version mismatch.
   Isolated smoke requires eighteen awards and same-event ultimate unlocking.
+- Feedback release: `deploy/release_feedback.py` reuses the ultimate/shared
+  versioned flow with exactly `app/config.py`, `app/routers/quiz.py`, and
+  `app/schemas/quiz.py`. It validates archive membership/digests, every static
+  hash, config/manifest version agreement and the staged runtime diff; only
+  APP_VERSION changes in the preserved environment. Isolated, network-disabled
+  SQLite smoke checks all nine real builders, canonical meanings and nullable
+  legacy payloads. The additive Pydantic field needs no database migration.
+  Keep the versioned Web release identifier in the changelog and separately
+  record the later API activation timestamp. Do not use the fixed two-file
+  ultimate wrapper or a full backend upload for this three-file patch.
 - Record: `docs/deployments/YYYY-MM-DD-<slug>.md`; the H1 title ends with the
   activation timestamp `YYYYMMDD-HHMMSS` and the `Date:` line carries the same
   second precision (Asia/Shanghai).

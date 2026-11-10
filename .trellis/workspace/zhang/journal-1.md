@@ -869,3 +869,39 @@ Implemented and released ten phrases plus ten words for new daily AI content whi
 ### Next Steps
 
 - None - task complete
+
+
+## Session 25: Admin user exception diagnostics v0.9.0
+
+**Date**: 2026-11-10
+**Task**: Admin user exception diagnostics v0.9.0
+**Branch**: `main`
+
+### Summary
+
+Implemented ordinary-user exception diagnostics across backend middleware, a fail-open bounded writer, 30-day retention, browser fixed-code reporting, Qwen relay error codes and the read-only admin user-exception tab. Migrated the full changelog to administrator system settings while ordinary Settings shows only the current version. Captured the executable contract in Trellis specs and refreshed the browser design screenshots requested by the user. Verified backend 339 passed, full Playwright 386 passed, post-fix reporter/changelog 11 passed, lint/build and task validation. Deployed 0.9.0 at 2026-11-10 15:19:09 Asia/Shanghai; confirmed PostgreSQL table/indexes and admin APIs, then activated corrected final web release 20261110-152218 with public index SHA-256 8de126d25b5b008e2800e1f96cebad43633bcd5646da255a2b5fc8d90078f297. Preserved protected server environment/database snapshots and recorded rollback details; no push or amend.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `629ac4f` | (see git log) |
+| `0d0312a` | (see git log) |
+| `60f32c5` | (see git log) |
+| `0ed94cb` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

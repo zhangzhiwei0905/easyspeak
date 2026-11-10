@@ -2,14 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe account stop and fresh restart with transport and usage limits', () => {
+test('current release notes describe ten plus ten content and proactive Qwen prompt boundaries', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.6.0')
-  // 上海时区后端容器实际激活时刻，与正式发布记录一致。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 09:38:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.7.0')
+  // 发布后校正为上海时区后端容器实际激活时刻，与正式发布记录一致。
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 10:47:57')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['账户级发现与定向结束', '明确结束后需再次点击开始', '管理员当前选择的服务', '持久保留取消记录', '凭据尚未返回', '迟到回调不会影响新对话', '账户结束确认不等于传输已关闭或用量结算已完成', '本机 ElevenLabs 连接通过 SDK 断开', '其他设备的物理连接关闭尚未确认', '仍可能重叠', '不承诺供应商停止计费、完整用量或费用节省']) {
+  for (const change of ['10 条短语与 10 个单词', '拒绝其他数量并自动重试', '20 词内容保持不变', '仍可审核、发布和读取', 'Qwen 对话提示', '一个具体追问', 'yes、no、maybe', '明确结束语除外', 'semantic_vad', '未改变播放、打断和额度结算', '短语音过滤或回声误触发', '真实设备效果尚待验证']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.6.0 release notes retain account stop and fresh restart limits', () => {
+  const accountStopRelease = APP_CHANGELOG.find((entry) => entry.version === '0.6.0')
+  expect(accountStopRelease?.date).toBe('2026-11-10 09:38:00')
+  for (const change of ['账户级发现与定向结束', '明确结束后需再次点击开始', '管理员当前选择的服务', '持久保留取消记录', '凭据尚未返回', '迟到回调不会影响新对话', '账户结束确认不等于传输已关闭或用量结算已完成', '本机 ElevenLabs 连接通过 SDK 断开', '其他设备的物理连接关闭尚未确认', '仍可能重叠', '不承诺供应商停止计费、完整用量或费用节省']) {
+    expect(accountStopRelease?.summary).toContain(change)
   }
 })
 

@@ -1,0 +1,29 @@
+{
+  "id": "learning-conversation-optimization",
+  "name": "learning-conversation-optimization",
+  "title": "优化后续内容配比与 Qwen 口语引导",
+  "description": "",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-11-10",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-10-daily-content-ten-plus-ten",
+    "11-10-qwen-proactive-conversation"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -19,6 +19,7 @@ Create an attractive ultimate achievement badge for EasySpeak that rewards compl
 7. Historical permanent awards count even after streak/mastery/accuracy regressions. Progress counts distinct known prerequisite IDs; unrelated or duplicate stored IDs do not count.
 8. The last prerequisite and ultimate award must persist atomically and appear together in the existing completion feedback. Existing full collectors receive a historical backfill; repeated requests never re-award.
 9. Show the approved SVG in Profile, the achievement wall and existing earned/detail dialogs. Keep existing achievement thresholds, API shape and save-before-celebration behavior unchanged.
+10. After the user's follow-up approval, commit this work, deploy v0.11.0 with rollback protection, verify published surfaces, then archive only this task and record the Trellis journal. Do not push Git or modify the other active task.
 
 ## Acceptance Criteria
 - A successful image-generation response using the requested model is recorded accurately, with prompt and references retained; requested model and server-reported model are distinguished if applicable.
@@ -30,14 +31,14 @@ Create an attractive ultimate achievement badge for EasySpeak that rewards compl
 - Frontend locked, earned and fully-collected displays use the approved badge and accessible existing controls, including reduced motion and both themes.
 
 ## Execution Status
-- Artwork and automatic unlocking are implemented and verified locally. The task remains unarchived pending a user-requested commit; deployment is out of scope. Full results are recorded in `validation.md`.
+- Artwork and automatic unlocking are implemented, committed and deployed as v0.11.0 (`20261110-185416`) following explicit user approval. Public verification passed; the task is ready for the approved Trellis archive/journal steps. Full results are recorded in `validation.md` and `docs/deployments/2026-11-10-ultimate-achievement.md`.
 - The generation prompt is preserved under `design/achievement-redesign/ultimate-20261110/`.
 - Initial generation returned `openai.AuthenticationError: Error code: 401 - Invalid API key` because the old relay wrapper combined the current local-gateway credential with the historical remote endpoint.
 - A matching relay credential in the user's Codex backup was validated against its original host: `/v1/models` returned HTTP 200 and listed `gpt-image-2.5-sunburst`. The user authorized that model; a reference-guided image edit succeeded in 44.9 seconds, using the credential only in the process environment without changing global configuration.
 - Artwork delivery is ready for review in `design/achievement-redesign/ultimate-20261110/`: cleaned seven-color vector SVG, transparent PNG/WebP exports, production badge comparison, 64px/96px checks and provenance. Requested raster size was 1024×1024; actual model output is 1254×1254.
 - The standalone badge contains 40 real traced spline paths, no raster embedding; this is raster-to-vector tracing, not native AI SVG output. The approved SVG is published unchanged in `web/public/achievements/concept-20261106/ultimate.svg`.
-- Automatic same-event unlocking, permanent-history backfill, earned-count progress, dedicated wall grouping, Profile preview and shared earned dialogs are implemented. Backend 344 tests, achievement browser 45 tests, frontend lint/build and whitespace checks pass. No schema migration, commit or deployment was performed.
+- Automatic same-event unlocking, permanent-history backfill, earned-count progress, dedicated wall grouping, Profile preview and shared earned dialogs are implemented. Final release gates passed: backend 344, full browser 395, release helpers 24, published-bundle browser 13, frontend lint/build and whitespace checks. Public health reports v0.11.0; 93 static resource hashes match. No schema migration, paid live calls or production test-user writes were performed.
 
 ## Out of Scope
-- Deployment, native packaging, database schema changes, redesign of existing badges and unrelated active tasks.
+- Native packaging, database schema changes, redesign of existing badges, Git push and unrelated active tasks.
 - Claims that generated raster artwork is an editable SVG.

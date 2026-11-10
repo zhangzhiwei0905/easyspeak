@@ -1,7 +1,7 @@
 # Ultimate Achievement — 满载星光
 
 ## Delivery Status
-Artwork was approved by the user and integrated locally as `ultimate_all` (满载星光). The production SVG is an exact copy at `web/public/achievements/concept-20261106/ultimate.svg`. No global Codex configuration or deployment was changed.
+Artwork was approved by the user, integrated as `ultimate_all` (满载星光), and deployed with authorization in v0.11.0 (`20261110-185416`). The production SVG is an exact copy at `web/public/achievements/concept-20261106/ultimate.svg`; its public response matches the approved checksum. No global Codex authentication/configuration was changed. Release evidence: `docs/deployments/2026-11-10-ultimate-achievement.md`.
 
 - Name: **满载星光**.
 - Supporting copy: 每一份坚持，都汇成了你的光。
@@ -54,10 +54,10 @@ The Python dependencies are temporary `uv` environment dependencies; repository 
 - Five PNG exports verified for dimensions, transparent corners and alpha range.
 - Standalone SVG verified to contain paths and no raster embeds, filters or gradient definitions.
 - Comparison uses actual `web/public/achievements/concept-20261106` artwork.
-- Application integration passes 344 backend tests, 45 achievement browser tests, frontend lint and the TypeScript/Vite/PWA build. The full first browser run passed 393 of 394; its sole obsolete seven-category asset-count assertion was updated to eight and all achievement suites rechecked successfully.
+- Final release gates pass 344 backend tests, the complete 395-test browser suite, 24 release-helper tests, frontend lint and the TypeScript/Vite/PWA build. The earlier obsolete seven-category asset-count assertion was corrected to eight. After deployment, 13 published-bundle ultimate/changelog tests and all 93 public resource checks passed.
 - Backend and web coding specs document the verified permanent-prerequisite and presentation contracts. The relay credential recovery remains a design provenance note, not an infrastructure change.
 
 ## Integrated Behavior
 The backend derives prerequisites from the seventeen standard award IDs, excluding the ultimate itself. Distinct permanent records count even if current streak, mastery or accuracy has regressed. The final prerequisite and ultimate are granted in the same transaction and response; complete historical collectors receive a quiet backfill. Existing IDs and thresholds are unchanged.
 
-The web app shows a separate ultimate section, prioritizes the earned badge in the Profile preview, and reuses existing collection/celebration dialogs with the approved supporting copy. Browser checks cover both themes, six widths, keyboard focus, reduced motion, two-save feedback timing and API-unlocked authority. Changes remain uncommitted and undeployed.
+The web app shows a separate ultimate section, prioritizes the earned badge in the Profile preview, and reuses existing collection/celebration dialogs with the approved supporting copy. Browser checks cover both themes, six widths, keyboard focus, reduced motion, two-save feedback timing and API-unlocked authority. Feature and release inputs are committed; v0.11.0 is live with rollback inputs retained.

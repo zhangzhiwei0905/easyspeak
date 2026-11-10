@@ -18,9 +18,9 @@
 
 ## Authorized Release Follow-up
 The user approved the commit/deploy/archive plan on 2026-11-10.
-- [ ] Commit feature and verified specs/artwork.
-- [ ] Prepare v0.11.0 version/changelog and narrow release smoke checks; commit release inputs.
-- [ ] Build/prepare a versioned release, preserve rollback inputs and check for active conversations.
-- [ ] Activate and verify health, immutable static resources and published browser surfaces.
-- [ ] Commit deployment evidence, archive only this task and record the Trellis journal.
+- [x] Commit feature and verified specs/artwork (`fc84f94`).
+- [x] Prepare v0.11.0 version/changelog and narrow release smoke checks; commit release inputs (`d9fed66`).
+- [x] Build/prepare a versioned release, preserve rollback inputs and check for active conversations.
+- [x] Activate and verify health, immutable static resources and published browser surfaces.
+- [x] Record deployment evidence and hand off to the approved work-commit → task archive → journal flow. Archive only this task; preserve the Qwen task.
 No Git push, global auth changes or destructive database actions.

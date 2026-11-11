@@ -140,6 +140,11 @@ No dedicated unit test (process contract). Enforcement points:
 - `python3 -m unittest discover -s deploy -p 'test_release_*.py' -v`
   includes ultimate patch-scope, static manifest, environment preservation,
   idle guards, stale rollback rejection and wrong-version restoration checks.
+- The learning release's PostgreSQL-clone quiz smoke must pin question targets
+  and correct answers to its synthetic public lesson and reject every forbidden
+  hidden/future/outside value. Distractors may legitimately come from OTHER
+  public course words in the restored database, so never assert that every
+  option belongs to the synthetic lesson's four-word fixture.
 
 ## 7. Wrong Vs Correct
 

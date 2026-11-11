@@ -58,6 +58,15 @@ class LearningReleaseTest(unittest.TestCase):
         self.assertIn('"-At", "-c", "SELECT 1"', source)
         self.assertNotIn('"pg_isready"', source)
 
+    def test_smoke_allows_public_pool_distractors_without_leaking_forbidden_words(self):
+        source = Path(__file__).with_name("learning_release_smoke.py").read_text()
+        self.assertIn('question["tts_text"] in allowed_words', source)
+        self.assertIn('option["text"] == question["tts_text"]', source)
+        self.assertIn('option["text"] not in forbidden_words', source)
+        self.assertNotIn('option["text"] in allowed_words for question', source)
+        for word in ("unreleasedword", "futureword", "outsideword", "release-secret-word"):
+            self.assertIn(f'"{word}"', source)
+
     def test_rollback_rejects_another_live_release(self):
         other = self.root / "other"
         other.mkdir()

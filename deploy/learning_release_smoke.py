@@ -151,6 +151,7 @@ def new_image_smoke():
         assert today_response["availability"] in ("available", "before_release", "unavailable")
         assert today_response["release_at"]
         allowed_words = {"refill", "coffee", "ticket", "hotel"}
+        forbidden_words = {"unreleasedword", "futureword", "outsideword", "release-secret-word"}
         for mode in ("random", "theme"):
             with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(
                 return_value=["unreleasedword", "futureword", "outsideword"],
@@ -161,7 +162,14 @@ def new_image_smoke():
                 }))
             assert len(generated) == 4
             assert all(question["tts_text"] in allowed_words for question in generated)
-            assert all(option["text"] in allowed_words for question in generated for option in question["options"])
+            assert all(
+                any(option["text"] == question["tts_text"] for option in question["options"])
+                for question in generated
+            )
+            assert all(
+                option["text"] not in forbidden_words
+                for question in generated for option in question["options"]
+            )
         require(client.get("/api/v1/daily/themes"))
         library = require(client.get("/api/v1/admin/content/library?size=5", headers=HEADERS))
         assert len(library["items"]) <= 5

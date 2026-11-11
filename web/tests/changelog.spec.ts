@@ -2,12 +2,20 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe coordinated unified memory rollout and preservation', () => {
+test('current release notes describe the daily learning rhythm fix', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.13.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-11 18:48:00')
-  for (const change of ['学习、测验、复习统一', '上海日期', '1、3、7、15、30 天', '通过 15 天检查', '答错、跳过或提前揭示', '同日改对与提前练习', '今日计划与待巩固', '一致的已掌握口径', '跨日和重复提交', '历史已掌握', '原复习日期', '永久成就', '稳定分散计划', '备份、历史迁移与核对', '默认不自动导入或启用', '冻结新写入', '兼容读取', '不恢复旧调度器']) {
+  expect(LATEST_CHANGELOG.version).toBe('0.13.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-11 20:06:43')
+  for (const change of ['今天的节奏', '短语或单词学习', '正确更新今日完成数量', '重复提交不会重复计数', '统一记忆阶梯与复习日期保持原有规则', '不会被计为正式课程学习完成']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.13.0 release notes retain unified memory rollout and preservation', () => {
+  const memoryRelease = APP_CHANGELOG.find((entry) => entry.version === '0.13.0')
+  expect(memoryRelease?.date).toBe('2026-11-11 18:48:00')
+  for (const change of ['学习、测验、复习统一', '上海日期', '1、3、7、15、30 天', '通过 15 天检查', '答错、跳过或提前揭示', '同日改对与提前练习', '今日计划与待巩固', '一致的已掌握口径', '跨日和重复提交', '历史已掌握', '原复习日期', '永久成就', '稳定分散计划', '备份、历史迁移与核对', '默认不自动导入或启用', '冻结新写入', '兼容读取', '不恢复旧调度器']) {
+    expect(memoryRelease?.summary).toContain(change)
   }
 })
 

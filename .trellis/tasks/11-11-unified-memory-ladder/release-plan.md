@@ -50,3 +50,18 @@ Vite-source-module-only cases were excluded and remain covered by the local492-c
 suite. Both private backups are0600; exact hashes, operational corrections and the
 freeze-only rollback command are in `docs/deployments/2026-11-11-unified-memory.md`.
 No Git push, native sync, paid/provider call, task archive or journal closeout occurred.
+
+## Patch release authorization — 0.13.1
+
+After the daily-rhythm regression was fixed and committed as `91732ee`, the user
+explicitly authorized deployment, commits and archival on2026-11-11. Live health was
+read as0.13.0 before this patch. Target0.13.1 is a backward-compatible bug-fix PATCH;
+Web release identity and changelog timestamp are `20261111-200643` /
+`2026-11-11 20:06:43` Asia/Shanghai. Record the actual API activation separately.
+
+The patch contains the already reviewed Learn projection fix plus APP_VERSION and the
+user-visible changelog. There is NO database migration, memory-policy change, production
+exercise write, provider call, Git push, native sync or Qwen change. Use the versioned
+learning release flow with a private backup, isolated PostgreSQL clone smoke and guarded
+compatible0.13.0 rollback. Archive the unified-memory parent and its three completed
+children only after the live release is verified; leave Qwen in_progress.

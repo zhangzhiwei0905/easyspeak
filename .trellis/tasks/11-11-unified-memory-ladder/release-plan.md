@@ -27,3 +27,26 @@ Live preflight health0.12.0. Target0.13.0 (backward-compatible feature MINOR), W
 ## Preparation deliverables
 
 A bounded worker prepares new versioned `deploy/release_memory.py`, production operator/smoke and offline guard tests; config/changelog/version test updates and minimal accurate release/memory specs. Worker has no SSH/production/real-env/Git/provider authority. Parent owns independent review, exact commit confirmation, all production execution and final durable deployment record. Release work remains part of the existing parent task; no autoarchive/journal.
+
+## Production outcome — 2026-11-11
+
+Release **0.13.0 is live**. Work commits are `c8dd5226cfd98a162dc438edc775f9d68c571d27`,
+`f7375e933c9c07892c8c37fd61a59401788d58a9` and smoke-fix commit
+`3fffb99674691393312883aea594682966546d1c`. Policy enable committed at
+**2026-11-11 19:25:28.792399 Asia/Shanghai**; the compatible API started at
+**19:25:30.127760**, and the live Web state was recorded at **19:26:07**.
+
+Production migration created164 unique states from164 candidates. All138 eligible
+historical mastered items remained mastered, preserved-date mismatches and mastered
+losses were0, repeat seeding was0, and seven missing schedules retained the reviewed
+stable fallback. Final policy is active with one completed migration. Legacy counts
+remained four users,157 progress rows and75 quiz rows; published-browser tests created
+no production memory events, activities or final receipts.
+
+Public health is0.13.0. All95 current public files and23 prior hashed/workbox resources
+match their expected SHA-256 bytes; root and Service Worker use no-cache. The runtime
+guard passed. The applicable published-bundle browser gate passed165 cases; four
+Vite-source-module-only cases were excluded and remain covered by the local492-case
+suite. Both private backups are0600; exact hashes, operational corrections and the
+freeze-only rollback command are in `docs/deployments/2026-11-11-unified-memory.md`.
+No Git push, native sync, paid/provider call, task archive or journal closeout occurred.

@@ -65,3 +65,33 @@ Authoritative core record: `.trellis/tasks/11-11-memory-state-migration/verifica
 ## Handoff
 
 Local implementation and automated verification are ready for user acceptance. The user has not authorized committing/archiving this work or touching production. Existing unrelated Qwen task is byte-identical to the recorded baseline. No business-source edits after the passing final suite; only evidence/checklist reconciliation follows.
+
+## Production release addendum — 2026-11-11
+
+The local-only snapshot above is historical. The user subsequently approved the grouped
+work commits and production deployment, but not archival, journal closeout, Git push,
+native sync or provider calls. Release preparation added a real candidate-image smoke;
+its missing DailyContent category fixture was corrected in `3fffb99`, after which69
+release-tool tests and the actual isolated smoke passed. No business source changed.
+
+The production-shaped clone and the later fresh quiescent backup both passed explicit
+apply/repeat/audit before production activation. Production completed164/164 seeds,
+preserved138/138 eligible distinct mastered items and all original non-null due dates,
+with0 mastered losses,0 date mismatches and0 remaining seeds. Seven stable fallbacks and
+14 active wrong candidates are reported, not hidden. Policy is active and migration is
+complete; no legacy scheduler was restarted after seeding.
+
+API0.13.0 started at2026-11-11 19:25:30.127760 Asia/Shanghai after policy enable at
+19:25:28.792399. Web live state was recorded at19:26:07. Runtime guards, public health,
+OpenAPI memory queue/checkpoint/schema,95 current static hashes,23 old hashes, root and
+Service Worker no-cache behavior passed. Published-browser verification passed165
+applicable cases with business APIs mocked. Four tests requiring Vite `/src/*.ts` module
+URLs were excluded from that published-bundle gate and are covered by the local492-case
+suite; the other seven memory-activity cases also passed a clean focused rerun.
+Production memory events/activities/final receipts remained0 during this verification.
+
+The complete deployment, backup, correction and freeze-only rollback evidence is in
+`docs/deployments/2026-11-11-unified-memory.md`. Generated published-test screenshots
+were preserved under `/tmp/easyspeak-memory-published-screenshots`; the repository design
+baseline is clean. Physical-device listening/PWA behavior and large-dataset performance
+remain outside this evidence. Tasks stay in_progress; no archive or journal was made.

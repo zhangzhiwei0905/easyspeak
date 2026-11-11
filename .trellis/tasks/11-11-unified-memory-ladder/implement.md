@@ -47,7 +47,8 @@ Local implementation and validation approved on 2026-11-11 after final artifact 
 - [x] Preserve responsive layouts, meaning feedback, guarded Enter, sequential audio, once-only completion sound and post-save achievement details.
 - [x] Cover desktop/mobile, light/dark, empty/zero/error/retry, old cache/draft and cross-page consistency in Playwright using mocked business APIs and no providers.
 - [x] Parent verifies AC1–AC9 across all three children and records exact commands/results/limitations in `verification.md`: final444backend collected/410passed34opt-inPGskipped,492browser passed,45offline release tests passed, lint/build passed. Three scoped independent gates PASS; inherited actual core PostgreSQL33pass/1skip remains separate. No production migration/count reconciliation or policy activation claimed.
-- [ ] User acceptance and any separate commit/archive/release approval (not authorized by local implementation consent).
+- [x] User accepted the grouped work commits and authorized production release. v0.13.0 completed backup, isolated production-shaped migration checks, controlled production migration/reconciliation, coordinated policy/API/Web activation and read-only public verification on 2026-11-11. See `docs/deployments/2026-11-11-unified-memory.md`.
+- [ ] Separate task archival and journal closeout remain unauthorized; all four tasks stay in_progress and Qwen remains untouched.
 
 ## Planned validation commands
 

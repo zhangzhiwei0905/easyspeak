@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from app.database import get_db
 from app.models.user import User, UserProgress
 from app.models.phrase import Phrase
@@ -46,7 +46,7 @@ from app.utils.memory_activity import (
     activity_transaction, apply_submission, claim_final, existing_activity,
     issue_activity, legacy_outcomes, policy_mode, public_typed_item,
 )
-from app.utils.activity import update_legacy_study_day
+from app.utils.activity import SHANGHAI_TZ, update_legacy_study_day
 
 router = APIRouter()
 
@@ -611,6 +611,34 @@ async def _word_stage3_quiz(w: Word, idx: int, all_meanings, all_word_texts, con
 # POST /learn/progress — batch update mastery
 # ---------------------------------------------------------------------------
 
+def _project_learn_progress(db, user, outcomes, now):
+    """Keep formal lesson completion without maintaining a second scheduler."""
+    created = 0
+    for item_type, item_id, current in outcomes:
+        progress_col = UserProgress.phrase_id if item_type == "phrase" else UserProgress.word_id
+        record = db.query(UserProgress).filter(
+            UserProgress.openid == user.openid,
+            progress_col == item_id,
+        ).first()
+        if record is None:
+            record = UserProgress(
+                openid=user.openid,
+                phrase_id=item_id if item_type == "phrase" else None,
+                word_id=item_id if item_type == "word" else None,
+                review_count=0,
+            )
+            db.add(record)
+            created += 1
+        record.mastery = current["step"]
+        record.review_count = (record.review_count or 0) + 1
+        record.last_review = now
+        record.next_review = datetime.combine(
+            date.fromisoformat(current["due_on"]), time.min, tzinfo=SHANGHAI_TZ,
+        )
+    db.flush()
+    return created, len(outcomes)
+
+
 @router.post("/progress")
 @activity_transaction
 async def update_learn_progress(
@@ -632,9 +660,15 @@ async def update_learn_progress(
             raise ValueError("progress must match the issued lesson")
         claimed = claim_final(db, user, request.memory, "learn", "progress",
                               request.model_dump(mode="json", exclude={"memory"}), decisions, now)
+        created = updated = 0
+        if claimed:
+            created, updated = _project_learn_progress(db, user, [
+                (decision["item_type"], decision["item_id"], decision["current"])
+                for decision in decisions
+            ], now)
         feedback = event.finish(db, applied=claimed)
         db.commit()
-        return {"created": 0, "updated": len(decisions) if claimed else 0,
+        return {"created": created, "updated": updated,
                 "memory_results": decisions, "achievement_feedback": feedback}
     if mode != "disabled":
         valid = list({(item.item_type, item.item_id): item for item in request.items}.values())
@@ -642,9 +676,13 @@ async def update_learn_progress(
             public_typed_item(db, item.item_type, item.item_id)
         decisions = legacy_outcomes(db, user, "learn",
             [(item.item_type, item.item_id, item.mastery == 0) for item in valid], now)
+        created, updated = _project_learn_progress(db, user, [
+            (item.item_type, item.item_id, decision["current"])
+            for item, decision in zip(valid, decisions)
+        ], now)
         feedback = event.finish(db, applied=bool(valid))
         db.commit()
-        return {"created": 0, "updated": len(valid), "memory_results": decisions,
+        return {"created": created, "updated": updated, "memory_results": decisions,
                 "capability_refresh": True, "achievement_feedback": feedback}
     created = 0
     updated = 0

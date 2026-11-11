@@ -199,6 +199,30 @@ these never mutate receipt evidence. Narrow finalization claims deduplicate atta
 history. User lock precedes policy admission; caller owns atomic commit/rollback.
 No startup creation, backfill or activation. Policy remains disabled by default.
 
+### Formal Learn completion compatibility projection
+
+`/daily/today` counts `UserProgress` rows for formal lesson completion. An active-policy
+Learn progress save must therefore upsert those rows as well as the unified memory
+outcome. A v2 save does this only when its `progress` activity claim is newly accepted;
+an identical replay returns `created=0, updated=0` and cannot increment `review_count`
+again. The no-envelope compatibility path also projects valid Learn items, but retains
+its documented lack of an exactly-once promise.
+
+This is a projection, not another scheduler: set `mastery` from each decision's CURRENT
+`step` and `next_review` from its CURRENT `due_on` at Shanghai midnight, while retaining
+the legacy `review_count`/`last_review` history fields. Never use the submitted mastery
+or call `calculate_next_review_at` in active/frozen compatibility behavior. Using
+`current`, rather than an old receipt's `accepted.state`, avoids overwriting a newer
+memory result. Quiz and Review must not create these formal Learn markers merely by
+encountering an item; do not "fix" Home by counting every `MemoryState` as learned.
+
+Wrong: return immediately after `apply_submission`, leaving `/daily/today` at 0/1 after
+a successful phrase lesson. Correct: claim the progress part, atomically upsert the
+compatibility row from the current memory projection, then independently acknowledge
+the report. `backend/tests/test_memory_activity.py` verifies the authenticated daily
+response, exact replay, one LearnSession, both legacy/no-envelope behavior and that the
+old scheduler is never called.
+
 
 ## Public memory read model (v1; policy remains disabled by default)
 

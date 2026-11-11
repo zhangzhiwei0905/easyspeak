@@ -25,8 +25,8 @@ from app.models.review_log import ReviewLog
 from app.models.learn_session import LearnSession
 from app.models.user import User, UserProgress
 from app.models.word import Word
-from app.routers import learn, memory_activity, quiz, review
-from app.routers.auth import get_current_user
+from app.routers import daily, learn, memory_activity, quiz, review
+from app.routers.auth import create_token, get_current_user
 from app.utils.achievements import lock_achievement_user
 from app.utils.memory_activity import issue_activity
 
@@ -63,7 +63,7 @@ class MemoryActivityTests(unittest.TestCase):
         self.db.commit()
         self.auth = "activity-user"
         app = FastAPI()
-        for name, module in (("learn", learn), ("quiz", quiz), ("review", review), ("memory", memory_activity)):
+        for name, module in (("daily", daily), ("learn", learn), ("quiz", quiz), ("review", review), ("memory", memory_activity)):
             app.include_router(module.router, prefix=f"/api/v1/{name}")
 
         def database():
@@ -77,7 +77,7 @@ class MemoryActivityTests(unittest.TestCase):
         app.dependency_overrides[get_current_user] = user
         self.client = TestClient(app)
         Clock.value = NOW
-        self.patches = [patch(f"app.routers.{name}.datetime", Clock) for name in ("learn", "quiz", "review", "memory_activity")]
+        self.patches = [patch(f"app.routers.{name}.datetime", Clock) for name in ("daily", "learn", "quiz", "review", "memory_activity")]
         self.patches += [patch("app.utils.publication.datetime", Clock),
                          patch.object(learn, "_learn_distractors", AsyncMock(return_value=["错误一", "错误二", "错误三"])),
                          patch.object(quiz, "_enhance_with_ai", AsyncMock(side_effect=lambda questions, *_: questions))]
@@ -264,13 +264,17 @@ class MemoryActivityTests(unittest.TestCase):
 
     def test_enabled_legacy_positive_is_unknown_and_negative_resets_without_old_schedule(self):
         self.state(step=3, pending=True)
-        self.post("review/complete", {"item_type": "word", "item_id": 1, "mastery": 4})
-        self.assertEqual(self.db.query(MemoryState).one().step, 3)
-        self.assertTrue(self.db.query(MemoryState).one().pending_error)
-        result = self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [{"item_type": "word", "item_id": 1, "mastery": 0}]})
+        with patch.object(learn, "calculate_next_review_at", side_effect=AssertionError("legacy scheduler called")) as scheduler:
+            self.post("review/complete", {"item_type": "word", "item_id": 1, "mastery": 4})
+            self.assertEqual(self.db.query(MemoryState).one().step, 3)
+            self.assertTrue(self.db.query(MemoryState).one().pending_error)
+            result = self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [{"item_type": "word", "item_id": 1, "mastery": 0}]})
+        scheduler.assert_not_called()
         self.assertTrue(result["capability_refresh"])
         self.assertEqual(self.db.query(MemoryState).one().step, 0)
-        self.assertEqual(self.db.query(UserProgress).count(), 0)
+        progress = self.db.query(UserProgress).one()
+        self.assertEqual((progress.word_id, progress.mastery, progress.review_count), (1, 0, 1))
+        self.assertIsNotNone(progress.next_review)
 
     def test_disabled_policy_preserves_legacy_quiz_history_without_memory(self):
         self.db.get(MemoryPolicy, 1).mode = "disabled"; self.db.commit()
@@ -306,6 +310,58 @@ class MemoryActivityTests(unittest.TestCase):
         self.assertEqual(self.db.get(User, self.auth).total_study_days, 1)
         self.assertEqual(self.db.query(MemoryActivityReceipt).count(), 2)
         self.assertTrue(all(s.step == 0 for s in self.db.query(MemoryState)))
+        self.assertEqual(self.db.query(UserProgress).count(), len(items))
+        self.assertTrue(all(row.review_count == 1 for row in self.db.query(UserProgress)))
+
+    def test_phrase_learning_updates_daily_rhythm_exactly_once(self):
+        session = self.post("learn/session", {
+            "content_id": 1, "learn_type": "phrase",
+            "memory_version": 2, "activity_id": "phrase-rhythm",
+        })
+        item = session["items"][0]
+        memory = {**session["memory_activity"], "items": [{
+            "item_type": "phrase", "item_id": item["id"], "answers": [
+                {"check_id": f"phrase:{item['id']}:stage2", "answer": item["stage2_quiz"]["answer"]},
+                {"check_id": f"phrase:{item['id']}:stage3", "answer": item["stage3_quiz"]["answer"]},
+                {"check_id": f"phrase:{item['id']}:stage4", "answer": item["stage4_quiz"]["correct_phrase"]},
+            ],
+        }]}
+        progress = {"content_id": 1, "learn_type": "phrase", "memory": memory,
+            "items": [{"item_type": "phrase", "item_id": item["id"], "mastery": 4}]}
+        report = {"content_id": 1, "learn_type": "phrase", "memory": memory, "total_items": 1,
+            "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 10,
+            "mastery_distribution": {"solid": 1}}
+        headers = {"Authorization": "Bearer " + create_token(self.auth)}
+
+        def rhythm():
+            response = self.client.get(f"/api/v1/daily/today?target_date={DAY.isoformat()}", headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()["progress"]
+
+        self.assertEqual(rhythm(), {
+            "phrases_learned": 0, "phrases_total": 1,
+            "words_learned": 0, "words_total": 4,
+        })
+        with patch.object(learn, "calculate_next_review_at", side_effect=AssertionError("legacy scheduler called")) as scheduler:
+            first = self.post("learn/progress", progress)
+            replay = self.post("learn/progress", progress)
+            self.post("learn/report", report)
+            self.post("learn/report", report)
+        scheduler.assert_not_called()
+
+        self.assertEqual((first["created"], first["updated"]), (1, 1))
+        self.assertEqual((replay["created"], replay["updated"]), (0, 0))
+        row = self.db.query(UserProgress).one()
+        self.assertEqual((row.phrase_id, row.mastery, row.review_count), (item["id"], 0, 1))
+        self.assertIsNotNone(row.next_review)
+        state = self.db.query(MemoryState).one()
+        self.assertEqual((state.item_type, state.item_id, state.step, state.due_on),
+                         ("phrase", item["id"], 0, DAY + timedelta(days=1)))
+        self.assertEqual(self.db.query(LearnSession).count(), 1)
+        self.assertEqual(rhythm(), {
+            "phrases_learned": 1, "phrases_total": 1,
+            "words_learned": 0, "words_total": 4,
+        })
 
     def test_review_issued_checkset_and_binary_finalization_not_accuracy(self):
         self.state(step=0)

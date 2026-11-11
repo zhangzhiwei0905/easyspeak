@@ -95,3 +95,23 @@ The complete deployment, backup, correction and freeze-only rollback evidence is
 were preserved under `/tmp/easyspeak-memory-published-screenshots`; the repository design
 baseline is clean. Physical-device listening/PWA behavior and large-dataset performance
 remain outside this evidence. Tasks stay in_progress; no archive or journal was made.
+
+## Post-release daily-rhythm regression — 2026-11-11
+
+The user reported that phrase learning did not update Home's 今天的节奏. The active
+Learn adapter returned after unified memory writes without creating the formal
+`UserProgress` row counted by `/daily/today`. The local fix atomically upserts that
+compatibility row after a newly claimed v2 progress save (and in the active legacy
+compatibility path), using CURRENT memory `step`/`due_on`, never the old scheduler.
+Exact v2 replay does not increment counts; Quiz-only acquisition still creates no
+formal Learn completion.
+
+- `DATABASE_URL=sqlite:// backend/.venv/bin/python -m unittest tests.test_memory_activity -v` from `backend/`: **20 passed**. The new authenticated phrase lesson → progress/report → `/daily/today` regression proves 0/1 → 1/1, one progress row/report on replay and no legacy scheduler call.
+- Related `test_review_quiz`, `test_publication_quality`, `test_achievement_feedback`, and `test_memory_projection`: **87 passed** across their individual runs.
+- First full-suite attempt on a unique disposable SQLite file terminated with native **exit139 / Segmentation fault** in SQLAlchemy SQLite `has_table` during `test_admin_content_ai` setup, before totals. This is the already documented intermittent native SQLite instability, not a test failure or a claimed fix.
+- Fresh isolated full-suite rerun with `PYTHONFAULTHANDLER=1`: **445 collected, 411 passed, 34 opt-in PostgreSQL skipped**, 51.264s, exit0.
+- `npm --prefix web run lint` and `npm --prefix web run build`: passed. No frontend business source changed, so no new browser-suite result is claimed.
+
+These are local results only. No commit, production access, deployment, provider call,
+push, archive or Qwen change was made for this regression. A patch release requires a
+new confirmation and version/changelog flow.

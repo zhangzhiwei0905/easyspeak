@@ -115,6 +115,7 @@ export default function Quiz() {
       <button
         className="quiz-card anim-in"
         style={{ animationDelay: '0.12s' }}
+        disabled={stats.loading || !!stats.error || !s?.wrong_count}
         onClick={() => navigate('/quiz-play?mode=wrong_review')}
       >
         <span className="quiz-card__icon">
@@ -125,7 +126,9 @@ export default function Quiz() {
             <span className="quiz-card__title">错题回顾</span>
           </div>
           <div className="quiz-card__desc">
-            {s && s.wrong_count > 0 ? `共 ${s.wrong_count} 道错题等待挑战` : '暂无错题，继续保持'}
+            {stats.loading ? '正在读取错项…' : stats.error ? '错项暂不可用，请重试' : s?.memory
+              ? `共 ${s.wrong_count} 项 · 待巩固 ${s.memory.pending_error} · 旧记录待验证 ${s.memory.legacy_pending}`
+              : s && s.wrong_count > 0 ? `共 ${s.wrong_count} 道错题等待挑战` : '暂无错题，继续保持'}
           </div>
           {s && (
             <div className="quiz-card__status">
@@ -138,6 +141,8 @@ export default function Quiz() {
         </div>
         <span className="quiz-card__arrow">›</span>
       </button>
+
+      {s?.memory && <p className="hint">同一词条只计一项，历史题型保留。纠错不等于到期检验。<button className="btn btn-ghost" onClick={() => navigate('/review')}>查看记忆计划</button></p>}
 
       {s && (
         <div className="quiz-card anim-in" style={{ animationDelay: '0.18s' }}>

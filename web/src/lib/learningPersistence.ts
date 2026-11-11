@@ -1,4 +1,5 @@
-import type { AchievementFeedback, LearnItem, LearnSessionResponse } from '../types/api'
+import type { AchievementFeedback, LearnItem, LearnSessionResponse, MemorySubmission } from '../types/api'
+import { activityStorageKey } from './activityStorage'
 import { mergeAchievementFeedback, readAchievementFeedback } from './achievementFeedback'
 
 export type LearnType = 'phrase' | 'word'
@@ -12,6 +13,9 @@ export interface Attempt {
   enteredRetry: boolean
 }
 export interface LearnDraft {
+  ownerScope?: string
+  version?: 2
+  session?: LearnSessionResponse
   savedAt: number
   phase: LearnPhase
   exposureIndex: number
@@ -25,13 +29,16 @@ export interface LearnDraft {
   startTime: number
 }
 export interface SavedLearningResult {
+  ownerScope?: string
   session?: LearnSessionResponse
   progress: {
+    memory?: MemorySubmission
     content_id: number
     learn_type: string
     items: { item_id: number; item_type: string; mastery: number }[]
   }
   report: {
+    memory?: MemorySubmission
     content_id: number
     learn_type: string
     total_items: number
@@ -47,16 +54,30 @@ export interface SavedLearningResult {
   attemptState: Record<number, Attempt>
 }
 
+export const learningOwnerScope = () => activityStorageKey('learn-owner')
 export const draftKey = (contentId: string | number, type: string) =>
-  `easyspeak_learn_draft:${contentId}:${type}`
+  activityStorageKey(`learn-draft:${contentId}:${type}`)
 export const resultKey = (contentId: string | number, type: string) =>
-  `easyspeak_learn_result:${contentId}:${type}`
+  activityStorageKey(`learn-result:${contentId}:${type}`)
+
+/** Unassigned old records remain untouched; owner-bound v2 records are never adopted. */
+function readOwnedRecord(key: string, legacyKey: string) {
+  const raw = localStorage.getItem(key)
+  if (raw !== null) {
+    const record = JSON.parse(raw)
+    return record?.ownerScope === learningOwnerScope() ? record : null
+  }
+  const legacy = JSON.parse(localStorage.getItem(legacyKey) ?? 'null')
+  if (legacy?.ownerScope || legacy?.version === 2 || legacy?.session?.memory_activity
+    || legacy?.progress?.memory || legacy?.report?.memory) return null
+  return legacy
+}
 
 export function readDraft(contentId: string | number, type: string): LearnDraft | null {
   try {
-    const draft = JSON.parse(localStorage.getItem(draftKey(contentId, type)) ?? 'null') as LearnDraft | null
+    const draft = readOwnedRecord(draftKey(contentId, type), `easyspeak_learn_draft:${contentId}:${type}`) as LearnDraft | null
     if (!draft || !Number.isFinite(draft.savedAt) || !Number.isFinite(draft.startTime)
-      || draft.savedAt < Date.now() - 24 * 3600 * 1000 || draft.phase === 'report') return null
+      || draft.phase === 'report') return null
     if (!['exposure', 'quiz', 'recall'].includes(draft.phase)
       || !Array.isArray(draft.quizQueue) || !Array.isArray(draft.recallOrder)
       || !Array.isArray(draft.retryQueue) || !draft.attemptState || !draft.masteryResults
@@ -75,7 +96,7 @@ export function readDraft(contentId: string | number, type: string): LearnDraft 
 
 export function readLearningResult(contentId: string | number, type: string): SavedLearningResult | null {
   try {
-    const result = JSON.parse(localStorage.getItem(resultKey(contentId, type)) ?? 'null') as SavedLearningResult | null
+    const result = readOwnedRecord(resultKey(contentId, type), `easyspeak_learn_result:${contentId}:${type}`) as SavedLearningResult | null
     return result?.progress && result.report && result.masteryResults && result.attemptState ? result : null
   } catch {
     return null
@@ -132,9 +153,18 @@ export function resolveLearnEntry(
   }
 }
 
+export function preserveLearningData(key: string) {
+  const raw = localStorage.getItem(key)
+  if (raw !== null) localStorage.setItem(`${key}:archive:${Date.now()}`, raw)
+}
+
 export function persistLearningResult(result: SavedLearningResult) {
   try {
-    localStorage.setItem(resultKey(result.report.content_id, result.report.learn_type), JSON.stringify(result))
+    const previous = readLearningResult(result.report.content_id, result.report.learn_type)
+    if (previous && previous.session?.session_id !== result.session?.session_id) {
+      preserveLearningData(resultKey(result.report.content_id, result.report.learn_type))
+    }
+    localStorage.setItem(resultKey(result.report.content_id, result.report.learn_type), JSON.stringify({ ...result, ownerScope: learningOwnerScope() }))
     return true
   } catch {
     return false
@@ -151,12 +181,12 @@ export async function submitLearningResult(
     const response = await post('/learn/progress', result.progress)
     result.achievementFeedback = mergeAchievementFeedback(result.achievementFeedback, readAchievementFeedback(response))
     result.progressSaved = true
-    persist(result)
+    if (persist(result) === false) throw new Error('无法保存进度确认，请重试')
   }
   if (!result.reportSaved) {
     const response = await post('/learn/report', result.report)
     result.achievementFeedback = mergeAchievementFeedback(result.achievementFeedback, readAchievementFeedback(response))
     result.reportSaved = true
-    persist(result)
+    if (persist(result) === false) throw new Error('无法保存报告确认，请重试')
   }
 }

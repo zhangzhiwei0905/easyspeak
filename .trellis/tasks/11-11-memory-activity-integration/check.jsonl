@@ -1,0 +1,6 @@
+{"file":".trellis/tasks/11-11-unified-memory-ladder/prd.md","reason":"Trace AC3/4/5/8/9 across all three activity sources; no false lesson/day completion."}
+{"file":".trellis/tasks/11-11-memory-activity-integration/design.md","reason":"Review immutable envelopes, incomplete item handling, cross-midnight correction and per-save transactions."}
+{"file":".trellis/spec/backend/publication.md","reason":"Retain public/private/type/user no-write negative tests while replacing old quiz isolation."}
+{"file":".trellis/spec/backend/achievements.md","reason":"Check attached history and permanent award behavior on retries, faults and early checkpoints."}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"Verify audio cancellation/advance, answer details and once-only saved completion."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Check draft recovery, two-stage saves, explicit error/pending state and no hidden loss."}

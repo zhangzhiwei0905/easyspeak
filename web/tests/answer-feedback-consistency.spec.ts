@@ -119,7 +119,7 @@ for (const correct of [true, false]) {
   test(`Review ${correct ? 'correct' : 'wrong'} Enter preserves narration and old item meaning fallback`, async ({ page }) => {
     const calls = await mockApp(page)
     await controlledMedia(page)
-    await page.route('**/api/v1/review/due', (route) => route.fulfill({ json: { items: [{ ...review,
+    await page.route('**/api/v1/review/due*', (route) => route.fulfill({ json: { items: [{ ...review,
       meaning: '复习目标释义', review_quizzes: [{ ...choice, prompt: '选择单词', options: [
         { key: 'A', text: 'barista', is_answer: true }, { key: 'B', text: 'other', is_answer: false }] }] }] } }))
     await page.goto('/practice/review')
@@ -198,14 +198,14 @@ for (const spelling of ['word', 'phrase']) {
   }
 }
 
-for (const [label, mastery] of [['忘了', 0], ['模糊', 1], ['记住了', 3], ['牢固', 4]] as const) {
+for (const [label, mastery] of [['还没记住', 0], ['记住了', 4]] as const) {
   test(`self-recall Enter reveals but requires explicit ${mastery} rating`, async ({ page }) => {
     const calls = await mockApp(page)
     await controlledMedia(page)
     await reachRecall(page)
     await expect(page.getByRole('button', { name: '揭示答案' })).toBeVisible()
     await bodyEnter(page)
-    await expect(page.locator('.mastery-btns')).toContainText('牢固')
+    await expect(page.locator('.mastery-btns')).toContainText('记住了')
     await expect(page.locator('.learn-card__zh')).toContainText('咖啡师')
     await bodyEnter(page)
     await bodyEnter(page)
@@ -241,7 +241,7 @@ test('QuizPlay keeps question progress and current streak without cumulative cor
 test('Review reorder uses canonical quiz meaning over item fallback and native Enter is single-step', async ({ page }) => {
   const calls = await mockApp(page)
   await controlledMedia(page)
-  await page.route('**/api/v1/review/due', (route) => route.fulfill({ json: { items: [{ ...review,
+  await page.route('**/api/v1/review/due*', (route) => route.fulfill({ json: { items: [{ ...review,
     meaning: '不应展示的旧释义', review_quizzes: [{ ...reorder, meaning: '题目目标释义' }] }] } }))
   await page.goto('/practice/review')
   await page.getByRole('button', { name: /开始复习/ }).click()

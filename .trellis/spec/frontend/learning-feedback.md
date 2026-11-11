@@ -52,10 +52,11 @@ administrative review controls, and timestamp/date presentation.
   submit and advance. `ignoreExerciseKey` rejects IME/keyCode 229, repeats,
   modifiers, prevented events, editables and dialogs; focused native buttons,
   links and role-buttons own Enter. Learn has one local letter/Backspace/Enter
-  listener. Revealed recall still requires an explicit mastery choice 0/1/3/4.
+  listener. Revealed recall still requires an explicit binary self-report: 还没记住 (0) / 记住了 (4). These transport
+  values are not ladder steps or a claim of objective mastery.
 - Quiz progress keeps question position and current correct streak, not a
   redundant cumulative `已答对 x 题` label. Scoring and answer payloads stay unchanged.
-- Self-rated recall has no binary correctness: pronounce the revealed target
+- Self-rated recall is an explicit remember/not-yet self-report, not an anti-cheat guarantee: pronounce the revealed target
   once without a correct/incorrect sound, and queue an early mastery selection
   until that pronunciation finishes.
 - Version SFX filenames when changing audio bytes and explicitly include the
@@ -227,3 +228,28 @@ useEffect(() => { void playSfx('completion') }, [result])
 await submitLearningResult(pendingResult, api.post)
 void playCompletion()
 ```
+
+
+## Unified activity evidence and durable saves (2026-11-11)
+
+- `memoryActivity.ts` owns subject-scoped v2 identities, immutable first answers,
+  assistance markers, negative checkpoints and final receipt-reference envelopes.
+  Save the full request before sending; uncertain/offline retries use exactly the
+  same identity/payload. Refresh restores issued questions, not a newly sampled set.
+- Learn stage 2/3 first failures survive retry and final remember. Stage 4 spelling
+  uses actual first text; recall is explicit boolean self-report. Normal exposure,
+  listening, pronunciation and post-answer meaning are not scored hints.
+- An early failure checkpoint is not completed Learn/Quiz/Review history and must
+  not trigger victory. Learn progress/report are independently durable acks; both
+  must succeed before completion audio. Quiz-only never invents formal study days.
+- Never silently delete old drafts: retain legacy/sessionless recovery and archive
+  old payloads before replacing identities. Exact acknowledged final saves may be
+  quietly recovered after refresh; do not replay their ceremony.
+- Backend results distinguish immutable `accepted` receipt state and versioned
+  `current`; stale replay must not replace a newer projection. Full shared profile,
+  awards and progress projection remains the next experience task, not this adapter.
+
+
+### Memory snapshot and truthful completion copy
+
+Review opening badges are explicitly an opening snapshot, not a live mastery claim. Accepted receipt state is immutable history; it must never overwrite a newer current state. On capability_refresh, refresh authoritative overview/queue and show the version-refresh notice; exact restored activity/settings remain durable. A practice round with all answers right is 本轮全对, not automatically 完全掌握. Memory-policy disabled compatibility retains old self-rating copy. Completion sound/awards remain gated by acknowledged final save; queue/filter work must not bypass sealed first answers, audio continuation, pending checkpoints or account-bound restoration.

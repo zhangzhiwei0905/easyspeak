@@ -79,7 +79,12 @@ async def lifespan(app: FastAPI):
     """Startup: create all tables if they don't exist."""
     # Import all models to register them with Base
     import app.models  # noqa: F401
-    Base.metadata.create_all(bind=engine)
+    from app.utils.memory_schema import ensure_memory_schema, MEMORY_TABLES
+    # Existing referenced tables first; memory DDL has its own PostgreSQL startup lock.
+    Base.metadata.create_all(bind=engine, tables=[
+        table for table in Base.metadata.sorted_tables if table not in MEMORY_TABLES
+    ])
+    ensure_memory_schema(engine)
     _ensure_word_enrichment_columns()
     _ensure_daily_image_column()
     _ensure_generation_revision_column()
@@ -156,6 +161,8 @@ def create_app() -> FastAPI:
     app.include_router(review.router, prefix="/api/v1/review", tags=["review"], dependencies=public_dependencies)
     app.include_router(quiz.router, prefix="/api/v1/quiz", tags=["quiz"], dependencies=public_dependencies)
     app.include_router(learn.router, prefix="/api/v1/learn", tags=["learn"], dependencies=public_dependencies)
+    from app.routers import memory_activity
+    app.include_router(memory_activity.router, prefix="/api/v1/memory", tags=["memory"], dependencies=public_dependencies)
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
     app.include_router(user.router, prefix="/api/v1/user", tags=["user"])
     app.include_router(tts.router, prefix="/api/v1/tts", tags=["tts"])

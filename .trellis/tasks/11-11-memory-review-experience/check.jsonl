@@ -1,0 +1,6 @@
+{"file":".trellis/tasks/11-11-unified-memory-ladder/prd.md","reason":"Final integrated AC1–AC9 coverage and all product decisions, not just screenshots."}
+{"file":".trellis/tasks/11-11-unified-memory-ladder/design.md","reason":"Review phase exhaustiveness, due/pending labels, unique total counts and daily failed-vs-passed checks."}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"Audio/keyboard/meaning/completion and achievement accessibility regression requirements."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Check desktop/mobile themes, zeros/large values, draft retry and no generic redesign."}
+{"file":".trellis/spec/backend/achievements.md","reason":"No duplicate awards/revocation or quiz-only learning-day inflation."}
+{"file":".trellis/tasks/11-11-unified-memory-ladder/research.md","reason":"Retain production/provider test limits and require actual PostgreSQL concurrency evidence."}

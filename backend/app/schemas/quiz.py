@@ -1,4 +1,5 @@
 """Pydantic schemas for quiz."""
+from app.schemas.memory_activity import MemoryActivityContext, MemorySubmission
 from pydantic import BaseModel, Field
 from typing import Optional
 from app.schemas.achievement import AchievementFeedback
@@ -11,6 +12,8 @@ class QuizOption(BaseModel):
 
 
 class QuizQuestion(BaseModel):
+    memory_activity: Optional[MemoryActivityContext] = None
+    check_id: Optional[str] = None
     question_id: int
     question_type: str  # phrase/word choice, listening, fill, reorder question type
     interaction_type: str  # 'choice' | 'word_select' | 'listening_choice' | 'reorder'
@@ -26,6 +29,8 @@ class QuizQuestion(BaseModel):
 
 
 class QuizGenerateRequest(BaseModel):
+    activity_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    memory_version: Optional[int] = None
     mode: Optional[str] = "random"  # 'random' | 'theme' | 'wrong_review'
     question_count: int = 10
     content_ids: Optional[list[int]] = None
@@ -40,6 +45,7 @@ class QuizSubmitAnswer(BaseModel):
 
 
 class QuizSubmitRequest(BaseModel):
+    memory: Optional[MemorySubmission] = None
     answers: list[QuizSubmitAnswer]
 
 
@@ -54,6 +60,8 @@ class QuizResultItem(BaseModel):
 
 
 class QuizResult(BaseModel):
+    memory_results: list[dict] = Field(default_factory=list)
+    capability_refresh: bool = False
     total: int
     correct: int
     accuracy: float
@@ -62,6 +70,7 @@ class QuizResult(BaseModel):
 
 
 class QuizStats(BaseModel):
+    memory: Optional[dict[str, int]] = None
     total_answered: int = 0
     total_correct: int = 0
     accuracy: float = 0.0

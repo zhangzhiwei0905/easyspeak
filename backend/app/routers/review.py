@@ -1,10 +1,12 @@
 """Review system endpoints."""
+from app.schemas.memory_activity import MemoryActivityContext
 
 from datetime import date, datetime, time, timedelta, timezone
+from types import SimpleNamespace
 import random
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -15,10 +17,13 @@ from app.models.learn_session import LearnSession
 from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
 from app.models.review_log import ReviewLog
+from app.models.memory import MemoryState
 from app.models.user import User, UserProgress
 from app.models.word import Word
 from app.routers.auth import get_current_user
 from app.schemas.user import (
+    MemoryCounts,
+    MemoryQueueResponse,
     CalendarDay,
     CalendarDayDetail,
     MasteryUpdate,
@@ -29,6 +34,7 @@ from app.schemas.user import (
     ReviewMemorySummary,
     ReviewOverviewResponse,
 )
+from app.utils.memory_projection import QUEUE_FILTERS, memory_enabled, public_memory
 from app.utils.spaced_repetition import (
     calculate_next_review_at,
     today_review_cutoff,
@@ -37,7 +43,11 @@ from app.utils.spaced_repetition import (
 from app.utils.phrase_meaning import get_phrase_short_meaning
 from app.routers.learn import _get_distractors, _make_quiz
 from app.routers import quiz as quiz_router
-from app.utils.achievements import AchievementEvent
+from app.utils.achievements import AchievementEvent, lock_achievement_user
+from app.utils.memory_activity import (
+    activity_transaction, apply_submission, claim_final, existing_activity,
+    issue_activity, legacy_outcomes, policy_mode, public_typed_item, grade_answer,
+)
 from app.utils.activity import (
     SHANGHAI_TZ,
     _activity_summary,
@@ -348,6 +358,12 @@ def _build_review_item(
 
 
 def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemorySummary:
+    if memory_enabled(db):
+        counts = public_memory(db, user.openid, now).counts
+        return ReviewMemorySummary(
+            consolidating_count=counts["consolidating"], mastered_count=counts["mastered"],
+            new_count=counts["unlearned"],
+        )
     due_soon_cutoff = now + timedelta(days=1)
     consolidating_cutoff = now + timedelta(days=3)
 
@@ -355,6 +371,7 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
         db.query(func.count(UserProgress.id))
         .filter(
             UserProgress.openid == user.openid,
+            public_progress(),
             UserProgress.next_review.isnot(None),
             UserProgress.next_review <= due_soon_cutoff,
         )
@@ -365,6 +382,7 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
         db.query(func.count(UserProgress.id))
         .filter(
             UserProgress.openid == user.openid,
+            public_progress(),
             UserProgress.next_review.isnot(None),
             UserProgress.next_review > due_soon_cutoff,
             UserProgress.next_review <= consolidating_cutoff,
@@ -376,6 +394,7 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
         db.query(func.count(UserProgress.id))
         .filter(
             UserProgress.openid == user.openid,
+            public_progress(),
             UserProgress.mastery >= 4,
             UserProgress.next_review.isnot(None),
             UserProgress.next_review > consolidating_cutoff,
@@ -384,11 +403,11 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
         or 0
     )
 
-    total_phrases = db.query(func.count(Phrase.id)).scalar() or 0
-    total_words = db.query(func.count(Word.id)).scalar() or 0
+    total_phrases = db.query(func.count(Phrase.id)).filter(public_item(Phrase)).scalar() or 0
+    total_words = db.query(func.count(Word.id)).filter(public_item(Word)).scalar() or 0
 
     today = now.date()
-    daily_contents = db.query(DailyContent).filter(DailyContent.date == today).all()
+    daily_contents = db.query(DailyContent).filter(DailyContent.date == today, *public_filters(now)).all()
     if not daily_contents:
         new_count = 0
     else:
@@ -397,12 +416,14 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
         total_today = len(phrase_ids) + len(word_ids)
         learned_phrase = (
             db.query(func.count(UserProgress.id))
-            .filter(UserProgress.openid == user.openid, UserProgress.phrase_id.in_(phrase_ids))
+            .filter(UserProgress.openid == user.openid,
+            public_progress(), UserProgress.phrase_id.in_(phrase_ids))
             .scalar() or 0
         ) if phrase_ids else 0
         learned_word = (
             db.query(func.count(UserProgress.id))
-            .filter(UserProgress.openid == user.openid, UserProgress.word_id.in_(word_ids))
+            .filter(UserProgress.openid == user.openid,
+            public_progress(), UserProgress.word_id.in_(word_ids))
             .scalar() or 0
         ) if word_ids else 0
         new_count = max(total_today - learned_phrase - learned_word, 0)
@@ -445,6 +466,9 @@ async def get_review_overview(
         for row in due_progress_rows
         if row.phrase_id or row.word_id
     }
+    projection = public_memory(db, user.openid, now) if memory_enabled(db) else None
+    if projection is not None:
+        due_item_keys = {(item.state.item_type, item.state.item_id) for item in projection.select("due")}
     due_count = len(due_item_keys)
 
     reviewed_today_rows = (
@@ -457,7 +481,8 @@ async def get_review_overview(
         .all()
     )
     reviewed_today_keys = {(row.item_type, row.item_id) for row in reviewed_today_rows}
-    today_review_count = len(due_item_keys | reviewed_today_keys)
+    today_review_count = (projection.counts["checked_today"] if projection is not None
+                          else len(due_item_keys | reviewed_today_keys))
 
     # --- Build rich calendar data ---
     # 1. DailyContent for the month
@@ -619,7 +644,11 @@ async def get_review_overview(
         ))
         current += timedelta(days=1)
 
+    from app.models.memory import MemoryPolicy
+    policy = db.query(MemoryPolicy).filter_by(id=1).first()
     return ReviewOverviewResponse(
+        policy_mode=policy.mode if policy else "disabled",
+        memory=MemoryCounts(**projection.counts) if projection is not None else None,
         due_count=due_count,
         today_review_count=today_review_count,
         calendar_dates=calendar_dates,
@@ -627,13 +656,58 @@ async def get_review_overview(
     )
 
 
+@router.get("/queue", response_model=MemoryQueueResponse)
+async def get_memory_queue(
+    queue_filter: str = "due", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Read-only full inventory and independent task flags; pagination is not scheduling."""
+    if queue_filter not in QUEUE_FILTERS:
+        raise HTTPException(422, "invalid memory queue filter")
+    from app.models.memory import MemoryPolicy
+    policy = db.query(MemoryPolicy).filter_by(id=1).first()
+    mode = policy.mode if policy else "disabled"
+    if mode == "disabled":
+        return MemoryQueueResponse(policy_mode=mode, counts=MemoryCounts())
+    projection = public_memory(db, user.openid)
+    selected = projection.select(queue_filter)
+    page = selected[offset:offset + limit]
+    page_by_key = {(item.state.item_type, item.state.item_id): item for item in page}
+    history = {key: set() for key in page_by_key}
+    if page_by_key:
+        for record in db.query(QuizRecord).filter(QuizRecord.openid == user.openid,
+                QuizRecord.question_id.in_({key[1] for key in page_by_key})).all():
+            kind, _ = quiz_router._quiz_type_to_item_info(record.quiz_type)
+            key = (kind, record.question_id)
+            if key in history:
+                history[key].add(record.quiz_type)
+    for key, item in page_by_key.items():
+        item.data["quiz_type_history"] = sorted(history[key])
+    return MemoryQueueResponse(policy_mode=mode, counts=MemoryCounts(**projection.counts),
+        items=[item.data for item in page], total=len(selected), offset=offset, limit=limit)
+
+
 @router.get("/due", response_model=ReviewDueResponse)
+@activity_transaction
 async def get_due_reviews(
+    activity_id: Optional[str] = None,
+    memory_version: Optional[int] = None,
+    queue_filter: str = "due",
+    item_keys: Optional[str] = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Get review items that are currently due."""
     now = datetime.now(timezone.utc)
+    user = lock_achievement_user(user, db)
+    mode = policy_mode(db)
+    if memory_version == 2 and activity_id and mode != "disabled":
+        previous = existing_activity(db, user, activity_id, "review")
+        if previous:
+            db.commit()
+            return ReviewDueResponse.model_validate(previous.response)
+    if mode != "disabled":
+        return _memory_due(db, user, activity_id, memory_version, now, queue_filter, item_keys, mode)
     review_cutoff = today_review_cutoff(now)
     due_records = (
         db.query(UserProgress)
@@ -663,10 +737,12 @@ async def get_due_reviews(
         if item:
             items.append(item)
 
+    db.commit()
     return ReviewDueResponse(items=items, total=len(items))
 
 
 @router.post("/complete", response_model=ReviewCompleteResponse)
+@activity_transaction
 async def complete_review(
     update: MasteryUpdate,
     user: User = Depends(get_current_user),
@@ -676,6 +752,36 @@ async def complete_review(
     now = datetime.now(timezone.utc)
     event = AchievementEvent.begin(user, db, now)
     user = event.user
+    mode = policy_mode(db)
+    if update.memory is not None:
+        if len(update.memory.items) != 1 or (update.memory.items[0].item_type, update.memory.items[0].item_id) != (update.item_type, update.item_id):
+            raise ValueError("review finalization requires exactly this item")
+        activity, decisions = apply_submission(db, user, update.memory, "review", now)
+        claimed = claim_final(db, user, update.memory, "review", f"item:{update.item_type}:{update.item_id}",
+                              {"item_type": update.item_type, "item_id": update.item_id}, decisions, now)
+        submitted = update.memory.items[0]
+        raw = submitted.completion_answers if submitted.receipt_id is not None else submitted.answers
+        checks = {check["check_id"]: check for check in activity.manifest["checks"]}
+        evidence = [grade_answer(checks[answer.check_id], answer) for answer in raw]
+        passed = all(check.correct is True and not check.revealed and not check.skipped for check in evidence)
+        if claimed:
+            db.add(ReviewLog(openid=user.openid, item_type=update.item_type, item_id=update.item_id,
+                             mastery=4 if passed else 0, reviewed_at=now))
+            update_legacy_study_day(user, now)
+        feedback = event.finish(db, applied=claimed)
+        db.commit()
+        return ReviewCompleteResponse(updated=int(claimed), study_streak=user.study_streak or 0,
+            memory_results=decisions, achievement_feedback=feedback)
+    if mode != "disabled":
+        public_typed_item(db, update.item_type, update.item_id)
+        decisions = legacy_outcomes(db, user, "review", [(update.item_type, update.item_id, update.mastery == 0)], now)
+        db.add(ReviewLog(openid=user.openid, item_type=update.item_type, item_id=update.item_id,
+                         mastery=update.mastery, reviewed_at=now))
+        update_legacy_study_day(user, now)
+        feedback = event.finish(db, applied=True)
+        db.commit()
+        return ReviewCompleteResponse(updated=1, study_streak=user.study_streak or 0,
+            memory_results=decisions, capability_refresh=True, achievement_feedback=feedback)
 
     if update.item_type == "phrase":
         record = (
@@ -737,8 +843,8 @@ async def get_progress_summary(
     db: Session = Depends(get_db),
 ):
     """Legacy progress summary used by the profile page."""
-    total_phrases = db.query(func.count(Phrase.id)).scalar() or 0
-    total_words = db.query(func.count(Word.id)).scalar() or 0
+    total_phrases = db.query(func.count(Phrase.id)).filter(public_item(Phrase)).scalar() or 0
+    total_words = db.query(func.count(Word.id)).filter(public_item(Word)).scalar() or 0
 
     mastered_phrases = (
         db.query(func.count(UserProgress.id))
@@ -746,6 +852,7 @@ async def get_progress_summary(
             UserProgress.openid == user.openid,
             UserProgress.phrase_id.isnot(None),
             UserProgress.mastery >= 4,
+            public_progress(),
         )
         .scalar()
         or 0
@@ -756,6 +863,7 @@ async def get_progress_summary(
             UserProgress.openid == user.openid,
             UserProgress.word_id.isnot(None),
             UserProgress.mastery >= 4,
+            public_progress(),
         )
         .scalar()
         or 0
@@ -780,7 +888,12 @@ async def get_progress_summary(
         datetime.now(timezone.utc),
     )
 
+    counts = public_memory(db, user.openid).counts if memory_enabled(db) else None
+    if counts is not None:
+        mastered_words, mastered_phrases = counts["mastered_words"], counts["mastered_phrases"]
+
     return ProgressSummary(
+        memory=MemoryCounts(**counts) if counts is not None else None,
         study_streak=user.study_streak or 0,
         total_study_days=user.total_study_days or 0,
         total_phrases=total_phrases,
@@ -834,3 +947,52 @@ async def get_progress_calendar(
         current += timedelta(days=1)
 
     return days
+
+
+def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", item_keys=None, mode="active"):
+    if queue_filter not in QUEUE_FILTERS:
+        raise HTTPException(422, "invalid memory queue filter")
+    selected = public_memory(db, user.openid, now).select(queue_filter)
+    if item_keys:
+        keys = set(item_keys.split(","))
+        selected = [item for item in selected if f"{item.state.item_type}:{item.state.item_id}" in keys]
+        if len(selected) != len(keys):
+            raise HTTPException(422, "selection contains missing, hidden or out-of-filter items")
+    phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
+    word_pool = db.query(Word).filter(public_item(Word)).all()
+    items = []
+    checks = []
+    for projected in selected:
+        state, target = projected.state, projected.target
+        # Legacy builder levels 0/1 both selected three; ladder step1 needs two.
+        record = SimpleNamespace(mastery=2 if state.step == 1 else state.step,
+            next_review=datetime.combine(state.due_on, time.min, tzinfo=SHANGHAI_TZ))
+        phrase = target if state.item_type == "phrase" else None
+        word = target if state.item_type == "word" else None
+        item = _build_review_item(record, phrase, word, phrase_pool, word_pool)
+        item.memory = projected.data
+        if not item.review_quizzes:
+            fallback = item.stage2_quiz
+            correct = next(o["text"] for o in fallback["options"] if o["key"] == fallback["answer"])
+            item.review_quizzes = [{"question_id": item.id,
+                "question_type": f"{item.item_type}_meaning_choice", "interaction_type": "choice",
+                "prompt": fallback["question"], "accepted_answers": [correct],
+                "options": [{**o, "is_answer": o["key"] == fallback["answer"]} for o in fallback["options"]]}]
+        for index, question in enumerate(item.review_quizzes):
+            question["check_id"] = f"{item.item_type}:{item.id}:{index}"
+            checks.append({"check_id": question["check_id"], "item_type": item.item_type,
+                "item_id": item.id, "kind": "text", "accepted_answers": question["accepted_answers"]})
+        items.append(item)
+        if len(items) >= 50:
+            break
+    response = ReviewDueResponse(items=items, total=len(selected), queue_filter=queue_filter, policy_mode=mode)
+    if memory_version == 2 and items:
+        if not activity_id:
+            raise ValueError("stable activity_id required")
+        response.memory_activity = MemoryActivityContext(activity_id=activity_id, source="review")
+        for item in response.items:
+            for question in item.review_quizzes:
+                question["memory_activity"] = response.memory_activity.model_dump(mode="json")
+        issue_activity(db, user, activity_id, "review", checks, {"queue_filter": queue_filter, "item_keys": item_keys}, response.model_dump(mode="json"), now)
+    db.commit()
+    return response

@@ -49,7 +49,7 @@ async function finishWordLearning(page: Page) {
     await page.locator('.focus-actions button').click()
   }
   await page.getByRole('button', { name: '揭示答案', exact: true }).click()
-  await page.getByRole('button', { name: '牢固', exact: true }).click()
+  await page.getByRole('button', { name: '记住了', exact: true }).click()
 }
 
 test('learning feedback waits for both saves, survives reload, and shows actual awards rather than previews', async ({ page }) => {

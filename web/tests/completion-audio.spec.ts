@@ -58,7 +58,7 @@ async function finishLearning(page: Page) {
     await page.locator('.focus-actions button').click()
   }
   await page.getByRole('button', { name: '揭示答案', exact: true }).click()
-  await page.getByRole('button', { name: '牢固', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+  await page.getByRole('button', { name: '记住了', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
 }
 
 async function startQuiz(page: Page) {
@@ -109,7 +109,7 @@ for (const endpoint of ['progress', 'report']) {
 test('Review saves each item but sounds only after the final saved answer and narration', async ({ page }) => {
   await mockApp(page)
   await trackMedia(page)
-  await page.route('**/api/v1/review/due', (route) => route.fulfill({ json: { items: [review, { ...review, id: 2 }] } }))
+  await page.route('**/api/v1/review/due*', (route) => route.fulfill({ json: { items: [review, { ...review, id: 2 }] } }))
   let saves = 0
   await page.route('**/api/v1/review/complete', (route) => {
     saves++

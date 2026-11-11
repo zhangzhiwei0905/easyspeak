@@ -43,7 +43,7 @@ export default function Profile() {
   const list = achievements.data?.achievements ?? []
   const unlockedCount = list.filter((item) => item.unlocked).length
   const todayActive = hasSummary && !!(activity?.learn_sessions || activity?.review_items || activity?.quiz_answers)
-  const mastered = hasSummary ? (data.mastered_phrases ?? 0) + (data.mastered_words ?? 0) : 0
+  const mastered = hasSummary ? data.memory?.mastered ?? ((data.mastered_phrases ?? 0) + (data.mastered_words ?? 0)) : 0
   const refreshing = summary.loading || achievements.loading
 
   // 优先露出已获得的终极成就；其余保持成就墙顺序：已解锁在前，未解锁按进度排
@@ -95,6 +95,7 @@ export default function Profile() {
                 <span className="profile-hero__label"><LibraryBig size={16} aria-hidden />已掌握</span>
                 <div className="profile-hero__value"><strong>{numberText(mastered)}</strong><span>个</span></div>
                 <p>短语 {numberText(data.mastered_phrases ?? 0)} · 单词 {numberText(data.mastered_words ?? 0)}</p>
+                {data.memory && <p>巩固中 {numberText(data.memory.consolidating)} · 到期 {numberText(data.memory.due)}</p>}
               </div>
               <div className="profile-hero__stat">
                 <span className="profile-hero__label"><Target size={16} aria-hidden />累计答题</span>

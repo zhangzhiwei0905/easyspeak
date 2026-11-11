@@ -158,9 +158,12 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
     ]
 
 def _referenced(db, row, kind):
+    from app.models.memory import MemoryState, MemoryAssessment, MemoryEvent
     field = "phrase_id" if kind == "phrase" else "word_id"
     return (
-        db.query(UserProgress.id).filter(getattr(UserProgress, field) == row.id).first()
+        any(db.query(model.id).filter(model.item_type == kind, model.item_id == row.id).first()
+            for model in (MemoryState, MemoryAssessment, MemoryEvent))
+        or db.query(UserProgress.id).filter(getattr(UserProgress, field) == row.id).first()
         or db.query(Favorite.id).filter(getattr(Favorite, field) == row.id).first()
         or db.query(ReviewLog.id).filter(ReviewLog.item_type == kind, ReviewLog.item_id == row.id).first()
         or db.query(QuizRecord.id).filter(

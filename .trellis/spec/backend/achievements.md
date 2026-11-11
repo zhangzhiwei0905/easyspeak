@@ -55,7 +55,7 @@ seventeen standard awards. Artwork and stage names are not qualification rules.
   commit; caller commits event plus awards atomically.
 - GET retains historical-backfill behavior for compatibility, but successful
   writes no longer rely on GET to award achievements.
-- Mastered counts use distinct item IDs, not row count. Deduplicate same-batch
+- In disabled-policy compatibility, mastered counts use distinct item IDs, not row count. Deduplicate same-batch
   progress keys; the last valid mastery wins. No data-cleanup migration.
 - Accuracy requires at least twenty answers and an actual ratio >=80%, not a
   rounded display value of eighty.
@@ -136,3 +136,19 @@ unlocked = earned == len(_ULTIMATE_PREREQUISITES)
 No idempotency key exists on old activity endpoints. Do not promise exactly-once
 activity delivery when a committed response is lost. Award deduplication is not
 the same as activity-request idempotency or durable cross-device notifications.
+
+
+### Unified activity finalization (2026-11-11)
+
+Begin `AchievementEvent` before writes, taking the user lock first. Early negative
+checkpoints finish with `applied=False`, no completed history/study day. Claim each
+narrow finalization part before appending history; duplicate False never appends.
+Learn progress/report have separate claims/transactions; only report records the
+completed LearnSession/study day. Quiz retains actual per-question history without
+fabricating formal completion/study day. This does not activate or replace the
+next child's award projection.
+
+
+### Shared active-memory mastery qualification
+
+When memory policy is active OR frozen, `_achievement_metrics` obtains mastered_words/mastered_phrases ONLY from `public_memory`. An unpublished/deleted item, legacy mastery=5 row without new state, or duplicated quiz history cannot bypass this scope. Step4 remains mastered after its due date until a real failure. Disabled policy retains the legacy distinct reader above. All eighteen permanent award IDs/thresholds and `UserAchievement` authority are unchanged: a scope correction or later failure never revokes an already earned award. Course completion/study-day eligibility still uses original formal activity, not acquisition/Quiz memory events. The new `backend/tests/test_memory_projection.py::MemoryProjectionTests.test_achievement_active_public_mastery_and_permanent_awards` asserts PUBLIC mastery metrics only, not persisted-award retention. Actual inherited persistence assertions are `backend/tests/test_achievement_feedback.py::AchievementFeedbackTest.test_existing_persisted_award_is_authoritative_after_gap`, `test_accuracy_requires_twenty_and_eighty_percent_then_stays_permanent`, and `test_ultimate_backfills_full_permanent_history_and_never_relocks` (eighteen persisted awards and unchanged ultimate after sixty days). These are existing regression evidence, not newly added active-policy persisted-award coverage.

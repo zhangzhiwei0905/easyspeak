@@ -136,7 +136,7 @@ test('last prerequisite and ultimate appear together only after both learning sa
     await page.locator('.focus-actions button').click()
   }
   await page.getByRole('button', { name: '揭示答案', exact: true }).click()
-  await page.getByRole('button', { name: '牢固', exact: true }).click()
+  await page.getByRole('button', { name: '记住了', exact: true }).click()
   await expect(page.getByRole('button', { name: '查看满载星光', exact: true })).toHaveCount(0)
   releaseReport()
   const ceremony = page.locator('.achievement-celebration--ceremony')

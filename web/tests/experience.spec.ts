@@ -134,7 +134,7 @@ test('word learning resumes and failed reports survive reload without resaving p
   await page.getByRole('button', { name: '揭示答案' }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: path.join(screenshots, 'word-recall-390.png'), fullPage: true })
-  await page.getByRole('button', { name: '牢固', exact: true }).click()
+  await page.getByRole('button', { name: '记住了', exact: true }).click()
   await expect(page.getByText('学习记录保存失败', { exact: false })).toBeVisible()
   await page.reload()
   await expect(page.getByText('上次学习结果尚未保存完成', { exact: false })).toBeVisible()
@@ -588,6 +588,7 @@ test('start-learning entry follows real-time progress across phrase and word', a
   // 真实路径里保存成功会删掉短语草稿，这里同步清掉场景 1 进页时写入的 exposure 草稿
   await page.addInitScript(() => {
     localStorage.removeItem('easyspeak_learn_draft:1:phrase')
+    localStorage.removeItem('easyspeak_activity:v2:local:learn-draft:1:phrase')
     localStorage.setItem('easyspeak_learn_result:1:phrase', JSON.stringify({
       progress: { content_id: 1, learn_type: 'phrase', items: [] },
       report: { content_id: 1, learn_type: 'phrase' },
@@ -601,6 +602,7 @@ test('start-learning entry follows real-time progress across phrase and word', a
   // 3) 单词学到一半退出 → 继续单词
   await page.addInitScript(() => {
     localStorage.removeItem('easyspeak_learn_draft:1:phrase')
+    localStorage.removeItem('easyspeak_activity:v2:local:learn-draft:1:phrase')
     localStorage.setItem('easyspeak_learn_draft:1:word', JSON.stringify({
     savedAt: Date.now(), startTime: Date.now(), phase: 'exposure', exposureIndex: 0,
     quizQueue: [{ item: { id: 1 }, stage: 2 }], quizIndex: 0, retryQueue: [],
@@ -622,6 +624,7 @@ test('start-learning entry follows real-time progress across phrase and word', a
     } }))
   await page.addInitScript(() => {
     localStorage.removeItem('easyspeak_learn_draft:1:word')
+    localStorage.removeItem('easyspeak_activity:v2:local:learn-draft:1:word')
     localStorage.setItem('easyspeak_learn_draft:1:phrase', JSON.stringify({
       savedAt: Date.now(), startTime: Date.now(), phase: 'exposure', exposureIndex: 0,
       quizQueue: [{ item: { id: 1 }, stage: 2 }], quizIndex: 0, retryQueue: [],

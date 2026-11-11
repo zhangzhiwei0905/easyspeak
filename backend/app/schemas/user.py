@@ -1,4 +1,5 @@
 """Pydantic schemas for user auth and progress."""
+from app.schemas.memory_activity import MemoryActivityContext, MemorySubmission
 from pydantic import BaseModel, Field
 from typing import Any, Optional
 from datetime import date, datetime
@@ -47,7 +48,34 @@ class TodayActivity(BaseModel):
     quiz_answers: int = 0
 
 
+class MemoryCounts(BaseModel):
+    total: int = 0
+    unlearned: int = 0
+    consolidating: int = 0
+    mastered: int = 0
+    mastered_words: int = 0
+    mastered_phrases: int = 0
+    due: int = 0
+    overdue: int = 0
+    pending_error: int = 0
+    legacy_pending: int = 0
+    correction_today: int = 0
+    checked_today: int = 0
+    passed_today: int = 0
+
+
+class MemoryQueueResponse(BaseModel):
+    projection_version: int = 1
+    policy_mode: str
+    counts: MemoryCounts
+    items: list[dict] = Field(default_factory=list)
+    total: int = 0
+    offset: int = 0
+    limit: int = 50
+
+
 class ProgressSummary(BaseModel):
+    memory: Optional[MemoryCounts] = None
     study_streak: int = 0
     total_study_days: int = 0
     total_phrases: int = 0
@@ -96,6 +124,9 @@ class ReviewMemorySummary(BaseModel):
 
 
 class ReviewOverviewResponse(BaseModel):
+    policy_mode: str = "disabled"
+    memory: Optional[MemoryCounts] = None
+    projection_version: int = 1
     due_count: int = 0
     today_review_count: int = 0
     calendar_dates: list[CalendarDayDetail] = []
@@ -103,12 +134,15 @@ class ReviewOverviewResponse(BaseModel):
 
 
 class MasteryUpdate(BaseModel):
+    memory: Optional[MemorySubmission] = None
     item_type: str  # 'phrase' or 'word'
     item_id: int
     mastery: int  # 0-5
 
 
 class ReviewCompleteResponse(BaseModel):
+    memory_results: list[dict] = Field(default_factory=list)
+    capability_refresh: bool = False
     updated: int = 0
     next_review_at: Optional[datetime] = None
     study_streak: int = 0
@@ -116,6 +150,7 @@ class ReviewCompleteResponse(BaseModel):
 
 
 class ReviewItem(BaseModel):
+    memory: Optional[dict] = None
     id: int
     item_type: str  # 'phrase' or 'word'
     text: str
@@ -133,5 +168,9 @@ class ReviewItem(BaseModel):
 
 
 class ReviewDueResponse(BaseModel):
+    queue_filter: str = "due"
+    projection_version: int = 1
+    policy_mode: str = "disabled"
+    memory_activity: Optional[MemoryActivityContext] = None
     items: list[ReviewItem] = []
     total: int = 0

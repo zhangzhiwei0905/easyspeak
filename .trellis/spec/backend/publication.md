@@ -127,9 +127,16 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
   single-worker coalescing, not multi-worker exactly-once execution.
 - Store UTC instants. `utc_iso` adds explicit UTC offsets to known naive-UTC
   fields. Admin/autofill business dates use `shanghai_today`, not host-local date.
-- Quiz writes update QuizRecord and achievements only, never UserProgress.
-  Wrong-question practice follows latest quiz correctness per item/question type,
-  independently of daily review scheduling.
+- Superseded by the unified-memory activity contract (2026-11-11): with an
+  active memory policy, Learn, Quiz and Review schedule through the same core
+  service. Quiz retains per-question QuizRecord scoring but never writes the
+  legacy UserProgress schedule. Disabled policy retains legacy quiz-only writes.
+  Wrong-question membership under the active policy is one public typed item
+  with pending_error/legacy_pending, not every historical wrong question type.
+  Historical question types remain contextual history, not scheduling evidence.
+- Publication replacement/removal guards include typed MemoryState,
+  MemoryAssessment and MemoryEvent references, including issued-but-unanswered
+  assessments. Never merge word/phrase identities on numeric ID or text.
 - Phonetic fallback preserves similarity ordering through validation and selects
   the strongest matches; shuffle answer-option positions, not the ranked pool.
   Its regression test must remain deterministic under adversarial shuffling.
@@ -171,7 +178,9 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Base: generate a replacement; the old public lesson remains usable during review.
 - Bad: generic `status=published` metadata patch bypasses review.
 - Bad: rewriting UTC timestamps by adding eight hours in storage.
-- Bad: an incorrect quiz answer resets mastery or creates immediate daily review.
+- Bad: an incorrect quiz answer bypasses the shared memory service or uses an
+  accuracy multiplier. A known failure under active policy resets tomorrow on
+  the Shanghai calendar; disabled-policy Quiz does not change a schedule.
 
 ## 6. Tests Required
 

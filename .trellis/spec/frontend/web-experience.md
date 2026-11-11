@@ -391,3 +391,28 @@ api.post('/quiz/generate', body).then((questions) => {
   if (!event.currentTarget.open) onClose()
 }} />
 ```
+
+
+## Unified activity persistence boundary (2026-11-11)
+
+LearnSession, QuizPlay and Review retain stable v2 contexts, first answers, full
+checkpoint/final payloads and independent save acknowledgements before network.
+Refresh resumes queue/timer/questions; offline retry never resamples or rewrites
+evidence. Old drafts/results are archived, not discarded. Review `再来一轮` archives
+the acknowledged round and requests a new identity; unfinished rounds resume.
+Retain guarded Enter, post-answer meanings, SFX→target TTS→queued Continue,
+cancellation/fail-open, reduced motion and once-only completion after successful
+saves. Binary recall replaces four subjective choices. Full shared Profile/Review/
+admin/award projection UI remains next child; policy stays disabled pending that
+integration and independent acceptance.
+
+
+## Shared memory presentation (projection v1)
+
+Profile retains four existing stats, two columns below 768px and four from 768px, with explicit zero/nullish handling. Active mastery uses server memory.mastered, plus consolidating/due secondary text; streak and cumulative study days retain formal activity semantics. Quiz-only memory acquisition must not make a course learned. Never recompute phase/counts from old mastery, next_review or browser dates.
+
+Review uses `memory` counts for the exhaustive course-scope 未学习/巩固中/已掌握 distribution. The memory plan reuses existing buttons/tags/loading/error tokens. Filters show full counts, server pagination and typed selection; contextual historical question types do not duplicate an item. State badges and task badges are independent: 已掌握 may coexist with 到期/已逾期/旧记录待验证. A due failure counts checked, not passed, moves formal due to tomorrow, and remains available through optional 今日可纠错. Correcting now is not promotion or a second due check.
+
+Loading/error must not masquerade as zero; retry is explicit. Empty filters are genuine zero. Frozen capability is read-only; disabled capability asks for refresh without enabling new activity. Counts come from full server projection, never a 50-item page. Queue response counts are preferred over an older overview. Long Chinese and multi-digit counts wrap without horizontal overflow and targets retain existing 44px controls. Light/dark tests set `easyspeak_theme` explicitly: a dark OS preference alone intentionally does NOT switch application theme.
+
+`web/tests/memory-projection.spec.ts` covers actual Profile/Review/Quiz routes, current-vs-sealed replay recovery, all five requested widths and both themes with reduced motion. Existing feedback/audio/achievement tests remain the source for keyboard/audio/modal contracts, not these static screenshots. Browser mocks are not production/provider, human hearing or real-device evidence.

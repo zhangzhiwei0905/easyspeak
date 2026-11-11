@@ -1245,6 +1245,13 @@ async def list_users(
         return {row[0]: row[1:] for row in rows}
 
     progress = _agg(UserProgress, func.count(UserProgress.id), func.avg(UserProgress.mastery))
+    from app.utils.memory_projection import memory_enabled, public_memory
+    if memory_enabled(db):
+        # Learning metrics intentionally share PUBLIC course scope; editorial inventory is separate.
+        progress = {}
+        for user in users:
+            projection = public_memory(db, user.openid)
+            progress[user.openid] = (projection.counts["total"], projection.average_step)
     learns = _agg(
         LearnSession, func.count(LearnSession.id),
         func.coalesce(func.sum(LearnSession.duration_seconds), 0),

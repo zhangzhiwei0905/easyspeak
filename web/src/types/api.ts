@@ -139,7 +139,34 @@ export interface QuizOption {
   is_answer?: boolean
 }
 
+export interface MemoryActivityContext {
+  version: 2
+  activity_id: string
+  source: 'learn' | 'quiz' | 'review'
+}
+export interface MemoryAnswer {
+  check_id: string
+  answer?: string | boolean | null
+  revealed?: boolean
+  skipped?: boolean
+}
+export interface MemorySubmission extends MemoryActivityContext {
+  items: { item_type: 'word' | 'phrase'; item_id: number; answers?: MemoryAnswer[];
+    receipt_id?: number; completion_answers?: MemoryAnswer[] }[]
+}
+export interface MemoryResult {
+  item_type: 'word' | 'phrase'
+  item_id: number
+  receipt_id: number
+  duplicate: boolean
+  accepted: { decision: string; counted_check: boolean; passed_check: boolean; state: Record<string, unknown> }
+  /** Versioned current state is distinct from the immutable accepted receipt. */
+  current: { version: number; step: number; due_on: string; pending_error: boolean; legacy_pending: boolean }
+}
+
 export interface QuizQuestion {
+  memory_activity?: MemoryActivityContext | null
+  check_id?: string | null
   question_id: number
   question_type: string
   interaction_type: 'choice' | 'word_select' | 'listening_choice' | 'reorder'
@@ -177,10 +204,13 @@ export interface QuizResult {
   correct: number
   accuracy: number
   details: QuizResultItem[]
+  memory_results?: MemoryResult[]
+  capability_refresh?: boolean
   achievement_feedback?: AchievementFeedback
 }
 
 export interface QuizStats {
+  memory?: MemoryCounts | null
   total_answered: number
   total_correct: number
   accuracy: number
@@ -248,6 +278,7 @@ export interface LearnWordItem extends LearnItemBase {
 export type LearnItem = LearnPhraseItem | LearnWordItem
 
 export interface LearnSessionResponse {
+  memory_activity?: MemoryActivityContext | null
   session_id: string
   learn_type: 'phrase' | 'word'
   theme_zh: string
@@ -268,7 +299,29 @@ export interface LearnReportResponse {
 
 /* ===== Review ===== */
 
+export interface MemoryCounts {
+  total: number; unlearned: number; consolidating: number; mastered: number
+  mastered_words: number; mastered_phrases: number
+  due: number; overdue: number; pending_error: number; legacy_pending: number
+  correction_today: number; checked_today: number; passed_today: number
+}
+
+export interface MemoryItem {
+  item_type: 'word' | 'phrase'; item_id: number; text: string; meaning: string | null
+  phase: 'mastered' | 'consolidating'; step: number; interval_days: number
+  due_on: string; version: number; policy_version: string
+  pending_error: boolean; legacy_pending: boolean; due: boolean; overdue: boolean
+  correction_today: boolean; checked_today: boolean; passed_today: boolean
+  quiz_type_history?: string[]
+}
+
+export interface MemoryQueueResponse {
+  projection_version: number; policy_mode: 'disabled' | 'active' | 'frozen'
+  counts: MemoryCounts; items: MemoryItem[]; total: number; offset: number; limit: number
+}
+
 export interface ReviewItem {
+  memory?: MemoryItem | null
   id: number
   item_type: 'phrase' | 'word'
   text: string
@@ -302,6 +355,9 @@ export interface CalendarDayDetail {
 }
 
 export interface ReviewOverview {
+  policy_mode?: 'disabled' | 'active' | 'frozen'
+  memory?: MemoryCounts | null
+  projection_version?: number
   due_count: number
   today_review_count: number
   calendar_dates: CalendarDayDetail[]
@@ -314,6 +370,7 @@ export interface ReviewOverview {
 }
 
 export interface ProgressSummary {
+  memory?: MemoryCounts | null
   study_streak: number
   total_study_days: number
   total_phrases: number

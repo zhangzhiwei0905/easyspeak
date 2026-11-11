@@ -14,7 +14,30 @@ import { toast } from '../lib/toast'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
+import { activityRequest, archiveActivity, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryActivity, readActivityValue, persistActivityValue, type MemoryActivityDraft } from '../lib/memoryActivity'
 
+interface QuizDraft {
+  questions: QuizQuestion[]
+  idx: number
+  selectedKey: string | null
+  submitted: boolean
+  streak: number
+  reorderWords: string[]
+  tilePool: { text: string; used: boolean }[]
+  answers: { question_id: number; question_type: string; answer: string }[]
+  remaining: number
+  finalBody?: unknown
+  result?: QuizResult
+}
+/** Issued check IDs and durable first responses are the authority after partial page writes. */
+function recoverQuizAnswers(questions: QuizQuestion[], memory: MemoryActivityDraft | undefined, fallback: QuizDraft['answers']) {
+  if (!memory) return fallback
+  return questions.flatMap((q) => {
+    const first = q.check_id ? memory.firstAnswers[q.check_id] : undefined
+    return first && !first.skipped && typeof first.answer === 'string'
+      ? [{ question_id: q.question_id, question_type: q.question_type, answer: first.answer }] : []
+  })
+}
 const LIGHTNING_SECONDS = 180
 
 export default function QuizPlay() {
@@ -40,6 +63,15 @@ export default function QuizPlay() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmExit, setConfirmExit] = useState(false)
   const finished = useRef(false)
+  const memory = useRef<MemoryActivityDraft | undefined>(undefined)
+  const finalBody = useRef<unknown>(undefined)
+  const completedResult = useRef<QuizResult | undefined>(undefined)
+  const draftName = `quiz:${modeParam}:${categoryParam ?? ''}`
+  const persistQuiz = (extra: Partial<QuizDraft> = {}) => {
+    if (!questions) return
+    persistActivityValue(draftName, { questions, idx, selectedKey, submitted, streak,
+      reorderWords, tilePool, answers, remaining, finalBody: finalBody.current, result: completedResult.current, ...extra })
+  }
   const loadRequestId = useRef(0)
   const playCompletion = useCompletionAudio(`${modeParam}:${categoryParam}:${loadAttempt}`)
 
@@ -61,16 +93,59 @@ export default function QuizPlay() {
     if (!isLightning && !isWrong && categoryParam) {
       body.category = categoryParam.split(',')
     }
-    api
-      .post<QuizQuestion[]>('/quiz/generate', body)
-      .then((qs) => { if (requestCounter.current === requestId) setQuestions(qs) })
+    let request: Record<string, unknown>
+    const saved = readActivityValue<QuizDraft>(draftName)
+    try { request = activityRequest(draftName, body) }
+    catch { setLoadErr('无法保留本地活动，请检查设备存储后重试'); return }
+    if (saved?.result) {
+      try { archiveActivity(draftName); archiveActivity(`request:${draftName}`) } catch { /* Retain the acknowledged result if storage is full. */ }
+      navigate('/quiz-result', { state: { result: saved.result, mode: modeParam, category: categoryParam }, replace: true })
+      return
+    }
+    const load = saved?.questions ? Promise.resolve(saved.questions) : api.post<QuizQuestion[]>('/quiz/generate', request)
+    load.then((qs) => {
+        if (requestCounter.current !== requestId) return
+        const grouped = new Map<string, { item_type: 'word' | 'phrase'; item_id: number; check_ids: string[] }>()
+        qs.forEach((q) => {
+          if (!q.check_id || !q.item_type) return
+          const key = `${q.item_type}:${q.question_id}`
+          const item = grouped.get(key) ?? { item_type: q.item_type, item_id: q.question_id, check_ids: [] }
+          item.check_ids.push(q.check_id)
+          grouped.set(key, item)
+        })
+        memory.current = beginMemoryActivity(qs[0]?.memory_activity ?? undefined, [...grouped.values()])
+        if (saved) {
+          const current = qs[saved.idx]
+          const first = current?.check_id ? memory.current?.firstAnswers[current.check_id] : undefined
+          setIdx(saved.idx)
+          setSelectedKey(first ? current.options.find((option) => option.text === first.answer)?.key ?? saved.selectedKey : saved.selectedKey)
+          setSubmitted(!!first || saved.submitted)
+          setStreak(saved.streak); setReorderWords(first && typeof first.answer === 'string' ? first.answer.split(' ') : saved.reorderWords); setTilePool(saved.tilePool)
+          setAnswers(recoverQuizAnswers(qs, memory.current, saved.answers)); setRemaining(saved.remaining)
+          finalBody.current = saved.finalBody
+          if (saved.finalBody) setSaveError('上次交卷尚未确认，结果已保留，请重试')
+          const q = qs[saved.idx]
+          if (q) setReadyId(`${saved.idx}:${q.question_type}:${q.question_id}`)
+        } else {
+          persistActivityValue(draftName, { questions: qs, idx: 0, selectedKey: null, submitted: false,
+            streak: 0, reorderWords: [], tilePool: [], answers: [], remaining: LIGHTNING_SECONDS })
+        }
+        setQuestions(qs)
+      })
       .catch((e: unknown) => {
         if (requestCounter.current === requestId) setLoadErr(e instanceof Error ? e.message : '加载失败')
       })
     return () => {
       if (requestCounter.current === requestId) requestCounter.current++
     }
-  }, [isLightning, isWrong, categoryParam, loadAttempt])
+  }, [isLightning, isWrong, categoryParam, loadAttempt, draftName, modeParam, navigate])
+
+  useEffect(() => {
+    if (!questions) return
+    try { persistQuiz() } catch { setSaveError('本地草稿保存失败，请检查设备存储后重试') }
+    // Persist the visible activity, including its remaining timer; never regenerate on refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions, idx, selectedKey, submitted, streak, reorderWords, tilePool, answers, remaining])
 
   const waitingForQuestions = !questions && !loadErr && !loadCancelled
   useEffect(() => {
@@ -151,7 +226,13 @@ export default function QuizPlay() {
   const submit = () => {
     if (!q || submitted || finished.current || (isReorder ? !reorderDone : !selectedKey)) return
     const ok = isCorrectNow()
+    const nextAnswers = [...answers, { question_id: q.question_id, question_type: q.question_type, answer: currentAnswer() }]
+    try {
+      if (q.check_id) recordMemoryAnswer(memory.current, { check_id: q.check_id, answer: currentAnswer() }, !ok)
+      persistQuiz({ submitted: true, answers: nextAnswers, streak: ok ? streak + 1 : 0 })
+    } catch { setSaveError('无法保存首次回答，草稿已保留，请检查设备存储'); return }
     if (!answerAudio.start(ok)) return
+    void flushMemoryCheckpoints(memory.current, api.post).catch(() => { /* Exact checkpoint is durable. */ })
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     if (ok) {
@@ -159,7 +240,7 @@ export default function QuizPlay() {
     } else {
       setStreak(0)
     }
-    setAnswers((a) => [...a, { question_id: q.question_id, question_type: q.question_type, answer: currentAnswer() }])
+    setAnswers(nextAnswers)
   }
 
   const finish = async () => {
@@ -170,10 +251,28 @@ export default function QuizPlay() {
     setSaving(true)
     setSaveError(null)
     try {
-      const result = await api.post<QuizResult>('/quiz/submit', { answers })
+      const confirmedAnswers = recoverQuizAnswers(questions, memory.current, answers)
+      setAnswers(confirmedAnswers)
+      if (finalBody.current && memory.current) {
+        const previous = finalBody.current as { answers: QuizDraft['answers'] }
+        if (JSON.stringify(previous.answers) !== JSON.stringify(confirmedAnswers)) {
+          // Only the invalid attached history is repaired; sealed evidence and first answers never change.
+          persistActivityValue(`${draftName}:unreconciled-final`, finalBody.current)
+          finalBody.current = { ...previous, answers: confirmedAnswers }
+        }
+      }
+      if (!finalBody.current) {
+        const envelope = await sealMemoryActivity(memory.current, api.post, true)
+        finalBody.current = { answers: confirmedAnswers, ...(envelope ? { memory: envelope } : {}) }
+      }
+      persistQuiz({ answers: confirmedAnswers })
+      const result = await api.post<QuizResult>('/quiz/submit', finalBody.current)
+      completedResult.current = result
+      persistQuiz({ result })
       // QuizPlay owns this bounded playback before handoff. Historical result
       // routes never own a sound or a persisted navigation token.
       if (!await playCompletion()) return
+      try { archiveActivity(draftName); archiveActivity(`request:${draftName}`) } catch { /* Keep acknowledged result for quiet recovery. */ }
       navigate('/quiz-result', {
         state: { result, mode: modeParam, category: categoryParam },
         replace: true,
@@ -442,7 +541,7 @@ export default function QuizPlay() {
         )}
         </div>
       </div>
-      {confirmExit && <Confirm title="退出本轮测验？" desc="尚未交卷的答案不会保存。" confirmText="退出"
+      {confirmExit && <Confirm title="退出本轮测验？" desc="本机已保留的回答可在返回后继续；首次失败检查可能已同步服务器。本轮尚未确认交卷，未同步内容仍需重试保存。" confirmText="退出"
         onCancel={() => setConfirmExit(false)} onConfirm={() => navigate('/practice/quiz')} />}
     </div>
   )

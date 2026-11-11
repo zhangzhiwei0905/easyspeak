@@ -60,6 +60,12 @@ def _achievement_metrics(user: User, db: Session, activity: ActivitySnapshot) ->
         UserProgress.mastery >= 4,
     ).scalar() or 0
 
+    from app.utils.memory_projection import memory_enabled, public_memory
+    if memory_enabled(db):
+        counts = public_memory(db, user.openid).counts
+        mastered_words = counts["mastered_words"]
+        mastered_phrases = counts["mastered_phrases"]
+
     total_quiz = len(activity.source_days["quiz"])
     _, end = _shanghai_day_range(activity.today)
     correct_quiz = db.query(func.count(QuizRecord.id)).filter(

@@ -1,4 +1,5 @@
 """Quiz system - generate questions, submit answers, and track stats."""
+from app.schemas.memory_activity import MemoryActivityContext
 
 import asyncio
 import logging
@@ -39,7 +40,12 @@ from app.utils.phrase_meaning import (
 from app.utils.word_enrichment import parse_context_meanings
 from app.models.distractor_cache import DistractorCache
 from app.utils.distractors import cache_key as _distractor_cache_key, get_challenging_distractors, text_similarity
-from app.utils.achievements import AchievementEvent
+from app.utils.achievements import AchievementEvent, lock_achievement_user
+from app.utils.memory_activity import (
+    activity_transaction, apply_submission, claim_final, existing_activity, grade_answer,
+    issue_activity, legacy_outcomes, pending_items, policy_mode, public_typed_item, remember_first_answer,
+)
+from app.schemas.memory_activity import MemoryAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -954,6 +960,10 @@ def _quiz_type_to_item_info(quiz_type: str) -> tuple[Optional[str], Optional[str
 
 
 def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
+    from app.models.memory import MemoryPolicy
+    policy = db.query(MemoryPolicy).filter_by(id=1).first()
+    if policy and policy.mode != "disabled":
+        return [(row.item_id, f"{row.item_type}_meaning_choice") for row in pending_items(db, user)]
     records = (
         db.query(QuizRecord)
         .filter(QuizRecord.openid == user.openid)
@@ -970,6 +980,11 @@ def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
     wrong_pairs = []
     for pair, record in latest_by_pair.items():
         if not record.correct:
+            kind, _ = _quiz_type_to_item_info(pair[1])
+            try:
+                public_typed_item(db, kind, pair[0])
+            except ValueError:
+                continue
             wrong_pairs.append(pair)
     return wrong_pairs
 
@@ -1157,12 +1172,23 @@ def _balanced_sample(questions: list[QuizQuestion], count: int) -> list[QuizQues
 
 
 @router.post("/generate", response_model=list[QuizQuestion])
+@activity_transaction
 async def generate_quiz(
     request: QuizGenerateRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Generate quiz questions for the requested mode."""
+    now = datetime.now(timezone.utc)
+    user = lock_achievement_user(user, db)
+    mode_policy = policy_mode(db)
+    if request.memory_version == 2 and request.activity_id and mode_policy != "disabled":
+        previous = existing_activity(db, user, request.activity_id, "quiz")
+        if previous:
+            if previous.manifest["context"] != request.model_dump(mode="json", exclude={"activity_id", "memory_version"}):
+                raise ValueError("activity quiz settings changed")
+            db.commit()
+            return [QuizQuestion.model_validate(q) for q in previous.response]
     question_types = request.question_types or DEFAULT_QUESTION_TYPES
     question_count = max(1, request.question_count)
     mode = request.mode or "random"
@@ -1194,7 +1220,18 @@ async def generate_quiz(
 
     if mode == "wrong_review":
         requested_types = set(question_types)
-        wrong_pairs = _latest_wrong_pairs(user, db)
+        if mode_policy != "disabled":
+            wrong_pairs = []
+            for state in pending_items(db, user):
+                # Question type remains contextual; pending membership is per typed item.
+                for candidate in question_types:
+                    if _candidate_item_type(candidate) == state.item_type:
+                        question = _question_from_item(candidate, state.item_id, db, phrase_pool, word_pool)
+                        if question:
+                            wrong_pairs.append((state.item_id, candidate))
+                            break
+        else:
+            wrong_pairs = _latest_wrong_pairs(user, db)
         for question_id, question_type in wrong_pairs:
             if question_type not in requested_types:
                 continue
@@ -1205,7 +1242,7 @@ async def generate_quiz(
                 break
         selected_wrong = questions[: min(question_count, MAX_WRONG_REVIEW_COUNT)]
         selected_wrong = await _enhance_with_ai(selected_wrong, phrase_pool, word_pool, db)
-        return selected_wrong
+        return _issue_quiz(db, user, request, selected_wrong, mode_policy, now)
 
     if mode == "theme" and not request.content_ids and not category_filters:
         raise HTTPException(status_code=422, detail="请选择至少一个类别后再开始主题测验")
@@ -1261,10 +1298,11 @@ async def generate_quiz(
 
     selected = await _enhance_with_ai(selected, phrase_pool, word_pool, db)
 
-    return selected
+    return _issue_quiz(db, user, request, selected, mode_policy, now)
 
 
 @router.post("/submit", response_model=QuizResult)
+@activity_transaction
 async def submit_quiz(
     request: QuizSubmitRequest,
     user: User = Depends(get_current_user),
@@ -1274,8 +1312,12 @@ async def submit_quiz(
     now = datetime.now(timezone.utc)
     event = AchievementEvent.begin(user, db, now)
     user = event.user
+    mode = policy_mode(db)
+    if request.memory is not None:
+        return _submit_memory_quiz(db, user, request, event, now)
     details = []
     correct_count = 0
+    legacy_items = {}
 
     for answer in request.answers:
         item_type, _ = _quiz_type_to_item_info(answer.question_type)
@@ -1291,6 +1333,8 @@ async def submit_quiz(
 
         if is_correct:
             correct_count += 1
+        key = (item_type, answer.question_id)
+        legacy_items[key] = legacy_items.get(key, False) or not is_correct
 
         db.add(
             QuizRecord(
@@ -1314,10 +1358,14 @@ async def submit_quiz(
             )
         )
 
+    decisions = legacy_outcomes(db, user, "quiz", [(kind, item_id, failed)
+        for (kind, item_id), failed in legacy_items.items()], now) if mode != "disabled" and legacy_items else []
     feedback = event.finish(db, applied=bool(request.answers))
     db.commit()
 
     return QuizResult(
+        memory_results=decisions,
+        capability_refresh=mode != "disabled",
         total=len(request.answers),
         correct=correct_count,
         accuracy=_accuracy_percent(correct_count, len(request.answers)),
@@ -1368,7 +1416,10 @@ async def get_quiz_stats(
     ])
     weekly_percent = min(100, round((weekly_answered / WEEKLY_QUIZ_GOAL) * 100))
 
+    from app.utils.memory_projection import memory_enabled, public_memory
+    memory_counts = public_memory(db, user.openid, now).counts if memory_enabled(db) else None
     return QuizStats(
+        memory=memory_counts,
         total_answered=total,
         total_correct=correct,
         accuracy=_accuracy_percent(correct, total),
@@ -1379,3 +1430,67 @@ async def get_quiz_stats(
         wrong_count=wrong_count,
         by_type=sorted(by_type, key=lambda item: item["question_type"]),
     )
+
+
+def _issue_quiz(db, user, request, questions, mode, now):
+    if request.memory_version == 2 and mode != "disabled":
+        if not request.activity_id:
+            raise ValueError("stable activity_id required")
+        if questions:
+            checks = []
+            context = MemoryActivityContext(activity_id=request.activity_id, source="quiz")
+            for index, question in enumerate(questions):
+                question.check_id = f"quiz:{index}"
+                question.memory_activity = context
+                checks.append({"check_id": question.check_id, "item_type": question.item_type,
+                    "item_id": question.question_id, "kind": "text",
+                    "accepted_answers": question.accepted_answers,
+                    "question": question.model_dump(mode="json")})
+            issue_activity(db, user, request.activity_id, "quiz", checks,
+                request.model_dump(mode="json", exclude={"activity_id", "memory_version"}),
+                [q.model_dump(mode="json") for q in questions], now)
+    db.commit()
+    return questions
+
+
+def _submit_memory_quiz(db, user, request, event, now):
+    activity, decisions = apply_submission(db, user, request.memory, "quiz", now, complete=True)
+    checks = {check["check_id"]: check for check in activity.manifest["checks"]}
+    supplied = {a.check_id: a for item in request.memory.items
+                for a in (item.completion_answers if item.receipt_id is not None else item.answers)}
+    details = []
+    seen = set()
+    for answer in request.answers:
+        candidates = [check for check in checks.values() if check["item_id"] == answer.question_id
+                      and check["question"]["question_type"] == answer.question_type]
+        if len(candidates) != 1:
+            raise ValueError("answer was not uniquely issued")
+        check = candidates[0]
+        check_id = check["check_id"]
+        if check_id in seen:
+            raise ValueError("duplicate quiz answer")
+        seen.add(check_id)
+        raw = supplied.get(check_id) or MemoryAnswer(check_id=check_id, answer=answer.answer)
+        if raw.answer != answer.answer or raw.skipped:
+            raise ValueError("history must match first-answer evidence")
+        remember_first_answer(db, activity, raw)
+        evidence = grade_answer(check, raw)
+        question = check["question"]
+        details.append(QuizResultItem(question_id=answer.question_id, question_type=answer.question_type,
+            prompt=question["prompt"], user_answer=answer.answer,
+            correct_answer=check["accepted_answers"][0], correct=bool(evidence.correct), hint=question.get("hint")))
+    # Unanswered timeout questions may fail the assessment, but never fabricate answered history.
+    for check_id, raw in supplied.items():
+        if check_id not in seen and not raw.skipped:
+            raise ValueError("unconfirmed quiz answer cannot enter evidence")
+    claimed = claim_final(db, user, request.memory, "quiz", "final",
+        request.model_dump(mode="json", exclude={"memory"}), decisions, now)
+    if claimed:
+        for detail in details:
+            db.add(QuizRecord(openid=user.openid, quiz_type=detail.question_type,
+                question_id=detail.question_id, correct=detail.correct, answered_at=now))
+    feedback = event.finish(db, applied=claimed and bool(details))
+    db.commit()
+    correct = sum(detail.correct for detail in details)
+    return QuizResult(total=len(details), correct=correct, accuracy=_accuracy_percent(correct, len(details)),
+        details=details, memory_results=decisions, achievement_feedback=feedback)

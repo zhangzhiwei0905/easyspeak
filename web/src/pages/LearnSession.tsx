@@ -16,9 +16,10 @@ import AchievementCelebration from '../components/AchievementCelebration'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
+import { activityRequest, archiveActivity, beginMemoryActivity, markMemoryAssisted, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryActivity, type MemoryActivityDraft } from '../lib/memoryActivity'
 import DoubleClickLookupText from '../components/DoubleClickLookupText'
 import {
-  draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult,
+  learningOwnerScope, draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult, preserveLearningData,
   type LearnDraft as Draft, type LearnPhase as Phase, type QuizEntry, type Attempt, type SavedLearningResult,
 } from '../lib/learningPersistence'
 
@@ -75,6 +76,15 @@ export default function LearnSession() {
   const startTime = useRef<number>(Date.now())
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
+  const memory = useRef<MemoryActivityDraft | undefined>(undefined)
+  const stage4Assisted = useRef(false)
+  const recordFirst = (checkId: string, answer: string | boolean | null, failed: boolean, assisted = false, skipped = false) => {
+    try {
+      recordMemoryAnswer(memory.current, { check_id: checkId, answer, revealed: assisted, skipped }, failed || assisted || skipped)
+      void flushMemoryCheckpoints(memory.current, api.post).catch(() => { /* Retry durable checkpoints before final saving. */ })
+      return true
+    } catch { setDraftError(true); return false }
+  }
   const answerAudio = useAnswerAudio(`${phase}:${quizIndex}:${recallIndex}`)
   const playCompletion = useCompletionAudio(`${contentId}:${learnType}`)
 
@@ -90,8 +100,15 @@ export default function LearnSession() {
     const key = draftKey(contentId, learnType)
     const draft = readDraft(contentId, learnType)
     const pending = readLearningResult(contentId, learnType)
+    const restoreMemory = (res: LearnSessionResponse) => {
+      memory.current = beginMemoryActivity(res.memory_activity ?? undefined, res.items.map((item) => ({
+        item_type: item.type, item_id: item.id,
+        check_ids: ['stage2', 'stage3', 'stage4'].map((stage) => `${item.type}:${item.id}:${stage}`),
+      })))
+    }
     if (pending?.session && (!pending.progressSaved || !pending.reportSaved)) {
       pendingSave.current = pending
+      restoreMemory(pending.session)
       setSession(pending.session)
       setMasteryResults(pending.masteryResults)
       setAttemptState(pending.attemptState)
@@ -100,14 +117,26 @@ export default function LearnSession() {
       return
     }
 
-    api
-      .post<LearnSessionResponse>('/learn/session', { content_id: Number(contentId), learn_type: learnType })
+    let request: Record<string, unknown>
+    try {
+      if (draft && !draft.session) preserveLearningData(key)
+      if (!draft && localStorage.getItem(key)) preserveLearningData(key)
+      request = draft && !draft.session
+        ? { content_id: Number(contentId), learn_type: learnType }
+        : activityRequest(`learn:${contentId}:${learnType}`, { content_id: Number(contentId), learn_type: learnType })
+    } catch {
+      setLoadErr('无法保留本地活动，请检查设备存储后重试。原草稿未删除。')
+      return
+    }
+    const load = draft?.session ? Promise.resolve(draft.session) : api.post<LearnSessionResponse>('/learn/session', request)
+    load
       .then((res) => {
         if (cancelled) return
         if (!res.items.length) {
           setLoadErr('该主题暂时没有可学习的内容')
           return
         }
+        restoreMemory(res)
         setSession(res)
         if (draft) {
             const d = draft
@@ -139,7 +168,7 @@ export default function LearnSession() {
         // 已学完的类型不开新会话（?practice=1 表示用户主动要求再练一遍）
         if (res.already_completed && !new URLSearchParams(window.location.search).has('practice')) {
           setAlreadyDone(true)
-          try { localStorage.removeItem(key) } catch { /* 忽略 */ }
+          try { preserveLearningData(key) } catch { setDraftError(true) }
           return
         }
         const as: Record<number, Attempt> = {}
@@ -150,7 +179,7 @@ export default function LearnSession() {
           ...res.items.map((it) => ({ item: it, stage: 3 as const })),
         ])
         setRecallOrder(shuffle(res.items.map((it) => it.id)))
-        try { localStorage.removeItem(key) } catch { setDraftError(true) }
+        try { preserveLearningData(key) } catch { setDraftError(true) }
       })
       .catch((e: unknown) => { if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败') })
     return () => { cancelled = true }
@@ -160,6 +189,8 @@ export default function LearnSession() {
   useEffect(() => {
     if (!contentId || !learnType || !session || phase === 'report') return
     const draft: Draft = {
+      version: 2,
+      session,
       savedAt: Date.now(),
       phase,
       exposureIndex,
@@ -173,7 +204,7 @@ export default function LearnSession() {
       startTime: startTime.current,
     }
     try {
-      localStorage.setItem(draftKey(contentId, learnType), JSON.stringify(draft))
+      localStorage.setItem(draftKey(contentId, learnType), JSON.stringify({ ...draft, ownerScope: learningOwnerScope() }))
     } catch {
       setDraftError(true)
     }
@@ -220,6 +251,7 @@ export default function LearnSession() {
   const submitQuiz = () => {
     if (!selectedKey || !quiz || !activeQuizEntry) return
     const ok = selectedKey === quiz.answer
+    if (!recordFirst(`${activeQuizEntry.item.type}:${activeQuizEntry.item.id}:stage${activeQuizEntry.stage}`, selectedKey, !ok)) return
     if (!answerAudio.start(ok, itemText(activeQuizEntry.item))) return
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
@@ -294,6 +326,7 @@ export default function LearnSession() {
     if (phase !== 'recall' || !recallItem) return
     prefetchTts(itemText(recallItem))
     setFlipped(false)
+    stage4Assisted.current = false
     setWordSelectDone(false)
     setWordSelectOk(false)
     const st4 = recallItem.stage4_quiz
@@ -312,6 +345,8 @@ export default function LearnSession() {
 
   const rateMastery = (m: number) => {
     if (!recallItem) return
+    if (!recallItem.stage4_quiz?.word_tiles?.length
+      && !recordFirst(`${recallItem.type}:${recallItem.id}:stage4`, m > 0, m <= 0)) return
     // 翻卡发音/跟读可能还在响，切下一项前停掉
     stopAudio()
     const finalResults = { ...masteryResults, [recallItem.id]: m }
@@ -362,6 +397,9 @@ export default function LearnSession() {
   /** 提示：把第一个空槽的正确词块填进去；若该词块被占在别的槽里，先腾出来 */
   const giveHint = () => {
     if (wordSelectDone || !recallItem?.stage4_quiz) return
+    try { markMemoryAssisted(memory.current, `${recallItem.type}:${recallItem.id}:stage4`) }
+    catch { setDraftError(true); return }
+    stage4Assisted.current = true
     const st4 = recallItem.stage4_quiz
     const answer = st4.type === 'letter_select'
       ? [...st4.correct_phrase.replace(/\s+/g, '')]
@@ -396,6 +434,7 @@ export default function LearnSession() {
   /** 跳过：等同答错——展示正确答案，mastery 归 0 进复习队列 */
   const skipSpelling = () => {
     if (wordSelectDone || !recallItem) return
+    if (!recordFirst(`${recallItem.type}:${recallItem.id}:stage4`, null, true, false, true)) return
     setWordSelectDone(true)
     setWordSelectOk(false)
     answerAudio.start(false, itemText(recallItem))
@@ -451,6 +490,8 @@ export default function LearnSession() {
       ? [...st4.correct_phrase.replace(/\s+/g, '')]
       : st4.correct_phrase.split(' ')
     const ok = filled.every((s, i) => (s ?? '').toLowerCase() === (answer[i] ?? '').toLowerCase())
+    const text = st4.type === 'letter_select' ? filled.join('') : filled.join(' ')
+    if (!recordFirst(`${recallItem.type}:${recallItem.id}:stage4`, text, !ok, stage4Assisted.current)) return
     if (!answerAudio.start(ok, itemText(recallItem))) return
     setWordSelectDone(true)
     setWordSelectOk(ok)
@@ -464,10 +505,21 @@ export default function LearnSession() {
     setSubmitting(true)
     setSaveError(null)
     try {
+      if (!pendingSave.current.progress.memory) {
+        const envelope = await sealMemoryActivity(memory.current, api.post)
+        pendingSave.current.progress.memory = envelope
+        pendingSave.current.report.memory = envelope
+      }
+      if (!persistLearningResult(pendingSave.current)) throw new Error('本地结果无法保存')
       await submitLearningResult(pendingSave.current, api.post)
       setSaved(true)
       void playCompletion()
-      try { localStorage.removeItem(draftKey(pendingSave.current.report.content_id, pendingSave.current.report.learn_type)) } catch { /* Current result remains visible. */ }
+      try {
+        const current = pendingSave.current.report
+        preserveLearningData(draftKey(current.content_id, current.learn_type))
+        localStorage.removeItem(draftKey(current.content_id, current.learn_type))
+        archiveActivity(`request:learn:${current.content_id}:${current.learn_type}`)
+      } catch { /* Acknowledged result remains durable. */ }
     } catch {
       setSaveError('学习记录保存失败，当前结果已保留，请重试')
     } finally {
@@ -747,10 +799,8 @@ export default function LearnSession() {
                   </div>
                 )}
                 <div className="focus-actions"><div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
-                  <button className="mastery-btn mastery-btn--0" onClick={() => void answerAudio.advance(() => rateMastery(0))}>忘了</button>
-                  <button className="mastery-btn mastery-btn--1" onClick={() => void answerAudio.advance(() => rateMastery(1))}>模糊</button>
-                  <button className="mastery-btn mastery-btn--3" onClick={() => void answerAudio.advance(() => rateMastery(3))}>记住了</button>
-                  <button className="mastery-btn mastery-btn--4" onClick={() => void answerAudio.advance(() => rateMastery(4))}>牢固</button>
+                  <button className="mastery-btn mastery-btn--0" onClick={() => void answerAudio.advance(() => rateMastery(0))}>还没记住</button>
+                  <button className="mastery-btn mastery-btn--4" onClick={() => void answerAudio.advance(() => rateMastery(4))}>记住了</button>
                 </div></div>
               </>
             ) : (
@@ -871,8 +921,7 @@ export default function LearnSession() {
           </div>
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {[
-              { label: '牢记', n: countDist(masteryResults, 4) },
-              { label: '记住', n: countDist(masteryResults, 3) },
+              { label: '记住了', n: countDist(masteryResults, 4) + countDist(masteryResults, 3) },
               { label: '待复习', n: countDist(masteryResults, 0) + countDist(masteryResults, 1) },
             ].map((r, i) => (
               <div key={r.label} className="prog-card__row rise" style={{ animationDelay: `${0.15 + i * 0.08}s` }}>

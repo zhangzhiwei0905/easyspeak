@@ -5,6 +5,7 @@ Stage 2: Comprehension — 2 rounds of varied quiz types
 Stage 3: Practice — fill-blank, reverse match, context
 Stage 4: Mastery — delayed recall
 """
+from app.schemas.memory_activity import MemoryActivityContext
 import random
 import re
 import uuid
@@ -40,7 +41,11 @@ from app.utils.phrase_meaning import (
 from app.utils.spaced_repetition import calculate_next_review_at
 from app.utils.word_enrichment import ensure_word_enrichments, parse_context_meanings
 from app.utils.distractors import get_challenging_distractors
-from app.utils.achievements import AchievementEvent
+from app.utils.achievements import AchievementEvent, lock_achievement_user
+from app.utils.memory_activity import (
+    activity_transaction, apply_submission, claim_final, existing_activity,
+    issue_activity, legacy_outcomes, policy_mode, public_typed_item,
+)
 from app.utils.activity import update_legacy_study_day
 
 router = APIRouter()
@@ -138,12 +143,24 @@ def _truncate(text: str, max_len: int = 60) -> str:
 # ---------------------------------------------------------------------------
 
 @router.post("/session", response_model=LearnSessionResponse)
+@activity_transaction
 async def create_learn_session(
     request: LearnSessionRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Create an immersive learning session with pre-generated quizzes."""
+
+    now = datetime.now(timezone.utc)
+    user = lock_achievement_user(user, db)
+    mode = policy_mode(db)
+    if request.memory_version == 2 and request.activity_id and mode != "disabled":
+        previous = existing_activity(db, user, request.activity_id, "learn")
+        if previous:
+            if previous.manifest["context"] != {"content_id": request.content_id, "learn_type": request.learn_type}:
+                raise ValueError("activity lesson changed")
+            db.commit()
+            return LearnSessionResponse.model_validate(previous.response)
 
     # 1. Load the daily content
     content = db.query(DailyContent).filter(DailyContent.id == request.content_id, *public_filters()).first()
@@ -170,7 +187,7 @@ async def create_learn_session(
         or 0
     )
 
-    return LearnSessionResponse(
+    response = LearnSessionResponse(
         session_id=session_id,
         learn_type=request.learn_type,
         theme_zh=content.theme_zh,
@@ -181,6 +198,26 @@ async def create_learn_session(
         content_date=str(content.date),
         already_completed=learned >= len(item_ids),
     )
+    if request.memory_version == 2 and mode != "disabled":
+        if not request.activity_id:
+            raise ValueError("stable activity_id required")
+        checks = []
+        for item in items:
+            for stage in (2, 3):
+                quiz = getattr(item, f"stage{stage}_quiz")
+                checks.append({"check_id": f"{item.type}:{item.id}:stage{stage}",
+                    "item_type": item.type, "item_id": item.id, "kind": "text",
+                    "accepted_answers": [quiz.answer]})
+            checks.append({"check_id": f"{item.type}:{item.id}:stage4",
+                "item_type": item.type, "item_id": item.id,
+                "kind": "text" if item.stage4_quiz else "recall",
+                "accepted_answers": [item.stage4_quiz.correct_phrase] if item.stage4_quiz else []})
+        response.memory_activity = MemoryActivityContext(activity_id=request.activity_id, source="learn")
+        issue_activity(db, user, request.activity_id, "learn", checks,
+            {"content_id": request.content_id, "learn_type": request.learn_type}, response.model_dump(mode="json"), now)
+    db.commit()
+    return response
+
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +327,7 @@ async def _build_phrase_items(content: DailyContent, db: Session) -> list[LearnP
             )
         )
 
-    db.commit()
+    db.flush()
     return items
 
 
@@ -483,7 +520,7 @@ async def _build_word_items(content: DailyContent, db: Session) -> list[LearnWor
             )
         )
 
-    db.commit()
+    db.flush()
     return items
 
 
@@ -575,6 +612,7 @@ async def _word_stage3_quiz(w: Word, idx: int, all_meanings, all_word_texts, con
 # ---------------------------------------------------------------------------
 
 @router.post("/progress")
+@activity_transaction
 async def update_learn_progress(
     request: LearnProgressRequest,
     user: User = Depends(get_current_user),
@@ -584,6 +622,30 @@ async def update_learn_progress(
     now = datetime.now(timezone.utc)
     event = AchievementEvent.begin(user, db, now)
     user = event.user
+    mode = policy_mode(db)
+    if request.memory is not None:
+        activity, decisions = apply_submission(db, user, request.memory, "learn", now, complete=True)
+        _validate_learn_activity(activity, request.content_id, request.learn_type)
+        keys = {(item.item_type, item.item_id) for item in request.items}
+        expected = {(d["item_type"], d["item_id"]) for d in decisions}
+        if keys != expected or len(keys) != len(request.items):
+            raise ValueError("progress must match the issued lesson")
+        claimed = claim_final(db, user, request.memory, "learn", "progress",
+                              request.model_dump(mode="json", exclude={"memory"}), decisions, now)
+        feedback = event.finish(db, applied=claimed)
+        db.commit()
+        return {"created": 0, "updated": len(decisions) if claimed else 0,
+                "memory_results": decisions, "achievement_feedback": feedback}
+    if mode != "disabled":
+        valid = list({(item.item_type, item.item_id): item for item in request.items}.values())
+        for item in valid:
+            public_typed_item(db, item.item_type, item.item_id)
+        decisions = legacy_outcomes(db, user, "learn",
+            [(item.item_type, item.item_id, item.mastery == 0) for item in valid], now)
+        feedback = event.finish(db, applied=bool(valid))
+        db.commit()
+        return {"created": 0, "updated": len(valid), "memory_results": decisions,
+                "capability_refresh": True, "achievement_feedback": feedback}
     created = 0
     updated = 0
 
@@ -646,6 +708,7 @@ async def update_learn_progress(
 # ---------------------------------------------------------------------------
 
 @router.post("/report", response_model=LearnReportResponse)
+@activity_transaction
 async def submit_learn_report(
     request: LearnReportRequest,
     user: User = Depends(get_current_user),
@@ -662,6 +725,31 @@ async def submit_learn_report(
     now = datetime.now(timezone.utc)
     event = AchievementEvent.begin(user, db, now)
     user = event.user
+    mode = policy_mode(db)
+    decisions = []
+    claimed = True
+    if mode == "frozen" and request.memory is None:
+        from app.utils.memory import MemoryDisabled
+        raise MemoryDisabled("unified memory policy is disabled or frozen")
+    if request.memory is not None:
+        activity, decisions = apply_submission(db, user, request.memory, "learn", now, complete=True)
+        _validate_learn_activity(activity, request.content_id, request.learn_type)
+        if request.total_items != len(decisions):
+            raise ValueError("report count differs from the issued lesson")
+        # Report is independently acknowledged, but cannot invent a formal completion
+        # before the progress transaction was acknowledged on the server.
+        from app.models.memory import MemoryActivityReceipt
+        if db.query(MemoryActivityReceipt.id).filter_by(openid=user.openid,
+                activity_id=request.memory.activity_id, source="learn", part="progress").first() is None:
+            raise ValueError("progress must be saved before the report")
+        claimed = claim_final(db, user, request.memory, "learn", "report",
+                              request.model_dump(mode="json", exclude={"memory"}), decisions, now)
+    if not claimed:
+        feedback = event.finish(db, applied=False)
+        db.commit()
+        return LearnReportResponse(study_streak=user.study_streak or 0,
+            total_study_days=user.total_study_days or 0, memory_results=decisions,
+            achievement_feedback=feedback)
     update_legacy_study_day(user, now)
 
     import json as _json
@@ -685,5 +773,12 @@ async def submit_learn_report(
         study_streak=user.study_streak or 0,
         total_study_days=user.total_study_days or 0,
         message="学习记录已保存",
+        memory_results=decisions,
+        capability_refresh=request.memory is None and mode != "disabled",
         achievement_feedback=feedback,
     )
+
+
+def _validate_learn_activity(activity, content_id, learn_type):
+    if activity.manifest["context"] != {"content_id": content_id, "learn_type": learn_type}:
+        raise ValueError("report does not match the issued lesson")

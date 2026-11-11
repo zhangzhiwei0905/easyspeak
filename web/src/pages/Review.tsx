@@ -13,13 +13,21 @@ import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
+import MemoryQueue, { MemoryBadges, type MemoryQueueFilter } from '../components/MemoryQueue'
 import AchievementCelebration from '../components/AchievementCelebration'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
+import { activityRequest, archiveActivity, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryItem, readActivityValue, persistActivityValue, type MemoryActivityDraft } from '../lib/memoryActivity'
 
 type Mode = 'overview' | 'session' | 'summary'
+interface ReviewDraft {
+  mode: Mode; entries: QueueEntry[]; entryIdx: number; selectedKey: string | null; submitted: boolean
+  reorderWords: string[]; tilePool: { text: string; used: boolean }[]
+  itemStats: Record<string, ItemStat>; ratings: { text: string; mastery: number }[]
+  achievementFeedback?: AchievementFeedback; pendingBodies: Record<string, unknown>
+}
 
 interface QueueEntry {
   item: ReviewItem
@@ -75,21 +83,57 @@ export default function Review() {
   const [submitting, setSubmitting] = useState(false)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [loadingSession, setLoadingSession] = useState(false)
+  const [capabilityNotice, setCapabilityNotice] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
   const [achievementFeedback, setAchievementFeedback] = useState<AchievementFeedback>()
   const saving = useRef(false)
+  const memory = useRef<MemoryActivityDraft | undefined>(undefined)
+  const pendingBodies = useRef<Record<string, unknown>>({})
+  const persistReview = (extra: Partial<ReviewDraft> = {}) => {
+    persistActivityValue('review', { mode, entries, entryIdx, selectedKey, submitted, reorderWords, tilePool,
+      itemStats, ratings, achievementFeedback, pendingBodies: pendingBodies.current, ...extra })
+  }
+  useEffect(() => {
+    if (mode === 'overview' || !entries.length) return
+    try { persistReview() } catch { setSessionErr('本地草稿保存失败，请检查设备存储后重试') }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, entries, entryIdx, selectedKey, submitted, reorderWords, tilePool, itemStats, ratings, achievementFeedback])
   const [completionSession, setCompletionSession] = useState(0)
   const playCompletion = useCompletionAudio(`${mode === 'overview' ? 'overview' : 'session'}:${completionSession}`)
 
-  const startReview = async () => {
+  const startReview = async (queueFilter: MemoryQueueFilter = 'due', keys?: string[]) => {
     setCompletionSession((session) => session + 1)
     setLoadingSession(true)
     setSessionErr(null)
     try {
-      const due = await api.get<{ items: ReviewItem[] }>('/review/due')
+      const saved = readActivityValue<ReviewDraft>('review')
+      const restoreMemory = (items: ReviewItem[]) => {
+        memory.current = beginMemoryActivity(items[0]?.review_quizzes[0]?.memory_activity ?? undefined,
+          items.map((item) => ({ item_type: item.item_type, item_id: item.id,
+            check_ids: item.review_quizzes.flatMap((q) => q.check_id ? [q.check_id] : []) })))
+      }
+      if (saved?.entries.length) {
+        restoreMemory([...new Map(saved.entries.map((e) => [`${e.item.item_type}:${e.item.id}`, e.item])).values()])
+        setEntries(saved.entries); setEntryIdx(saved.entryIdx); setSelectedKey(saved.selectedKey)
+        setSubmitted(saved.submitted); setReorderWords(saved.reorderWords); setTilePool(saved.tilePool)
+        setItemStats(saved.itemStats); setRatings(saved.ratings); setAchievementFeedback(saved.achievementFeedback)
+        pendingBodies.current = saved.pendingBodies ?? {}
+        const q = saved.entries[saved.entryIdx]?.quiz
+        if (q) setReadyQuizId(`${saved.entryIdx}:${q.question_type}:${q.question_id}`)
+        setMode(saved.mode === 'summary' ? 'summary' : 'session')
+        return
+      }
+      const settings = { queue_filter: queueFilter, ...(keys?.length ? { item_keys: keys.join(',') } : {}) }
+      const request: Record<string, unknown> = activityRequest('review', settings)
+      const params = new URLSearchParams({ memory_version: '2', activity_id: String(request.activity_id),
+        queue_filter: String(request.queue_filter ?? 'due'),
+        ...(request.item_keys ? { item_keys: String(request.item_keys) } : {}) })
+      const due = await api.get<{ items: ReviewItem[] }>(`/review/due?${params}`)
+      restoreMemory(due.items)
       const withQuiz = due.items.filter((it) => it.review_quizzes.length > 0)
       if (withQuiz.length === 0) {
-        toast('当前没有需要复习的内容')
+        archiveActivity('request:review')
+        toast('当前筛选没有可练习的内容')
         setLoadingSession(false)
         return
       }
@@ -112,6 +156,9 @@ export default function Review() {
       withQuiz.forEach((it) => {
         stats[`${it.item_type}:${it.id}`] = { done: 0, correct: 0, total: it.review_quizzes.length }
       })
+      pendingBodies.current = {}
+      persistActivityValue('review', { mode: 'session', entries: queue, entryIdx: 0, selectedKey: null,
+        submitted: false, reorderWords: [], tilePool: [], itemStats: stats, ratings: [], pendingBodies: {} })
       setEntries(queue)
       setEntryIdx(0)
       setItemStats(stats)
@@ -194,17 +241,21 @@ export default function Review() {
     // 该项全部答完 → 提交掌握度
     if (nextStats[itemKey].done >= nextStats[itemKey].total) {
       const acc = nextStats[itemKey].correct / nextStats[itemKey].total
-      const mastery = masteryFromAccuracy(acc)
+      const mastery = memory.current ? (nextStats[itemKey].correct === nextStats[itemKey].total ? 4 : 0) : masteryFromAccuracy(acc)
       saving.current = true
       setSubmitting(true)
       try {
-        const response = await api.post('/review/complete', {
-          item_type: current.item.item_type,
-          item_id: itemId,
-          mastery,
-        })
+        if (!pendingBodies.current[itemKey]) {
+          const envelope = await sealMemoryItem(memory.current, current.item.item_type, itemId, api.post)
+          pendingBodies.current[itemKey] = { item_type: current.item.item_type, item_id: itemId, mastery,
+            ...(envelope ? { memory: envelope } : {}) }
+        }
+        persistReview()
+        const response = await api.post<{ capability_refresh?: boolean }>('/review/complete', pendingBodies.current[itemKey])
+        // Receipts describe accepted evidence, not current state. Refetch instead of applying old projections.
+        if (response.capability_refresh) setCapabilityNotice(true)
+        overview.refresh()
         setAchievementFeedback((previous) => mergeAchievementFeedback(previous, readAchievementFeedback(response)))
-        setRatings((r) => [...r, { text: current.item.text, mastery }])
       } catch {
         setSessionErr('保存失败，答案已保留，请重试')
         return
@@ -214,6 +265,20 @@ export default function Review() {
       }
     }
 
+    try {
+      persistReview({ itemStats: nextStats, selectedKey: null, submitted: false, reorderWords: [],
+        entryIdx: entryIdx + 1 < entries.length ? entryIdx + 1 : entryIdx,
+        mode: entryIdx + 1 < entries.length ? 'session' : 'summary',
+        ratings: nextStats[itemKey].done >= nextStats[itemKey].total
+          ? [...ratings, { text: current.item.text, mastery: memory.current
+            ? (nextStats[itemKey].correct === nextStats[itemKey].total ? 4 : 0)
+            : masteryFromAccuracy(nextStats[itemKey].correct / nextStats[itemKey].total) }] : ratings })
+    } catch { setSessionErr('结果已确认，但本地确认保存失败，请重试'); return }
+    if (nextStats[itemKey].done >= nextStats[itemKey].total) {
+      const mastery = memory.current ? (nextStats[itemKey].correct === nextStats[itemKey].total ? 4 : 0)
+        : masteryFromAccuracy(nextStats[itemKey].correct / nextStats[itemKey].total)
+      setRatings((r) => [...r, { text: current.item.text, mastery }])
+    }
     setItemStats(nextStats)
     setSelectedKey(null)
     setSubmitted(false)
@@ -254,7 +319,13 @@ export default function Review() {
   const submitAnswer = () => {
     if (!quiz || submitted || saving.current || (setupReorder ? !slotsFilled : !selectedKey)) return
     const ok = quizTypeCorrect()
+    try {
+      const answer = setupReorder ? reorderWords.join(' ') : quiz.options.find((o) => o.key === selectedKey)?.text ?? ''
+      if (quiz.check_id) recordMemoryAnswer(memory.current, { check_id: quiz.check_id, answer }, !ok)
+      persistReview({ submitted: true })
+    } catch { setSessionErr('无法保存首次回答，请检查设备存储后重试'); return }
     if (!answerAudio.start(ok)) return
+    void flushMemoryCheckpoints(memory.current, api.post).catch(() => { /* Exact early receipt is retried before finalizing. */ })
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
   }
@@ -288,21 +359,27 @@ export default function Review() {
           <>
             <section className="practice-start">
               <div><div className="muted">今日待复习</div><strong>{ov.due_count}<small>项</small></strong></div>
-              {ov.due_count > 0
-                ? <button className="btn btn-primary" onClick={startReview} disabled={loadingSession}>{loadingSession ? '准备中…' : '开始复习'} <ArrowRight size={17} /></button>
-                : <span className="muted">今天已完成，明天继续</span>}
+              {ov.due_count > 0 || !!readActivityValue<ReviewDraft>('review')
+                ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : readActivityValue<ReviewDraft>('review') ? '继续复习' : '开始复习'} <ArrowRight size={17} /></button>
+                : <span className="muted">{ov.memory ? '今天没有到期检验' : '今天已完成，明天继续'}</span>}
             </section>
+            {ov.policy_mode === 'frozen' && <p role="status">记忆计划维护中，暂不接受新练习。</p>}
             {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}
+            {capabilityNotice && <p role="status" className="muted">记忆版本已更新，已重新获取当前状态；本轮已确认的首次回答保持不变。</p>}
             <div className="practice-overview-grid">
             <section>
             <h2>记忆分布</h2>
             <div>
-              {[
+              {(ov.memory ? [
+                { label: '巩固中', hint: '记忆计划第 0–3 阶', n: ov.memory.consolidating, color: 'var(--color-warning)' },
+                { label: '已掌握', hint: '记忆计划第 4 阶', n: ov.memory.mastered, color: 'var(--color-success)' },
+                { label: '未学习', hint: '可见课程 · 计划之外', n: ov.memory.unlearned, color: 'var(--color-text-hint)' },
+              ] : [
                 { label: '即将遗忘', hint: '1天内到期', n: ov.memory_summary.forgetting_count, color: 'var(--color-error)' },
                 { label: '巩固中', hint: '3天内到期', n: ov.memory_summary.consolidating_count, color: 'var(--color-warning)' },
                 { label: '已掌握', hint: '3天后复习', n: ov.memory_summary.mastered_count, color: 'var(--color-success)' },
                 { label: '新内容', hint: '从未复习', n: ov.memory_summary.new_count, color: 'var(--color-text-hint)' },
-              ].map((r) => (
+              ]).map((r) => (
                 <div className="mem-row" key={r.label}>
                   <span className="mem-row__dot" style={{ background: r.color }} />
                   <span className="mem-row__label">{r.label}</span>
@@ -364,6 +441,7 @@ export default function Review() {
             </div>
             </section>
             </div>
+            {ov.memory && <MemoryQueue counts={ov.memory} busy={loadingSession} onStart={(filter, keys) => void startReview(filter, keys)} />}
           </>
         )}
 
@@ -420,6 +498,7 @@ export default function Review() {
         </div>
 
         <div>
+          {current.item.memory && <div className="hint">开题时状态 <MemoryBadges item={current.item.memory} /></div>}
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
             <span className="hint mono" style={{ fontSize: 13 }}>
               第 {entryIdx + 1} / {entries.length} 题
@@ -545,7 +624,7 @@ export default function Review() {
           )}
           </div>
         </div>
-        {confirmExit && <Confirm title="退出本轮复习？" desc="已保存的复习记录会保留，当前题的答案将丢失。" confirmText="退出"
+        {confirmExit && <Confirm title="退出本轮复习？" desc="本轮题目和首次回答已保存在此设备，下次可以继续。" confirmText="退出"
           onCancel={() => setConfirmExit(false)} onConfirm={() => { setConfirmExit(false); setMode('overview'); overview.refresh() }} />}
       </div>
     )
@@ -571,16 +650,16 @@ export default function Review() {
         <div className="result-hero__completion-mark"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
         <div className="result-hero__title" style={{ marginTop: 16 }}>复习完成！</div>
         <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
-          平均掌握度 {avg.toFixed(1)} / 4 · {label}
+          {memory.current ? '本轮首次回答已保存；是否晋级以服务器当前记忆状态为准。' : `平均掌握度 ${avg.toFixed(1)} / 4 · ${label}`}
         </div>
       </div>
 
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {[4, 3, 2, 1, 0].map((lv) => {
+        {(memory.current ? [4, 0] : [4, 3, 2, 1, 0]).map((lv) => {
           const n = ratings.filter((r) => r.mastery === lv).length
           return (
             <div className="prog-card__row" key={lv}>
-              <span className="prog-card__label" style={{ width: 62 }}>{distLabels[lv]}</span>
+              <span className="prog-card__label" style={{ width: 62 }}>{memory.current ? (lv === 4 ? '本轮全对' : '需要巩固') : distLabels[lv]}</span>
               <div className="track grow">
                 <div
                   className="fill"
@@ -595,13 +674,20 @@ export default function Review() {
 
       <AchievementCelebration feedback={achievementFeedback} />
 
-      <button className="btn btn-primary btn-block btn-lg" onClick={startReview}>
+      <button className="btn btn-primary btn-block btn-lg" onClick={() => {
+        try { archiveActivity('review'); archiveActivity('request:review') }
+        catch { setSessionErr('本地确认保存失败'); return }
+        void startReview()
+      }}>
         再来一轮
       </button>
       <button className="btn btn-ghost btn-block" onClick={() => navigate('/quiz')}>
         去测一测 <ArrowRight size={15} />
       </button>
-      <button className="btn btn-outline btn-block" onClick={() => { setMode('overview'); overview.refresh() }}>
+      <button className="btn btn-outline btn-block" onClick={() => {
+         try { archiveActivity('review'); archiveActivity('request:review') } catch { setSessionErr('本地确认保存失败'); return }
+         setMode('overview'); overview.refresh()
+       }}>
         返回
       </button>
     </div>

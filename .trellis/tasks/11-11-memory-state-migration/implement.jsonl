@@ -1,0 +1,15 @@
+{"file":".trellis/tasks/11-11-unified-memory-ladder/design.md","reason":"Authoritative fixed ladder, date boundaries, transaction/receipt contract and confirmed migration matrix."}
+{"file":".trellis/tasks/11-11-unified-memory-ladder/research.md","reason":"Actual legacy schema, duplicate/mastery consumers, migration infrastructure and source anchors."}
+{"file":".trellis/spec/backend/achievements.md","reason":"Reuse per-user locking order; preserve permanent awards and atomic attached writes."}
+{"file":".trellis/spec/backend/publication.md","reason":"Typed public course identity, hidden/future access rules and history reference protection."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Keep one state/date authority and define evidence/receipt projections before adapters."}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Reuse Shanghai date and additive schema helpers without a second scheduler or general event bus."}
+{"file": ".trellis/spec/backend/memory.md", "reason": "Actual additive core interfaces, evidence/null semantics, immutable receipts, disabled policy and migration contract."}
+{"file": "backend/app/models/memory.py", "reason": "Implemented typed state/context/item receipt/activity receipt/checkpoint/policy schema."}
+{"file": "backend/app/utils/memory.py", "reason": "Single reducer and user-first-lock transactional service; no helper commits."}
+{"file": "backend/app/utils/memory_schema.py", "reason": "SQLite/PostgreSQL idempotent additive DDL with PostgreSQL startup lock."}
+{"file": "backend/app/utils/memory_migration.py", "reason": "Approved historical mapping, stable checkpoint bucket, reconciliation and seed-once behavior."}
+{"file": "backend/scripts/migrate_memory.py", "reason": "Explicit local-disposable dry-run/apply runner; never startup backfill or automatic activation."}
+{"file": "backend/tests/test_memory_state.py", "reason": "Executable reducer/evidence/receipt/migration/schema and actual PostgreSQL concurrency/rollback contract."}
+{"file": ".trellis/tasks/11-11-memory-state-migration/handoff.md", "reason": "Exact adapter imports/signatures, remaining mastery consumers and disabled activation boundary."}
+{"file": ".trellis/tasks/11-11-memory-state-migration/verification.md", "reason": "Actual commands/results, PG16.15 proof and disposable cleanup."}

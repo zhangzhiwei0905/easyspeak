@@ -1,0 +1,430 @@
+"""Activity adapter contract: real issued checks, atomic claims, no provider calls.
+
+Disposable file SQLite verifies sequential/API behavior, not PostgreSQL concurrency.
+"""
+import copy
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import app.models  # noqa: F401
+from app.database import Base, get_db
+from app.models.daily import DailyContent
+from app.models.memory import MemoryActivityReceipt, MemoryAssessment, MemoryEvent, MemoryPolicy, MemoryState
+from app.models.memory_activity import MemoryActivityAnswer
+from app.models.phrase import Phrase
+from app.models.quiz import QuizRecord
+from app.models.review_log import ReviewLog
+from app.models.learn_session import LearnSession
+from app.models.user import User, UserProgress
+from app.models.word import Word
+from app.routers import learn, memory_activity, quiz, review
+from app.routers.auth import get_current_user
+from app.utils.achievements import lock_achievement_user
+from app.utils.memory_activity import issue_activity
+
+DAY = date(2026, 11, 11)
+NOW = datetime(2026, 11, 11, 2, tzinfo=timezone.utc)
+
+
+class Clock(datetime):
+    value = NOW
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.value.astimezone(tz) if tz else cls.value.replace(tzinfo=None)
+
+
+class MemoryActivityTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="easyspeak-memory-activity-")
+        self.engine = create_engine(f"sqlite:///{Path(self.directory.name) / 'fixture.sqlite'}", connect_args={"check_same_thread": False})
+        self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False, autoflush=False)
+        Base.metadata.create_all(self.engine)
+        self.db = self.sessions()
+        self.db.add_all([User(openid="activity-user"), User(openid="other-user"),
+            MemoryPolicy(id=1, mode="active"),
+            DailyContent(id=1, date=DAY, theme_zh="测试", theme_en="test", category="daily", category_zh="日常", status="published"),
+            DailyContent(id=2, date=DAY-timedelta(days=1), theme_zh="隐藏", theme_en="hidden", category="daily", category_zh="日常", status="hidden")])
+        self.db.flush()
+        self.db.add_all([Word(id=1, content_id=1, word="refill", meaning="续杯", phonetic="/riːˈfɪl/", example="Please refill the cup."),
+            Word(id=2, content_id=1, word="water", meaning="水"),
+            Word(id=3, content_id=2, word="secret", meaning="隐藏"),
+            Word(id=4, content_id=1, word="coffee", meaning="咖啡"),
+            Word(id=5, content_id=1, word="table", meaning="桌子"),
+            Phrase(id=1, content_id=1, phrase="check in", meaning="登记", explanation="登记")])
+        self.db.commit()
+        self.auth = "activity-user"
+        app = FastAPI()
+        for name, module in (("learn", learn), ("quiz", quiz), ("review", review), ("memory", memory_activity)):
+            app.include_router(module.router, prefix=f"/api/v1/{name}")
+
+        def database():
+            with self.sessions() as db:
+                yield db
+
+        def user(db=Depends(get_db)):
+            return db.get(User, self.auth)
+
+        app.dependency_overrides[get_db] = database
+        app.dependency_overrides[get_current_user] = user
+        self.client = TestClient(app)
+        Clock.value = NOW
+        self.patches = [patch(f"app.routers.{name}.datetime", Clock) for name in ("learn", "quiz", "review", "memory_activity")]
+        self.patches += [patch("app.utils.publication.datetime", Clock),
+                         patch.object(learn, "_learn_distractors", AsyncMock(return_value=["错误一", "错误二", "错误三"])),
+                         patch.object(quiz, "_enhance_with_ai", AsyncMock(side_effect=lambda questions, *_: questions))]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        self.client.close()
+        self.db.close()
+        self.engine.dispose()
+        self.directory.cleanup()
+
+    def post(self, path, body, expected=200):
+        response = self.client.post(f"/api/v1/{path}", json=body)
+        self.assertEqual(response.status_code, expected, response.text)
+        self.db.expire_all()
+        return response.json()
+
+    def state(self, kind="word", item_id=1, step=3, due=DAY, pending=False):
+        row = MemoryState(openid=self.auth, item_type=kind, item_id=item_id,
+            word_id=item_id if kind == "word" else None, phrase_id=item_id if kind == "phrase" else None,
+            step=step, due_on=due, acquired_on=DAY-timedelta(days=30), acquired_at=NOW-timedelta(days=30),
+            pending_error=pending, version=1)
+        self.db.add(row)
+        self.db.commit()
+        return row
+
+    def issue(self, source="quiz", activity_id="issued", kinds=None):
+        checks = []
+        for kind, item_id in kinds or [("word", 1)]:
+            for index in range(2):
+                check = {"check_id": f"{kind}:{item_id}:{index}", "item_type": kind, "item_id": item_id,
+                         "kind": "text", "accepted_answers": ["correct"]}
+                if source == "quiz":
+                    check["question"] = {"question_type": f"{kind}_{'meaning_choice' if index == 0 else 'listening_choice'}",
+                        "prompt": f"actual issued prompt {index}", "hint": "context"}
+                checks.append(check)
+        user = lock_achievement_user(self.db.get(User, self.auth), self.db)
+        issue_activity(self.db, user, activity_id, source, checks,
+            {"content_id": 1, "learn_type": "word"} if source == "learn" else {}, {}, NOW)
+        self.db.commit()
+        items = [{"item_type": kind, "item_id": item_id, "answers": [
+            {"check_id": c["check_id"], "answer": "correct"} for c in checks
+            if (c["item_type"], c["item_id"]) == (kind, item_id)]} for kind, item_id in kinds or [("word", 1)]]
+        return {"version": 2, "activity_id": activity_id, "source": source, "items": items}
+
+    def quiz_body(self, envelope):
+        answers = []
+        for item in envelope["items"]:
+            for index, answer in enumerate(item.get("completion_answers", item.get("answers", []))):
+                if answer.get("skipped"):
+                    continue
+                answers.append({"question_id": item["item_id"], "question_type": f"{item['item_type']}_{'meaning_choice' if index == 0 else 'listening_choice'}",
+                    "answer": answer["answer"]})
+        return {"memory": envelope, "answers": answers}
+
+    def test_quiz_groups_actual_issued_questions_and_preserves_per_question_history(self):
+        self.state()
+        envelope = self.issue()
+        result = self.post("quiz/submit", self.quiz_body(envelope))
+        self.assertEqual((result["total"], result["correct"]), (2, 2))
+        self.assertEqual(result["details"][0]["prompt"], "actual issued prompt 0")
+        self.assertEqual(self.db.query(MemoryState).one().step, 4)
+        self.assertEqual(self.db.query(MemoryEvent).count(), 1)
+        self.assertEqual(self.db.query(QuizRecord).count(), 2)
+        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
+        self.assertEqual(self.db.query(LearnSession).count(), 0)
+        self.assertEqual(self.db.query(UserProgress).count(), 0)
+        again = self.post("quiz/submit", self.quiz_body(envelope))
+        self.assertTrue(again["memory_results"][0]["duplicate"])
+        self.assertEqual(self.db.query(QuizRecord).count(), 2)
+
+    def test_early_failure_checkpoint_has_no_completion_and_final_references_it(self):
+        self.state()
+        envelope = self.issue()
+        envelope["items"][0]["answers"][0]["answer"] = "wrong"
+        checkpoint = copy.deepcopy(envelope)
+        checkpoint["items"][0]["answers"] = checkpoint["items"][0]["answers"][:1]
+        early = self.post("memory/checkpoint", checkpoint)
+        self.assertEqual(self.db.query(MemoryState).one().step, 0)
+        self.assertEqual(self.db.query(QuizRecord).count(), 0)
+        self.assertEqual(self.db.query(MemoryActivityReceipt).count(), 0)
+        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
+        item = envelope["items"][0]
+        item["receipt_id"] = early["memory_results"][0]["receipt_id"]
+        item["completion_answers"] = item.pop("answers")
+        final = self.post("quiz/submit", self.quiz_body(envelope))
+        self.assertEqual(final["correct"], 1)
+        self.assertEqual(self.db.query(QuizRecord).count(), 2)
+        self.assertTrue(self.db.query(MemoryState).one().pending_error)
+        self.post("quiz/submit", self.quiz_body(envelope))
+        self.assertEqual(self.db.query(QuizRecord).count(), 2)
+
+    def test_positive_checkpoint_and_omitted_final_checks_write_nothing(self):
+        envelope = self.issue()
+        self.post("memory/checkpoint", envelope, 422)
+        envelope["items"][0]["answers"] = envelope["items"][0]["answers"][:1]
+        envelope["items"][0]["answers"][0]["answer"] = "wrong"
+        self.post("quiz/submit", self.quiz_body(envelope), 422)
+        self.assertEqual(self.db.query(MemoryState).count(), 0)
+        self.assertEqual(self.db.query(MemoryActivityAnswer).count(), 0)
+        self.assertEqual(self.db.query(QuizRecord).count(), 0)
+
+    def test_checkpoint_receipt_alone_cannot_fabricate_completed_history(self):
+        envelope = self.issue()
+        envelope["items"][0]["answers"] = [{"check_id": "word:1:0", "answer": "wrong"}]
+        early = self.post("memory/checkpoint", envelope)
+        envelope["items"][0] = {"item_type": "word", "item_id": 1, "receipt_id": early["memory_results"][0]["receipt_id"]}
+        self.post("quiz/submit", {"memory": envelope, "answers": []}, 422)
+        self.assertEqual(self.db.query(QuizRecord).count(), 0)
+        self.assertEqual(self.db.query(MemoryActivityReceipt).count(), 0)
+
+    def test_changed_first_answer_and_attached_history_roll_back(self):
+        envelope = self.issue()
+        original = copy.deepcopy(envelope)
+        envelope["items"][0]["answers"][0]["answer"] = "wrong"
+        early = copy.deepcopy(envelope)
+        early["items"][0]["answers"] = early["items"][0]["answers"][:1]
+        receipt = self.post("memory/checkpoint", early)["memory_results"][0]["receipt_id"]
+        original["items"][0]["receipt_id"] = receipt
+        original["items"][0]["completion_answers"] = original["items"][0].pop("answers")
+        self.post("quiz/submit", self.quiz_body(original), 409)
+        self.assertEqual(self.db.query(MemoryActivityAnswer).count(), 1)
+        self.assertEqual(self.db.query(QuizRecord).count(), 0)
+
+    def test_user_type_hidden_and_unknown_question_rejections_have_no_writes(self):
+        envelope = self.issue()
+        variants = []
+        wrong_type = copy.deepcopy(envelope); wrong_type["items"][0]["item_type"] = "phrase"; variants.append(wrong_type)
+        unknown = copy.deepcopy(envelope); unknown["items"][0]["answers"][0]["check_id"] = "not-issued"; variants.append(unknown)
+        for invalid in variants:
+            self.post("quiz/submit", self.quiz_body(invalid), 422)
+        self.auth = "other-user"
+        self.post("quiz/submit", self.quiz_body(envelope), 422)
+        self.auth = "activity-user"
+        self.db.get(DailyContent, 1).status = "hidden"; self.db.commit()
+        self.post("quiz/submit", self.quiz_body(envelope), 422)
+        self.assertEqual(self.db.query(MemoryState).count(), 0)
+        self.assertEqual(self.db.query(MemoryActivityAnswer).count(), 0)
+        self.assertEqual(self.db.query(QuizRecord).count(), 0)
+
+    def test_any_attached_write_failure_rolls_back_state_receipts_and_history(self):
+        envelope = self.issue()
+        with patch.object(quiz.AchievementEvent, "finish", side_effect=RuntimeError("injected failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected failure"):
+                self.post("quiz/submit", self.quiz_body(envelope))
+        for model in (MemoryState, MemoryEvent, MemoryActivityReceipt, MemoryActivityAnswer, QuizRecord):
+            self.assertEqual(self.db.query(model).count(), 0, model.__name__)
+
+    def test_frozen_exact_replay_is_read_only_but_new_claim_is_rejected(self):
+        envelope = self.issue()
+        self.post("quiz/submit", self.quiz_body(envelope))
+        other = self.issue(activity_id="not-finalized")
+        self.db.get(MemoryPolicy, 1).mode = "frozen"; self.db.commit()
+        before = self.db.query(MemoryActivityAnswer).count()
+        replay = self.post("quiz/submit", self.quiz_body(envelope))
+        self.assertTrue(replay["memory_results"][0]["duplicate"])
+        self.post("quiz/submit", self.quiz_body(other), 409)
+        self.assertEqual(self.db.query(QuizRecord).count(), 2)
+        self.assertEqual(self.db.query(MemoryActivityAnswer).count(), before)
+
+    def test_receipt_returns_original_acceptance_and_newer_current_state(self):
+        self.state()
+        good = self.issue(activity_id="good")
+        first = self.post("quiz/submit", self.quiz_body(good))["memory_results"][0]
+        bad = self.issue(activity_id="bad")
+        bad["items"][0]["answers"][0]["answer"] = "wrong"
+        self.post("quiz/submit", self.quiz_body(bad))
+        replay = self.post("quiz/submit", self.quiz_body(good))["memory_results"][0]
+        self.assertEqual(replay["accepted"], first["accepted"])
+        self.assertEqual(replay["current"]["step"], 0)
+        self.assertGreater(replay["current"]["version"], first["current"]["version"])
+
+    def test_opened_before_due_cannot_promote_after_midnight(self):
+        self.state(step=2, due=DAY+timedelta(days=1), pending=True)
+        envelope = self.issue()
+        Clock.value = NOW + timedelta(days=1)
+        self.post("quiz/submit", self.quiz_body(envelope))
+        state = self.db.query(MemoryState).one()
+        self.assertEqual(state.step, 2)
+        self.assertTrue(state.pending_error)
+
+    def test_enabled_legacy_positive_is_unknown_and_negative_resets_without_old_schedule(self):
+        self.state(step=3, pending=True)
+        self.post("review/complete", {"item_type": "word", "item_id": 1, "mastery": 4})
+        self.assertEqual(self.db.query(MemoryState).one().step, 3)
+        self.assertTrue(self.db.query(MemoryState).one().pending_error)
+        result = self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [{"item_type": "word", "item_id": 1, "mastery": 0}]})
+        self.assertTrue(result["capability_refresh"])
+        self.assertEqual(self.db.query(MemoryState).one().step, 0)
+        self.assertEqual(self.db.query(UserProgress).count(), 0)
+
+    def test_disabled_policy_preserves_legacy_quiz_history_without_memory(self):
+        self.db.get(MemoryPolicy, 1).mode = "disabled"; self.db.commit()
+        self.post("quiz/submit", {"answers": [{"question_id": 1, "question_type": "word_meaning_choice", "answer": "续杯"}]})
+        self.assertEqual(self.db.query(MemoryState).count(), 0)
+        self.assertEqual(self.db.query(QuizRecord).count(), 1)
+
+    def test_learn_actual_issuance_is_stable_and_progress_report_ack_independently(self):
+        session = self.post("learn/session", {"content_id": 1, "learn_type": "word", "memory_version": 2, "activity_id": "lesson"})
+        replay = self.post("learn/session", {"content_id": 1, "learn_type": "word", "memory_version": 2, "activity_id": "lesson"})
+        self.assertEqual(session, replay)
+        items = []
+        for item in session["items"]:
+            items.append({"item_type": item["type"], "item_id": item["id"], "answers": [
+                {"check_id": f"word:{item['id']}:stage2", "answer": item["stage2_quiz"]["answer"]},
+                {"check_id": f"word:{item['id']}:stage3", "answer": item["stage3_quiz"]["answer"]},
+                {"check_id": f"word:{item['id']}:stage4", "answer": item["stage4_quiz"]["correct_phrase"] if item["stage4_quiz"] else True}]})
+        memory = {**session["memory_activity"], "items": items}
+        progress = {"content_id": 1, "learn_type": "word", "memory": memory,
+            "items": [{"item_type": "word", "item_id": item["id"], "mastery": 4} for item in session["items"]]}
+        report = {"content_id": 1, "learn_type": "word", "memory": memory, "total_items": len(items),
+            "first_pass_correct": len(items), "retry_correct": 0, "duration_seconds": 10,
+            "mastery_distribution": {"solid": len(items)}}
+        self.post("learn/report", report, 422)
+        self.assertEqual(self.db.query(MemoryState).count(), 0)
+        self.post("learn/progress", progress)
+        self.assertEqual(self.db.query(LearnSession).count(), 0)
+        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
+        self.post("learn/progress", progress)
+        self.post("learn/report", report)
+        self.post("learn/report", report)
+        self.assertEqual(self.db.query(LearnSession).count(), 1)
+        self.assertEqual(self.db.get(User, self.auth).total_study_days, 1)
+        self.assertEqual(self.db.query(MemoryActivityReceipt).count(), 2)
+        self.assertTrue(all(s.step == 0 for s in self.db.query(MemoryState)))
+
+    def test_review_issued_checkset_and_binary_finalization_not_accuracy(self):
+        self.state(step=0)
+        response = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-issued")
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json(); item = body["items"][0]
+        self.assertEqual(len(item["review_quizzes"]), 3)
+        self.assertEqual(item["review_quizzes"][0]["memory_activity"], body["memory_activity"])
+        answers = [{"check_id": q["check_id"], "answer": q["accepted_answers"][0]} for q in item["review_quizzes"]]
+        answers[-1]["answer"] = "wrong"
+        memory = {**body["memory_activity"], "items": [{"item_type": "word", "item_id": 1, "answers": answers}]}
+        final = {"item_type": "word", "item_id": 1, "mastery": 4, "memory": memory}
+        self.post("review/complete", final)
+        self.assertTrue(self.db.query(MemoryState).one().pending_error)
+        self.assertEqual(self.db.query(ReviewLog).one().mastery, 0)
+        self.post("review/complete", final)
+        self.assertEqual(self.db.query(ReviewLog).count(), 1)
+
+    def test_wrongbook_one_typed_pending_item_not_all_historical_question_types(self):
+        self.state(pending=True)
+        self.state(kind="phrase", pending=True)
+        self.state(item_id=3, pending=True)
+        for kind in ("word_meaning_choice", "word_listening_choice"):
+            self.db.add(QuizRecord(openid=self.auth, quiz_type=kind, question_id=2, correct=False, answered_at=NOW))
+        self.db.commit()
+        stats = self.client.get("/api/v1/quiz/stats").json()
+        self.assertEqual(stats["wrong_count"], 2)
+        generated = self.post("quiz/generate", {"mode": "wrong_review", "question_count": 10, "memory_version": 2, "activity_id": "wrongbook"})
+        self.assertEqual({(q["item_type"], q["question_id"]) for q in generated}, {("word", 1), ("phrase", 1)})
+        self.assertEqual(len(generated), 2)
+
+    def test_publication_reference_guard_preserves_typed_issued_assessments(self):
+        from app.utils.publication import _referenced
+        self.assertFalse(_referenced(self.db, self.db.get(Word, 1), "word"))
+        self.issue()
+        self.assertTrue(_referenced(self.db, self.db.get(Word, 1), "word"))
+        self.assertFalse(_referenced(self.db, self.db.get(Phrase, 1), "phrase"))
+
+    def test_learn_failure_checkpoint_then_final_correct_recall_cannot_promote(self):
+        self.state()
+        memory = self.issue(source="learn")
+        memory["items"][0]["answers"][0]["answer"] = "wrong"
+        early = copy.deepcopy(memory)
+        early["items"][0]["answers"] = early["items"][0]["answers"][:1]
+        receipt = self.post("memory/checkpoint", early)["memory_results"][0]["receipt_id"]
+        item = memory["items"][0]
+        item["receipt_id"] = receipt
+        item["completion_answers"] = item.pop("answers")
+        self.post("learn/progress", {"content_id": 1, "learn_type": "word", "memory": memory,
+            "items": [{"item_type": "word", "item_id": 1, "mastery": 4}]})
+        self.assertTrue(self.db.query(MemoryState).one().pending_error)
+        self.assertEqual(self.db.query(MemoryState).one().step, 0)
+        self.assertEqual(self.db.query(LearnSession).count(), 0)
+        self.post("learn/report", {"content_id": 1, "learn_type": "word", "memory": memory, "total_items": 1,
+            "first_pass_correct": 0, "retry_correct": 1, "duration_seconds": 12, "mastery_distribution": {"solid": 1}})
+        self.assertEqual(self.db.query(LearnSession).count(), 1)
+        self.assertEqual(self.db.query(MemoryState).one().step, 0)
+
+    def test_review_fallback_is_fixed_before_answers_and_hidden_states_never_issue(self):
+        self.state(step=0)
+        self.state(item_id=3, step=0)
+        self.db.query(Word).filter(Word.id.in_([2, 4, 5])).delete(synchronize_session=False)
+        self.db.get(Word, 1).phonetic = None
+        self.db.get(Word, 1).example = None
+        self.db.commit()
+        first = self.client.get("/api/v1/review/due?memory_version=2&activity_id=fallback").json()
+        self.assertEqual([item["id"] for item in first["items"]], [1])
+        self.assertEqual(len(first["items"][0]["review_quizzes"]), 1)
+        assessment = self.db.query(MemoryAssessment).one()
+        self.assertEqual(len(assessment.required_checks), 1)
+        self.db.add(Word(id=6, content_id=1, word="new", meaning="新")); self.db.commit()
+        replay = self.client.get("/api/v1/review/due?memory_version=2&activity_id=fallback").json()
+        self.assertEqual(replay, first)
+
+    def test_actual_three_adapters_failure_correction_due_pass_and_midnight_receipt_replay(self):
+        questions = self.post("quiz/generate", {"question_count": 1, "question_types": ["word_meaning_choice"],
+            "memory_version": 2, "activity_id": "cross-quiz"})
+        question = questions[0]
+        target = question["question_id"]
+        failure = {**question["memory_activity"], "items": [{"item_type": "word", "item_id": target,
+            "answers": [{"check_id": question["check_id"], "answer": "wrong"}]}]}
+        original = self.post("memory/checkpoint", failure)
+        receipt = original["memory_results"][0]["receipt_id"]
+        final = copy.deepcopy(failure)
+        final["items"][0] = {"item_type": "word", "item_id": target, "receipt_id": receipt,
+            "completion_answers": failure["items"][0]["answers"]}
+        self.post("quiz/submit", {"memory": final, "answers": [{"question_id": target,
+            "question_type": question["question_type"], "answer": "wrong"}]})
+        session = self.post("learn/session", {"content_id": 1, "learn_type": "word", "memory_version": 2, "activity_id": "cross-learn"})
+        items = [{"item_type": "word", "item_id": item["id"], "answers": [
+            {"check_id": f"word:{item['id']}:stage2", "answer": item["stage2_quiz"]["answer"]},
+            {"check_id": f"word:{item['id']}:stage3", "answer": item["stage3_quiz"]["answer"]},
+            {"check_id": f"word:{item['id']}:stage4", "answer": item["stage4_quiz"]["correct_phrase"] if item["stage4_quiz"] else True}]} for item in session["items"]]
+        memory = {**session["memory_activity"], "items": items}
+        self.post("learn/progress", {"content_id": 1, "learn_type": "word", "memory": memory,
+            "items": [{"item_type": "word", "item_id": item["id"], "mastery": 4} for item in session["items"]]})
+        row = self.db.query(MemoryState).filter_by(item_type="word", item_id=target).one()
+        self.assertTrue(row.pending_error)
+        self.assertEqual(row.step, 0)
+        self.assertEqual(row.due_on, DAY + timedelta(days=1))
+        Clock.value = NOW + timedelta(days=1)
+        replay = self.post("memory/checkpoint", failure)
+        self.assertEqual(replay["memory_results"][0]["receipt_id"], receipt)
+        self.assertEqual(self.db.query(QuizRecord).count(), 1)
+        due = self.client.get("/api/v1/review/due?memory_version=2&activity_id=cross-review").json()
+        item = next(item for item in due["items"] if item["id"] == target)
+        checks = [{"check_id": q["check_id"], "answer": q["accepted_answers"][0]} for q in item["review_quizzes"]]
+        complete = {"item_type": "word", "item_id": target, "mastery": 4,
+            "memory": {**due["memory_activity"], "items": [{"item_type": "word", "item_id": target, "answers": checks}]}}
+        self.post("review/complete", complete)
+        self.post("review/complete", complete)
+        row = self.db.query(MemoryState).filter_by(item_type="word", item_id=target).one()
+        self.assertFalse(row.pending_error)
+        self.assertEqual(row.step, 1)
+        self.assertEqual(self.db.query(ReviewLog).count(), 1)
+        replay_after_pass = self.post("memory/checkpoint", failure)
+        self.assertEqual(replay_after_pass["memory_results"][0]["receipt_id"], receipt)
+        self.assertFalse(self.db.query(MemoryState).filter_by(item_type="word", item_id=target).one().pending_error)
+
+
+if __name__ == "__main__":
+    unittest.main()

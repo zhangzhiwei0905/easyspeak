@@ -49,3 +49,14 @@ Questions to answer:
 <!-- Database-related mistakes your team has made -->
 
 (To be filled by the team)
+
+
+### Unified activity additive tables (2026-11-11)
+
+The explicit memory schema tool includes `memory_activities` (unique user/activity,
+JSON fixed issued manifest/response) and `memory_activity_answers` (unique manifest/
+check first raw answer). Publication guards protect typed issued assessments, states
+and receipts. Helpers flush only; adapters atomically commit state, evidence, final
+claim, attached history and awards, or roll back all writes. Checkpoint and later
+finalization are distinct atomic requests. Core PostgreSQL locking remains authority;
+SQLite activity tests establish sequential/API behavior, not concurrency.

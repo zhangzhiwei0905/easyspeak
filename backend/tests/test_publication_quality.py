@@ -468,20 +468,45 @@ class PublicationQualityTest(unittest.TestCase):
         finally:
             engine.dispose()
 
-    def test_quiz_results_never_mutate_review_schedule(self):
-        future = datetime.now(timezone.utc) + timedelta(days=8)
+    def test_v2_quiz_updates_unified_memory_without_mutating_legacy_schedule(self):
+        from app.models.memory import MemoryPolicy, MemoryState
+        from app.models.quiz import QuizRecord
+        fixed = datetime.combine(self.today, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=4)
+
+        class Frozen(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+
+        future = fixed + timedelta(days=8)
         self.db.add(UserProgress(openid="quality", word_id=1, mastery=4, review_count=3, next_review=future))
+        self.db.add(MemoryPolicy(id=1, mode="active"))
+        self.db.add_all([Word(id=i, content_id=1, word=f"alternative{i}", meaning=f"其他含义{i}") for i in (2, 3, 4)])
         self.db.commit()
         before = [(r.id, r.mastery, r.review_count, r.next_review, r.last_review) for r in self.db.query(UserProgress)]
-        for kind, item_id in (("phrase_meaning_choice", 1), ("word_meaning_choice", 1)):
-            response = self.client.post("/api/v1/quiz/submit", json={
-                "answers": [{"question_id": item_id, "question_type": kind, "answer": "错误"}],
+        with patch.object(publication, "datetime", Frozen), patch.object(quiz, "datetime", Frozen), \
+                patch.object(quiz, "_enhance_with_ai", AsyncMock(side_effect=lambda questions, *_: questions)):
+            generated = self.client.post("/api/v1/quiz/generate", json={
+                "mode": "random", "question_count": 1, "question_types": ["word_meaning_choice"],
+                "memory_version": 2, "activity_id": "publication-quiz",
             })
-            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(generated.status_code, 200, generated.text)
+            question = generated.json()[0]
+            payload = {"answers": [{"question_id": question["question_id"], "question_type": question["question_type"],
+                "answer": question["accepted_answers"][0]}], "memory": {**question["memory_activity"], "items": [{
+                    "item_type": "word", "item_id": question["question_id"], "answers": [{
+                        "check_id": question["check_id"], "answer": question["accepted_answers"][0]}]}]}}
+            for _ in range(2):
+                response = self.client.post("/api/v1/quiz/submit", json=payload)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["correct"], 1)
         self.db.expire_all()
         after = [(r.id, r.mastery, r.review_count, r.next_review, r.last_review) for r in self.db.query(UserProgress)]
         self.assertEqual(after, before)
-        self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 2)
+        state = self.db.query(MemoryState).one()
+        self.assertEqual((state.item_type, state.item_id, state.step), ("word", question["question_id"], 0))
+        self.assertEqual(state.due_on, self.today + timedelta(days=1))
+        self.assertEqual(self.db.query(QuizRecord).count(), 1)
 
     def test_word_favorites_share_spelling_across_dictionary_and_course(self):
         self.assertEqual(self.client.post("/api/v1/favorites/dict?word=REFILL").status_code, 200)

@@ -1,4 +1,5 @@
 """Pydantic schemas for immersive learning sessions."""
+from app.schemas.memory_activity import MemoryActivityContext, MemorySubmission
 from pydantic import BaseModel, Field
 from typing import Literal, Optional, Union
 from datetime import datetime
@@ -62,12 +63,15 @@ class LearnWordItem(BaseModel):
 
 class LearnSessionRequest(BaseModel):
     """Request to create a learning session."""
+    activity_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    memory_version: Optional[int] = None
     content_id: int  # daily_content.id
     learn_type: str = "phrase"  # 'phrase' or 'word'
 
 
 class LearnSessionResponse(BaseModel):
     """Response containing all learning data for a session."""
+    memory_activity: Optional[MemoryActivityContext] = None
     session_id: str
     learn_type: str  # 'phrase' or 'word'
     theme_zh: str
@@ -90,6 +94,7 @@ class LearnProgressItem(BaseModel):
 
 class LearnProgressRequest(BaseModel):
     """Batch progress update after learning session."""
+    memory: Optional[MemorySubmission] = None
     content_id: int
     learn_type: str  # 'phrase' or 'word'
     items: list[LearnProgressItem]
@@ -97,6 +102,7 @@ class LearnProgressRequest(BaseModel):
 
 class LearnReportRequest(BaseModel):
     """Submit learning report with stats."""
+    memory: Optional[MemorySubmission] = None
     content_id: int
     learn_type: Literal["phrase", "word"]
     total_items: int = Field(ge=1)
@@ -108,6 +114,8 @@ class LearnReportRequest(BaseModel):
 
 class LearnReportResponse(BaseModel):
     """Response after submitting learning report."""
+    memory_results: list[dict] = Field(default_factory=list)
+    capability_refresh: bool = False
     study_streak: int
     total_study_days: int
     message: str = "学习记录已保存"

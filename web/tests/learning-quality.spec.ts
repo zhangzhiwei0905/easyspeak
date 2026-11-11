@@ -68,6 +68,7 @@ for (const correct of [true, false]) {
 test('audio rejection releases queued Continue and exit cancels queued narration', async ({ page }) => {
   await mockApp(page)
   await mockMedia(page)
+  await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [choice, { ...choice, question_id: 2 }] }))
   await page.goto('/quiz-play?mode=theme&category=life')
   await page.evaluate(() => Object.assign(window, { rejectTts: true }))
   await page.locator('.opt').first().click()
@@ -76,6 +77,7 @@ test('audio rejection releases queued Continue and exit cancels queued narration
   await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
 
   await page.goto('/quiz-play?mode=theme&category=life')
+  await expect(page.locator('.qplay-meta')).toContainText('2 / 2') // durable activity resumes, rather than silently starting again
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '确认答案', exact: true }).click()
   await page.locator('.navbar__back').click()
@@ -211,7 +213,7 @@ for (const width of [390, 1440]) {
       await expect(reveal).toBeVisible()
       const beforeReveal = (await mediaMarks(page)).length
       await reveal.click()
-      for (const label of ['忘了', '模糊', '记住了', '牢固']) {
+      for (const label of ['还没记住', '记住了']) {
         const button = page.getByRole('button', { name: label, exact: true })
         await expect(button).toBeVisible()
         expect(await button.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('2px')

@@ -1,0 +1,9 @@
+{"file":".trellis/tasks/11-11-unified-memory-ladder/prd.md","reason":"Verify AC1/2/4/7/8, universal reset and preservation of historical distinct mastery/date."}
+{"file":".trellis/tasks/11-11-unified-memory-ladder/design.md","reason":"Review each migration matrix row, immutable receipts, stale/cross-day evidence and enable/rollback gates."}
+{"file":".trellis/spec/backend/achievements.md","reason":"Check user lock ordering, rollback and permanent earned-award invariants."}
+{"file":".trellis/spec/backend/publication.md","reason":"Verify wrong type, hidden/future and other-user submissions cannot mutate state."}
+{"file":".trellis/tasks/11-11-unified-memory-ladder/research.md","reason":"No invented historical first-pass proof or SQLite-only claim of PostgreSQL locking."}
+{"file": ".trellis/spec/backend/memory.md", "reason": "Review actual executable API/schema/receipt/migration/locking contract against approved parent design."}
+{"file": "backend/tests/test_memory_state.py", "reason": "Check table-driven cases, true PostgreSQL lock/replay/rollback proof and publication/user isolation."}
+{"file": ".trellis/tasks/11-11-memory-state-migration/verification.md", "reason": "Independent evidence for full regression, lint/typecheck, migration CLI and actual PG version/cleanup."}
+{"file": ".trellis/tasks/11-11-memory-state-migration/handoff.md", "reason": "Verify next-child boundaries, unchanged legacy consumers and no premature activation/completion."}

@@ -2,14 +2,23 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe all seven feedback and cumulative study improvements', () => {
+test('current release notes describe coordinated unified memory rollout and preservation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.12.0')
-  // 上海时区版本化 Web 发布标识；API 实际激活时刻另行记录。
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-10 23:40:40')
-  expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['多枚新成就等宽并排', '小屏自动换行', '单枚详情与汇总查看', '支持 Enter', '拼写提交与继续分步处理', '输入法、长按和弹窗不误推进', '自评等级仍需明确选择', '成功保存后播放一次完成音效', '历史结果不重播', '播放失败不阻塞', '各题型作答后展示', '中文释义', '与解释和正确答案区分', '缺失时不捏造', '复习完成图标、标题与说明统一居中', '移除“已答对”计数', '题号、进度和连对提示', '累计学习 N 天', '连续学习、已掌握、累计答题', '小屏两列、宽屏四列', '不将测验单独计为学习天数', '仍待人工验证']) {
+  expect(LATEST_CHANGELOG.version).toBe('0.13.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-11 18:48:00')
+  for (const change of ['学习、测验、复习统一', '上海日期', '1、3、7、15、30 天', '通过 15 天检查', '答错、跳过或提前揭示', '同日改对与提前练习', '今日计划与待巩固', '一致的已掌握口径', '跨日和重复提交', '历史已掌握', '原复习日期', '永久成就', '稳定分散计划', '备份、历史迁移与核对', '默认不自动导入或启用', '冻结新写入', '兼容读取', '不恢复旧调度器']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.12.0 release notes retain all seven feedback and cumulative study improvements', () => {
+  const feedbackRelease = APP_CHANGELOG.find((entry) => entry.version === '0.12.0')
+  expect(feedbackRelease?.version).toBe('0.12.0')
+  // 上海时区版本化 Web 发布标识；API 实际激活时刻另行记录。
+  expect(feedbackRelease?.date).toBe('2026-11-10 23:40:40')
+  expect(feedbackRelease?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['多枚新成就等宽并排', '小屏自动换行', '单枚详情与汇总查看', '支持 Enter', '拼写提交与继续分步处理', '输入法、长按和弹窗不误推进', '自评等级仍需明确选择', '成功保存后播放一次完成音效', '历史结果不重播', '播放失败不阻塞', '各题型作答后展示', '中文释义', '与解释和正确答案区分', '缺失时不捏造', '复习完成图标、标题与说明统一居中', '移除“已答对”计数', '题号、进度和连对提示', '累计学习 N 天', '连续学习、已掌握、累计答题', '小屏两列、宽屏四列', '不将测验单独计为学习天数', '仍待人工验证']) {
+    expect(feedbackRelease?.summary).toContain(change)
   }
 })
 

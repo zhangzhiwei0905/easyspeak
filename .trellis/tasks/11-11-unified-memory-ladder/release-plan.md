@@ -1,0 +1,29 @@
+# Unified memory production release preparation — 0.13.0
+
+## Authority and gates
+
+User explicitly requested production deployment on2026-11-11 after local implementation acceptance. Authorized: read-only production inspection, backup, disposable production-shaped restore/dry-run, controlled quiescence, explicit production migration/reconciliation, coordinated policy enable and backend/Web deployment. No paid provider calls, Qwen work, native sync, Git push or task archival. Work commits require the project's one-shot grouped-plan confirmation before staging. Production mutations wait for reviewed release tooling and committed candidate.
+
+Live preflight health0.12.0. Target0.13.0 (backward-compatible feature MINOR), Web release identity `20261111-184800`, changelog time `2026-11-11 18:48:00` Asia/Shanghai. Actual later API activation/policy-enable timestamps will be recorded separately; never invent activation times.
+
+## Current evidence
+
+- Full local acceptance in `verification.md`:444backend collected/410pass34opt-inPGskip,492browser pass,45offline release tests pass,lint/buildpass; three independent child gatesPASS.
+- Read-only server preflight2026-11-11: prior backend/Web `20261110-234040`; API0.12.0 running, DBhealthy, leases0|0, env0600, disk13.46GiB free, no memory tables yet.
+- Exact pre-release local path/HEAD/Qwen baseline: `/tmp/easyspeak-memory-release-baseline.json`; remote safe metadata `/tmp/easyspeak-memory-release-preflight.json`.
+- Production DB contents have NOT yet been migrated or quantified. Do not infer zero-loss production reconciliation from disposable fixtures.
+
+## Required release behavior
+
+1. Preserve existing versioned flow, all live runtime files/environment/dependencies, all current/old hashed static files. Narrow exact backend patch is the20 changed/new app files plus version config; validate exact archives/hashes, changed-or-added runtime membership and config/manifest health version. Never upload `.env`, caches, unrelated work or full unbounded backend tree.
+2. Prepare complete backend/image and isolated no-provider smoke before downtime. Production-specific operator must NOT disable the local-only guard in `backend/scripts/migrate_memory.py`.
+3. Take and verify private database backup, restore on isolated production-shaped PostgreSQL clone, run actual migration dry-run/apply/repeat and reconcile there. Stop on unexplained distinct mastered loss or preserved-date mismatch; invalid/duplicate/hidden corrections must be explicitly reported, not concealed.
+4. Stop the sole API/legacy write process only after active conversation/transport leases are0|0 and stale-target guards pass. Recheck no other database writer sessions; take a fresh quiescent backup and read-only production report. Clone report is not permission to ignore changed live data.
+5. Explicit production migration under verified write quiescence, single operator/advisory lock and persisted checkpoint. Never expose credentials/answers/openids in aggregate logs. Helpers preserve source histories/awards and skip newer states. Completion/reconciliation required before policy enable.
+6. Coordinate new compatibility API, policy activation and Web. No interval where old live scheduler accepts writes after seeding/enable. Preserve server runtime env bytes exceptAPP_VERSION; secrets stay only in server-private environment configuration.
+7. After policy activation/new memory writes, NEVER call inherited old-image rollback or restore backup over newer answers. Commit strong freeze, retain new tables/receipts/history/current compatible code and readers, report operational state. Pre-enable abort paths must not silently restart old writers against a partially seeded baseline; require reconciliation/restart rules.
+8. Verify health/version, public bundle/hash/precache/old-assets, policy/migration completion and public unique statistics via read-only probes. Browser checks use published bundle but business APIs mocked; no synthetic production exercise/provider writes.
+
+## Preparation deliverables
+
+A bounded worker prepares new versioned `deploy/release_memory.py`, production operator/smoke and offline guard tests; config/changelog/version test updates and minimal accurate release/memory specs. Worker has no SSH/production/real-env/Git/provider authority. Parent owns independent review, exact commit confirmation, all production execution and final durable deployment record. Release work remains part of the existing parent task; no autoarchive/journal.

@@ -37,6 +37,22 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   Keep the versioned Web release identifier in the changelog and separately
   record the later API activation timestamp. Do not use the fixed two-file
   ultimate wrapper or a full backend upload for this three-file patch.
+- Unified-memory release: `deploy/release_memory.py` fixes version `0.13.0` and
+  Web identity `20261111-184800` with an exact 21-file backend patch. Reuses
+  generic prepare/static/idle primitives, but NEVER inherited old-image rollback.
+  Explicit scripts and all static/archive hashes ship in the manifest. Phase gates
+  require isolated no-provider smoke, verified restore-and-migrate clone, parent
+  writer inventory plus private DB topology, zero admission/transport leases,
+  stopped sole legacy API, fresh quiescent backup and restored-clone validation,
+  serial resumable checkpointed migration and mastered/date reconciliation.
+  Policy enable commits while legacy API is stopped BEFORE compatible API starts;
+  Web follows healthy `0.13.0` and read-only policy audit. Missing evidence blocks.
+  Freeze commits in a dedicated transaction, retains current code/readers and all
+  receipts/history; no old scheduler or dump restore, including seeded pre-enable
+  aborts. The local-only migration runner's production URL guard stays unchanged.
+  Changelog time `2026-11-11 18:48:00` identifies the Web release; record actual
+  API/policy activation timestamps separately. This tool is not `deploy.sh` and
+  must not be replaced with the fixed three-file feedback flow.
 - Record: `docs/deployments/YYYY-MM-DD-<slug>.md`; the H1 title ends with the
   activation timestamp `YYYYMMDD-HHMMSS` and the `Date:` line carries the same
   second precision (Asia/Shanghai).

@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/achievements.md","reason":"Keep permanent awards, per-user locking and atomic activity/award transactions while replacing mastery projection."}
+{"file":".trellis/spec/backend/publication.md","reason":"Preserve public visibility/type isolation; explicitly supersede only legacy quiz scheduling isolation after approval."}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"Preserve meaning, keyboard ownership, answer audio sequencing and completion playback."}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Preserve local drafts, save acknowledgements, responsive layout and explicit-zero statistics."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"One owner for activity evidence, state reducer and API projections."}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Replace three schedulers with a shared service, reuse existing transaction/date helpers."}
+{"file":".trellis/tasks/11-11-unified-memory-ladder/research.md","reason":"Current model/API limitations, row-vs-distinct mastery and confirmed historical-preservation migration evidence; final planning approval still required."}

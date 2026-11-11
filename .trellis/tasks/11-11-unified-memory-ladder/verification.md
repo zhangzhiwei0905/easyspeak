@@ -1,0 +1,67 @@
+# Unified memory ladder — local integrated acceptance
+
+## Status and authorization
+
+2026-11-11: all three implementation children have passed their scoped independent reviews, and parent fresh complete local regression passed. **Local implementation/automated acceptance is complete; user acceptance and any release remain separate.** The four Trellis tasks stay `in_progress` until a separately authorized closeout/archive. No Git stage/commit/push/archive, production/SSH/database access, production migration, policy activation, deployment, native sync or paid provider call was performed for this task. HEAD remains `138a999` and the index is empty.
+
+Policy is default-disabled. Startup creates additive memory tables under the PostgreSQL DDL advisory lock; it does NOT backfill historical states or enable policy. Active/frozen behavior was exercised only in disposable fixtures and mocked browser flows, not production.
+
+## Fresh parent complete regression
+
+Runner: `/tmp/easyspeak-unified-memory-final-check.py`; machine-readable exact commands, timestamps, return codes and durations: `/tmp/easyspeak-unified-memory-parent-final/status.json`.
+
+| Command and scope | Actual result | Log |
+| --- | --- | --- |
+| `cd backend && .venv/bin/python -X faulthandler -m unittest discover -s tests -v`, unique disposable SQLite `DATABASE_URL`, `PYTHONFAULTHANDLER=1` | **444 collected: 410 passed, 34 opt-in PostgreSQL skipped**, 49.918s, exit0 | `/tmp/easyspeak-unified-memory-parent-final/backend.log` |
+| `cd web && npm run lint` | passed, exit0 | `/tmp/easyspeak-unified-memory-parent-final/lint.log` |
+| `cd web && npm run build` | TypeScript/Vite/PWA passed; 92 precache entries; existing large-chunk warning is not a failure | `/tmp/easyspeak-unified-memory-parent-final/build.log` |
+| `python3 -m unittest discover -s deploy -p 'test_release_*.py' -v` | **45 passed**, 0.284s, exit0; offline tests, NOT deployment | `/tmp/easyspeak-unified-memory-parent-final/release-tools.log` |
+| `cd web && npm test` | **492 passed, 0 failed, 0 skipped**, 11.6min, exit0; complete browser suite | `/tmp/easyspeak-unified-memory-parent-final/browser.log` |
+| `git diff --check`; empty staged index; unchanged unrelated Qwen task | passed | final integrity check |
+
+The final parent pass is after the last business-source correction (`Review.tsx` neutral mastered hint) and all new tests. Later edits are acceptance documentation only. No dependency/runtime change or unchanged-suite retry was required for this final run. Browser tests mock business/provider APIs; no production exercise writes. Disposable backend DB/sidecars were removed.
+
+## Independent review gates
+
+All reviewers performed read-only current-source/supplied-evidence inspection, not test reruns. Parent execution above is separately attributed.
+
+1. **Core/migration:** `/tmp/easyspeak-memory-state-review.a08ffde5.md`, PASS after the policy-freeze race fix. Successful freeze caller COMMIT drains admitted writers; user-first locking plus transaction-held policy `FOR SHARE`; no helper commits.
+2. **Three activity adapters:** `/tmp/easyspeak-memory-activity-review.1073b0c2.md`, PASS after authoritative Learn subject-scoping, immutable Quiz first-history reconciliation and truthful exit copy. Actual cross-source and recovery tests, plus fresh prior parent backend execution, inspected.
+3. **Shared experience/projection:** initial `/tmp/easyspeak-memory-experience-review.md` BLOCK retained; final `/tmp/easyspeak-memory-experience-final-review.md`, PASS/no new issues after two corrections:
+   - Historical-inclusive mastered aggregate uses `记忆计划第 4 阶`, not an invented historical fifteen-day check. Actual legacy-inclusive Review regression is included in the full browser pass.
+   - Backend fixture is **58 unique items, pages50+8**, while the browser mock is **63**; new achievement test covers PUBLIC qualification only. Persisted-award permanence evidence is explicitly inherited, not invented new active-policy coverage.
+
+## AC1–AC9 acceptance mapping
+
+| AC | Local evidence and conclusion |
+| --- | --- |
+| AC1 unified ladder | `backend/app/utils/memory.py`, `backend/tests/test_memory_state.py`; all three server-issued adapters in `backend/app/utils/memory_activity.py` and `backend/tests/test_memory_activity.py`. Acquisition→1 day, then3/7/15/30 relative intervals; typed word/phrase IDs remain distinct. Included in parent444-test result. |
+| AC2 mastery/reset | Core tests cover promotion only after the fifteen-day check, step4 thirty-day maintenance, failure at every step→step0/tomorrow, no old review-count multiplier. Historical grandfathered step4 is explicitly provenance-preserving, not invented verification. |
+| AC3 first evidence | Server fixes actual required checks, grades raw first answers; failure/skip/revealed/negative self-recall cannot become a pass after retry. Learn stage evidence + binary recall, Quiz typed aggregation, Review full required first-check set. Adapter tests plus `web/tests/memory-activity.spec.ts` in full suites. Normal exposure/listening/post-answer meaning are not scored hints. |
+| AC4 daily consistency | Core and adapter tests cover both failure orders, same-day maximum advance, early/stale/delayed checks, Shanghai midnight and checkpoint retransmission. Old corrections remain corrections across midnight. Actual PostgreSQL core serialization/freeze proof is separately recorded below. |
+| AC5 cross-activity wrong loop | Actual Quiz fail→same-day Learn correction→next-due Review pass test in `backend/tests/test_memory_activity.py`; shared projection tests all-source due-check deduplication, failed-due checked/notpassed/tomorrow, later failure clears passed but not checked fact, correction not second due check. Typed wrong queue retains type history and legacy verification separately. |
+| AC6 exhaustive shared statistics | `backend/app/utils/memory_projection.py` consumed by Profile/Review/Quiz/achievement qualification/admin; same PUBLIC scope, state-step phase independent of due. New projection tests cover all steps, legacy five-day gap, hidden/future/deleted/dictionary references, typed collisions, duplicates and full totals58 versus50 page. Mock browser total63 is separate. Unlearned means visible course inventory outside memory plan, not formal course completion. |
+| AC7 history migration | `.trellis/tasks/11-11-memory-state-migration/verification.md` records actual disposable dry-run/apply/rerun and reconciliation, preserved distinct mastered/dates, stable checkpoint/fallbacks/no overwrite, zero eligible mastered loss. No source histories or awards deleted. New projection test confirms PUBLIC mastery qualification only; actual inherited persisted-award assertions are `AchievementFeedbackTest.test_existing_persisted_award_is_authoritative_after_gap`, `.test_accuracy_requires_twenty_and_eighty_percent_then_stays_permanent`, `.test_ultimate_backfills_full_permanent_history_and_never_relocks` in `backend/tests/test_achievement_feedback.py`, all collected in final backend run. No real-production migration/count assessment performed. |
+| AC8 persistence/permissions | Immutable contexts/envelopes and receipts, identical retry versus payload conflict, rollback of attached history/state/award, invalid/private/other-user rejection, subject-scoped recovery, first negative checkpoint and incomplete-positive rejection. Learn progress/report remain **two independent acknowledgements**, not a two-request transaction. No unacknowledged local data is claimed synced. New core PostgreSQL proof is not replaced by the34 skipped opt-in cases. |
+| AC9 experience | Complete492-browser pass includes responsive/theme/reduced-motion, zero/loading/error/retry, queue filtering/paging/selection/capability refresh, cross-account/reload/dual-store/report-pending recovery, meaning/Enter ownership, answer SFX→TTS→Continue, cancellation, save-gated once-only completion and achievement detail/focus/wrapping regressions. Formal learning-day/course semantics and explicit zeros preserved; Quiz-only memory state does not fabricate LearnSession/day. |
+
+## Actual PostgreSQL and migration evidence (inherited, not newly rerun)
+
+Authoritative core record: `.trellis/tasks/11-11-memory-state-migration/verification.md`, final implementation report `/tmp/easyspeak-memory-state-implementation.e024e0c2.f1143922.md`, independent PASS above.
+
+- Disposable official PostgreSQL **16.15**, Python **3.11.18**, SQLAlchemy **2.0.35**, psycopg2-binary **2.9.10**; individual read-only app/tests/scripts/requirements mounts, isolated owned network/tmpfs, no `.env` or Docker socket mount. Owned containers/network cleaned.
+- Final PG selection: **34 collected, 33 actual PostgreSQL passes, 1 corrupt-FK SQLite-only skip**. Observed lock waits via `pg_stat_activity.wait_event_type='Lock'`, writer-first COMMIT/ROLLBACK and freeze-first fencing, stale policy identity refresh, same-user failure priority, receipt/first-write uniqueness, caller rollback including attached history/awards, concurrent additive DDL.
+- Separate disposable migration CLI dry-run created no memory tables; explicit apply/rerun preserved checkpoint `2026-11-11`, historical mastered step4/original due `2026-11-01`, null fallback `2026-11-12`, version1, zero eligible mastered loss, no policy activation row. This is fixture evidence, not a production reconciliation report.
+- Final parent34 skips are opt-in PG cases without configured fixture URL, **not PostgreSQL execution**. No new adapter-wide/end-to-end production PostgreSQL concurrency or load benchmark is claimed. Accepted core semantics were not rewritten by the projection/copy follow-up.
+
+## Failure history, artifact preservation and limits
+
+- Original worker backend crash `/tmp/easyspeak-recovery-backend-full.log`: `Bus error: 10`, exit138 before totals. Parent inspected native SQLite `sqlite3WalkExprNN`/`sqlite3Prepare`, then one controlled same-venv diagnostic passed433 tests (399pass34skip). Final candidate now passes444. These successes resolve execution gates but **do not establish that the intermittent native SQLite failure root cause was fixed**. Earlier unrelated StaticPool failures remain in core verification; no unrelated fixes hidden.
+- First experience affected browser command timed out at240s after102 passing rows, no assertion failure; preserved `/tmp/easyspeak-memory-experience-browser-timeout.log`; increased command allowance then154 passed. This is timeout recovery, not a native-crash retry. Exact other intermediate local script/assertion/build corrections remain in child verification, not silently erased.
+- Final complete browser run generated61 design PNG changes. Exact output bytes are preserved under `/tmp/easyspeak-unified-memory-parent-final/generated-screenshots/`; manifest `/tmp/easyspeak-unified-memory-parent-final/screenshot-preservation.json`. Restored only36 baseline-clean tracked screenshots from pretest byte copies;25 known new generated PNGs relocated, not discarded. No broad Git reset/checkout/clean. `design/` has no remaining changes.
+- Representative parent screenshot inspection covered360px dark Review and1440px light Profile; reviewer also checked corrected narrow Review. Full suite screenshot assertions are not physical-device, exhaustive manual focus/pixel, human audio-listening, installed-PWA/autoplay or production-load approval.
+- Projection materializes PUBLIC memory rows and admin iterates users; no large-dataset performance benchmark. Policy remains default-disabled; production dry-run, backups, per-user reconciliation, gate enable/rollback and release version/changelog require a separately approved release plan. Never restore an old dump over newer accepted events or reactivate an independent old scheduler after v2 writes.
+
+## Handoff
+
+Local implementation and automated verification are ready for user acceptance. The user has not authorized committing/archiving this work or touching production. Existing unrelated Qwen task is byte-identical to the recorded baseline. No business-source edits after the passing final suite; only evidence/checklist reconciliation follows.

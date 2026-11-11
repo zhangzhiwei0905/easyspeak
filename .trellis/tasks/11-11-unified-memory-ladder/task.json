@@ -1,0 +1,30 @@
+{
+  "id": "unified-memory-ladder",
+  "name": "unified-memory-ladder",
+  "title": "统一学习、测验与复习的记忆阶梯和错题闭环",
+  "description": "",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-11-11",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-11-memory-state-migration",
+    "11-11-memory-activity-integration",
+    "11-11-memory-review-experience"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "Local implementation and validation approved 2026-11-11 after full artifact review. Children execute state/migration -> activity adapters -> experience, serial writers with independent review. Parent remains planning until it owns direct integration. No production, commits, providers, deploy or archive authorization.",
+  "meta": {}
+}

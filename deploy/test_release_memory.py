@@ -1,4 +1,5 @@
 """Offline memory release guards. Every remote command is mocked; no Docker/SSH."""
+import ast
 from contextlib import redirect_stdout
 import io
 import json
@@ -119,6 +120,18 @@ class MemoryReleaseTests(unittest.TestCase):
         self.assertEqual(set(manifest["backend_patch"]), set(release.PATCH_FILES))
         self.assertEqual(set(manifest["scripts"]), set(release.SCRIPTS))
         self.assertEqual(set(manifest["files"]), {"index.html", "sw.js", "assets/new.js", "sfx/done.mp3"})
+
+    def test_memory_smoke_daily_content_has_required_columns(self):
+        source = Path(__file__).with_name("memory_release_smoke.py").read_text()
+        calls = [
+            node for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "DailyContent"
+        ]
+        self.assertTrue(calls)
+        required = {"date", "theme_zh", "theme_en", "category", "category_zh"}
+        for call in calls:
+            self.assertFalse(required - {keyword.arg for keyword in call.keywords})
 
     def test_prepare_preserves_arbitrary_runtime_env_and_old_chunks(self):
         state = self.prepare()

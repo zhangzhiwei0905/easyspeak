@@ -39,6 +39,7 @@ now = datetime(2026, 11, 11, 2, tzinfo=timezone.utc)
 with Session(engine) as db:
     db.add_all([User(openid="isolated-smoke"), DailyContent(
         id=1, date=day, theme_zh="测试", theme_en="fixture", status="published",
+        category="daily", category_zh="日常",
     )])
     db.flush()
     db.add(Word(id=1, content_id=1, word="fixture"))

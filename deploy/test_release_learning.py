@@ -1,4 +1,5 @@
 """Local release safety checks; no Docker/server access."""
+import inspect
 import json
 from pathlib import Path
 import tempfile
@@ -50,6 +51,12 @@ class LearningReleaseTest(unittest.TestCase):
     def test_restore_refuses_unverified_guard(self):
         with self.assertRaisesRegex(RuntimeError, "rollback"):
             self.release.restore_backend({"compatibility_verified": False})
+
+    def test_smoke_waits_for_the_actual_target_database(self):
+        source = inspect.getsource(learning.LearningRelease.smoke)
+        self.assertIn('"psql", "-U", "easyspeak", "-d", "easyspeak"', source)
+        self.assertIn('"-At", "-c", "SELECT 1"', source)
+        self.assertNotIn('"pg_isready"', source)
 
     def test_rollback_rejects_another_live_release(self):
         other = self.root / "other"

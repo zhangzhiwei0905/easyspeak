@@ -144,13 +144,14 @@ class LearningRelease(shared.RemoteRelease):
             ], env=environment, stdout=subprocess.DEVNULL)
             for _ in range(60):
                 if subprocess.run(
-                    ["docker", "exec", database, "pg_isready", "-U", "easyspeak"],
+                    ["docker", "exec", database, "psql", "-U", "easyspeak", "-d", "easyspeak",
+                     "-At", "-c", "SELECT 1"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 ).returncode == 0:
                     break
                 time.sleep(1)
             else:
-                raise RuntimeError("Isolated PostgreSQL did not become ready")
+                raise RuntimeError("Isolated target database did not become ready")
             with (self.record / "database.dump").open("rb") as backup:
                 shared.run([
                     "docker", "exec", "-i", database, "pg_restore", "-U", "easyspeak",

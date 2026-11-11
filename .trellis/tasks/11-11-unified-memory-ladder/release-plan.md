@@ -65,3 +65,25 @@ exercise write, provider call, Git push, native sync or Qwen change. Use the ver
 learning release flow with a private backup, isolated PostgreSQL clone smoke and guarded
 compatible0.13.0 rollback. Archive the unified-memory parent and its three completed
 children only after the live release is verified; leave Qwen in_progress.
+
+## Patch production outcome — 0.13.1
+
+Release **0.13.1 is live**. The API started at
+**2026-11-11 20:16:50.839833 Asia/Shanghai** after a `0|0` conversation-lease check;
+Web live state was recorded at **20:17:22.182956**. Final phase is `live` and both
+backend/Web point to release `20261111-200643`.
+
+The private backup is mode0600 and SHA256-verified. New candidate and compatible0.13.0
+rollback images both passed the final isolated PostgreSQL smoke after release-tool
+corrections `c3711f7`, `5dd4839` and `82d81e8`; release tools finished at71 passes.
+Only `app/config.py` and `app/routers/learn.py` changed in the runtime.
+
+Public health is0.13.1. All95 current and24 previous hashed resources match their
+expected bytes; root/Service Worker no-cache passed. Real published-bundle checks passed
+at390/1440px and the published changelog suite passed12 cases with mocked business APIs.
+Policy remains active with one completed migration. Memory states/assessments/events/
+final receipts/UserProgress stayed174/30/10/2/157 across browser verification.
+
+Full evidence is in `docs/deployments/2026-11-11-daily-learning-progress.md`. No Git push,
+native sync, paid provider call, production exercise write or Qwen change occurred.
+The authorized archive/journal closeout follows this verified release.

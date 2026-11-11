@@ -115,3 +115,23 @@ formal Learn completion.
 These are local results only. No commit, production access, deployment, provider call,
 push, archive or Qwen change was made for this regression. A patch release requires a
 new confirmation and version/changelog flow.
+
+## 0.13.1 production verification — 2026-11-11
+
+The user authorized the patch deployment, work commits and final archival. Release
+`20261111-200643` is live; API0.13.1 started at20:16:50.839833 Asia/Shanghai after
+conversation leases were0|0, and Web live state was recorded at20:17:22.182956.
+Only `app/config.py` and `app/routers/learn.py` changed in the backend runtime.
+
+The private backup and runtime environment are0600. Final new/compatible image smoke
+passed on isolated PostgreSQL; release tools passed71 cases after three explicit tool/
+fixture corrections. Public health, container image/logs, versioned links and final
+`live` phase passed. All95 current plus24 previous hashed resources match expected bytes;
+root and Service Worker use no-cache. Published-bundle mobile/desktop checks and12
+changelog tests passed with business APIs mocked.
+
+Policy remains active with one completed migration. States/assessments/events/final
+receipts/UserProgress stayed174/30/10/2/157 before and after browser verification, so
+the acceptance checks created no production learning activity. No Git push, native sync,
+paid provider call or Qwen change occurred. Full operational evidence and limits are in
+`docs/deployments/2026-11-11-daily-learning-progress.md`.

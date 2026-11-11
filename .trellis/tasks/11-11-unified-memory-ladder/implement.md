@@ -49,8 +49,7 @@ Local implementation and validation approved on 2026-11-11 after final artifact 
 - [x] Parent verifies AC1–AC9 across all three children and records exact commands/results/limitations in `verification.md`: final444backend collected/410passed34opt-inPGskipped,492browser passed,45offline release tests passed, lint/build passed. Three scoped independent gates PASS; inherited actual core PostgreSQL33pass/1skip remains separate. No production migration/count reconciliation or policy activation claimed.
 - [x] User accepted the grouped work commits and authorized production release. v0.13.0 completed backup, isolated production-shaped migration checks, controlled production migration/reconciliation, coordinated policy/API/Web activation and read-only public verification on 2026-11-11. See `docs/deployments/2026-11-11-unified-memory.md`.
 - [x] Post-release regression: Learn progress now restores the formal `UserProgress` completion projection from CURRENT unified state, so `/daily/today` updates after phrase/word learning. V2 final-claim replay remains exact-once, legacy active-policy saves are covered, Quiz still creates no formal completion, and no old scheduler runs.
-- [ ] A patch commit/release needs a new grouped commit-confirmation and deployment decision; the v0.13.0 release authorization is not reused silently.
-- [ ] Separate task archival and journal closeout remain unauthorized; all four tasks stay in_progress and Qwen remains untouched.
+- [x] The user separately authorized the 0.13.1 patch commits, production deployment and final archive/journal closeout. The verified patch is live; evidence is in `docs/deployments/2026-11-11-daily-learning-progress.md`. Qwen remains untouched.
 
 ## Planned validation commands
 

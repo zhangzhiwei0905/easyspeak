@@ -93,3 +93,18 @@ Parent then ran one controlled diagnostic using the SAME local `.venv/bin/python
 `/tmp/easyspeak-memory-activity-review.1073b0c2.md`: **PASS / OK with notes**, F1/F2/F3 fixed, no new source findings; source + supplied actual evidence inspection only, no reviewer reruns. Fresh full-backend gate accepted along with201 browser pass/lint/build. Original SIGBUS and earlier failed attempts remain disclosed; root cause NOT claimed fixed.
 
 Adapter integration is ready for approved experience-child work. No new PG adapter concurrency proof; shared projections/capability presentation are intentionally next-child work. Policy remains default-disabled, no startup backfill or production/commit/archive/release authorization.
+
+## Formal Learn completion projection fix — 2026-11-11
+
+Post-release Home 今天的节奏 exposed a missed compatibility projection: active Learn
+saves returned before creating formal `UserProgress`. The adapter now upserts that row
+only after a newly claimed v2 progress save and in the active legacy compatibility path,
+using CURRENT memory step/due date rather than the old scheduler. Exact replay remains
+exact-once; Quiz still creates no formal Learn completion.
+
+The authenticated phrase regression proves `/daily/today` moves0/1→1/1 with one progress
+row/report on replay. Focused20 and related87 tests passed; fresh full backend collected
+445 =411 passed +34 opt-in PostgreSQL skips. Patch0.13.1 is live after isolated
+PostgreSQL candidate/rollback smoke,95 current +24 old public resource hashes, published
+mobile/desktop checks and12 changelog cases. Production verification created no learning
+activity. See `docs/deployments/2026-11-11-daily-learning-progress.md`.

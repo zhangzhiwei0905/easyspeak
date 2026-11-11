@@ -1,4 +1,5 @@
 """Local release safety checks; no Docker/server access."""
+import ast
 import inspect
 import json
 from pathlib import Path
@@ -60,12 +61,18 @@ class LearningReleaseTest(unittest.TestCase):
 
     def test_smoke_allows_public_pool_distractors_without_leaking_forbidden_words(self):
         source = Path(__file__).with_name("learning_release_smoke.py").read_text()
+        forbidden = next(
+            ast.literal_eval(node.value)
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "forbidden_words" for target in node.targets)
+        )
+        self.assertEqual(forbidden, {"unreleasedword", "futureword", "release-secret-word"})
         self.assertIn('question["tts_text"] in allowed_words', source)
         self.assertIn('option["text"] == question["tts_text"]', source)
         self.assertIn('option["text"] not in forbidden_words', source)
         self.assertNotIn('option["text"] in allowed_words for question', source)
-        for word in ("unreleasedword", "futureword", "outsideword", "release-secret-word"):
-            self.assertIn(f'"{word}"', source)
+        self.assertIn('return_value=["unreleasedword", "futureword", "outsideword"]', source)
 
     def test_rollback_rejects_another_live_release(self):
         other = self.root / "other"

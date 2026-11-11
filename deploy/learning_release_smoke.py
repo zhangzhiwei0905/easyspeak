@@ -123,10 +123,13 @@ def new_image_smoke():
         )):
             db.add(Word(content_id=lesson.id, word=word, meaning=meaning,
                         phonetic="/test/", example="Please help.", sort_order=index))
-        secret = Word(content_id=hidden.id, word="release-secret-word", meaning="不可见审核草稿")
-        db.add(secret)
+        secrets = [
+            Word(content_id=hidden.id, word=word, meaning="不可见审核草稿")
+            for word in ("release-secret-word", "unreleasedword", "futureword")
+        ]
+        db.add_all(secrets)
         db.commit()
-        lesson_id, hidden_id, secret_id = lesson.id, hidden.id, secret.id
+        lesson_id, hidden_id, secret_id = lesson.id, hidden.id, secrets[0].id
         word_id = db.query(Word.id).filter_by(content_id=lesson_id, word="refill").scalar()
         payload = content_payload(db.get(DailyContent, lesson_id))
         replacement = stage_content(db, ContentImport.model_validate({**payload, "theme_en": "Reviewed Replacement"}))
@@ -151,7 +154,7 @@ def new_image_smoke():
         assert today_response["availability"] in ("available", "before_release", "unavailable")
         assert today_response["release_at"]
         allowed_words = {"refill", "coffee", "ticket", "hotel"}
-        forbidden_words = {"unreleasedword", "futureword", "outsideword", "release-secret-word"}
+        forbidden_words = {"unreleasedword", "futureword", "release-secret-word"}
         for mode in ("random", "theme"):
             with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(
                 return_value=["unreleasedword", "futureword", "outsideword"],

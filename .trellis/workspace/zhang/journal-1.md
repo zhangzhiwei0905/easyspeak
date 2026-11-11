@@ -1149,3 +1149,45 @@ Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct aud
 ### Next Steps
 
 - None - task complete
+
+
+## Session 33: 统一记忆阶梯与今日学习节奏修复上线
+
+**Date**: 2026-11-11
+**Task**: 统一记忆阶梯与今日学习节奏修复上线
+**Branch**: `main`
+
+### Summary
+
+完成统一学习、测验、复习记忆阶梯及历史迁移并上线0.13.0；生产迁移164项，保留138项历史已掌握及原复习日期，策略active且迁移完成。修复用户反馈的短语学习后首页今天的节奏未更新：Learn成功保存按CURRENT记忆状态投影UserProgress，重复提交不重复计数，Quiz不伪造正式学习完成，发布0.13.1。完整后端445收集=411通过+34项PostgreSQL可选跳过，相关87/聚焦20、发布工具71、线上更新日志12通过，lint/build通过；隔离PostgreSQL候选与兼容回退冒烟通过。公网health 0.13.1，95个当前及24个旧静态资源哈希一致，390/1440真实发布包检查无页面错误，业务API模拟且生产计数未变化。API上海20:16:50.839833启动，Web 20:17:22.182956记录live；备份/env均0600，证据见docs/deployments/2026-11-11-daily-learning-progress.md。父任务及三个子任务已归档，Qwen保持in_progress；未push、native sync或触达付费供应商。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c8dd522` | (see git log) |
+| `f7375e9` | (see git log) |
+| `3fffb99` | (see git log) |
+| `c6a2083` | (see git log) |
+| `91732ee` | (see git log) |
+| `5ee07c7` | (see git log) |
+| `c3711f7` | (see git log) |
+| `5dd4839` | (see git log) |
+| `82d81e8` | (see git log) |
+| `3e1df5f` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -50,6 +50,8 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   wrongs, source-specific promotion and additive daily-completion schemas. Package
   from the reviewed Git staging source when mixed files contain unrelated work;
   never bundle a parallel receipt-repair task by uploading the dirty whole file set.
+  The shared runtime audit permits additions only when their exact paths are in
+  `patch_files`; removals and every unlisted addition/change remain forbidden.
 - Unified-memory release: `deploy/release_memory.py` fixes version `0.13.0` and
   Web identity `20261111-184800` with an exact 21-file backend patch. Reuses
   generic prepare/static/idle primitives, but NEVER inherited old-image rollback.

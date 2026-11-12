@@ -128,7 +128,9 @@ class FeedbackRelease(ultimate.UltimateRelease):
             raise RuntimeError("Staged environment changed beyond APP_VERSION")
         after = runtime_hashes(staged)
         changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-        if set(before) != set(after) or changed - set(self.patch_files) - {".env"}:
+        added = after.keys() - before.keys()
+        removed = before.keys() - after.keys()
+        if removed or added - set(self.patch_files) or changed - set(self.patch_files) - {".env"}:
             raise RuntimeError("Unexpected staged runtime differences")
         if runtime_hashes(backend) != before:
             raise RuntimeError("Live backend changed during preparation")

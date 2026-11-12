@@ -212,6 +212,12 @@ class FeedbackReleaseTests(unittest.TestCase):
                 self.prepare()
         self.assertNotIn("expected_version", self.remote.read())
 
+    def test_runtime_audit_allows_only_declared_additive_backend_files(self):
+        (self.root / "backend/app/schemas/quiz.py").unlink()
+        state = self.prepare()
+        self.assertIn("app/schemas/quiz.py", state["runtime_changed_files"])
+        self.assertTrue((Path(state["staged_backend"]) / "app/schemas/quiz.py").is_file())
+
     def test_environment_tampering_before_version_update_is_rejected(self):
         original_extract = release.shared.extract
 

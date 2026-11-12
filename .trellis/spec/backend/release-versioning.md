@@ -43,6 +43,13 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   SQLite smoke checks all five schedule aggregates, disabled compatibility and
   legacy response decoding. The additive response field needs no migration;
   never substitute the learning release, which also ships `app/routers/learn.py`.
+- Learning/review separation release: `deploy/release_learning_review.py` reuses the
+  guarded feedback flow with exactly `app/config.py`, Learn/Quiz/Review routers,
+  Learn schema, memory/activity/projection utilities and `learning_progress.py`.
+  Its network-disabled SQLite smoke checks formal membership, latest QuizRecord
+  wrongs, source-specific promotion and additive daily-completion schemas. Package
+  from the reviewed Git staging source when mixed files contain unrelated work;
+  never bundle a parallel receipt-repair task by uploading the dirty whole file set.
 - Unified-memory release: `deploy/release_memory.py` fixes version `0.13.0` and
   Web identity `20261111-184800` with an exact 21-file backend patch. Reuses
   generic prepare/static/idle primitives, but NEVER inherited old-image rollback.

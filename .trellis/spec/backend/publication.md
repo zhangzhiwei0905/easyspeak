@@ -131,9 +131,10 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
   active memory policy, Learn, Quiz and Review schedule through the same core
   service. Quiz retains per-question QuizRecord scoring but never writes the
   legacy UserProgress schedule. Disabled policy retains legacy quiz-only writes.
-  Wrong-question membership under the active policy is one public typed item
-  with pending_error/legacy_pending, not every historical wrong question type.
-  Historical question types remain contextual history, not scheduling evidence.
+  Quiz wrong membership (all policy modes) is the latest QuizRecord per public
+  `(item_type, question_id)`, ordered by answered_at/id, across question types.
+  Learn/Review pending flags never enter it; a latest correct resolves the wrong
+  without creating formal learning membership. Historical records remain intact.
 - Publication replacement/removal guards include typed MemoryState,
   MemoryAssessment and MemoryEvent references, including issued-but-unanswered
   assessments. Never merge word/phrase identities on numeric ID or text.

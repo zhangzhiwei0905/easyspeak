@@ -101,7 +101,7 @@ export default function QuizResult() {
 
       {wrongs.length > 0 && (
         <>
-          <div className="section-title">错题回顾 · {wrongs.length}</div>
+          <div className="section-title">测验错题 · {wrongs.length}</div>
           {wrongs.map((w, i) => {
             const meta = quizTypeMeta(w.question_type)
             const answered = !!w.user_answer

@@ -75,7 +75,8 @@ test('Profile keeps shared counts while Review shows only two states and aggrega
   expect(queueRequests).toEqual([])
 
   await page.goto('/quiz')
-  await expect(page.getByRole('button', { name: '去复习', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '去复习', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /测验错题/ })).toBeVisible()
   await expect(page.getByText('查看记忆计划', { exact: true })).toHaveCount(0)
 })
 

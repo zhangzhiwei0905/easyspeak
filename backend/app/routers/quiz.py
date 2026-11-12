@@ -43,7 +43,7 @@ from app.utils.distractors import cache_key as _distractor_cache_key, get_challe
 from app.utils.achievements import AchievementEvent, lock_achievement_user
 from app.utils.memory_activity import (
     activity_transaction, apply_submission, claim_final, existing_activity, grade_answer,
-    issue_activity, legacy_outcomes, pending_items, policy_mode, public_typed_item, remember_first_answer,
+    issue_activity, legacy_outcomes, policy_mode, public_typed_item, remember_first_answer,
 )
 from app.schemas.memory_activity import MemoryAnswer
 
@@ -960,10 +960,6 @@ def _quiz_type_to_item_info(quiz_type: str) -> tuple[Optional[str], Optional[str
 
 
 def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
-    from app.models.memory import MemoryPolicy
-    policy = db.query(MemoryPolicy).filter_by(id=1).first()
-    if policy and policy.mode != "disabled":
-        return [(row.item_id, f"{row.item_type}_meaning_choice") for row in pending_items(db, user)]
     records = (
         db.query(QuizRecord)
         .filter(QuizRecord.openid == user.openid)
@@ -971,21 +967,23 @@ def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
         .all()
     )
 
-    latest_by_pair = {}
+    latest_by_item = {}
     for record in records:
-        pair = (record.question_id, record.quiz_type)
-        if pair not in latest_by_pair:
-            latest_by_pair[pair] = record
+        kind, _ = _quiz_type_to_item_info(record.quiz_type)
+        if kind is None:
+            continue
+        key = (kind, record.question_id)
+        if key not in latest_by_item:
+            latest_by_item[key] = record
 
     wrong_pairs = []
-    for pair, record in latest_by_pair.items():
+    for (kind, question_id), record in latest_by_item.items():
         if not record.correct:
-            kind, _ = _quiz_type_to_item_info(pair[1])
             try:
-                public_typed_item(db, kind, pair[0])
+                public_typed_item(db, kind, question_id)
             except ValueError:
                 continue
-            wrong_pairs.append(pair)
+            wrong_pairs.append((question_id, record.quiz_type))
     return wrong_pairs
 
 
@@ -1220,22 +1218,16 @@ async def generate_quiz(
 
     if mode == "wrong_review":
         requested_types = set(question_types)
-        if mode_policy != "disabled":
-            wrong_pairs = []
-            for state in pending_items(db, user):
-                # Question type remains contextual; pending membership is per typed item.
-                for candidate in question_types:
-                    if _candidate_item_type(candidate) == state.item_type:
-                        question = _question_from_item(candidate, state.item_id, db, phrase_pool, word_pool)
-                        if question:
-                            wrong_pairs.append((state.item_id, candidate))
-                            break
-        else:
-            wrong_pairs = _latest_wrong_pairs(user, db)
-        for question_id, question_type in wrong_pairs:
-            if question_type not in requested_types:
-                continue
-            question = _question_from_item(question_type, question_id, db, phrase_pool, word_pool)
+        wrong_pairs = _latest_wrong_pairs(user, db)
+        for question_id, original_type in wrong_pairs:
+            item_type = _candidate_item_type(original_type)
+            candidates = [candidate for candidate in question_types
+                          if candidate in requested_types and _candidate_item_type(candidate) == item_type]
+            candidates.sort(key=lambda candidate: candidate != original_type)
+            question = next((built for candidate in candidates
+                             if (built := _question_from_item(
+                                 candidate, question_id, db, phrase_pool, word_pool,
+                             )) is not None), None)
             if question:
                 questions.append(question)
             if len(questions) >= min(question_count, MAX_WRONG_REVIEW_COUNT):

@@ -123,12 +123,11 @@ export default function Quiz() {
         </span>
         <div className="grow">
           <div className="quiz-card__title-row">
-            <span className="quiz-card__title">错题回顾</span>
+            <span className="quiz-card__title">测验错题</span>
           </div>
           <div className="quiz-card__desc">
-            {stats.loading ? '正在读取错项…' : stats.error ? '错项暂不可用，请重试' : s?.memory
-              ? `共 ${s.wrong_count} 项 · 待巩固 ${s.memory.pending_error} · 旧记录待验证 ${s.memory.legacy_pending}`
-              : s && s.wrong_count > 0 ? `共 ${s.wrong_count} 道错题等待挑战` : '暂无错题，继续保持'}
+            {stats.loading ? '正在读取错项…' : stats.error ? '错项暂不可用，请重试'
+              : s && s.wrong_count > 0 ? `共 ${s.wrong_count} 项错题等待挑战` : '暂无错题，继续保持'}
           </div>
           {s && (
             <div className="quiz-card__status">

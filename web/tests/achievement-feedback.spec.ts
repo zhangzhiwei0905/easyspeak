@@ -41,6 +41,16 @@ test('partial learning saves persist earned feedback across retry without repeat
   expect(result.achievementFeedback?.newly_unlocked).toHaveLength(1)
 })
 
+test('learning completion persists only an explicit server daily completion flag', async () => {
+  for (const responseFlag of [true, false, undefined]) {
+    const result = { progress: {}, report: {}, progressSaved: false, reportSaved: false } as SavedLearningResult
+    await submitLearningResult(result, async (endpoint) => endpoint === '/learn/report'
+      ? { daily_completed: responseFlag }
+      : { ok: true }, () => undefined)
+    expect(result.dailyCompleted).toBe(responseFlag === true)
+  }
+})
+
 async function finishWordLearning(page: Page) {
   await page.getByRole('button', { name: '继续', exact: true }).click()
   for (let stage = 0; stage < 2; stage++) {
@@ -66,7 +76,7 @@ test('learning feedback waits for both saves, survives reload, and shows actual 
     reportAttempts++
     return reportAttempts === 1
       ? route.fulfill({ status: 503, json: { detail: '报告未保存' } })
-      : route.fulfill({ json: { study_streak: 3, total_study_days: 3, message: '已保存', achievement_feedback: feedback } })
+      : route.fulfill({ json: { study_streak: 3, total_study_days: 3, daily_completed: true, message: '已保存', achievement_feedback: feedback } })
   })
   await page.goto('/learn/1/word')
   await finishWordLearning(page)
@@ -103,7 +113,7 @@ test('one completion action summarizes every award with artwork, explanations an
     json: { ok: true, achievement_feedback: { ...feedback, newly_unlocked: [award, wordAward] } },
   }))
   await page.route('**/api/v1/learn/report', (route) => route.fulfill({
-    json: { study_streak: 3, total_study_days: 3, message: '已保存' },
+    json: { study_streak: 3, total_study_days: 3, daily_completed: true, message: '已保存' },
   }))
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/learn/1/word')
@@ -138,6 +148,26 @@ test('one completion action summarizes every award with artwork, explanations an
     .toHaveCSS('animation-name', 'none')
   await expect(reducedSummary.locator('.confetti i')).toHaveCount(0)
 })
+
+for (const responseFlag of [false, undefined]) {
+  test(`report daily_completed=${responseFlag} never infers a completed check-in`, async ({ page }) => {
+    await mockApp(page)
+    await page.route('**/api/v1/learn/progress', (route) => route.fulfill({
+      json: { ok: true, achievement_feedback: { ...feedback, newly_unlocked: [], active_streak_days: 4 } },
+    }))
+    await page.route('**/api/v1/learn/report', (route) => route.fulfill({
+      json: {
+        study_streak: 3, total_study_days: 3, daily_completed: responseFlag,
+        message: '已保存', achievement_feedback: { ...feedback, newly_unlocked: [], active_streak_days: 4 },
+      },
+    }))
+    await page.goto('/learn/1/word')
+    await finishWordLearning(page)
+    await expect(page.getByText('学习完成！', { exact: true })).toBeVisible()
+    await expect(page.getByText('今日打卡完成', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.result-hero__streak')).toHaveCount(0)
+  })
+}
 
 test('review aggregates saved achievements at summary, not in the middle of an answer', async ({ page }) => {
   await mockApp(page)

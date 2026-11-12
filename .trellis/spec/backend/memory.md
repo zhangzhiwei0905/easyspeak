@@ -228,10 +228,10 @@ old scheduler is never called.
 
 `app.utils.memory_projection.public_memory(db: Session, openid: str, now: datetime | None = None) -> PublicMemory` is the single PUBLIC course-item query/count projection. `PublicMemory.select(queue_filter: str = "due") -> list[PublicMemoryItem]` does not mutate state. `memory_enabled(db: Session) -> bool` gates active/frozen readers; disabled readers retain legacy compatibility. Never use the private scalar serializer directly as a visibility query.
 
-- Join authenticated user's `MemoryState` to the matching typed Word/Phrase and the real publication helper at `now` (including Shanghai 09:00 release). Hidden, future, deleted items and dictionary favorites are outside this inventory. Word:1 and phrase:1 remain distinct.
-- Every included state is exactly `mastered` (step4) or `consolidating` (steps0–3), for every valid interval/origin. Dates NEVER demote a phase. `unlearned` is visible course inventory minus included typed states, not dictionary size, never-seen history or formal course completion.
+- Join authenticated user's `MemoryState` to the matching typed Word/Phrase and the real publication helper at `now` (including Shanghai 09:00 release), with a correlated `UserProgress` typed-item `EXISTS` for the same user. Hidden, future, deleted items, Quiz-only states and dictionary favorites are outside this inventory. Historical duplicate progress rows must not duplicate states. Word:1 and phrase:1 remain distinct.
+- Every included state is exactly `mastered` (step4) or `consolidating` (steps0–3), for every valid interval/origin. Dates NEVER demote a phase. `unlearned` is visible course inventory minus included formal typed states, not dictionary size, never-seen history or every internal MemoryState.
 - Independent flags/counts: due, overdue, pending_error, legacy_pending, correction_today, checked_today, passed_today. Correction today requires a current pending error and failure today. Due pass OR fail counts one typed item/day via reducer checked_on; passed_on is cleared by later same-day failure. Acquisition, early practice and same-day correction do not manufacture due checks.
-- Consumers: Profile progress summary, Review overview/full queue, Quiz stats/wrong generation, achievement mastery qualification, admin user learned_items/avg_mastery. Admin deliberately uses the SAME PUBLIC scope, not wider editorial inventory; active avg_mastery is average 0–4 step, not a mastered count. Formal LearnSession/course/day activity and all permanent award thresholds remain unchanged.
+- Consumers: Profile progress summary, Review overview/full queue, Quiz optional memory counts, achievement mastery qualification, admin user learned_items/avg_mastery. Quiz wrong counts/generation instead use the QuizRecord projection below. Admin deliberately uses the SAME PUBLIC scope, not wider editorial inventory; active avg_mastery is average 0–4 step, not a mastered count. Formal LearnSession/course/day activity and all permanent award thresholds remain unchanged.
 
 ### Additive authenticated APIs
 
@@ -297,4 +297,89 @@ schedule = legacy_windows(db.query(UserProgress).limit(50))
 schedule = [ReviewScheduleCount(interval_days=days,
     count=sum(item.data["interval_days"] == days for item in projection.items))
     for days in INTERVALS]
+```
+
+## Scenario: Formal Learn, Quiz wrongs and daily completion (2026-11-12)
+
+### 1. Scope / Trigger
+
+Use these boundaries whenever Learn, Quiz, Review, Home progress or their compatibility
+writers change. Formal learning, internal memory state and unresolved Quiz wrongs are
+related evidence, but are not interchangeable membership lists.
+
+### 2. Signatures
+
+- `learning_progress.has_formal_progress(db, openid, item_type, item_id) -> bool`.
+- `learning_progress.course_learning_progress(db, openid, content) -> dict`, including
+  per-type learned/total/completed values and authoritative `daily_completed`.
+- `POST /learn/report` returns top-level `daily_completed: bool`; this is course completion,
+  not `achievement_feedback.daily_completed` (whether this event added an activity day).
+- Quiz wrong membership is the latest `QuizRecord` by `(item_type, question_id)`, ordered
+  `answered_at DESC, id DESC`, across all supported question types.
+
+### 3. Contracts
+
+- A successful complete Learn progress save creates formal `UserProgress` for every item
+  in that lesson type. Phrase and word lessons complete independently. Negative checkpoints
+  and partial saves create no formal progress or publicly visible review membership.
+- Sessionless/disabled compatibility also requires the complete current lesson type on
+  first completion. A later partial item update is valid only when submitted plus existing
+  formal rows cover the whole current type. Mixed, unknown, invalid or incomplete first
+  submissions are rejected before any MemoryState/UserProgress write.
+- New Learn sessions and unfinished activity writes require `DailyContent.date` to equal
+  the Shanghai acceptance date. After expiry, an already accepted v2 progress receipt may
+  be replayed exactly and its report may be saved; unfinished drafts/checkpoints cannot
+  create outcomes. Sessionless historical reports have no accepted receipt and are rejected.
+- First formal Learn completion rebases prior Quiz-only/internal state to step 0 and next
+  day, preserving immutable receipts/events. Identical old progress replays never rebase
+  or overwrite newer state again; the separate receipt-projection repair is independent.
+- Learn/Quiz clean passes never promote or postpone an existing schedule; a due independent
+  Review pass alone advances the ladder. Any new explicit failure still resets step 0 and
+  next day. Active/frozen Review writes additionally require existing formal progress.
+- A latest Quiz correct resolves that typed item's wrong regardless of question type, but
+  creates no formal progress. Learn/Review results never enter Quiz wrongs. Wrong generation
+  may use another requested supported type for the same item, remains public-only and capped
+  at 20, and must not fall back to MemoryState pending flags.
+- `daily_completed` is true only when every nonempty phrase/word type in the current lesson
+  has distinct formal progress for all its items. One type can establish its Review plans
+  while the other remains incomplete.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required behavior |
+| --- | --- |
+| Partial first lesson / mixed or unknown items | 422, rollback all formal/memory writes |
+| Later partial update with remaining formal rows already present | Apply each valid typed item once |
+| Expired new session, checkpoint or unfinished progress | 422, no new outcome |
+| Exact replay after expiry with accepted progress receipt | Allow repair/report replay only |
+| Report before complete progress | 422, no LearnSession/study day |
+| Review of Quiz-only item | 422, no ReviewLog or schedule mutation |
+| Learn/Review wrong | Update memory only; never create Quiz wrong |
+| Old server report without `daily_completed` | Web conservatively shows learning complete, not daily check-in |
+
+### 5. Good / Base / Bad Cases
+
+- Good: complete phrases only; phrase Review plans appear while dual-type daily completion stays false.
+- Base: Quiz-only wrong remains visible in Quiz wrongs but invisible in Review/Profile mastery.
+- Bad: treating six completed items in a ten-item lesson as six formal acquisitions.
+- Bad: a Quiz correct at another question type leaves the old wrong active or promotes memory.
+
+### 6. Tests Required
+
+`test_memory_activity.py` covers partial/complete lessons, expiry and replay, first-formal
+rebase, Quiz-only membership and source-specific promotion. `test_review_quiz.py` and
+`test_memory_projection.py` cover wrong resolution, typed IDs, due Review and public scopes.
+`test_achievement_feedback.py` and cross-endpoint smoke cover rollback, awards and daily
+completion. Browser tests cover explicit true/false/missing `daily_completed` and Quiz copy.
+SQLite/browser mocks do not prove PostgreSQL locking or production data behavior.
+
+### 7. Wrong vs Correct
+
+```python
+# Wrong: pending flags mix Learn/Review failures into the Quiz wrongbook.
+wrong_items = pending_items(db, user)
+
+# Correct: formal Review membership and Quiz wrong membership have separate authorities.
+review_items = public_memory(db, user.openid).items  # UserProgress EXISTS + publication
+wrong_items = _latest_wrong_pairs(user, db)
 ```

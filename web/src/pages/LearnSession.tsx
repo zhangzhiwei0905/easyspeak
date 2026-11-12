@@ -89,6 +89,7 @@ export default function LearnSession() {
 
   const items = useMemo(() => session?.items ?? [], [session])
   const completionFeedback = pendingSave.current?.achievementFeedback
+  const dailyCompleted = saved && pendingSave.current?.dailyCompleted === true
   const activeStreakDays = completionFeedback?.active_streak_days
   const hasActiveStreak = typeof activeStreakDays === 'number'
     && Number.isSafeInteger(activeStreakDays) && activeStreakDays > 0
@@ -883,11 +884,11 @@ export default function LearnSession() {
         <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="result-hero">
             <div className="result-hero__completion-mark result-hero__completion-mark--ceremony"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
-            <div className="result-hero__title" role="status" aria-live="polite">{saved ? '今日打卡完成' : '学习完成！'}</div>
+            <div className="result-hero__title" role="status" aria-live="polite">{dailyCompleted ? '今日打卡完成' : '学习完成！'}</div>
             <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
               本次学习用时 {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
             </div>
-            {saved && hasActiveStreak && (
+            {dailyCompleted && hasActiveStreak && (
               <p className="result-hero__streak"><Flame size={16} aria-hidden />已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天</p>
             )}
           </div>

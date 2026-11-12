@@ -1,0 +1,6 @@
+{"file":".trellis/spec/backend/memory.md","reason":"统一 MemoryState reducer、UserProgress 正式学习投影、public_memory 读取范围、精确重放和兼容边界。"}
+{"file":".trellis/spec/backend/publication.md","reason":"课程公开可见性、09:00 发布门和学习/测验共享的公开题库约束。"}
+{"file":".trellis/spec/backend/achievements.md","reason":"保持成就事件、活跃日和永久奖励边界，区分 achievement feedback 与整课打卡完成。"}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"学习草稿、结果持久化、完成页、Quiz/Review 页面与跨路由体验契约。"}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"学习完成文案、连续打卡、成就反馈、保存确认和完成音效门槛。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"映射 UserProgress/MemoryState/QuizRecord 到 API、持久化结果和页面展示的跨层契约。"}

@@ -292,6 +292,9 @@ def apply_memory_outcome(db: Session, user: User, activity_id: str,
         AssessmentSnapshot(context.opened_on, context.base_version, context.base_due_on),
         passed, _shanghai_date(now),
     )
+    if context.source != "review" and reduction.passed_check:
+        # Quiz/Learn can provide practice evidence, but only a due Review pass advances.
+        reduction = Reduction(_snapshot(state), "early_practice", False, False)
     if state is None:
         state = MemoryState(
             openid=user.openid, item_type=item_type, item_id=item_id,

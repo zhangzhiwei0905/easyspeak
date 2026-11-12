@@ -124,7 +124,7 @@ test('last prerequisite and ultimate appear together only after both learning sa
   const reportGate = new Promise<void>(resolve => { releaseReport = resolve })
   await page.route('**/api/v1/learn/report', async route => {
     await reportGate
-    await route.fulfill({ json: { study_streak: 1, total_study_days: 1, message: '已保存' } })
+    await route.fulfill({ json: { study_streak: 1, total_study_days: 1, daily_completed: true, message: '已保存' } })
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })

@@ -37,6 +37,7 @@ from app.schemas.user import (
 )
 from app.utils.memory import INTERVALS
 from app.utils.memory_projection import QUEUE_FILTERS, memory_enabled, public_memory
+from app.utils.learning_progress import has_formal_progress
 from app.utils.spaced_repetition import (
     calculate_next_review_at,
     today_review_cutoff,
@@ -771,6 +772,8 @@ async def complete_review(
     if update.memory is not None:
         if len(update.memory.items) != 1 or (update.memory.items[0].item_type, update.memory.items[0].item_id) != (update.item_type, update.item_id):
             raise ValueError("review finalization requires exactly this item")
+        if not has_formal_progress(db, user.openid, update.item_type, update.item_id):
+            raise ValueError("review requires formally learned content")
         activity, decisions = apply_submission(db, user, update.memory, "review", now)
         claimed = claim_final(db, user, update.memory, "review", f"item:{update.item_type}:{update.item_id}",
                               {"item_type": update.item_type, "item_id": update.item_id}, decisions, now)
@@ -789,6 +792,8 @@ async def complete_review(
             memory_results=decisions, achievement_feedback=feedback)
     if mode != "disabled":
         public_typed_item(db, update.item_type, update.item_id)
+        if not has_formal_progress(db, user.openid, update.item_type, update.item_id):
+            raise ValueError("review requires formally learned content")
         decisions = legacy_outcomes(db, user, "review", [(update.item_type, update.item_id, update.mastery == 0)], now)
         db.add(ReviewLog(openid=user.openid, item_type=update.item_type, item_id=update.item_id,
                          mastery=update.mastery, reviewed_at=now))

@@ -294,6 +294,7 @@ export interface LearnSessionResponse {
 export interface LearnReportResponse {
   study_streak: number
   total_study_days: number
+  daily_completed?: boolean
   message: string
 }
 

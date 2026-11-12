@@ -13,12 +13,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from app.database import get_db
 from app.models.user import User, UserProgress
 from app.models.phrase import Phrase
 from app.models.word import Word
 from app.models.daily import DailyContent
+from app.models.memory import MemoryActivityReceipt, MemoryState
 from app.utils.publication import public_filters, public_item
 from app.models.learn_session import LearnSession
 from app.schemas.learn import (
@@ -44,9 +45,11 @@ from app.utils.distractors import get_challenging_distractors
 from app.utils.achievements import AchievementEvent, lock_achievement_user
 from app.utils.memory_activity import (
     activity_transaction, apply_submission, claim_final, existing_activity,
-    issue_activity, legacy_outcomes, policy_mode, public_typed_item,
+    enforce_learn_activity_window, issue_activity, legacy_outcomes, policy_mode, public_typed_item,
 )
-from app.utils.activity import SHANGHAI_TZ, update_legacy_study_day
+from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, _shanghai_date, update_legacy_study_day
+from app.utils.learning_progress import course_learning_progress, has_formal_progress
+from app.utils.memory import memory_projection
 
 router = APIRouter()
 
@@ -138,6 +141,48 @@ def _truncate(text: str, max_len: int = 60) -> str:
     return text[:max_len] + "..." if len(text) > max_len else text
 
 
+def _current_lesson_items(db, content_id: int, learn_type: str, now: datetime):
+    content = db.query(DailyContent).filter(
+        DailyContent.id == content_id, *public_filters(now),
+    ).first()
+    if not content:
+        raise HTTPException(status_code=404, detail="推送内容不存在")
+    if content.date != _shanghai_date(now):
+        raise ValueError("课程已超过学习时间，不能开始或继续学习")
+    model = Phrase if learn_type == "phrase" else Word
+    item_ids = {row[0] for row in db.query(model.id).filter(model.content_id == content.id).all()}
+    if not item_ids:
+        raise HTTPException(status_code=404, detail="没有可学习的内容")
+    return content, item_ids
+
+
+def _validate_legacy_progress(db, user, request, now: datetime):
+    _, expected = _current_lesson_items(db, request.content_id, request.learn_type, now)
+    submitted = [(item.item_type, item.item_id) for item in request.items]
+    expected_keys = {(request.learn_type, item_id) for item_id in expected}
+    for item in request.items:
+        if item.item_type != request.learn_type or not 0 <= item.mastery <= 5:
+            raise ValueError("invalid learning progress item")
+    progress_col = UserProgress.phrase_id if request.learn_type == "phrase" else UserProgress.word_id
+    formal_ids = {
+        row[0] for row in db.query(progress_col).filter(
+            UserProgress.openid == user.openid,
+            progress_col.in_(expected),
+        ).all()
+    }
+    formal_keys = {(request.learn_type, item_id) for item_id in formal_ids}
+    if not submitted or not set(submitted).issubset(expected_keys) or set(submitted) | formal_keys != expected_keys:
+        raise ValueError("progress must complete the full lesson type before later item updates")
+
+
+def _require_report_progress(db, user, content, request):
+    learning = course_learning_progress(db, user.openid, content)
+    total = learning[f"{request.learn_type}s_total"]
+    if request.total_items != total or not learning[f"{request.learn_type}_completed"]:
+        raise ValueError("complete lesson progress must be saved before the report")
+    return learning
+
+
 # ---------------------------------------------------------------------------
 # POST /learn/session — create a learning session
 # ---------------------------------------------------------------------------
@@ -159,13 +204,12 @@ async def create_learn_session(
         if previous:
             if previous.manifest["context"] != {"content_id": request.content_id, "learn_type": request.learn_type}:
                 raise ValueError("activity lesson changed")
+            enforce_learn_activity_window(db, previous, now)
             db.commit()
             return LearnSessionResponse.model_validate(previous.response)
 
     # 1. Load the daily content
-    content = db.query(DailyContent).filter(DailyContent.id == request.content_id, *public_filters()).first()
-    if not content:
-        raise HTTPException(status_code=404, detail="推送内容不存在")
+    content, _ = _current_lesson_items(db, request.content_id, request.learn_type, now)
 
     session_id = str(uuid.uuid4())[:8]
 
@@ -177,15 +221,7 @@ async def create_learn_session(
     if not items:
         raise HTTPException(status_code=404, detail="没有可学习的内容")
 
-    # 该类型是否已全部有学习记录（防旧缓存/换设备把已学完的类型当成新会话）
-    item_ids = [it.id for it in items]
-    progress_col = UserProgress.phrase_id if request.learn_type == "phrase" else UserProgress.word_id
-    learned = (
-        db.query(func.count(UserProgress.id))
-        .filter(UserProgress.openid == user.openid, progress_col.in_(item_ids))
-        .scalar()
-        or 0
-    )
+    learning = course_learning_progress(db, user.openid, content)
 
     response = LearnSessionResponse(
         session_id=session_id,
@@ -196,7 +232,7 @@ async def create_learn_session(
         total_items=len(items),
         batch_size=5,
         content_date=str(content.date),
-        already_completed=learned >= len(item_ids),
+        already_completed=learning[f"{request.learn_type}_completed"],
     )
     if request.memory_version == 2 and mode != "disabled":
         if not request.activity_id:
@@ -611,6 +647,45 @@ async def _word_stage3_quiz(w: Word, idx: int, all_meanings, all_word_texts, con
 # POST /learn/progress — batch update mastery
 # ---------------------------------------------------------------------------
 
+def _rebase_new_formal_states(db, user, decisions, now):
+    """A first formal lesson starts at step 0, ignoring earlier Quiz-only state."""
+    for decision in decisions:
+        if has_formal_progress(db, user.openid, decision["item_type"], decision["item_id"]):
+            continue
+        accepted = decision["accepted"]
+        if accepted["decision"] == "acquired" or (
+            accepted["decision"] == "failed" and accepted["state"]["version"] == 1
+        ):
+            continue  # The reducer already created the correct initial state.
+        state = db.query(MemoryState).filter_by(
+            openid=user.openid,
+            item_type=decision["item_type"],
+            item_id=decision["item_id"],
+        ).one()
+        accepted_on = date.fromisoformat(accepted["accepted_on"])
+        unknown = accepted["decision"] == "unknown_evidence"
+        failed = accepted["decision"] == "failed"
+        pending = True if failed else state.pending_error if unknown else False
+        legacy_pending = state.legacy_pending if unknown else False
+        last_failure_on = accepted_on if failed else state.last_failure_on if pending else None
+        last_failure_version = state.version + 1 if failed else state.last_failure_version if pending else 0
+        state.step = 0
+        state.due_on = accepted_on + timedelta(days=1)
+        state.acquired_on = accepted_on
+        state.acquired_at = _as_utc_datetime(now)
+        state.pending_error = pending
+        state.legacy_pending = legacy_pending
+        state.last_failure_on = last_failure_on
+        state.last_failure_version = last_failure_version
+        state.last_promotion_on = None
+        state.checked_on = None
+        state.passed_on = None
+        state.checked_at = None
+        state.version += 1
+        decision["current"] = memory_projection(state)
+    db.flush()
+
+
 def _project_learn_progress(db, user, outcomes, now):
     """Keep formal lesson completion without maintaining a second scheduler."""
     created = 0
@@ -651,6 +726,8 @@ async def update_learn_progress(
     event = AchievementEvent.begin(user, db, now)
     user = event.user
     mode = policy_mode(db)
+    if request.memory is None:
+        _validate_legacy_progress(db, user, request, now)
     if request.memory is not None:
         activity, decisions = apply_submission(db, user, request.memory, "learn", now, complete=True)
         _validate_learn_activity(activity, request.content_id, request.learn_type)
@@ -662,6 +739,7 @@ async def update_learn_progress(
                               request.model_dump(mode="json", exclude={"memory"}), decisions, now)
         created = updated = 0
         if claimed:
+            _rebase_new_formal_states(db, user, decisions, now)
             created, updated = _project_learn_progress(db, user, [
                 (decision["item_type"], decision["item_id"], decision["current"])
                 for decision in decisions
@@ -676,6 +754,7 @@ async def update_learn_progress(
             public_typed_item(db, item.item_type, item.item_id)
         decisions = legacy_outcomes(db, user, "learn",
             [(item.item_type, item.item_id, item.mastery == 0) for item in valid], now)
+        _rebase_new_formal_states(db, user, decisions, now)
         created, updated = _project_learn_progress(db, user, [
             (item.item_type, item.item_id, decision["current"])
             for item, decision in zip(valid, decisions)
@@ -761,6 +840,8 @@ async def submit_learn_report(
         raise HTTPException(status_code=422, detail="没有对应类型的可学习内容")
 
     now = datetime.now(timezone.utc)
+    if request.memory is None and content.date != _shanghai_date(now):
+        raise ValueError("课程已超过学习时间，不能新建学习成果")
     event = AchievementEvent.begin(user, db, now)
     user = event.user
     mode = policy_mode(db)
@@ -776,18 +857,19 @@ async def submit_learn_report(
             raise ValueError("report count differs from the issued lesson")
         # Report is independently acknowledged, but cannot invent a formal completion
         # before the progress transaction was acknowledged on the server.
-        from app.models.memory import MemoryActivityReceipt
         if db.query(MemoryActivityReceipt.id).filter_by(openid=user.openid,
                 activity_id=request.memory.activity_id, source="learn", part="progress").first() is None:
             raise ValueError("progress must be saved before the report")
         claimed = claim_final(db, user, request.memory, "learn", "report",
                               request.model_dump(mode="json", exclude={"memory"}), decisions, now)
+    learning = (course_learning_progress(db, user.openid, content) if request.memory is not None
+                else _require_report_progress(db, user, content, request))
     if not claimed:
         feedback = event.finish(db, applied=False)
         db.commit()
         return LearnReportResponse(study_streak=user.study_streak or 0,
             total_study_days=user.total_study_days or 0, memory_results=decisions,
-            achievement_feedback=feedback)
+            daily_completed=learning["daily_completed"], achievement_feedback=feedback)
     update_legacy_study_day(user, now)
 
     import json as _json
@@ -812,6 +894,7 @@ async def submit_learn_report(
         total_study_days=user.total_study_days or 0,
         message="学习记录已保存",
         memory_results=decisions,
+        daily_completed=learning["daily_completed"],
         capability_refresh=request.memory is None and mode != "disabled",
         achievement_feedback=feedback,
     )

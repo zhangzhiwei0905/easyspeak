@@ -23,7 +23,7 @@ from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
 from app.models.review_log import ReviewLog
 from app.models.learn_session import LearnSession
-from app.models.user import User, UserProgress
+from app.models.user import User, UserAchievement, UserProgress
 from app.models.word import Word
 from app.routers import daily, learn, memory_activity, quiz, review
 from app.routers.auth import create_token, get_current_user
@@ -98,12 +98,15 @@ class MemoryActivityTests(unittest.TestCase):
         self.db.expire_all()
         return response.json()
 
-    def state(self, kind="word", item_id=1, step=3, due=DAY, pending=False):
+    def state(self, kind="word", item_id=1, step=3, due=DAY, pending=False, formal=False):
         row = MemoryState(openid=self.auth, item_type=kind, item_id=item_id,
             word_id=item_id if kind == "word" else None, phrase_id=item_id if kind == "phrase" else None,
             step=step, due_on=due, acquired_on=DAY-timedelta(days=30), acquired_at=NOW-timedelta(days=30),
             pending_error=pending, version=1)
         self.db.add(row)
+        if formal:
+            self.db.add(UserProgress(openid=self.auth, word_id=item_id if kind == "word" else None,
+                phrase_id=item_id if kind == "phrase" else None, mastery=step))
         self.db.commit()
         return row
 
@@ -142,7 +145,7 @@ class MemoryActivityTests(unittest.TestCase):
         result = self.post("quiz/submit", self.quiz_body(envelope))
         self.assertEqual((result["total"], result["correct"]), (2, 2))
         self.assertEqual(result["details"][0]["prompt"], "actual issued prompt 0")
-        self.assertEqual(self.db.query(MemoryState).one().step, 4)
+        self.assertEqual(self.db.query(MemoryState).one().step, 3)
         self.assertEqual(self.db.query(MemoryEvent).count(), 1)
         self.assertEqual(self.db.query(QuizRecord).count(), 2)
         self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
@@ -153,7 +156,7 @@ class MemoryActivityTests(unittest.TestCase):
         self.assertEqual(self.db.query(QuizRecord).count(), 2)
 
     def test_early_failure_checkpoint_has_no_completion_and_final_references_it(self):
-        self.state()
+        self.state(formal=True)
         envelope = self.issue()
         envelope["items"][0]["answers"][0]["answer"] = "wrong"
         checkpoint = copy.deepcopy(envelope)
@@ -263,16 +266,19 @@ class MemoryActivityTests(unittest.TestCase):
         self.assertTrue(state.pending_error)
 
     def test_enabled_legacy_positive_is_unknown_and_negative_resets_without_old_schedule(self):
-        self.state(step=3, pending=True)
+        self.state(step=3, pending=True, formal=True)
         with patch.object(learn, "calculate_next_review_at", side_effect=AssertionError("legacy scheduler called")) as scheduler:
             self.post("review/complete", {"item_type": "word", "item_id": 1, "mastery": 4})
             self.assertEqual(self.db.query(MemoryState).one().step, 3)
             self.assertTrue(self.db.query(MemoryState).one().pending_error)
-            result = self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [{"item_type": "word", "item_id": 1, "mastery": 0}]})
+            result = self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [
+                {"item_type": "word", "item_id": item_id, "mastery": 0 if item_id == 1 else 4}
+                for item_id in (1, 2, 4, 5)
+            ]})
         scheduler.assert_not_called()
         self.assertTrue(result["capability_refresh"])
-        self.assertEqual(self.db.query(MemoryState).one().step, 0)
-        progress = self.db.query(UserProgress).one()
+        self.assertEqual(self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one().step, 0)
+        progress = self.db.query(UserProgress).filter_by(word_id=1).one()
         self.assertEqual((progress.word_id, progress.mastery, progress.review_count), (1, 0, 1))
         self.assertIsNotNone(progress.next_review)
 
@@ -364,7 +370,7 @@ class MemoryActivityTests(unittest.TestCase):
         })
 
     def test_review_issued_checkset_and_binary_finalization_not_accuracy(self):
-        self.state(step=0)
+        self.state(step=0, formal=True)
         response = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-issued")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json(); item = body["items"][0]
@@ -380,18 +386,141 @@ class MemoryActivityTests(unittest.TestCase):
         self.post("review/complete", final)
         self.assertEqual(self.db.query(ReviewLog).count(), 1)
 
-    def test_wrongbook_one_typed_pending_item_not_all_historical_question_types(self):
+    def test_wrongbook_uses_latest_quiz_record_per_typed_item_not_memory_pending(self):
         self.state(pending=True)
         self.state(kind="phrase", pending=True)
-        self.state(item_id=3, pending=True)
-        for kind in ("word_meaning_choice", "word_listening_choice"):
+        for kind in ("word_meaning_choice", "word_phonetic_choice"):
             self.db.add(QuizRecord(openid=self.auth, quiz_type=kind, question_id=2, correct=False, answered_at=NOW))
+        self.db.add(QuizRecord(openid=self.auth, quiz_type="phrase_meaning_choice", question_id=1,
+            correct=False, answered_at=NOW))
         self.db.commit()
         stats = self.client.get("/api/v1/quiz/stats").json()
         self.assertEqual(stats["wrong_count"], 2)
         generated = self.post("quiz/generate", {"mode": "wrong_review", "question_count": 10, "memory_version": 2, "activity_id": "wrongbook"})
-        self.assertEqual({(q["item_type"], q["question_id"]) for q in generated}, {("word", 1), ("phrase", 1)})
-        self.assertEqual(len(generated), 2)
+        self.assertEqual({(q["item_type"], q["question_id"]) for q in generated}, {("word", 2), ("phrase", 1)})
+        self.db.add(QuizRecord(openid=self.auth, quiz_type="word_context_choice", question_id=2,
+            correct=True, answered_at=NOW + timedelta(seconds=1)))
+        self.db.commit()
+        self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 1)
+        remaining = self.post("quiz/generate", {"mode": "wrong_review", "question_count": 10,
+            "memory_version": 2, "activity_id": "wrongbook-remaining"})
+        self.assertEqual({(q["item_type"], q["question_id"]) for q in remaining}, {("phrase", 1)})
+
+    def test_legacy_partial_lesson_and_dual_type_daily_completion(self):
+        self.post("learn/session", {"content_id": 1, "learn_type": "invalid"}, 422)
+        partial = {"content_id": 1, "learn_type": "word", "items": [
+            {"item_type": "word", "item_id": item_id, "mastery": 4} for item_id in (1, 2)
+        ]}
+        self.post("learn/progress", partial, 422)
+        self.assertEqual(self.db.query(UserProgress).count(), 0)
+        self.assertEqual(self.db.query(MemoryState).count(), 0)
+
+        phrase_progress = {"content_id": 1, "learn_type": "phrase", "items": [
+            {"item_type": "phrase", "item_id": 1, "mastery": 4},
+        ]}
+        self.post("learn/progress", phrase_progress)
+        phrase_report = self.post("learn/report", {"content_id": 1, "learn_type": "phrase", "total_items": 1,
+            "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 10,
+            "mastery_distribution": {"solid": 1}})
+        self.assertFalse(phrase_report["daily_completed"])
+        self.assertEqual(self.client.get("/api/v1/review/queue?queue_filter=all").json()["counts"]["total"], 1)
+
+        word_progress = {"content_id": 1, "learn_type": "word", "items": [
+            {"item_type": "word", "item_id": item_id, "mastery": 4} for item_id in (1, 2, 4, 5)
+        ]}
+        self.post("learn/progress", word_progress)
+        word_report = self.post("learn/report", {"content_id": 1, "learn_type": "word", "total_items": 4,
+            "first_pass_correct": 4, "retry_correct": 0, "duration_seconds": 20,
+            "mastery_distribution": {"solid": 4}})
+        self.assertTrue(word_report["daily_completed"])
+        self.assertEqual(self.client.get("/api/v1/review/queue?queue_filter=all").json()["counts"]["total"], 5)
+
+        repeated = self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [
+            {"item_type": "word", "item_id": 1, "mastery": 3},
+        ]})
+        self.assertEqual(repeated["updated"], 1)
+        self.assertEqual(self.db.query(UserProgress).filter_by(word_id=1).one().review_count, 2)
+
+    def test_expired_unfinished_learn_activity_cannot_write_or_checkpoint(self):
+        memory = self.issue(source="learn", activity_id="expired-draft")
+        memory["items"][0]["answers"][0]["answer"] = "wrong"
+        Clock.value = NOW + timedelta(days=1)
+        self.post("memory/checkpoint", memory, 422)
+        self.post("learn/progress", {"content_id": 1, "learn_type": "word", "memory": memory,
+            "items": [{"item_type": "word", "item_id": 1, "mastery": 0}]}, 422)
+        self.assertEqual(self.db.query(UserProgress).count(), 0)
+        self.assertEqual(self.db.query(MemoryState).count(), 0)
+        self.assertEqual(self.db.query(MemoryEvent).count(), 0)
+
+    def test_expired_accepted_learn_activity_replays_without_rebase_or_duplicate_report(self):
+        session = self.post("learn/session", {
+            "content_id": 1, "learn_type": "word",
+            "memory_version": 2, "activity_id": "accepted-before-expiry",
+        })
+        memory = {**session["memory_activity"], "items": [{
+            "item_type": "word", "item_id": item["id"], "answers": [
+                {"check_id": f"word:{item['id']}:stage2", "answer": item["stage2_quiz"]["answer"]},
+                {"check_id": f"word:{item['id']}:stage3", "answer": item["stage3_quiz"]["answer"]},
+                {"check_id": f"word:{item['id']}:stage4", "answer": item["stage4_quiz"]["correct_phrase"] if item["stage4_quiz"] else True},
+            ],
+        } for item in session["items"]]}
+        progress = {"content_id": 1, "learn_type": "word", "memory": memory,
+            "items": [{"item_type": "word", "item_id": item["id"], "mastery": 4}
+                      for item in session["items"]]}
+        report = {"content_id": 1, "learn_type": "word", "memory": memory,
+            "total_items": len(session["items"]), "first_pass_correct": len(session["items"]),
+            "retry_correct": 0, "duration_seconds": 30, "mastery_distribution": {"solid": len(session["items"])}}
+        self.post("learn/progress", progress)
+        self.post("learn/report", report)
+        before = [(row.item_id, row.version, row.step, row.due_on)
+                  for row in self.db.query(MemoryState).order_by(MemoryState.item_id)]
+
+        Clock.value = NOW + timedelta(days=1)
+        replay = self.post("learn/progress", progress)
+        self.assertEqual((replay["created"], replay["updated"]), (0, 0))
+        repeated = self.post("learn/report", report)
+        self.assertFalse(repeated["daily_completed"])
+        after = [(row.item_id, row.version, row.step, row.due_on)
+                 for row in self.db.query(MemoryState).order_by(MemoryState.item_id)]
+        self.assertEqual(after, before)
+        self.assertEqual(self.db.query(LearnSession).count(), 1)
+        self.assertEqual(self.db.query(UserProgress).count(), len(session["items"]))
+
+    def test_first_formal_legacy_lesson_rebases_quiz_only_state(self):
+        old = self.state(step=3, due=DAY, formal=False)
+        old_version = old.version
+        self.post("learn/progress", {"content_id": 1, "learn_type": "word", "items": [
+            {"item_type": "word", "item_id": item_id, "mastery": 4} for item_id in (1, 2, 4, 5)
+        ]})
+        self.db.expire_all()
+        states = self.db.query(MemoryState).all()
+        self.assertEqual(len(states), 4)
+        self.assertTrue(all(row.step == 0 and row.due_on == DAY + timedelta(days=1) for row in states))
+        rebased = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual(rebased.version, old_version + 1)
+        self.assertFalse(rebased.pending_error)
+        self.assertEqual(self.db.query(UserProgress).count(), 4)
+
+    def test_quiz_only_wrong_is_not_review_and_correct_does_not_promote(self):
+        envelope = self.issue(activity_id="quiz-only-wrong")
+        envelope["items"][0]["answers"][0]["answer"] = "wrong"
+        self.post("quiz/submit", self.quiz_body(envelope))
+        state = self.db.query(MemoryState).one()
+        self.assertEqual((state.step, state.due_on), (0, DAY + timedelta(days=1)))
+        original_due = state.due_on
+        self.assertEqual(self.db.query(UserProgress).count(), 0)
+        self.assertEqual(self.client.get("/api/v1/review/queue?queue_filter=all").json()["counts"]["total"], 0)
+        self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 1)
+        self.post("review/complete", {"item_type": "word", "item_id": 1, "mastery": 4}, 422)
+
+        correction = self.issue(activity_id="quiz-only-correct")
+        self.post("quiz/submit", self.quiz_body(correction))
+        self.db.expire_all()
+        state = self.db.query(MemoryState).one()
+        self.assertEqual((state.step, state.due_on), (0, original_due))
+        self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 0)
+        self.assertEqual(self.db.query(UserProgress).count(), 0)
+        self.assertEqual(self.db.query(ReviewLog).count(), 0)
 
     def test_publication_reference_guard_preserves_typed_issued_assessments(self):
         from app.utils.publication import _referenced
@@ -421,8 +550,8 @@ class MemoryActivityTests(unittest.TestCase):
         self.assertEqual(self.db.query(MemoryState).one().step, 0)
 
     def test_review_fallback_is_fixed_before_answers_and_hidden_states_never_issue(self):
-        self.state(step=0)
-        self.state(item_id=3, step=0)
+        self.state(step=0, formal=True)
+        self.state(item_id=3, step=0, formal=True)
         self.db.query(Word).filter(Word.id.in_([2, 4, 5])).delete(synchronize_session=False)
         self.db.get(Word, 1).phonetic = None
         self.db.get(Word, 1).example = None
@@ -459,7 +588,7 @@ class MemoryActivityTests(unittest.TestCase):
         self.post("learn/progress", {"content_id": 1, "learn_type": "word", "memory": memory,
             "items": [{"item_type": "word", "item_id": item["id"], "mastery": 4} for item in session["items"]]})
         row = self.db.query(MemoryState).filter_by(item_type="word", item_id=target).one()
-        self.assertTrue(row.pending_error)
+        self.assertFalse(row.pending_error)
         self.assertEqual(row.step, 0)
         self.assertEqual(row.due_on, DAY + timedelta(days=1))
         Clock.value = NOW + timedelta(days=1)

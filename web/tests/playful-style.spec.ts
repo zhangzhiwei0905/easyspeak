@@ -65,7 +65,7 @@ for (const width of widths) {
           await expect(quiz.getByRole('button', { name: '去复习', exact: true })).toHaveCount(0)
           await expect(quiz.getByRole('button', { name: /闪电测验/ })).toBeVisible()
           await expect(quiz.getByRole('button', { name: /主题测验/ })).toBeVisible()
-          await expect(quiz.getByRole('button', { name: /错题回顾/ })).toBeVisible()
+          await expect(quiz.getByRole('button', { name: /测验错题/ })).toBeVisible()
           await expect(quiz.getByText('测验统计', { exact: true })).toBeVisible()
           expect((await goal.boundingBox())!.width).toBeGreaterThan(120)
         }

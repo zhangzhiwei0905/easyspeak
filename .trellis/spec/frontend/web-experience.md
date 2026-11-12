@@ -99,9 +99,11 @@ learning persistence, development proxies or PWA behavior.
   Only LearnSession passes `variant="ceremony"`, `showCheckin={false}` and
   `awardsOnly` after both saves. LearnSession owns the single completion mark,
   title, duration and confirmed streak; the title changes in place from
-  `学习完成！` to `今日打卡完成` only after both saves. Do not restore a percentage
-  ring, first-pass copy, a duplicate check-in section or a generic achievement
-  card when no award was earned. The completion mark, first-badge bounce and
+  `学习完成！` to `今日打卡完成` only after both saves AND the report response's
+  persisted `dailyCompleted === true`. A phrase-only save in a dual-type lesson
+  remains `学习完成！`; missing/false legacy fields never display check-in/streak.
+  Do not restore a percentage ring, first-pass copy, a duplicate check-in section
+  or a generic achievement card when no award was earned. The completion mark, first-badge bounce and
   sparse particles run once, use current artwork/tier
   metadata, retain earned dialog buttons, and become static without particles
   under reduced motion. Achievement names stay plain text; only artwork opens
@@ -176,6 +178,8 @@ learning persistence, development proxies or PWA behavior.
   across saved learning steps. Old responses with no field stay quiet.
 - `SavedLearningResult.achievementFeedback` persists the progress response before
   posting the report. Render it only after progressSaved AND reportSaved.
+  `SavedLearningResult.dailyCompleted` persists the report's explicit server boolean;
+  it is independent of achievement feedback's activity-day flag.
   Review accumulates feedback until summary; quiz carries it to QuizResult.
   No automatic modal while answering, and no extra GET for celebrations.
 - Production collection opens `AchievementDialog` purpose `detail`; earned

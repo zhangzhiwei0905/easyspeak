@@ -77,7 +77,7 @@ export default function QuizPlay() {
 
   const isLightning = modeParam === 'lightning'
   const isWrong = modeParam === 'wrong_review'
-  const title = isWrong ? '错题回顾' : isLightning ? '闪电测验' : '主题测验'
+  const title = isWrong ? '测验错题' : isLightning ? '闪电测验' : '主题测验'
 
   useEffect(() => {
     const requestCounter = loadRequestId

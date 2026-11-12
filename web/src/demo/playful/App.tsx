@@ -160,7 +160,7 @@ function Practice({ onLearn, onQuiz, onVoice }: { onLearn: () => void; onQuiz: (
       <div className="playful-module-grid">
         <Module icon={<Zap size={21} />} color="amber" title="闪电测验" description="10 道混合题 · 3 分钟限时" tag="混合题型" onClick={onQuiz} />
         <Module icon={<Coffee size={21} />} color="mint" title="主题测验" description="按分类挑选内容，定向检验。" tag="场景练习" onClick={onQuiz} />
-        <Module icon={<Star size={21} />} color="pink" title="错题回顾" description="回看不太熟悉的表达，再练一次。" tag="4 道错题" onClick={onQuiz} />
+        <Module icon={<Star size={21} />} color="pink" title="测验错题" description="回看不太熟悉的表达，再练一次。" tag="4 道错题" onClick={onQuiz} />
         <Module icon={<Mic size={21} />} color="violet" title="口语对话" description="和 AI 用英语聊几分钟。" tag="对话预览" onClick={onVoice} />
       </div>
     </section>

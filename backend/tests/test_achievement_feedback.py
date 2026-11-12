@@ -35,13 +35,14 @@ from app.utils.achievements import (
     ACHIEVEMENTS, STANDARD_ACHIEVEMENTS, ULTIMATE_ACHIEVEMENT_ID, AchievementEvent,
 )
 from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, activity_snapshot
+from app.utils.publication import public_filters as actual_public_filters
 
 NOW = datetime(2026, 11, 2, 16, 5, tzinfo=timezone.utc)  # Nov 3, 00:05 in Shanghai.
 OPENID = "achievement-user"
 REPORT = {
-    "content_id": 1, "learn_type": "word", "total_items": 1,
-    "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 30,
-    "mastery_distribution": {"solid": 1},
+    "content_id": 1, "learn_type": "word", "total_items": 10,
+    "first_pass_correct": 10, "retry_correct": 0, "duration_seconds": 30,
+    "mastery_distribution": {"solid": 10},
 }
 ANSWER = {"question_id": 1, "question_type": "word_meaning_choice", "answer": "meaning"}
 
@@ -94,6 +95,13 @@ class AchievementFeedbackTest(unittest.TestCase):
             p = patch.object(module, "datetime", FixedDateTime)
             p.start()
             self.addCleanup(p.stop)
+        # Keep the activity clock at 00:05 while making the day's 09:00 release visible.
+        p = patch.object(
+            learn, "public_filters",
+            lambda now=None: actual_public_filters(FixedDateTime.current + timedelta(hours=9)),
+        )
+        p.start()
+        self.addCleanup(p.stop)
         with self.sessions() as db:
             db.add(User(openid=OPENID, study_streak=99, total_study_days=0))
             db.add(DailyContent(
@@ -105,6 +113,15 @@ class AchievementFeedbackTest(unittest.TestCase):
                         for i in range(1, 11)])
             db.add_all([Phrase(id=i, content_id=1, phrase=f"phrase {i}", meaning="meaning", explanation="meaning")
                         for i in range(1, 11)])
+            db.commit()
+
+    def seed_lesson_progress(self, item_type="word", mastery=0):
+        fk = "word_id" if item_type == "word" else "phrase_id"
+        with self.sessions() as db:
+            db.add_all([
+                UserProgress(openid=OPENID, mastery=mastery, **{fk: item_id})
+                for item_id in range(1, 11)
+            ])
             db.commit()
 
     def post(self, path, payload):
@@ -146,6 +163,7 @@ class AchievementFeedbackTest(unittest.TestCase):
 
     def test_first_learn_and_three_day_streak_committed_before_response(self):
         self.seed_two_days()
+        self.seed_lesson_progress()
         feedback = self.post("/learn/report", REPORT)
         self.assertEqual([a["id"] for a in feedback["newly_unlocked"]], ["first_learn", "streak_3"])
         self.assertTrue(feedback["daily_completed"])
@@ -171,6 +189,7 @@ class AchievementFeedbackTest(unittest.TestCase):
 
     def test_profile_and_awards_share_mixed_sources_and_shanghai_boundary(self):
         self.seed_two_days()
+        self.seed_lesson_progress()
         self.post("/learn/report", REPORT)
         with self.sessions() as db:
             # Tomorrow cannot extend today's current or historical streak.
@@ -369,7 +388,7 @@ class AchievementFeedbackTest(unittest.TestCase):
             self.assertEqual(db.query(QuizRecord).count(), 0)
             self.assertEqual(db.query(UserAchievement).count(), 0)
 
-    def test_invalid_or_empty_learning_progress_cannot_award_mastery(self):
+    def test_partial_or_invalid_first_lesson_progress_is_rejected_without_writes(self):
         with self.sessions() as db:
             db.add_all([UserProgress(openid=OPENID, word_id=i, mastery=4)
                         for i in range(1, 10)])
@@ -380,12 +399,10 @@ class AchievementFeedbackTest(unittest.TestCase):
             [{"item_type": "invalid", "item_id": 10, "mastery": 4}],
             [{"item_type": "word", "item_id": 10, "mastery": 6}],
         ):
-            feedback = self.post("/learn/progress", {
+            response = self.client.post("/learn/progress", json={
                 "content_id": 1, "learn_type": "word", "items": items,
             })
-            self.assertEqual(feedback, {
-                "newly_unlocked": [], "daily_completed": False, "active_streak_days": 0,
-            })
+            self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual(self.awards(), {})
         with self.sessions() as db:
             self.assertEqual(db.query(UserProgress).count(), 9)
@@ -447,6 +464,7 @@ class AchievementFeedbackTest(unittest.TestCase):
             (2, "phrase"), (3, "word"), (4, "phrase"), (4, "word"),
         ):
             with self.subTest(content_id=content_id, learn_type=learn_type):
+                FixedDateTime.current = NOW + timedelta(days=content_id - 1)
                 with patch.object(AchievementEvent, "begin") as begin:
                     response = self.client.post("/learn/report", json=dict(
                         REPORT, content_id=content_id, learn_type=learn_type,
@@ -456,14 +474,16 @@ class AchievementFeedbackTest(unittest.TestCase):
                 self.assert_no_report_applied()
 
     def test_valid_report_does_not_require_strict_stats_consistency(self):
+        self.seed_lesson_progress("phrase")
         feedback = self.post("/learn/report", dict(
-            REPORT, learn_type="phrase", total_items=50, first_pass_correct=60,
+            REPORT, learn_type="phrase", first_pass_correct=60,
             retry_correct=20, mastery_distribution={},
         ))
         self.assertEqual([a["id"] for a in feedback["newly_unlocked"]], ["first_learn"])
         self.assertTrue(feedback["daily_completed"])
 
     def test_same_word_repeated_ten_times_only_creates_one_progress_row(self):
+        self.seed_lesson_progress()
         payload = {
             "content_id": 1, "learn_type": "word",
             "items": [{"item_type": "word", "item_id": 1, "mastery": 4}] * 10,
@@ -475,13 +495,15 @@ class AchievementFeedbackTest(unittest.TestCase):
             self.assertEqual(body["updated"], 1)
             self.assertEqual(body["achievement_feedback"]["newly_unlocked"], [])
         with self.sessions() as db:
-            self.assertEqual(db.query(UserProgress).count(), 1)
-            self.assertEqual(db.query(UserProgress).one().review_count, 2)
+            self.assertEqual(db.query(UserProgress).count(), 10)
+            repeated = db.query(UserProgress).filter_by(openid=OPENID, word_id=1).one()
+            self.assertEqual(repeated.review_count, 2)
+            self.assertEqual(db.query(UserProgress).filter(UserProgress.word_id != 1).count(), 9)
         word_award = self.collection()["word_10"]
         self.assertEqual(word_award["progress"], 1)
         self.assertFalse(word_award["unlocked"])
 
-    def test_batch_dedup_keeps_types_distinct_and_last_valid_mastery(self):
+    def test_mixed_type_and_invalid_first_lesson_batch_is_rejected(self):
         response = self.client.post("/learn/progress", json={
             "content_id": 1, "learn_type": "word",
             "items": [
@@ -491,19 +513,15 @@ class AchievementFeedbackTest(unittest.TestCase):
                 {"item_type": "word", "item_id": 1, "mastery": 6},
             ],
         })
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["created"], 2)
-        self.assertEqual(response.json()["updated"], 2)
+        self.assertEqual(response.status_code, 422, response.text)
         with self.sessions() as db:
-            rows = db.query(UserProgress).all()
-            self.assertEqual(len(rows), 2)
-            self.assertEqual({("word" if row.word_id else "phrase"): row.mastery
-                              for row in rows}, {"word": 1, "phrase": 4})
-            self.assertTrue(all(row.review_count == 1 for row in rows))
+            self.assertEqual(db.query(UserProgress).count(), 0)
 
     def test_historical_duplicate_progress_rows_count_distinct_word_and_phrase_ids(self):
         with self.sessions() as db:
             db.add_all([UserProgress(openid=OPENID, word_id=1, mastery=4) for _ in range(10)])
+            db.add_all([UserProgress(openid=OPENID, word_id=i, mastery=0)
+                        for i in range(2, 11)])
             db.add_all([UserProgress(openid=OPENID, phrase_id=1, mastery=4) for _ in range(10)])
             db.commit()
         rows = self.collection()
@@ -519,6 +537,7 @@ class AchievementFeedbackTest(unittest.TestCase):
         self.assertEqual(self.awards(), {})
 
     def test_unlock_timestamp_remains_utc_aware_after_database_readback(self):
+        self.seed_lesson_progress()
         feedback = self.post("/learn/report", REPORT)
         expected = feedback["newly_unlocked"][0]["unlocked_at"]
         self.assertEqual(expected, NOW.isoformat())
@@ -642,6 +661,9 @@ class AchievementFeedbackTest(unittest.TestCase):
                     if last_id == "word_10":
                         db.add_all([UserProgress(openid=OPENID, word_id=i, mastery=4 if i < 10 else 0)
                                     for i in range(1, 11)])
+                    if last_id == "first_learn":
+                        db.add_all([UserProgress(openid=OPENID, word_id=i, mastery=0)
+                                    for i in range(1, 11)])
                     if last_id == "quiz_accuracy":
                         db.add_all([QuizRecord(
                             openid=OPENID, quiz_type="word_meaning_choice", question_id=1,
@@ -675,6 +697,7 @@ class AchievementFeedbackTest(unittest.TestCase):
 
     def test_ultimate_and_last_prerequisite_rollback_on_commit_failure(self):
         self.seed_standard_awards(exclude={"first_learn"})
+        self.seed_lesson_progress()
         before = self.awards()
         with patch.object(Session, "commit", side_effect=RuntimeError("commit failed")):
             response = self.client.post("/learn/report", json=REPORT)

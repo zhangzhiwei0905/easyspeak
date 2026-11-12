@@ -98,9 +98,12 @@ administrative review controls, and timestamp/date presentation.
   not a text glyph whose baseline varies across desktop/mobile fonts.
 - Learn completion keeps one result hero: duration, remembered/review counts,
   server-confirmed streak and real awards. Partial saves retain `学习完成！`
-  without streak/awards; two acknowledgements change that same title to
-  `今日打卡完成`. `AchievementCelebration` uses `showCheckin={false}` and
-  `awardsOnly` here, so daily-only saves do not add a generic awards section.
+  without streak/awards; two acknowledgements plus explicit server
+  `daily_completed=true` change that same title to `今日打卡完成` and permit the
+  confirmed streak. Phrase-only completion in a dual-type lesson, false and
+  missing legacy values retain `学习完成！`. `AchievementCelebration` uses
+  `showCheckin={false}` and `awardsOnly` here, so daily-only saves do not add a
+  generic awards section.
 - Mastery controls retain all four values 0/1/3/4 with current outline/radius/
   focus/shadow tokens. Spelling audio hints do not fill tiles or change scores.
 - Word favorite state includes normalized spelling across dictionary/course

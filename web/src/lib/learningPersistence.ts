@@ -49,6 +49,7 @@ export interface SavedLearningResult {
   }
   progressSaved: boolean
   reportSaved: boolean
+  dailyCompleted?: boolean
   achievementFeedback?: AchievementFeedback
   masteryResults: Record<number, number>
   attemptState: Record<number, Attempt>
@@ -186,6 +187,8 @@ export async function submitLearningResult(
   if (!result.reportSaved) {
     const response = await post('/learn/report', result.report)
     result.achievementFeedback = mergeAchievementFeedback(result.achievementFeedback, readAchievementFeedback(response))
+    result.dailyCompleted = typeof response === 'object' && response !== null
+      && (response as { daily_completed?: unknown }).daily_completed === true
     result.reportSaved = true
     if (persist(result) === false) throw new Error('无法保存报告确认，请重试')
   }

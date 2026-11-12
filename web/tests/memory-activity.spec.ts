@@ -168,7 +168,7 @@ for (const pendingReport of [false, true]) test(`LearnSession isolates account-o
         stage3_quiz: { question: '咖啡师？', options: choice.options, answer: 'A' } }] } })
   })
   await page.route('**/api/v1/learn/progress', (route) => { progressCount++; return route.fulfill({ json: { ok: true } }) })
-  await page.route('**/api/v1/learn/report', (route) => { reports.push(route.request().postDataJSON()); return route.fulfill({ status: failReport ? 503 : 200, json: failReport ? { detail: 'report offline' } : { ok: true } }) })
+  await page.route('**/api/v1/learn/report', (route) => { reports.push(route.request().postDataJSON()); return route.fulfill({ status: failReport ? 503 : 200, json: failReport ? { detail: 'report offline' } : { ok: true, daily_completed: true } }) })
   await page.goto('/practice/quiz')
   const owner = async (sub: string) => page.evaluate((sub) => { sessionStorage.setItem('recovery-subject', sub); localStorage.setItem('easyspeak_token', `test.${btoa(JSON.stringify({ sub }))}.signature`) }, sub)
   await owner('account-A')

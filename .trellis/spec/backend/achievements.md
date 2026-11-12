@@ -62,8 +62,10 @@ seventeen standard awards. Artwork and stage names are not qualification rules.
 - Serialize `unlocked_at` as UTC-aware ISO 8601 after database re-read. Backfill
   timestamps record discovery time, not a fabricated historical earn date.
 - Learn reports require `phrase|word`, positive `total_items`, existing content
-  and at least one content item of that type. Do not enforce invented strict
-  first-pass/mastery-distribution equality against old clients.
+  and at least one content item of that type. Complete formal progress for that
+  current lesson type must already exist before creating LearnSession/study-day
+  activity. Do not enforce invented strict first-pass/mastery-distribution equality
+  against old clients.
 
 ## 4. Validation & Error Matrix
 
@@ -72,7 +74,8 @@ seventeen standard awards. Artwork and stage names are not qualification rules.
 | Missing/invalid review item | updated=0; no daily mark or newly unlocked |
 | Empty quiz batch | no daily mark or newly unlocked |
 | Invalid quiz type or missing question | fail request; rollback staged history and all answers |
-| Invalid/duplicate learning-progress items | skip invalid; apply each valid key once |
+| Invalid/mixed/unknown/partial first-lesson progress | 422 before writes; duplicates in a complete valid set apply once |
+| Later valid partial progress after full type completion | Apply each typed key once; preserve formal completion |
 | Empty report / invalid type | 422 before awarding |
 | Missing report content / missing selected type | 404 / 422 before awarding |
 | Commit fails | activity and awards both rollback; no successful feedback |
@@ -152,3 +155,7 @@ next child's award projection.
 ### Shared active-memory mastery qualification
 
 When memory policy is active OR frozen, `_achievement_metrics` obtains mastered_words/mastered_phrases ONLY from `public_memory`. An unpublished/deleted item, legacy mastery=5 row without new state, or duplicated quiz history cannot bypass this scope. Step4 remains mastered after its due date until a real failure. Disabled policy retains the legacy distinct reader above. All eighteen permanent award IDs/thresholds and `UserAchievement` authority are unchanged: a scope correction or later failure never revokes an already earned award. Course completion/study-day eligibility still uses original formal activity, not acquisition/Quiz memory events. The new `backend/tests/test_memory_projection.py::MemoryProjectionTests.test_achievement_active_public_mastery_and_permanent_awards` asserts PUBLIC mastery metrics only, not persisted-award retention. Actual inherited persistence assertions are `backend/tests/test_achievement_feedback.py::AchievementFeedbackTest.test_existing_persisted_award_is_authoritative_after_gap`, `test_accuracy_requires_twenty_and_eighty_percent_then_stays_permanent`, and `test_ultimate_backfills_full_permanent_history_and_never_relocks` (eighteen persisted awards and unchanged ultimate after sixty days). These are existing regression evidence, not newly added active-policy persisted-award coverage.
+
+The active/frozen public-memory scope also requires same-user typed `UserProgress`;
+Quiz-only MemoryState never qualifies as learned/mastered. A formal lesson does not
+become eligible for awards merely because an early checkpoint created internal state.

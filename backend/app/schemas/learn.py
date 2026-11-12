@@ -66,7 +66,7 @@ class LearnSessionRequest(BaseModel):
     activity_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     memory_version: Optional[int] = None
     content_id: int  # daily_content.id
-    learn_type: str = "phrase"  # 'phrase' or 'word'
+    learn_type: Literal["phrase", "word"] = "phrase"
 
 
 class LearnSessionResponse(BaseModel):
@@ -96,7 +96,7 @@ class LearnProgressRequest(BaseModel):
     """Batch progress update after learning session."""
     memory: Optional[MemorySubmission] = None
     content_id: int
-    learn_type: str  # 'phrase' or 'word'
+    learn_type: Literal["phrase", "word"]
     items: list[LearnProgressItem]
 
 
@@ -118,5 +118,6 @@ class LearnReportResponse(BaseModel):
     capability_refresh: bool = False
     study_streak: int
     total_study_days: int
+    daily_completed: bool = False
     message: str = "学习记录已保存"
     achievement_feedback: AchievementFeedback = Field(default_factory=AchievementFeedback)

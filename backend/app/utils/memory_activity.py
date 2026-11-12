@@ -13,7 +13,8 @@ from fastapi import HTTPException
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.models.memory import MemoryPolicy, MemoryState
+from app.models.daily import DailyContent
+from app.models.memory import MemoryActivityReceipt, MemoryPolicy
 from app.models.memory_activity import MemoryActivity, MemoryActivityAnswer
 from app.models.phrase import Phrase
 from app.models.user import User
@@ -23,6 +24,7 @@ from app.utils.memory import (
     CheckEvidence, MemoryConflict, MemoryDisabled, apply_memory_outcome,
     claim_memory_activity, open_memory_assessment, reference_memory_receipt,
 )
+from app.utils.activity import _shanghai_date
 from app.utils.publication import public_item
 
 
@@ -70,6 +72,22 @@ def existing_activity(db: Session, user: User, activity_id: str, source: str):
     return row
 
 
+def enforce_learn_activity_window(db: Session, activity, now: datetime):
+    """Expired drafts stay sealed unless the whole-lesson progress was already accepted."""
+    context = activity.manifest.get("context", {})
+    content = db.query(DailyContent).filter_by(id=context.get("content_id")).first()
+    if content is None or content.date == _shanghai_date(now):
+        return
+    accepted = db.query(MemoryActivityReceipt.id).filter_by(
+        openid=activity.openid,
+        activity_id=activity.activity_id,
+        source="learn",
+        part="progress",
+    ).first()
+    if accepted is None:
+        raise ValueError("课程已超过学习时间，未完成的草稿不能继续学习")
+
+
 def issue_activity(db: Session, user: User, activity_id: str, source: str,
                    checks: list[dict], context: dict, response, now: datetime):
     """Fix actual fallback questions and grading keys before returning any answers."""
@@ -108,6 +126,8 @@ def apply_submission(db: Session, user: User, payload: MemorySubmission, source:
     activity = existing_activity(db, user, payload.activity_id, source)
     if activity is None:
         raise ValueError("server-issued activity is required; refresh this client")
+    if source == "learn":
+        enforce_learn_activity_window(db, activity, now)
     checks_by_item = {}
     for check in activity.manifest["checks"]:
         checks_by_item.setdefault((check["item_type"], check["item_id"]), {})[check["check_id"]] = check
@@ -163,9 +183,17 @@ def legacy_outcomes(db, user, source, items, now):
     activity_id = "legacy:" + uuid.uuid4().hex
     keys = {(kind, item_id): ["legacy_unknown"] for kind, item_id, _ in items}
     open_memory_assessment(db, user, activity_id, source, keys, now)
-    return [asdict(apply_memory_outcome(db, user, activity_id, kind, item_id,
-            [CheckEvidence("legacy_unknown", False if failed else None)], now))
-            for kind, item_id, failed in items]
+    return [
+        {
+            "item_type": kind,
+            "item_id": item_id,
+            **asdict(apply_memory_outcome(
+                db, user, activity_id, kind, item_id,
+                [CheckEvidence("legacy_unknown", False if failed else None)], now,
+            )),
+        }
+        for kind, item_id, failed in items
+    ]
 
 
 def activity_error(db, error):
@@ -177,13 +205,6 @@ def activity_error(db, error):
     if isinstance(error, ValueError):
         raise HTTPException(422, str(error)) from error
     raise error
-
-
-def pending_items(db: Session, user: User):
-    """One typed item per queue entry; public-item checks also hide legacy imports."""
-    from app.utils.memory_projection import public_memory
-    return [item.state for item in public_memory(db, user.openid).items
-            if item.data["pending_error"] or item.data["legacy_pending"]]
 
 
 def remember_first_answer(db, activity, answer):

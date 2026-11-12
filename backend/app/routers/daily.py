@@ -7,8 +7,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from app.utils import image_gen, oss
 from app.utils.image_gen import IMAGE_NAME
-from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Optional
@@ -20,6 +20,7 @@ from app.models.user import User
 from app.utils.spaced_repetition import today_review_cutoff
 from datetime import timezone
 from app.utils.publication import PUBLIC_STATUSES, public_progress, release_time
+from app.utils.learning_progress import course_learning_progress
 from app.schemas.daily import DailyContentOut, DailyContentListItem, PaginatedResponse, TodayResponse, CalendarResponse, CalendarItem, TomorrowInfo
 router = APIRouter()
 settings = get_settings()
@@ -120,29 +121,11 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
     )
 
     if db and openid and content:
-        from app.models.user import UserProgress
-        from sqlalchemy import func
-
-        phrase_ids = [p.id for p in content.phrases]
-        word_ids = [w.id for w in content.words]
-
-        learned_phrases = (
-            db.query(func.count(UserProgress.id))
-            .filter(UserProgress.openid == openid, UserProgress.phrase_id.in_(phrase_ids))
-            .scalar()
-        ) if phrase_ids else 0
-
-        learned_words = (
-            db.query(func.count(UserProgress.id))
-            .filter(UserProgress.openid == openid, UserProgress.word_id.in_(word_ids))
-            .scalar()
-        ) if word_ids else 0
-
+        learning = course_learning_progress(db, openid, content)
         progress = {
-            "phrases_learned": learned_phrases,
-            "phrases_total": len(phrase_ids),
-            "words_learned": learned_words,
-            "words_total": len(word_ids),
+            key: learning[key] for key in (
+                "phrases_learned", "phrases_total", "words_learned", "words_total",
+            )
         }
 
     if openid:

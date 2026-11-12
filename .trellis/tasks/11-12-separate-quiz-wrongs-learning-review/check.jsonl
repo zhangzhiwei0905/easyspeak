@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/memory.md","reason":"核查正式成员过滤、Review-only 晋级、失败重置、首次获取 rebase 和 receipt 重放是否一致。"}
+{"file":".trellis/spec/backend/publication.md","reason":"核查过期学习限制不改变公开 Quiz 题库及 Review 既有公开可见性。"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"按后端测试、错误回滚和回归要求验证跨路由写入。"}
+{"file":".trellis/spec/frontend/web-experience.md","reason":"核查双类型首页/完成页进度、Quiz 错题文案和 Review 精简页面。"}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"核查 daily_completed 缺字段兼容、连续打卡、成就和保存后音效不错误触发。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"执行前端 lint/build/Playwright 与响应式回归。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"逐项核对数据库权威来源、API 字段、Web 持久化与展示没有口径漂移。"}

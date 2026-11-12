@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models.memory import MemoryPolicy, MemoryState
 from app.models.phrase import Phrase
+from app.models.user import UserProgress
 from app.models.word import Word
 from app.utils.activity import _shanghai_date
 from app.utils.publication import public_filters
@@ -66,8 +67,14 @@ def public_memory(db: Session, openid: str, now: datetime | None = None) -> Publ
     for item_type, model in (("word", Word), ("phrase", Phrase)):
         visible = model.content.has(and_(*public_filters(now)))
         course_count += db.query(model).filter(visible).count()
+        progress_column = UserProgress.word_id if item_type == "word" else UserProgress.phrase_id
+        formal_membership = db.query(UserProgress.id).filter(
+            UserProgress.openid == openid,
+            progress_column == MemoryState.item_id,
+        ).exists()
         rows = db.query(MemoryState, model).join(model, MemoryState.item_id == model.id).filter(
             MemoryState.openid == openid, MemoryState.item_type == item_type, visible,
+            formal_membership,
         ).all()
         for state, target in rows:
             data = memory_projection(state)

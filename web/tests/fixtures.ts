@@ -180,7 +180,7 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/learn/progress') return json({ ok: true })
     if (path === '/learn/report') {
       if (reportFailures-- > 0) return json({ detail: '暂时无法保存报告' }, 503)
-      return json({ study_streak: 7, total_study_days: 24, message: '已保存' })
+      return json({ study_streak: 7, total_study_days: 24, daily_completed: true, message: '已保存' })
     }
     if (path === '/review/overview') return json({
       due_count: 12, today_review_count: 12,

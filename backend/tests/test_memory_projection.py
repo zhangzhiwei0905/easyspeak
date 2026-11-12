@@ -18,7 +18,6 @@ DAY, NOW = fixture.DAY, fixture.NOW
 class MemoryProjectionTests(unittest.TestCase):
     setUpFixture = fixture.MemoryActivityTests.setUp
     tearDownFixture = fixture.MemoryActivityTests.tearDown
-    state = fixture.MemoryActivityTests.state
     post = fixture.MemoryActivityTests.post
     issue = fixture.MemoryActivityTests.issue
     quiz_body = fixture.MemoryActivityTests.quiz_body
@@ -31,6 +30,10 @@ class MemoryProjectionTests(unittest.TestCase):
     def tearDown(self):
         self.clock.stop()
         self.tearDownFixture()
+
+    def state(self, *args, **kwargs):
+        kwargs.setdefault("formal", True)
+        return fixture.MemoryActivityTests.state(self, *args, **kwargs)
 
     def get(self, path):
         response = self.client.get(f"/api/v1/{path}")
@@ -107,11 +110,18 @@ class MemoryProjectionTests(unittest.TestCase):
         envelope = self.issue(activity_id="failure")
         envelope["items"][0]["answers"][0]["answer"] = "wrong"
         self.post("quiz/submit", self.quiz_body(envelope))
+        failed = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual((failed.step, failed.due_on), (0, DAY + timedelta(days=1)))
+        self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 1)
         counts = self.overview()["memory"]
         self.assertEqual((counts["checked_today"], counts["passed_today"], counts["due"], counts["correction_today"]), (1, 0, 0, 1))
         self.assertEqual(self.overview()["today_review_count"], 1)
         self.assertEqual(len(self.get("review/due")["items"]), 0)
         self.post("quiz/submit", self.quiz_body(self.issue(activity_id="correction")))
+        self.db.expire_all()
+        corrected = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual((corrected.step, corrected.due_on), (0, DAY + timedelta(days=1)))
+        self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 0)
         self.assertEqual(self.overview()["memory"], counts)
         self.assertEqual(self.db.query(LearnSession).count(), 0)
         self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
@@ -119,15 +129,16 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual(correction["total"], 1)
         self.assertEqual(correction["items"][0]["quiz_type_history"], ["word_meaning_choice"])
 
-    def test_later_failure_clears_pass_but_not_checked_or_receipt(self):
+    def test_later_failure_clears_review_pass_but_not_checked_or_receipt(self):
         self.state()
-        envelope = self.issue(activity_id="pass")
-        accepted = self.post("quiz/submit", self.quiz_body(envelope))
+        envelope = self.issue(source="review", activity_id="pass")
+        final = {"item_type": "word", "item_id": 1, "mastery": 4, "memory": envelope}
+        accepted = self.post("review/complete", final)
         self.assertEqual(self.overview()["memory"]["passed_today"], 1)
         failure = self.issue(activity_id="later-failure")
         failure["items"][0]["answers"][0]["answer"] = "wrong"
         self.post("quiz/submit", self.quiz_body(failure))
-        replay = self.post("quiz/submit", self.quiz_body(envelope))
+        replay = self.post("review/complete", final)
         self.assertEqual(replay["memory_results"][0]["accepted"], accepted["memory_results"][0]["accepted"])
         self.assertGreater(replay["memory_results"][0]["current"]["version"], replay["memory_results"][0]["accepted"]["state"]["version"])
         counts = self.overview()["memory"]
@@ -138,9 +149,10 @@ class MemoryProjectionTests(unittest.TestCase):
         self.state(item_id=2, step=3, due=DAY+timedelta(days=15))
         self.post("quiz/submit", self.quiz_body(self.issue(activity_id="early", kinds=[("word", 2)])))
         counts = self.overview()["memory"]
-        self.assertEqual((counts["total"], counts["checked_today"], counts["passed_today"]), (2, 0, 0))
+        self.assertEqual((counts["total"], counts["checked_today"], counts["passed_today"]), (1, 0, 0))
+        self.assertEqual(self.db.query(UserProgress).filter_by(word_id=1).count(), 0)
 
-    def test_all_source_due_checks_deduplicate_typed_item_and_preserve_formal_days(self):
+    def test_only_due_review_pass_counts_and_promotes_across_sources(self):
         self.state()
         self.state(kind="phrase")
         for source, kind in (("learn", "word"), ("review", "phrase")):
@@ -152,7 +164,7 @@ class MemoryProjectionTests(unittest.TestCase):
                 self.post("review/complete", {"item_type": kind, "item_id": 1, "mastery": 4, "memory": envelope})
         self.post("quiz/submit", self.quiz_body(self.issue(activity_id="same-day")))
         counts = self.overview()["memory"]
-        self.assertEqual((counts["checked_today"], counts["passed_today"]), (2, 2))
+        self.assertEqual((counts["checked_today"], counts["passed_today"]), (1, 1))
         self.assertEqual(self.db.query(LearnSession).count(), 0)  # progress is not formal report
         fixture.Clock.value = NOW + timedelta(days=1)
         self.assertEqual(self.overview()["memory"]["checked_today"], 0)
@@ -166,7 +178,7 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual(self.get("review/queue?queue_filter=correction_today")["total"], 0)
         generated = self.post("quiz/generate", {"mode": "wrong_review", "question_count": 5,
             "question_types": ["word_meaning_choice", "word_phonetic_choice"], "memory_version": 2, "activity_id": "wrong"})
-        self.assertEqual(len(generated), 1)
+        self.assertEqual(len(generated), 0)
         self.assertEqual(self.overview()["memory"]["mastered"], 1)
 
     def test_achievement_active_public_mastery_and_permanent_awards(self):

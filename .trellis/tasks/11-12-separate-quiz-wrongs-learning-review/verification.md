@@ -4,10 +4,10 @@
 
 ## 结论
 
-R1–R11 与 AC1–AC9 已完成代码审查和自动化验证。正式 Review 只包含具有 typed
+R1–R11 与 AC1–AC9 已完成代码审查、自动化验证和线上发布。正式 Review 只包含具有 typed
 `UserProgress` 的公开内容；测验错题只按最新 QuizRecord 判断；整课完成、学习有效期、
-Review-only 晋级和双类型今日打卡均由服务端执行。任务保持 `in_progress`，本次未部署、
-未提交、未归档、未写生产数据，也未调用外部 provider。
+Review-only 晋级和双类型今日打卡均由服务端执行。线上版本为 `0.14.0`，发布编号
+`20261112-161229`，未迁移或回填生产数据，也未调用外部 provider。
 
 ## 执行结果
 
@@ -78,4 +78,23 @@ PostgreSQL 专项测试，不是功能失败；本次没有新增 PostgreSQL 锁
   receipt/兼容投影/历史/成就同事务提交。
 - 无数据库 migration、生产回填、调试日志、测试跳过或类型安全绕过新增。
 - 工作区另有 receipt-repair 和上一版发布证据改动，均保留且不在本验证中声称归属本任务。
-- 提交时需按文件/hunk 隔离上述既有改动；部署、提交、归档仍需单独用户授权。
+- 提交已按文件/hunk 隔离上述既有改动；功能、发布准备和发布审计修复分别为
+  `515315f`、`bfc9faf`、`0e6785c`。
+
+## 线上发布验证
+
+- 发布时间：2026-11-12 16:20:34（Asia/Shanghai）；最终 release phase 为 `live`。
+- 公网与服务器 `/api/v1/health` 均返回 `0.14.0`，OpenAPI 同步包含
+  `LearnReportResponse.daily_completed`，API 启动日志正常。
+- 发布包严格包含 10 个声明的后端文件，从已提交 Git staging source 构建，未混入
+  receipt-repair 工作区改动；发布工具回归 **80 passed**。
+- 隔离生产冒烟通过正式成员、最新测验错题、Review-only 晋级和每日完成 schema 检查，
+  使用 network-disabled SQLite，未访问生产数据库。
+- 数据库备份 288837 bytes、权限 0600，SHA256
+  `e90f718597a09ca337a19089b6e711af420b4d5dda79762b3439c6f3b869a55a`，
+  `pg_restore --list` 通过；无 migration 或 restore。
+- **95/95** 公网静态资源哈希匹配发布清单，**37/37** 旧哈希/workbox 资源保留。
+- 已发布前端 **51 项适用浏览器检查通过**；4 项开发专用 `/src/*.ts` 动态导入检查不适用于
+  生产 bundle，已由本地 499 项套件覆盖。业务 API 全部 mock，未提交生产写请求。
+- 完整发布路径、哈希、时间戳与回滚命令见
+  `docs/deployments/2026-11-12-learning-review-separation.md`。

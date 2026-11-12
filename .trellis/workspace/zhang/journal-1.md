@@ -1226,3 +1226,39 @@ Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct aud
 ### Next Steps
 
 - None - task complete
+
+
+## Session 35: 区分测验错题与正式学习复习并发布 v0.14.0
+
+**Date**: 2026-11-12
+**Task**: 区分测验错题与正式学习复习并发布 v0.14.0
+**Branch**: `main`
+
+### Summary
+
+完成整课正式学习归属、独立测验错题、Review-only 晋级和双类型每日打卡；通过后端 450 项、Web 499 项及发布工具 80 项测试。以 20261112-161229 部署 v0.14.0，公网健康、95 项静态资源和 51 项适用浏览器检查通过，记录备份与回滚证据并归档当前任务；保留其他任务和收据修复改动。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `515315f` | (see git log) |
+| `bfc9faf` | (see git log) |
+| `0e6785c` | (see git log) |
+| `52aafb9` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -1191,3 +1191,38 @@ Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct aud
 ### Next Steps
 
 - None - task complete
+
+
+## Session 34: Clarify Quiz hub and release v0.13.3
+
+**Date**: 2026-11-12
+**Task**: Clarify Quiz hub and release v0.13.3
+**Branch**: `main`
+
+### Summary
+
+ clarified cumulative versus weekly Quiz labels, removed the Quiz-page spaced-review shortcut, preserved real statistics and wrong-answer review, deployed the narrow 0.13.3 release, verified 95 public resources and 15 published-bundle browser checks, and archived the task
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `035f6ee` | (see git log) |
+| `49daf6c` | (see git log) |
+| `a9bbefd` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 33
-- **Last Active**: 2026-11-11
+- **Total Sessions**: 34
+- **Last Active**: 2026-11-12
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1193 | Active |
+| `journal-1.md` | ~1228 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 34 | 2026-11-12 | Clarify Quiz hub and release v0.13.3 | `035f6ee`, `49daf6c`, `a9bbefd` | `main` |
 | 33 | 2026-11-11 | 统一记忆阶梯与今日学习节奏修复上线 | `c8dd522`, `f7375e9`, `3fffb99`, `c6a2083`, `91732ee`, `5ee07c7`, `c3711f7`, `5dd4839`, `82d81e8`, `3e1df5f` | `main` |
 | 32 | 2026-11-11 | 学习反馈七项优化上线 v0.12.0 | `366d727`, `bc1e464`, `1bcf0de` | `main` |
 | 31 | 2026-11-10 | Release v0.11.1 answer audio handoff fix | `e6ff0c2`, `fd66961`, `b1afd26` | `main` |

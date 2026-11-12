@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the simplified completion and review experience', () => {
+test('current release notes clarify Quiz totals and keep spaced review in its own page', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.13.2')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-12 11:05:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.13.3')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-12 14:16:38')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['本次用时', '连续打卡', '记住/待复习', '真实成就', '不再展示百分比', '巩固中与已掌握', '1、3、7、15、30 天', '不再展示记忆计划和逐条分类', '今日到期复习与原有记忆调度保持不变']) {
+  for (const change of ['累计答题', '本周已答', '累计 65 题', '本周 30/50', '移除测验页的复习引导', '间隔复习统一从复习页进入', '错题回顾继续保留', '答题统计与复习调度保持不变']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

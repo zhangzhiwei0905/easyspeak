@@ -200,7 +200,7 @@ for (const pendingReport of [false, true]) test(`LearnSession isolates account-o
     await page.goto('/practice/quiz')
     await page.goto('/learn/1/word')
     await page.getByRole('button', { name: /重试/ }).click()
-    await expect(page.getByText('学习完成！', { exact: true })).toBeVisible()
+    await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
     expect(progressCount).toBe(1)
     expect(reports).toHaveLength(2)
     expect(reports[1]).toEqual(reports[0])

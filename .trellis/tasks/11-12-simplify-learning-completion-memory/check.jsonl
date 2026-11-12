@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Verify responsive layouts, persisted save and achievement behavior"}
+{"file":".trellis/spec/frontend/learning-feedback.md","reason":"Verify completion feedback and required Playwright coverage"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Backend regression and review requirements"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Check old-response compatibility and authoritative count flow"}

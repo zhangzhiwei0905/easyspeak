@@ -308,8 +308,25 @@
   line-height: 1.5;
 }
 
+.achievement-celebration__view:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
 .achievement-celebration--ceremony .achievement-celebration__view {
   animation: achievement-ceremony-copy .42s .9s ease-out both;
+}
+
+.achievement-celebration--awards-only .achievement-celebration__view {
+  display: flex;
+  width: fit-content;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-primary);
+  cursor: pointer;
 }
 
 .achievement-celebration__particle {

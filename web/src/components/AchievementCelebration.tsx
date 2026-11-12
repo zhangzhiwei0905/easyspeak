@@ -111,21 +111,26 @@ function AchievementAwardSummary({
 export default function AchievementCelebration({
   feedback,
   variant = 'default',
+  showCheckin = true,
+  awardsOnly = false,
 }: {
   feedback: AchievementFeedback | null | undefined
   variant?: 'default' | 'ceremony'
+  showCheckin?: boolean
+  awardsOnly?: boolean
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const id = useId()
   const awards = feedback?.newly_unlocked ?? []
-  if (!feedback || (!awards.length && !feedback.daily_completed)) return null
+  if (!feedback || (awardsOnly && !awards.length)
+    || (!awardsOnly && !awards.length && !feedback.daily_completed)) return null
 
   const selected = awards.find((achievement) => achievement.id === selectedId)
   const streak = feedback.active_streak_days
   const validStreak = typeof streak === 'number' && Number.isSafeInteger(streak) && streak > 0
   const ceremony = variant === 'ceremony'
-  const title = awards.length ? `新点亮了 ${awards.length} 枚足迹` : '今日的小胜利'
+  const title = awardsOnly ? '本次新成就' : awards.length ? `新点亮了 ${awards.length} 枚足迹` : '今日的小胜利'
   const message = awards.length === 1
     ? `「${awards[0].name}」已加入收藏。认真花过的时间，留下了看得见的印记。`
     : awards.length > 1
@@ -133,8 +138,8 @@ export default function AchievementCelebration({
       : '今天又为英语留出了一点时间。这次练习已经记下，按自己的节奏继续就好。'
 
   return (
-    <section className={`achievement-celebration${ceremony ? ' achievement-celebration--ceremony' : ''}`} aria-labelledby={`${id}-title`}>
-      {ceremony && (
+    <section className={`achievement-celebration${ceremony ? ' achievement-celebration--ceremony' : ''}${awardsOnly ? ' achievement-celebration--awards-only' : ''}`} aria-labelledby={`${id}-title`}>
+      {ceremony && showCheckin && (
         <div className="achievement-celebration__checkin">
           <span className="achievement-celebration__checkin-mark"><Check size={30} strokeWidth={2.5} aria-hidden /></span>
           <div>
@@ -147,13 +152,14 @@ export default function AchievementCelebration({
         <div className="achievement-celebration__copy">
           <div role="status" aria-live="polite" aria-atomic="true">
             <h3 id={`${id}-title`}>{title}</h3>
-            <p className="achievement-celebration__message">{message}</p>
+            {!awardsOnly && <p className="achievement-celebration__message">{message}</p>}
           </div>
           {!ceremony && validStreak && (
             <p className="achievement-celebration__streak"><Check size={14} aria-hidden />已连续学习 <strong>{streak.toLocaleString('zh-CN')}</strong> 天</p>
           )}
         </div>
-        {!awards.length && <AchievementBadge category="streak" className="achievement-celebration__daily-art" />}
+        {awardsOnly && <span className="muted">{awards.length} 枚</span>}
+        {!awardsOnly && !awards.length && <AchievementBadge category="streak" className="achievement-celebration__daily-art" />}
       </header>
       {awards.length > 0 && (
         <ul className="achievement-celebration__awards">

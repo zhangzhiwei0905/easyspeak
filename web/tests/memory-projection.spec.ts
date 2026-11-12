@@ -1,28 +1,42 @@
 import { test, expect, type Page } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
 import { mockApp, choice, review } from './fixtures'
 import type { MemoryCounts, MemoryItem } from '../src/types/api'
 
 const counts: MemoryCounts = { total: 1203, unlearned: 17, consolidating: 3, mastered: 1200,
   mastered_words: 1199, mastered_phrases: 1, due: 63, overdue: 1, pending_error: 1,
   legacy_pending: 1, correction_today: 1, checked_today: 2, passed_today: 1 }
-const item: MemoryItem = { item_type: 'word', item_id: 1, text: 'barista', meaning: '咖啡师，负责制作手冲咖啡、研磨咖啡豆并向客人解释不同产区与烘焙程度的风味差异；长中文释义不应挤出移动端视口。', phase: 'mastered',
+const item: MemoryItem = { item_type: 'word', item_id: 1, text: 'barista', meaning: '咖啡师', phase: 'mastered',
   step: 4, interval_days: 30, due_on: '2026-11-10', version: 8, policy_version: 'ladder-v1', due: true,
-  overdue: true, pending_error: false, legacy_pending: false, correction_today: false, checked_today: false, passed_today: false,
+  overdue: true, pending_error: true, legacy_pending: true, correction_today: true, checked_today: false, passed_today: false,
   quiz_type_history: ['word_meaning_choice', 'word_phonetic_choice'] }
+const schedule = [1, 3, 7, 15, 30].map((interval_days, index) => ({ interval_days, count: index + 1 }))
+const screenshotDirectory = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '/tmp/easyspeak-memory-experience-screenshots')
 
-async function projectionApp(page: Page, options: { empty?: boolean; frozen?: boolean; failQueue?: boolean } = {}) {
+async function projectionApp(page: Page, options: {
+  empty?: boolean
+  frozen?: boolean
+  disabled?: boolean
+  oldResponse?: boolean
+} = {}) {
   await mockApp(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  let memory: MemoryCounts = options.empty ? Object.fromEntries(Object.keys(counts).map((key) => [key, 0])) as MemoryCounts : { ...counts }
-  const policy_mode = options.frozen ? 'frozen' : 'active'
-  let failQueue = !!options.failQueue
+  let memory: MemoryCounts = options.empty
+    ? Object.fromEntries(Object.keys(counts).map((key) => [key, 0])) as MemoryCounts
+    : { ...counts }
+  const policy_mode = options.disabled ? 'disabled' : options.frozen ? 'frozen' : 'active'
   await page.route('**/api/v1/review/overview?*', (route) => route.fulfill({ json: {
-    memory, policy_mode, projection_version: 1, due_count: memory.due, today_review_count: memory.checked_today,
+    memory: options.disabled ? null : memory,
+    review_schedule: options.disabled || options.oldResponse ? undefined : schedule,
+    policy_mode, projection_version: 1, due_count: memory.due, today_review_count: memory.checked_today,
     calendar_dates: Array.from({ length: 30 }, (_, index) => ({ date: `2026-11-${String(index + 1).padStart(2, '0')}`,
       has_content: false, learned: false, reviewed: 0, reviewed_count: 0, avg_mastery: 0, review_phrase_count: 0,
       review_word_count: 0, forgot_count: 0, fuzzy_count: 0, remembered_count: 0, solid_count: 0,
       first_pass_rate: null, theme_zh: null, phrase_count: 0, word_count: 0 })),
-    memory_summary: { forgetting_count: 999, consolidating_count: 999, mastered_count: 999, new_count: 999 },
+    memory_summary: options.disabled
+      ? { forgetting_count: 1, consolidating_count: 2, mastered_count: 3, new_count: 99 }
+      : { forgetting_count: 999, consolidating_count: 999, mastered_count: 999, new_count: 999 },
   } }))
   await page.route('**/api/v1/review/progress/summary', (route) => route.fulfill({ json: {
     memory, study_streak: 99, active_streak_days: 0, total_study_days: 0, mastered_words: options.empty ? 0 : 1199,
@@ -32,109 +46,70 @@ async function projectionApp(page: Page, options: { empty?: boolean; frozen?: bo
     memory, total_answered: 0, total_correct: 0, accuracy: 0, streak_days: 0, weekly_answered: 0,
     weekly_goal: 50, weekly_percent: 0, wrong_count: options.empty ? 0 : 2, by_type: [],
   } }))
-  await page.route('**/api/v1/review/queue?*', (route) => {
-    if (failQueue) return route.fulfill({ status: 503, json: { detail: '本地离线测试' } })
-    const url = new URL(route.request().url())
-    const filter = url.searchParams.get('queue_filter')
-    const offset = Number(url.searchParams.get('offset'))
-    const total = options.empty ? 0 : filter === 'due' ? memory.due : filter === 'all' ? memory.total : 1
-    const rows = total ? [{ ...item, item_id: offset + 1, text: offset ? 'second-page' : item.text,
-      ...(filter === 'correction_today' ? { phase: 'consolidating', step: 0, due: false, overdue: false, pending_error: true, correction_today: true, interval_days: 1, due_on: '2026-11-12' } : {}),
-      ...(filter === 'legacy_pending' ? { legacy_pending: true } : {}) }] : []
-    return route.fulfill({ json: { projection_version: 1, policy_mode, counts: memory, items: rows, total, offset, limit: 50 } })
-  })
-  return { recoverQueue: () => { failQueue = false }, updateCounts: (patch: Partial<MemoryCounts>) => { memory = { ...memory, ...patch } } }
+  return { updateCounts: (patch: Partial<MemoryCounts>) => { memory = { ...memory, ...patch } } }
 }
 
-test('shared projection Profile/Review/Quiz use active counts, preserve explicit zero days, and distinguish pending labels', async ({ page }) => {
+test('Profile keeps shared counts while Review shows only two states and aggregate rhythm without queue requests', async ({ page }) => {
+  const queueRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/review/queue')) queueRequests.push(request.url())
+  })
   await projectionApp(page)
   await page.goto('/profile')
   await expect(page.getByTestId('profile-streak')).toHaveText('0天')
   await expect(page.getByTestId('profile-total-study-days')).toHaveText('0天')
   await expect(page.locator('.profile-hero')).toContainText('1,200')
   await expect(page.locator('.profile-hero')).toContainText('巩固中 3 · 到期 63')
+
   await page.goto('/review')
   await expect(page.locator('.practice-start')).toContainText('63')
-  await expect(page.getByText('即将遗忘', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('可见课程 · 计划之外')).toBeVisible()
-  await expect(page.getByText('今日已检验 2 项，其中通过 1 项。', { exact: false })).toBeVisible()
-  await expect(page.getByText('已逾期 · 待检验')).toBeVisible()
-  await expect(page.getByText('单词英选中、单词音标', { exact: false })).toBeVisible()
-  await page.getByRole('button', { name: '下一页', exact: true }).click()
-  await expect(page.getByText('second-page', { exact: true })).toBeVisible()
-  await expect(page.getByText('共 63 项', { exact: false })).toBeVisible()
-  await page.getByRole('button', { name: '今日可纠错 1', exact: true }).click()
-  await expect(page.getByText('待巩固错项', { exact: true })).toBeVisible()
-  await expect(page.getByText('已逾期 · 待检验')).toHaveCount(0)
-  await page.getByRole('button', { name: '旧记录待验证 1', exact: true }).click()
-  await expect(page.locator('.memory-badges')).toContainText('已掌握')
-  await expect(page.locator('.memory-badges')).toContainText('旧记录待验证')
+  await expect(page.locator('.mem-row')).toHaveCount(2)
+  await expect(page.locator('.mem-row__label')).toHaveText(['巩固中', '已掌握'])
+  await expect(page.locator('.mem-row__count')).toHaveText(['3', '1,200'])
+  await expect(page.locator('.review-schedule dl > div')).toHaveCount(5)
+  await expect(page.locator('.review-schedule dt')).toHaveText(['1 天后', '3 天后', '7 天后', '15 天后', '30 天后'])
+  await expect(page.locator('.review-schedule dd')).toHaveText(['1项', '2项', '3项', '4项', '5项'])
+  for (const text of ['即将遗忘', '未学习', '新内容', '记忆计划', 'barista', '下一页']) {
+    await expect(page.getByText(text, { exact: false })).toHaveCount(0)
+  }
+  expect(queueRequests).toEqual([])
+
   await page.goto('/quiz')
-  await expect(page.getByText('共 2 项 · 待巩固 1 · 旧记录待验证 1')).toBeVisible()
+  await expect(page.getByRole('button', { name: '去复习', exact: true })).toBeVisible()
+  await expect(page.getByText('查看记忆计划', { exact: true })).toHaveCount(0)
 })
 
-test('Review legacy-inclusive mastered aggregate never claims historical fifteen-day verification', async ({ page }) => {
+test('legacy mastered aggregate never claims historical fifteen-day verification', async ({ page }) => {
   const control = await projectionApp(page)
-  // This aggregate's only mastered item was preserved as legacy_mastered, not verified by a new fifteen-day check.
-  const legacyCounts: MemoryCounts = { ...counts, total: 1, unlearned: 0, consolidating: 0, mastered: 1,
+  control.updateCounts({ total: 1, unlearned: 0, consolidating: 0, mastered: 1,
     mastered_words: 1, mastered_phrases: 0, due: 1, overdue: 1, pending_error: 0, legacy_pending: 1,
-    correction_today: 0, checked_today: 0, passed_today: 0 }
-  control.updateCounts(legacyCounts)
-  await page.route('**/api/v1/review/queue?*', (route) => route.fulfill({ json: {
-    projection_version: 1, policy_mode: 'active', counts: legacyCounts, total: 1, offset: 0, limit: 50,
-    items: [{ ...item, origin: 'legacy_mastered', legacy_pending: true }],
-  } }))
+    correction_today: 0, checked_today: 0, passed_today: 0 })
   await page.goto('/review')
-  const mastered = page.locator('.mem-row').filter({ has: page.getByText('已掌握', { exact: true }) })
-  await expect(mastered.locator('.mem-row__count')).toHaveText('1')
-  await expect(mastered.locator('.mem-row__hint')).toHaveText('记忆计划第 4 阶')
-  await expect(page.locator('.memory-badges')).toContainText('已掌握')
-  await expect(page.locator('.memory-badges')).toContainText('旧记录待验证')
+  await expect(page.locator('.mem-row__label')).toHaveText(['巩固中', '已掌握'])
+  await expect(page.locator('.mem-row__count')).toHaveText(['0', '1'])
   await expect(page.getByText('通过 15 天检验', { exact: false })).toHaveCount(0)
 })
 
-test('queue failure/retry/true zero and frozen policy do not invent empty or enabled activity', async ({ page }) => {
-  const control = await projectionApp(page, { failQueue: true })
-  await page.goto('/review')
-  await expect(page.getByText('本地离线测试')).toBeVisible()
-  control.recoverQueue()
-  await page.getByRole('button', { name: '重新加载', exact: true }).click()
-  await expect(page.getByText('barista', { exact: true })).toBeVisible()
-  await projectionApp(page, { empty: true })
-  await page.reload()
-  await expect(page.getByText('此筛选暂无内容')).toBeVisible()
-  await expect(page.getByRole('button', { name: '检验当前队列' })).toBeDisabled()
-  await expect(page.getByText('今天没有到期检验')).toBeVisible()
+test('frozen, disabled and old responses remain truthful and never enable a new activity', async ({ page }) => {
   await projectionApp(page, { frozen: true })
-  await page.reload()
-  await expect(page.getByRole('button', { name: '开始复习', exact: false })).toBeDisabled()
-  await expect(page.getByRole('button', { name: '检验当前队列' })).toBeDisabled()
-})
-
-test('queue loading is not zero and a disabled capability never enables a new activity', async ({ page }) => {
-  await projectionApp(page)
-  let release = () => {}
-  const gate = new Promise<void>((resolve) => { release = resolve })
-  let disabled = false
-  await page.route('**/api/v1/review/queue?*', async (route) => {
-    await gate
-    if (disabled) return route.fulfill({ json: { projection_version: 1, policy_mode: 'disabled', counts,
-      items: [], total: 0, offset: 0, limit: 50 } })
-    return route.fallback()
-  })
   await page.goto('/review')
-  const queue = page.getByRole('region', { name: '记忆计划', exact: true })
-  await expect(queue.getByRole('status', { name: '加载中' })).toBeVisible()
-  await expect(queue.getByText('此筛选暂无内容')).toHaveCount(0)
-  release()
-  await expect(queue.getByText('barista', { exact: true })).toBeVisible()
-  disabled = true
+  await expect(page.getByRole('button', { name: '开始复习', exact: false })).toBeDisabled()
+  await expect(page.locator('.mem-row__count')).toHaveText(['3', '1,200'])
+  await expect(page.getByText('复习功能维护中，暂不接受新练习。')).toBeVisible()
+
+  await projectionApp(page, { disabled: true })
   await page.reload()
-  await expect(queue.getByText('记忆计划已暂停', { exact: false })).toBeVisible()
-  await expect(queue.getByRole('button', { name: '检验当前队列' })).toHaveCount(0)
+  await expect(page.locator('.mem-row__label')).toHaveText(['巩固中', '已掌握'])
+  await expect(page.locator('.mem-row__count')).toHaveText(['3', '3'])
+  await expect(page.locator('.review-schedule')).toHaveCount(0)
+
+  await projectionApp(page, { oldResponse: true })
+  await page.reload()
+  await expect(page.locator('.mem-row')).toHaveCount(2)
+  await expect(page.locator('.review-schedule')).toHaveCount(0)
 })
 
-test('selected correction issues server selection; old accepted receipt never paints over refetched current state', async ({ page }) => {
+test('default review uses the due queue and opening badges expose only the memory phase', async ({ page }) => {
   const control = await projectionApp(page)
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = function () { setTimeout(() => this.dispatchEvent(new Event('ended')), 10); return Promise.resolve() }
@@ -144,7 +119,7 @@ test('selected correction issues server selection; old accepted receipt never pa
   await page.route('**/api/v1/review/due?*', (route) => {
     requested = route.request().url()
     const activity_id = new URL(requested).searchParams.get('activity_id')!
-    return route.fulfill({ json: { items: [{ ...review, memory: { ...item, phase: 'consolidating', step: 0, due: false }, review_quizzes: [
+    return route.fulfill({ json: { items: [{ ...review, memory: { ...item, phase: 'consolidating', step: 0 }, review_quizzes: [
       { ...choice, check_id: 'word:1:0', memory_activity: { version: 2, source: 'review', activity_id } },
     ] }], total: 1 } })
   })
@@ -156,12 +131,14 @@ test('selected correction issues server selection; old accepted receipt never pa
     } })
   })
   await page.goto('/review')
-  await page.getByRole('button', { name: '今日可纠错 1', exact: true }).click()
-  await page.getByRole('checkbox', { name: '选择单词 barista' }).check()
-  await page.getByRole('button', { name: '练习所选 1 项' }).click()
+  await page.getByRole('button', { name: '开始复习', exact: true }).click()
   await expect(page.getByRole('button', { name: '提交答案', exact: true })).toBeVisible()
-  expect(new URL(requested).searchParams.get('queue_filter')).toBe('correction_today')
-  expect(new URL(requested).searchParams.get('item_keys')).toBe('word:1')
+  expect(new URL(requested).searchParams.get('queue_filter')).toBe('due')
+  expect(new URL(requested).searchParams.get('item_keys')).toBeNull()
+  await expect(page.locator('.memory-badges')).toHaveText('巩固中')
+  for (const text of ['第 0 阶', '待检验', '待巩固错项', '旧记录待验证', '今日可纠错']) {
+    await expect(page.getByText(text, { exact: false })).toHaveCount(0)
+  }
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
@@ -171,27 +148,29 @@ test('selected correction issues server selection; old accepted receipt never pa
   await page.getByRole('button', { name: '返回', exact: true }).click()
   await expect(page.getByText('记忆版本已更新', { exact: false })).toBeVisible()
   await expect(page.locator('.practice-start')).toContainText('62')
-  await expect(page.getByText('今日已检验 3 项，其中通过 1 项。', { exact: false })).toBeVisible()
+  await expect(page.locator('.mem-row__count')).toHaveText(['4', '1,199'])
 })
 
-for (const width of [360, 390, 768, 1024, 1440]) {
+for (const width of [360, 390, 768, 1024, 1440, 1920]) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`memory projection responsive ${width} ${colorScheme} reduced motion`, async ({ page }) => {
+      await mkdir(screenshotDirectory, { recursive: true })
       await page.setViewportSize({ width, height: 900 })
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
       await projectionApp(page)
       await page.addInitScript((theme) => localStorage.setItem('easyspeak_theme', theme), colorScheme)
       await page.goto('/review')
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
-      await expect(page.getByText('barista', { exact: true })).toBeVisible()
+      await expect(page.locator('.review-schedule')).toBeVisible()
+      await expect(page.locator('.mem-row')).toHaveCount(2)
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      await page.screenshot({ path: `/tmp/easyspeak-memory-experience-screenshots/review-${width}-${colorScheme}.png`, fullPage: true })
+      await page.screenshot({ path: path.join(screenshotDirectory, `review-${width}-${colorScheme}.png`), fullPage: true })
       await page.goto('/profile')
       await expect(page.locator('.profile-hero')).toContainText('1,200')
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       const columns = await page.locator('.profile-hero__stats').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length)
       expect(columns).toBe(width >= 768 ? 4 : 2)
-      await page.screenshot({ path: `/tmp/easyspeak-memory-experience-screenshots/profile-${width}-${colorScheme}.png`, fullPage: true })
+      await page.screenshot({ path: path.join(screenshotDirectory, `profile-${width}-${colorScheme}.png`), fullPage: true })
     })
   }
 }

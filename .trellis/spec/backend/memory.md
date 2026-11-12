@@ -244,3 +244,57 @@ Review overview and progress summary expose optional `memory` counts; Quiz stats
 Wrong: mark an overdue step4 item 遗忘中, sum several question types as separate errors, or use len(first_50_items) as workload. Right: 已掌握 + 已逾期/待检验; one typed item with contextual type history; total=63 even when the issued/page limit is 50. Wrong: pending legacy verification means 今天答错. Right: independent legacy_pending, only an actual new failure produces pending_error/correction_today.
 
 Source tests: `backend/tests/test_memory_projection.py`; frontend route integration: `web/tests/memory-projection.spec.ts`. Freeze BOTH projection time and actual publication helper in fixtures, after Shanghai 09:00; wall-clock-dependent publication tests are invalid.
+
+## Scenario: Compact review rhythm projection (2026-11-12)
+
+### 1. Scope / Trigger
+
+The Review overview presents aggregate memory state without exposing the detailed queue.
+Use this additive response contract when changing the overview or its five review intervals.
+
+### 2. Signatures
+
+`GET /review/overview?year=YYYY&month=MM` returns
+`review_schedule: [{ interval_days: int, count: int }]`. TypeScript mirrors it as optional
+`ReviewOverview.review_schedule?: ReviewScheduleCount[]` for older servers.
+
+### 3. Contracts
+
+For active/frozen policy, return one row for each canonical `INTERVALS` value `(1, 3, 7, 15, 30)`.
+Count `item.data["interval_days"]` over the SAME publication-filtered `public_memory` projection
+used by `memory`; their counts sum to `memory.total`. Disabled policy returns `[]`. The field
+describes current ladder intervals only: it does not calculate due dates, schedule new work,
+expose item text, or change `/review/queue` and `/review/due`.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required behavior |
+| --- | --- |
+| Active/frozen with no memory | Five rows, each count zero |
+| Disabled | Empty list and `memory=null` |
+| Hidden/future/deleted item | Excluded exactly as in the public projection |
+| Old server without the field | Web renders two state rows and omits rhythm |
+
+### 5. Good / Base / Bad Cases
+
+- Good: five fixtures at steps 0–4 produce five counts of one and total five.
+- Base: legacy/frozen reads use current state; no historical fifteen-day verification is invented.
+- Bad: deriving counts from the first queue page or legacy `next_review` windows.
+
+### 6. Tests Required
+
+`backend/tests/test_memory_projection.py` asserts all five rows, the total, and disabled `[]`.
+`web/tests/memory-projection.spec.ts` asserts five aggregate values, old-response compatibility,
+no `/review/queue` request, and default `queue_filter=due` when starting Review.
+
+### 7. Wrong vs Correct
+
+```python
+# Wrong: a second visibility/scheduler implementation with partial data.
+schedule = legacy_windows(db.query(UserProgress).limit(50))
+
+# Correct: aggregate the authoritative public projection already returned by the route.
+schedule = [ReviewScheduleCount(interval_days=days,
+    count=sum(item.data["interval_days"] == days for item in projection.items))
+    for days in INTERVALS]
+```

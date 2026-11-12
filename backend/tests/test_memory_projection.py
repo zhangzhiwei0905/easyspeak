@@ -55,6 +55,11 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual({item["interval_days"] for item in data["items"]}, {1, 3, 7, 15, 30})
         self.assertEqual(data["items"][0]["phase"], "mastered")
         self.assertEqual(self.overview()["memory"], counts)
+        schedule = self.overview()["review_schedule"]
+        self.assertEqual(schedule, [
+            {"interval_days": interval, "count": 1} for interval in (1, 3, 7, 15, 30)
+        ])
+        self.assertEqual(sum(row["count"] for row in schedule), counts["total"])
         summary = self.get("review/progress/summary")
         self.assertEqual(summary["memory"], counts)
         self.assertEqual(summary["mastered_words"], 1)
@@ -189,10 +194,14 @@ class MemoryProjectionTests(unittest.TestCase):
     def test_disabled_compatibility_true_zero_and_invalid_filters(self):
         from app.models.memory import MemoryPolicy
         self.assertEqual(self.overview()["memory"]["mastered"], 0)
+        self.assertEqual(self.overview()["review_schedule"], [
+            {"interval_days": interval, "count": 0} for interval in (1, 3, 7, 15, 30)
+        ])
         policy = self.db.get(MemoryPolicy, 1)
         policy.mode = "disabled"
         self.db.commit()
         self.assertIsNone(self.overview()["memory"])
+        self.assertEqual(self.overview()["review_schedule"], [])
         self.assertIsNone(self.get("review/progress/summary")["memory"])
         self.assertEqual(self.get("review/queue")["policy_mode"], "disabled")
         self.assertEqual(self.client.get("/api/v1/review/queue?queue_filter=forgotten").status_code, 422)

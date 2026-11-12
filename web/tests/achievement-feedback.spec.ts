@@ -71,6 +71,9 @@ test('learning feedback waits for both saves, survives reload, and shows actual 
   await page.goto('/learn/1/word')
   await finishWordLearning(page)
   await expect(page.getByText('学习记录保存失败', { exact: false })).toBeVisible()
+  await expect(page.getByText('学习完成！', { exact: true })).toBeVisible()
+  await expect(page.getByText('今日打卡完成', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.result-hero__streak')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '查看翻开第一页', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '查看拾起新词', exact: true })).toHaveCount(0)
   await page.reload()
@@ -79,7 +82,8 @@ test('learning feedback waits for both saves, survives reload, and shows actual 
   await expect(page.locator('.achievement-celebration--ceremony')).toBeVisible()
   await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '查看拾起新词', exact: true })).toBeVisible()
-  await expect(page.getByText('新点亮了 2 枚足迹', { exact: true })).toBeVisible()
+  await expect(page.getByText('本次新成就', { exact: true })).toBeVisible()
+  await expect(page.getByText('已连续打卡 3 天', { exact: true })).toBeVisible()
   const ceremony = page.locator('.achievement-celebration--ceremony')
   await expect(ceremony.getByRole('button', { name: '查看成就', exact: true })).toHaveCount(1)
   await expect(ceremony.locator('.achievement-celebration__award-copy strong').first())
@@ -188,7 +192,7 @@ test('learning ceremony uses current artwork and reduced motion keeps every cont
   await page.screenshot({ path: path.join(screenshotDirectory, 'learning-ceremony-390.png'), fullPage: true, animations: 'disabled' })
   await expect(ceremony.getByRole('button', { name: '查看翻开第一页', exact: true })).toBeVisible()
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(ceremony.locator('.achievement-celebration__checkin-mark')).toHaveCSS('animation-name', 'none')
+  await expect(page.locator('.result-hero__completion-mark--ceremony')).toHaveCSS('animation-name', 'none')
   await expect(ceremony.locator('.achievement-celebration__particle:visible')).toHaveCount(0)
   await expect(ceremony.getByRole('button', { name: '查看翻开第一页', exact: true })).toBeVisible()
   await ceremony.getByRole('button', { name: '查看翻开第一页', exact: true }).click()
@@ -203,6 +207,19 @@ test('learning ceremony uses current artwork and reduced motion keeps every cont
   })
   await page.waitForTimeout(100)
   await page.screenshot({ path: path.join(screenshotDirectory, 'learning-ceremony-dark-390.png'), fullPage: true, animations: 'disabled' })
+})
+
+test('learning daily-only success shows confirmed streak without a generic achievement section', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/learn/progress', (route) => route.fulfill({
+    json: { ok: true, achievement_feedback: { ...feedback, newly_unlocked: [], active_streak_days: 4 } },
+  }))
+  await page.goto('/learn/1/word')
+  await finishWordLearning(page)
+  await expect(page.getByText('今日打卡完成', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('已连续打卡 4 天', { exact: true })).toBeVisible()
+  await expect(page.locator('.achievement-celebration')).toHaveCount(0)
+  await expect(page.getByText('今日的小胜利', { exact: true })).toHaveCount(0)
 })
 
 test('daily-only success stays lightweight and old-server review responses do not repeat a celebration', async ({ page }) => {

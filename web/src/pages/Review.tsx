@@ -13,7 +13,7 @@ import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
-import MemoryQueue, { MemoryBadges, type MemoryQueueFilter } from '../components/MemoryQueue'
+import { MemoryBadges } from '../components/MemoryQueue'
 import AchievementCelebration from '../components/AchievementCelebration'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 import AnswerFeedback from '../components/AnswerFeedback'
@@ -101,7 +101,7 @@ export default function Review() {
   const [completionSession, setCompletionSession] = useState(0)
   const playCompletion = useCompletionAudio(`${mode === 'overview' ? 'overview' : 'session'}:${completionSession}`)
 
-  const startReview = async (queueFilter: MemoryQueueFilter = 'due', keys?: string[]) => {
+  const startReview = async () => {
     setCompletionSession((session) => session + 1)
     setLoadingSession(true)
     setSessionErr(null)
@@ -123,17 +123,16 @@ export default function Review() {
         setMode(saved.mode === 'summary' ? 'summary' : 'session')
         return
       }
-      const settings = { queue_filter: queueFilter, ...(keys?.length ? { item_keys: keys.join(',') } : {}) }
+      const settings = { queue_filter: 'due' }
       const request: Record<string, unknown> = activityRequest('review', settings)
       const params = new URLSearchParams({ memory_version: '2', activity_id: String(request.activity_id),
-        queue_filter: String(request.queue_filter ?? 'due'),
-        ...(request.item_keys ? { item_keys: String(request.item_keys) } : {}) })
+        queue_filter: 'due' })
       const due = await api.get<{ items: ReviewItem[] }>(`/review/due?${params}`)
       restoreMemory(due.items)
       const withQuiz = due.items.filter((it) => it.review_quizzes.length > 0)
       if (withQuiz.length === 0) {
         archiveActivity('request:review')
-        toast('当前筛选没有可练习的内容')
+        toast('今天没有可复习的内容')
         setLoadingSession(false)
         return
       }
@@ -363,31 +362,40 @@ export default function Review() {
                 ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : readActivityValue<ReviewDraft>('review') ? '继续复习' : '开始复习'} <ArrowRight size={17} /></button>
                 : <span className="muted">{ov.memory ? '今天没有到期检验' : '今天已完成，明天继续'}</span>}
             </section>
-            {ov.policy_mode === 'frozen' && <p role="status">记忆计划维护中，暂不接受新练习。</p>}
+            {ov.policy_mode === 'frozen' && <p role="status">复习功能维护中，暂不接受新练习。</p>}
             {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}
             {capabilityNotice && <p role="status" className="muted">记忆版本已更新，已重新获取当前状态；本轮已确认的首次回答保持不变。</p>}
             <div className="practice-overview-grid">
             <section>
-            <h2>记忆分布</h2>
+            <h2>记忆状态</h2>
             <div>
               {(ov.memory ? [
-                { label: '巩固中', hint: '记忆计划第 0–3 阶', n: ov.memory.consolidating, color: 'var(--color-warning)' },
-                { label: '已掌握', hint: '记忆计划第 4 阶', n: ov.memory.mastered, color: 'var(--color-success)' },
-                { label: '未学习', hint: '可见课程 · 计划之外', n: ov.memory.unlearned, color: 'var(--color-text-hint)' },
+                { label: '巩固中', n: ov.memory.consolidating, color: 'var(--color-primary)' },
+                { label: '已掌握', n: ov.memory.mastered, color: 'var(--color-success)' },
               ] : [
-                { label: '即将遗忘', hint: '1天内到期', n: ov.memory_summary.forgetting_count, color: 'var(--color-error)' },
-                { label: '巩固中', hint: '3天内到期', n: ov.memory_summary.consolidating_count, color: 'var(--color-warning)' },
-                { label: '已掌握', hint: '3天后复习', n: ov.memory_summary.mastered_count, color: 'var(--color-success)' },
-                { label: '新内容', hint: '从未复习', n: ov.memory_summary.new_count, color: 'var(--color-text-hint)' },
+                { label: '巩固中', n: ov.memory_summary.forgetting_count + ov.memory_summary.consolidating_count, color: 'var(--color-primary)' },
+                { label: '已掌握', n: ov.memory_summary.mastered_count, color: 'var(--color-success)' },
               ]).map((r) => (
                 <div className="mem-row" key={r.label}>
                   <span className="mem-row__dot" style={{ background: r.color }} />
                   <span className="mem-row__label">{r.label}</span>
-                  <span className="mem-row__hint">{r.hint}</span>
-                  <span className="mem-row__count" style={{ color: r.color }}>{r.n}</span>
+                  <span className="mem-row__count" style={{ color: r.color }}>{r.n.toLocaleString('zh-CN')}</span>
                 </div>
               ))}
             </div>
+            {!!ov.review_schedule?.length && (
+              <div className="review-schedule">
+                <h3>复习节奏</h3>
+                <dl>
+                  {ov.review_schedule.map((row) => (
+                    <div key={row.interval_days}>
+                      <dt>{row.interval_days} 天后</dt>
+                      <dd>{row.count.toLocaleString('zh-CN')}<small>项</small></dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
             </section>
             <section>
             <h2>复习日历</h2>
@@ -441,7 +449,6 @@ export default function Review() {
             </div>
             </section>
             </div>
-            {ov.memory && <MemoryQueue counts={ov.memory} busy={loadingSession} onStart={(filter, keys) => void startReview(filter, keys)} />}
           </>
         )}
 

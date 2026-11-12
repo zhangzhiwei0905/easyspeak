@@ -221,7 +221,7 @@ for (const width of [390, 1440]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await page.screenshot({ path: testInfo.outputPath(`mastery-${width}-${theme}.png`), animations: 'disabled' })
       await page.getByRole('button', { name: '记住了', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
-      await expect(page.getByText('学习完成！', { exact: true })).toBeVisible()
+      await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
       const narration = (await mediaMarks(page)).slice(beforeReveal)
       expect(narration.filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))).toHaveLength(1)
       expect(narration.some((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))).toBe(true)

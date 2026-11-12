@@ -33,7 +33,9 @@ from app.schemas.user import (
     ReviewItem,
     ReviewMemorySummary,
     ReviewOverviewResponse,
+    ReviewScheduleCount,
 )
+from app.utils.memory import INTERVALS
 from app.utils.memory_projection import QUEUE_FILTERS, memory_enabled, public_memory
 from app.utils.spaced_repetition import (
     calculate_next_review_at,
@@ -649,11 +651,24 @@ async def get_review_overview(
     return ReviewOverviewResponse(
         policy_mode=policy.mode if policy else "disabled",
         memory=MemoryCounts(**projection.counts) if projection is not None else None,
+        review_schedule=_review_schedule(projection),
         due_count=due_count,
         today_review_count=today_review_count,
         calendar_dates=calendar_dates,
         memory_summary=_get_memory_summary(user, db, now),
     )
+
+
+def _review_schedule(projection) -> list[ReviewScheduleCount]:
+    if projection is None:
+        return []
+    return [
+        ReviewScheduleCount(
+            interval_days=interval,
+            count=sum(item.data["interval_days"] == interval for item in projection.items),
+        )
+        for interval in INTERVALS
+    ]
 
 
 @router.get("/queue", response_model=MemoryQueueResponse)

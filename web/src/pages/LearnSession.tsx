@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { Check, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts } from '../lib/audio'
@@ -9,7 +10,6 @@ import { shuffle, durationText, todayCN } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
-import CountUp from '../components/CountUp'
 import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import AchievementCelebration from '../components/AchievementCelebration'
@@ -69,7 +69,6 @@ export default function LearnSession() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [draftError, setDraftError] = useState(false)
-  const [ringOn, setRingOn] = useState(false)
   const [historical, setHistorical] = useState(false)
   // 服务器端该类型已学完（换设备/旧缓存导致入口误判时的兜底提示）
   const [alreadyDone, setAlreadyDone] = useState(false)
@@ -89,6 +88,10 @@ export default function LearnSession() {
   const playCompletion = useCompletionAudio(`${contentId}:${learnType}`)
 
   const items = useMemo(() => session?.items ?? [], [session])
+  const completionFeedback = pendingSave.current?.achievementFeedback
+  const activeStreakDays = completionFeedback?.active_streak_days
+  const hasActiveStreak = typeof activeStreakDays === 'number'
+    && Number.isSafeInteger(activeStreakDays) && activeStreakDays > 0
 
   /* ===== 加载 / 恢复 ===== */
   useEffect(() => {
@@ -212,20 +215,6 @@ export default function LearnSession() {
     contentId, learnType, session, phase, exposureIndex, quizQueue, quizIndex,
     retryQueue, attemptState, recallOrder, recallIndex, masteryResults,
   ])
-
-  /* ===== 报告页：圆环从 0 绘制（双 rAF 确保初始偏移先提交） ===== */
-  useEffect(() => {
-    if (phase !== 'report') return
-    setRingOn(false)
-    let raf2 = 0
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => setRingOn(true))
-    })
-    return () => {
-      cancelAnimationFrame(raf1)
-      cancelAnimationFrame(raf2)
-    }
-  }, [phase])
 
   /* ===== 曝光计时 + 自动发音 ===== */
   const exposureItem = items[exposureIndex]
@@ -893,61 +882,31 @@ export default function LearnSession() {
       {phase === 'report' && (
         <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="result-hero">
-            <div className="result-hero__ring">
-              <svg width="140" height="140" viewBox="0 0 140 140">
-                <circle cx="70" cy="70" r="60" fill="none" stroke="var(--color-border)" strokeWidth="9" />
-                <circle
-                  className="ring-draw"
-                  cx="70" cy="70" r="60" fill="none" stroke="var(--color-primary)" strokeWidth="9"
-                  strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 60}
-                  strokeDashoffset={
-                    2 * Math.PI * 60 * (1 - (ringOn ? firstPassRate(attemptState) : 0))
-                  }
-                />
-              </svg>
-              <div className="result-hero__val">
-                <span className="result-hero__pct">
-                  <CountUp to={Math.round(firstPassRate(attemptState) * 100)} suffix="%" />
-                </span>
-                <span className="result-hero__label">一遍就过</span>
-              </div>
-            </div>
-            <div className="result-hero__title">学习完成！</div>
+            <div className="result-hero__completion-mark result-hero__completion-mark--ceremony"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
+            <div className="result-hero__title" role="status" aria-live="polite">{saved ? '今日打卡完成' : '学习完成！'}</div>
             <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
-              {items.length} 项里 {firstPassCount(attemptState)} 项一遍就过 · 用时{' '}
-              {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
+              本次学习用时 {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
             </div>
+            {saved && hasActiveStreak && (
+              <p className="result-hero__streak"><Flame size={16} aria-hidden />已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天</p>
+            )}
           </div>
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="learn-result-summary" aria-label="本次学习结果">
             {[
               { label: '记住了', n: countDist(masteryResults, 4) + countDist(masteryResults, 3) },
               { label: '待复习', n: countDist(masteryResults, 0) + countDist(masteryResults, 1) },
-            ].map((r, i) => (
-              <div key={r.label} className="prog-card__row rise" style={{ animationDelay: `${0.15 + i * 0.08}s` }}>
-                <span className="prog-card__label" style={{ width: 48 }}>{r.label}</span>
-                <div className="track grow">
-                  <div className="fill" style={{ width: `${items.length ? (r.n / items.length) * 100 : 0}%` }} />
-                </div>
-                <span className="prog-card__val">{r.n}</span>
+            ].map((r) => (
+              <div key={r.label} className="learn-result-summary__cell">
+                <span>{r.label}</span>
+                <strong>{r.n}<small>项</small></strong>
               </div>
             ))}
           </div>
-          {saved && <AchievementCelebration variant="ceremony" feedback={pendingSave.current?.achievementFeedback} />}
+          {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
           <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
-            去复习
+            去复习 <span aria-hidden>→</span>
           </button>
           <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => navigate('/')}>返回今日</button>
-          <button
-            className="btn btn-outline btn-block"
-            disabled={!saved}
-            onClick={() => {
-              if (contentId && learnType) localStorage.removeItem(draftKey(contentId, learnType))
-              location.assign('?practice=1')
-            }}
-          >
-            再学一遍
-          </button>
         </div>
       )}
 
@@ -970,18 +929,6 @@ export default function LearnSession() {
       )}
     </div>
   )
-}
-
-function firstPassCount(a: Record<string, Attempt>) {
-  return Object.values(a).filter(
-    (x) => x.stage2Passed && x.stage3Passed && x.stage2First && x.stage3First && !x.enteredRetry,
-  ).length
-}
-
-function firstPassRate(a: Record<string, Attempt>) {
-  const values = Object.values(a)
-  if (values.length === 0) return 0
-  return firstPassCount(a) / values.length
 }
 
 function countDist(m: Record<number, number>, target: number) {

@@ -357,6 +357,7 @@ export interface CalendarDayDetail {
 export interface ReviewOverview {
   policy_mode?: 'disabled' | 'active' | 'frozen'
   memory?: MemoryCounts | null
+  review_schedule?: ReviewScheduleCount[]
   projection_version?: number
   due_count: number
   today_review_count: number
@@ -367,6 +368,11 @@ export interface ReviewOverview {
     mastered_count: number
     new_count: number
   }
+}
+
+export interface ReviewScheduleCount {
+  interval_days: number
+  count: number
 }
 
 export interface ProgressSummary {

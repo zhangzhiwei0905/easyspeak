@@ -142,7 +142,7 @@ export default function Quiz() {
         <span className="quiz-card__arrow">›</span>
       </button>
 
-      {s?.memory && <p className="hint">同一词条只计一项，历史题型保留。纠错不等于到期检验。<button className="btn btn-ghost" onClick={() => navigate('/review')}>查看记忆计划</button></p>}
+      {s?.memory && <p className="hint">巩固学过的内容。<button className="btn btn-ghost" onClick={() => navigate('/review')}>去复习</button></p>}
 
       {s && (
         <div className="quiz-card anim-in" style={{ animationDelay: '0.18s' }}>

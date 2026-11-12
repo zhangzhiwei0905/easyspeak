@@ -140,7 +140,7 @@ test('last prerequisite and ultimate appear together only after both learning sa
   await expect(page.getByRole('button', { name: '查看满载星光', exact: true })).toHaveCount(0)
   releaseReport()
   const ceremony = page.locator('.achievement-celebration--ceremony')
-  await expect(ceremony).toContainText('新点亮了 2 枚足迹')
+  await expect(ceremony).toContainText('本次新成就')
   await expect(ceremony).toContainText(lastAward.name)
   await expect(ceremony).toContainText(ultimate.name)
   await ceremony.getByRole('button', { name: '查看满载星光', exact: true }).click()

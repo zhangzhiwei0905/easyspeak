@@ -748,7 +748,7 @@ test('word spelling skip behaves like a wrong answer', async ({ page }) => {
   await expect(page.locator('.feedback .serif')).toHaveText('barista')
   await page.locator('.focus-actions button').click()
   // 唯一一项跳过（mastery=0）→ 直接进报告页
-  await expect(page.getByText('学习完成！')).toBeVisible()
+  await expect(page.getByText('今日打卡完成')).toBeVisible()
 })
 
 test('exposure card prefetches example audio without clicking', async ({ page }) => {

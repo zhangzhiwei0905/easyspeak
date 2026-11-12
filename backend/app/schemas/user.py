@@ -123,9 +123,15 @@ class ReviewMemorySummary(BaseModel):
     new_count: int = 0
 
 
+class ReviewScheduleCount(BaseModel):
+    interval_days: int
+    count: int = 0
+
+
 class ReviewOverviewResponse(BaseModel):
     policy_mode: str = "disabled"
     memory: Optional[MemoryCounts] = None
+    review_schedule: list[ReviewScheduleCount] = Field(default_factory=list)
     projection_version: int = 1
     due_count: int = 0
     today_review_count: int = 0

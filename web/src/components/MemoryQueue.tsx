@@ -19,11 +19,7 @@ const FILTERS: { key: MemoryQueueFilter; label: string; count: keyof MemoryCount
 
 export function MemoryBadges({ item }: { item: MemoryItem }) {
   return <span className="memory-badges">
-    <span className="tag">{item.phase === 'mastered' ? '已掌握' : '巩固中'} · 第 {item.step} 阶</span>
-    {item.due && <span className="tag">{item.overdue ? '已逾期 · 待检验' : '到期 · 待检验'}</span>}
-    {item.pending_error && <span className="tag">待巩固错项</span>}
-    {item.legacy_pending && <span className="tag">旧记录待验证</span>}
-    {item.correction_today && <span className="tag">今日可纠错</span>}
+    <span className="tag">{item.phase === 'mastered' ? '已掌握' : '巩固中'}</span>
   </span>
 }
 

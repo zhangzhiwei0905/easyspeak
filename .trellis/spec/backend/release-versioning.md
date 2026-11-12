@@ -37,6 +37,12 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   Keep the versioned Web release identifier in the changelog and separately
   record the later API activation timestamp. Do not use the fixed two-file
   ultimate wrapper or a full backend upload for this three-file patch.
+- Simplified-learning release: `deploy/release_simplified_learning.py` reuses
+  the feedback wrapper's versioned three-file flow with exactly `app/config.py`,
+  `app/routers/review.py`, and `app/schemas/user.py`. Its network-disabled
+  SQLite smoke checks all five schedule aggregates, disabled compatibility and
+  legacy response decoding. The additive response field needs no migration;
+  never substitute the learning release, which also ships `app/routers/learn.py`.
 - Unified-memory release: `deploy/release_memory.py` fixes version `0.13.0` and
   Web identity `20261111-184800` with an exact 21-file backend patch. Reuses
   generic prepare/static/idle primitives, but NEVER inherited old-image rollback.

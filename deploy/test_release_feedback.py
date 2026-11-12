@@ -138,6 +138,13 @@ class FeedbackReleaseTests(unittest.TestCase):
                         self.remote.prepare()
                     prepare.assert_not_called()
 
+    def test_prepare_uses_release_specific_patch_scope(self):
+        self.remote.patch_files = ("app/config.py", "app/routers/other.py")
+        with patch.object(release.shared.RemoteRelease, "prepare") as prepare:
+            with self.assertRaisesRegex(RuntimeError, "Unexpected backend patch scope"):
+                self.remote.prepare()
+            prepare.assert_not_called()
+
     def test_prepare_rejects_corrupt_archive_before_staging(self):
         with (self.folder / "web.tar.gz").open("ab") as handle:
             handle.write(b"corrupt upload")
@@ -250,6 +257,16 @@ class FeedbackReleaseTests(unittest.TestCase):
         self.assertEqual(self.remote.read()["phase"], "smoke_passed")
         with self.assertRaisesRegex(RuntimeError, "must be built"):
             self.remote.smoke()
+
+    def test_isolated_smoke_uses_release_specific_script(self):
+        state = self.prepare()
+        state["phase"] = "built"
+        self.remote.save(state)
+        self.remote.smoke_script = "custom_release_smoke.py"
+        self.put(self.folder / self.remote.smoke_script, "# custom isolated smoke fixture")
+        with patch.object(release.shared, "run") as run:
+            self.remote.smoke()
+        self.assertEqual(run.call_args.kwargs["stdin"].name, str(self.folder / self.remote.smoke_script))
 
     def test_activation_rejects_phase_version_and_current_or_staged_paths(self):
         state = self.smoke_passed()

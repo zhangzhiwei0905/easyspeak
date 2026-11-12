@@ -2,11 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the daily learning rhythm fix', () => {
+test('current release notes describe the simplified completion and review experience', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.13.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-11 20:06:43')
-  for (const change of ['今天的节奏', '短语或单词学习', '正确更新今日完成数量', '重复提交不会重复计数', '统一记忆阶梯与复习日期保持原有规则', '不会被计为正式课程学习完成']) {
+  expect(LATEST_CHANGELOG.version).toBe('0.13.2')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-12 11:05:00')
+  expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['本次用时', '连续打卡', '记住/待复习', '真实成就', '不再展示百分比', '巩固中与已掌握', '1、3、7、15、30 天', '不再展示记忆计划和逐条分类', '今日到期复习与原有记忆调度保持不变']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

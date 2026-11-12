@@ -84,9 +84,12 @@ def runtime_hashes(folder):
 
 
 class FeedbackRelease(ultimate.UltimateRelease):
+    patch_files = PATCH_FILES
+    smoke_script = "feedback_release_smoke.py"
+
     def prepare(self):
         manifest = json.loads((self.folder / "manifest.json").read_text())
-        if set(manifest["backend_patch"]) != set(PATCH_FILES):
+        if set(manifest["backend_patch"]) != set(self.patch_files):
             raise RuntimeError("Unexpected backend patch scope")
         if manifest["release"] != self.release:
             raise RuntimeError("Release manifest mismatch")
@@ -125,7 +128,7 @@ class FeedbackRelease(ultimate.UltimateRelease):
             raise RuntimeError("Staged environment changed beyond APP_VERSION")
         after = runtime_hashes(staged)
         changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-        if set(before) != set(after) or changed - set(PATCH_FILES) - {".env"}:
+        if set(before) != set(after) or changed - set(self.patch_files) - {".env"}:
             raise RuntimeError("Unexpected staged runtime differences")
         if runtime_hashes(backend) != before:
             raise RuntimeError("Live backend changed during preparation")
@@ -138,7 +141,7 @@ class FeedbackRelease(ultimate.UltimateRelease):
         state = self.read()
         if state["phase"] != "built":
             raise RuntimeError("Release image must be built before its smoke test")
-        with (self.folder / "feedback_release_smoke.py").open("rb") as source:
+        with (self.folder / self.smoke_script).open("rb") as source:
             shared.run([
                 "docker", "run", "--rm", "-i", "--network", "none",
                 "-e", "DATABASE_URL=sqlite://", "-e", "DEBUG=false",

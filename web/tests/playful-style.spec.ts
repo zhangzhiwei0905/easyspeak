@@ -16,6 +16,16 @@ for (const width of widths) {
       await page.setViewportSize({ width, height: 900 })
       await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme })
       await mockApp(page)
+      await page.route('**/api/v1/quiz/stats', (route) => route.fulfill({ json: {
+        total_answered: 65, total_correct: 53, accuracy: 82, streak_days: 7,
+        weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [],
+        memory: {
+          total: 20, unlearned: 0, consolidating: 16, mastered: 4,
+          mastered_words: 2, mastered_phrases: 2, due: 3, overdue: 0,
+          pending_error: 2, legacy_pending: 1, correction_today: 0,
+          checked_today: 1, passed_today: 1,
+        },
+      } }))
       await page.addInitScript((preference) => localStorage.setItem('easyspeak_theme', preference), theme)
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
@@ -42,9 +52,21 @@ for (const width of widths) {
             .map((element) => element.textContent?.trim()))
         expect(clipped, label).toEqual([])
         if (route === '/practice/quiz') {
+          const quiz = page.locator('.quiz-page')
           const goal = page.locator('.quiz-sum__goal')
-          await expect(goal).toContainText('本周目标')
+          await expect(quiz).toContainText('累计答题')
+          await expect(quiz).toContainText('65')
+          await expect(goal).toContainText('本周已答')
           await expect(goal).toContainText('30/50')
+          await expect(page.getByRole('progressbar', { name: '本周答题目标' })).toHaveAttribute('aria-valuenow', '60')
+          await expect(quiz).not.toContainText('累计完成')
+          await expect(quiz).not.toContainText('本周目标')
+          await expect(quiz).not.toContainText('巩固学过的内容')
+          await expect(quiz.getByRole('button', { name: '去复习', exact: true })).toHaveCount(0)
+          await expect(quiz.getByRole('button', { name: /闪电测验/ })).toBeVisible()
+          await expect(quiz.getByRole('button', { name: /主题测验/ })).toBeVisible()
+          await expect(quiz.getByRole('button', { name: /错题回顾/ })).toBeVisible()
+          await expect(quiz.getByText('测验统计', { exact: true })).toBeVisible()
           expect((await goal.boundingBox())!.width).toBeGreaterThan(120)
         }
         if (label === 'learning') {

@@ -81,8 +81,12 @@ learning persistence, development proxies or PWA behavior.
 - Library date groups are unframed grid items containing a date and its theme
   entries. Do not make each date span every desktop column. Category chips
   scroll within their own strip; keyboard focus must keep later choices usable.
-- Quiz summary uses a stable grid. Below 768px the weekly target spans both
-  columns, so its label/numbers cannot collapse into vertical character stacks.
+- Quiz summary uses a stable grid. Label the all-time and calendar-week values
+  `累计答题` and `本周已答` so their different time ranges are explicit; keep
+  the server's totals and weekly percentage unchanged. The Quiz hub does not
+  offer a spaced-review prompt or `/review` shortcut, while wrong-answer review
+  remains a Quiz action. Below 768px the weekly target spans both columns, so
+  its label/numbers cannot collapse into vertical character stacks.
 - Fixed action bars must not inherit a transform-based containing block.
   Shared content entrances animate opacity only.
 - Drafts expire after 24 hours. Saved result payloads persist separately

@@ -58,12 +58,12 @@ export default function Quiz() {
                 <span className="quiz-sum__val">{s.total_answered}</span>
                 <span className="quiz-sum__unit">题</span>
               </div>
-              <div className="quiz-sum__label">累计完成</div>
+              <div className="quiz-sum__label">累计答题</div>
             </div>
             <span className="quiz-sum__sep" />
             <div className="quiz-sum__goal">
               <div className="quiz-sum__metric">
-                <span className="quiz-sum__label">本周目标</span>
+                <span className="quiz-sum__label">本周已答</span>
                 <span className="quiz-sum__val">
                   {s.weekly_answered}/{s.weekly_goal}
                 </span>
@@ -141,8 +141,6 @@ export default function Quiz() {
         </div>
         <span className="quiz-card__arrow">›</span>
       </button>
-
-      {s?.memory && <p className="hint">巩固学过的内容。<button className="btn btn-ghost" onClick={() => navigate('/review')}>去复习</button></p>}
 
       {s && (
         <div className="quiz-card anim-in" style={{ animationDelay: '0.18s' }}>

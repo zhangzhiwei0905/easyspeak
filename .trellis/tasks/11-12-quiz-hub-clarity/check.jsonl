@@ -1,0 +1,2 @@
+{"file":".trellis/spec/frontend/web-experience.md","reason":"Verify Quiz summary across six widths and retain unrelated review entry behavior"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Confirm display-only changes do not alter the authoritative QuizRecord weekly statistics"}

@@ -9,6 +9,18 @@ image serving. Read before changing the image adapter or its storage.
 
 - `DailyContent.image_path`: nullable `VARCHAR(255)`, stores a bare filename
   (sha256 + extension); added idempotently on startup.
+- `ContentRevision.image_path`: nullable draft-owned filename with the same
+  storage format; startup adds it without historical backfill.
+- `generate_revision_image(db, revision, expected_theme=None) -> bool` generates
+  one draft cover and attaches it only if its theme/previous reference are
+  unchanged. `start_revision_image_job(revision_id)` persists a `revision_image`
+  job and deduplicates an active attempt per draft.
+- `GET /api/v1/daily/revision-image/{revision_id}/{filename}` serves only the
+  draft's current exact filename association, with the same local/OSS byte proxy
+  and immutable cache behavior as published daily art.
+- `POST /api/v1/admin/content/revisions/{revision_id}/image/retry` retries only
+  a latest failed `revision_image` job on a non-rejected draft; rejected drafts
+  return 409 and disabled config returns 503, both before a provider call.
 - Provider call: OpenAI-compatible `POST {image_base_url}/images/generations`
   (`{model, prompt, n, size?}`), OR the Aliyun DashScope native
   `POST {scheme}://{host}/api/v1/services/aigc/multimodal-generation/generation`
@@ -69,6 +81,19 @@ image serving. Read before changing the image adapter or its storage.
   persist the expiring provider URL — only the bytes.
 - Commit text before queueing image work. Same-theme imports preserve artwork.
   Compare topic fields and prior image state before attaching a late result.
+- Automatic draft covers run only after autofill/preview/regenerate commits.
+  Resolve the provider configuration before releasing the DB transaction, then
+  keep the paid request outside that transaction. Cover scheduling, generation
+  and storage failures never fail the already completed content job.
+- Review responses expose `cover_status`, `cover_started_at`,
+  `cover_finished_at`, `cover_duration_ms`, `cover_model`, `cover_error`,
+  `cover_image_url` and `effective_cover_url` separately from text `generation_*`.
+  `effective_cover_url` dynamically falls back to the category endpoint; do not
+  copy that fallback into `image_path` or fabricate a successful cover job.
+- Publication transfers a completed draft cover. If generation finishes after
+  release, retain the draft association but only fill a matching live lesson
+  with `image_path IS NULL`; never overwrite a manual/newer cover. Rejected or
+  theme-mismatched draft results are discarded.
 - Storage: **OSS when `OSS_BUCKET`/`OSS_ENDPOINT`/`OSS_ACCESS_KEY_ID`/
   `OSS_ACCESS_KEY_SECRET` are all set** (private bucket shared with forjing;
   objects under `easyspeak/daily/` and `easyspeak/categories/`), otherwise the
@@ -125,6 +150,10 @@ image serving. Read before changing the image adapter or its storage.
 | OSS unreachable | Upload fails the image job only; lesson stays usable |
 | Category regenerated | Stable URL serves new bytes within the 10-min cache window; admin URLs get a new `?v=` immediately |
 | Cover missing on old lesson | Bulk/single-day apply copies the category asset (no paid call) |
+| New draft cover pending/failed | Show dynamic category fallback; review/publish remains available |
+| Draft cover retry already running/done | 409; do not call the provider again |
+| Draft cover retry after rejection | 409; no scheduler/worker/provider call |
+| Draft cover completes after release | Fill only matching live content with no current image |
 | Cold category cache | Covers response returns `loading` immediately and warms in background |
 | Cached category miss | Covers response returns `missing` without re-probing in the request |
 | Category image 404 / decode failure | Frontend replaces the image with “未生成”; daily rows remain usable |
@@ -133,8 +162,12 @@ image serving. Read before changing the image adapter or its storage.
 
 - Good: import twice without changing the topic and reuse the same image.
 - Base: provider unavailable; lesson remains usable with the category/legacy cover.
+- Base: administrator approves a draft while its cover is running; publication
+  proceeds and a later result safely fills an empty matching live cover.
 - Bad: return a one-year cached `/image/{id}` URL while overwriting its bytes
   (only local, content-addressed files get the 1-year cache).
+- Bad: infer the latest text generation metadata from a newer `revision_image`
+  job, or persist the category fallback as though generation succeeded.
 - Bad: call `warm_category_cache()` synchronously in `GET /admin/covers`; a cold
   cache blocks the whole panel on local stats and OSS HEADs.
 
@@ -152,6 +185,13 @@ deduplication, and that the covers endpoint schedules without waiting.
 
 `backend/tests/test_oss.py`: V1 signature vectors, key layout, configured
 gating, PUT bytes/content-type, failure mapping. No real paid call in tests.
+Draft-cover tests in `test_image_gen.py`, `test_publication_quality.py`,
+`test_autofill.py` and `test_admin_content_ai.py` cover prompt theme, exact
+filename serving, idempotent nullable migration, no historical backfill, text /
+image metadata separation, three automatic entry points, fail-open scheduling,
+retry auth/gating/deduplication, rejected no-provider guards, terminal registry
+handoff, publication transfer and late theme/manual/release races. Provider
+transport and worker starts are mocked; no paid request.
 
 `web/tests/search-mobile-quality.spec.ts` / `web/tests/ux-fixes.spec.ts`:
 image failure falls back and still has nonzero natural dimensions; native
@@ -185,4 +225,13 @@ categories = [find_category_image(key) for key in CATEGORY_LABELS]
 # Correct: return the snapshot immediately; the executor revalidates later.
 schedule_category_cache_warm(CATEGORY_LABELS.keys())
 categories = [cached_category_cover_info(key) for key in CATEGORY_LABELS]
+```
+
+```python
+# Wrong: category fallback becomes a fabricated draft-specific success.
+revision.image_path = store_category_copy(revision.category)
+
+# Correct: only a real generated image belongs to the draft; fallback is derived.
+cover_image_url = revision_image_url(revision)
+effective_cover_url = cover_image_url or f"/api/v1/daily/category-image/{category}"
 ```

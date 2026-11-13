@@ -113,11 +113,19 @@ def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRe
     return revision
 
 
-def revision_out(revision: ContentRevision, *, include_payload=False, job=None, original_stored_at=None) -> dict:
+def revision_out(
+    revision: ContentRevision, *, include_payload=False, job=None, cover_job=None, original_stored_at=None,
+) -> dict:
     payload = json.loads(revision.payload_json)
+    category = payload.get("category", "")
+    cover_image_url = (
+        f"/api/v1/daily/revision-image/{revision.id}/{revision.image_path}"
+        if revision.image_path else None
+    )
     result = {
         "id": revision.id, "date": str(revision.target_date), "status": revision.status,
         "theme_zh": payload.get("theme_zh", ""),
+        "category": category,
         "created_at": utc_iso(revision.created_at), "reviewed_at": utc_iso(revision.reviewed_at),
         "released_at": utc_iso(revision.released_at),
         "release_at": utc_iso(release_time(revision.target_date)),
@@ -128,6 +136,16 @@ def revision_out(revision: ContentRevision, *, include_payload=False, job=None, 
         "generation_model": job.get("model") if job else None,
         "generation_kind": job.get("kind") if job else None,
         "generation_status": job.get("status") if job else None,
+        "cover_status": cover_job.get("status") if cover_job else "not_generated",
+        "cover_started_at": cover_job.get("started_at") if cover_job else None,
+        "cover_finished_at": cover_job.get("finished_at") if cover_job else None,
+        "cover_duration_ms": cover_job.get("duration_ms") if cover_job else None,
+        "cover_model": cover_job.get("model") if cover_job else None,
+        "cover_error": cover_job.get("error") if cover_job else None,
+        "cover_image_url": cover_image_url,
+        "effective_cover_url": cover_image_url or (
+            f"/api/v1/daily/category-image/{category}" if category else None
+        ),
         "original_stored_at": utc_iso(original_stored_at),
         "generation_time_source": "generation_job" if job else "legacy_content" if original_stored_at else "unknown",
     }
@@ -141,10 +159,16 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
         return []
     ids = [revision.id for revision in revisions]
     jobs = {}
+    cover_jobs = {}
     for row in db.query(GenerationJob).filter(GenerationJob.revision_id.in_(ids)).order_by(
         GenerationJob.started_at.desc(),
+        GenerationJob.id.desc(),
     ).all():
-        jobs.setdefault(row.revision_id, json.loads(row.snapshot_json))
+        job = json.loads(row.snapshot_json)
+        if job.get("kind") == "revision_image":
+            cover_jobs.setdefault(row.revision_id, job)
+        elif job.get("kind") in ("preview", "regenerate", "autofill"):
+            jobs.setdefault(row.revision_id, job)
     original_ids = {revision.content_id for revision in revisions if revision.content_id and revision.id not in jobs}
     originals = dict(db.query(DailyContent.id, DailyContent.created_at).filter(
         DailyContent.id.in_(original_ids),
@@ -152,6 +176,7 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
     return [
         revision_out(
             revision, include_payload=include_payload, job=jobs.get(revision.id),
+            cover_job=cover_jobs.get(revision.id),
             original_stored_at=originals.get(revision.content_id) if revision.id not in jobs else None,
         )
         for revision in revisions
@@ -189,10 +214,15 @@ def apply_revision(db: Session, revision: ContentRevision, now: datetime) -> Non
         )
         db.add(content)
         db.flush()
-    elif (content.theme_zh, content.theme_en, content.category) != (data.theme_zh, data.theme_en, data.category):
-        content.image_path = None
+    theme_changed = (content.theme_zh, content.theme_en, content.category) != (
+        data.theme_zh, data.theme_en, data.category,
+    )
     for name in ("theme_zh", "theme_en", "category", "category_zh", "introduction", "practice_tips"):
         setattr(content, name, getattr(data, name))
+    if revision.image_path:
+        content.image_path = revision.image_path
+    elif theme_changed:
+        content.image_path = None
     content.status = "published"
     for kind, model, incoming, text_field in (
         ("phrase", Phrase, data.phrases, "phrase"), ("word", Word, data.words, "word"),

@@ -1,7 +1,9 @@
 import json
+import time
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
 
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -412,6 +414,200 @@ class PublicationQualityTest(unittest.TestCase):
         self.assertEqual(listing[0]["theme_zh"], "新版")
         published = self.client.post(f"/api/v1/admin/content/revisions/{revision.id}/publish", headers=ADMIN)
         self.assertEqual(published.json()["generation_finished_at"], job["finished_at"])
+
+    def test_review_separates_cover_metadata_and_leaves_history_unbackfilled(self):
+        revision = publication.stage_content(self.db, self.draft())
+        content_job = gen_jobs.new_job(
+            "autofill", str(revision.target_date), model="text-model", db=self.db,
+            revision_id=revision.id,
+        )
+        gen_jobs.record_done(content_job, {"revision_id": revision.id}, "待审核", db=self.db)
+        cover_job = gen_jobs.new_job(
+            "revision_image", str(revision.target_date), model="image-model", db=self.db,
+            revision_id=revision.id,
+        )
+        gen_jobs.record_fail(cover_job, "provider unavailable", db=self.db)
+
+        detail = self.client.get(f"/api/v1/admin/content/revisions/{revision.id}", headers=ADMIN).json()
+        self.assertEqual(detail["generation_kind"], "autofill")
+        self.assertEqual(detail["generation_model"], "text-model")
+        self.assertEqual(detail["generation_finished_at"], content_job["finished_at"])
+        self.assertEqual(detail["cover_status"], "failed")
+        self.assertEqual(detail["cover_model"], "image-model")
+        self.assertEqual(detail["cover_started_at"], cover_job["started_at"])
+        self.assertEqual(detail["cover_finished_at"], cover_job["finished_at"])
+        self.assertEqual(detail["cover_error"], "provider unavailable")
+        self.assertIsNone(detail["cover_image_url"])
+        self.assertEqual(detail["effective_cover_url"], "/api/v1/daily/category-image/life")
+
+        revision.image_path = "draft-cover.webp"
+        self.db.commit()
+        ready = gen_jobs.new_job(
+            "revision_image", str(revision.target_date), model="image-model", db=self.db,
+            revision_id=revision.id, retry_of=cover_job["id"],
+        )
+        gen_jobs.record_done(ready, {"revision_id": revision.id}, "主题封面已就绪", db=self.db)
+        detail = self.client.get(f"/api/v1/admin/content/revisions/{revision.id}", headers=ADMIN).json()
+        self.assertEqual(detail["cover_status"], "done")
+        self.assertEqual(detail["cover_finished_at"], ready["finished_at"])
+        self.assertEqual(
+            detail["cover_image_url"],
+            f"/api/v1/daily/revision-image/{revision.id}/draft-cover.webp",
+        )
+        self.assertEqual(detail["effective_cover_url"], detail["cover_image_url"])
+        self.assertEqual(detail["generation_finished_at"], content_job["finished_at"])
+
+        historical = publication.stage_content(self.db, self.draft(self.today + timedelta(days=8)))
+        with patch.object(gen_jobs, "start_revision_image_job") as start:
+            old = self.client.get(f"/api/v1/admin/content/revisions/{historical.id}", headers=ADMIN).json()
+        self.assertEqual(old["cover_status"], "not_generated")
+        self.assertIsNone(old["cover_started_at"])
+        self.assertIsNone(old["cover_finished_at"])
+        self.assertIsNone(old["cover_image_url"])
+        start.assert_not_called()
+
+    def test_revision_cover_retry_is_authenticated_deduplicated_and_gated(self):
+        revision = publication.stage_content(self.db, self.draft())
+        failed = gen_jobs.new_job(
+            "revision_image", str(revision.target_date), model="image-model", db=self.db,
+            revision_id=revision.id,
+        )
+        gen_jobs.record_fail(failed, "provider unavailable", db=self.db)
+        path = f"/api/v1/admin/content/revisions/{revision.id}/image/retry"
+        self.assertIn(self.client.post(path).status_code, (403, 422))
+
+        enabled = SimpleNamespace(enabled=True, api_key="image-key", model="image-model")
+        with patch.object(gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
+            gen_jobs, "_spawn",
+        ) as spawn:
+            response = self.client.post(path, headers=ADMIN)
+            self.assertEqual(response.status_code, 200, response.text)
+            retry_id = response.json()["job_id"]
+            retry = gen_jobs.get_job(retry_id, db=self.db)
+            self.assertEqual(retry["kind"], "revision_image")
+            self.assertEqual(retry["revision_id"], revision.id)
+            self.assertEqual(retry["date"], str(revision.target_date))
+            self.assertEqual(retry["retry_of"], failed["id"])
+            self.assertEqual(gen_jobs.start_revision_image_job(revision.id)["id"], retry_id)
+            spawn.assert_called_once()
+            self.assertEqual(self.client.post(path, headers=ADMIN).status_code, 409)
+
+        gen_jobs.record_done(retry, {"revision_id": revision.id}, "主题封面已就绪", db=self.db)
+        self.assertEqual(self.client.post(path, headers=ADMIN).status_code, 409)
+        self.assertEqual(self.client.post(
+            "/api/v1/admin/content/revisions/missing/image/retry", headers=ADMIN,
+        ).status_code, 404)
+
+        other = publication.stage_content(self.db, self.draft(self.today + timedelta(days=8)))
+        disabled_failure = gen_jobs.new_job(
+            "revision_image", str(other.target_date), model="image-model", db=self.db,
+            revision_id=other.id,
+        )
+        gen_jobs.record_fail(disabled_failure, "provider unavailable", db=self.db)
+        disabled = SimpleNamespace(enabled=False, api_key="", model="image-model")
+        with patch.object(gen_jobs, "resolve_image_provider", return_value=disabled):
+            response = self.client.post(
+                f"/api/v1/admin/content/revisions/{other.id}/image/retry", headers=ADMIN,
+            )
+        self.assertEqual(response.status_code, 503)
+
+    def test_failed_cover_worker_does_not_change_content_job_or_draft(self):
+        revision = publication.stage_content(self.db, self.draft())
+        content_job = gen_jobs.new_job(
+            "preview", str(revision.target_date), model="text-model", db=self.db,
+            revision_id=revision.id,
+        )
+        gen_jobs.record_done(content_job, {"revision_id": revision.id}, "待审核", db=self.db)
+        enabled = SimpleNamespace(enabled=True, api_key="image-key", model="image-model")
+        with patch.object(gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
+            gen_jobs, "generate_revision_image", new=AsyncMock(return_value=False),
+        ) as generate:
+            cover_job = gen_jobs.start_revision_image_job(revision.id)
+            deadline = time.time() + 5
+            while cover_job["status"] == "running" and time.time() < deadline:
+                time.sleep(0.02)
+
+        self.assertEqual(cover_job["status"], "failed", cover_job)
+        self.assertEqual(generate.await_count, 1)
+        self.assertIn("课程审核不受影响", cover_job["error"])
+        self.assertEqual(gen_jobs.get_job(content_job["id"], db=self.db)["status"], "done")
+        self.assertEqual(self.db.get(ContentRevision, revision.id).status, "pending")
+        detail = self.client.get(f"/api/v1/admin/content/revisions/{revision.id}", headers=ADMIN).json()
+        self.assertEqual(detail["generation_status"], "done")
+        self.assertEqual(detail["cover_status"], "failed")
+
+    def test_rejected_revision_cannot_schedule_or_retry_cover_generation(self):
+        revision = publication.stage_content(self.db, self.draft())
+        failed = gen_jobs.new_job(
+            "revision_image", str(revision.target_date), model="image-model", db=self.db,
+            revision_id=revision.id,
+        )
+        gen_jobs.record_fail(failed, "provider unavailable", db=self.db)
+        publication.review_revision(self.db, revision.id, "reject", "不采用这个版本")
+        enabled = SimpleNamespace(enabled=True, api_key="image-key", model="image-model")
+
+        with patch.object(gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
+            gen_jobs, "_spawn",
+        ) as spawn, patch.object(gen_jobs, "generate_revision_image", new=AsyncMock()) as generate:
+            self.assertIsNone(gen_jobs.start_revision_image_job(revision.id))
+            response = self.client.post(
+                f"/api/v1/admin/content/revisions/{revision.id}/image/retry", headers=ADMIN,
+            )
+
+        self.assertEqual(response.status_code, 409, response.text)
+        spawn.assert_not_called()
+        generate.assert_not_awaited()
+        self.assertEqual(self.db.query(app.models.GenerationJob).count(), 1)
+
+    def test_terminal_registry_entry_hands_off_without_old_cleanup_removing_retry(self):
+        revision = publication.stage_content(self.db, self.draft())
+        enabled = SimpleNamespace(enabled=True, api_key="image-key", model="image-model")
+        workers = []
+
+        def capture_worker(_name, run):
+            workers.append(run)
+
+        with patch.object(gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
+            gen_jobs, "_spawn", side_effect=capture_worker,
+        ), patch.object(gen_jobs, "generate_revision_image", new=AsyncMock(return_value=False)):
+            first = gen_jobs.start_revision_image_job(revision.id)
+            old_worker = workers[0]
+            gen_jobs.record_fail(first, "provider unavailable", db=self.db)
+
+            # The old worker is terminal but has not reached finally yet.
+            response = self.client.post(
+                f"/api/v1/admin/content/revisions/{revision.id}/image/retry", headers=ADMIN,
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            retry_id = response.json()["job_id"]
+            self.assertNotEqual(retry_id, first["id"])
+            retry = gen_jobs.get_job(retry_id, db=self.db)
+            self.assertEqual(retry["retry_of"], first["id"])
+            registry_retry = gen_jobs._revision_image_running[revision.id]
+            self.assertEqual(registry_retry["id"], retry_id)
+
+            old_worker()
+
+        self.assertIs(gen_jobs._revision_image_running.get(revision.id), registry_retry)
+        self.assertEqual(gen_jobs._revision_image_running[revision.id]["id"], retry_id)
+
+    def test_publication_transfers_cover_and_preserves_same_theme_cover(self):
+        revision = publication.stage_content(self.db, self.draft())
+        revision.image_path = "revision-cover.webp"
+        self.db.commit()
+        response = self.client.post(f"/api/v1/admin/content/revisions/{revision.id}/publish", headers=ADMIN)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.db.get(DailyContent, 1).image_path, "revision-cover.webp")
+
+        same_theme = publication.stage_content(self.db, self.draft())
+        response = self.client.post(f"/api/v1/admin/content/revisions/{same_theme.id}/publish", headers=ADMIN)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.db.get(DailyContent, 1).image_path, "revision-cover.webp")
+
+        changed_theme = publication.stage_content(self.db, self.draft(theme="不同主题"))
+        response = self.client.post(f"/api/v1/admin/content/revisions/{changed_theme.id}/publish", headers=ADMIN)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(self.db.get(DailyContent, 1).image_path)
 
     def test_legacy_review_exposes_storage_time_without_fabricating_generation_time(self):
         content = self.db.get(DailyContent, 1)

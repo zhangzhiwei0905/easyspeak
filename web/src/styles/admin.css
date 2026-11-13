@@ -449,12 +449,18 @@
 .admin-review-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
 .admin-review__times { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-block: 20px; font-size: 14px; }
 .admin-review__times dd { margin: 0; overflow-wrap: anywhere; }
+.admin-review__cover { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); align-items: center; gap: 18px; padding-block: 16px; border-block: 1px solid var(--color-border); }
+.admin-review__cover-image { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border: 1px solid var(--color-outline); border-radius: 6px; background: var(--color-surface); }
+.admin-review__cover-meta { min-width: 0; }
+.admin-review__cover-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.admin-review__cover-error { color: var(--color-error); font-size: 13px; }
 .admin-review__entry { padding-block: 14px; border-bottom: 1px solid var(--color-border); }
 .admin-review__actions { margin-top: 24px; }
 .admin-review__actions label { display: grid; gap: 8px; margin-bottom: 14px; }
 @media (max-width: 480px) {
   .admin-review__row { align-items: flex-start; flex-direction: column; }
   .admin-review-dialog { padding: 16px; }
+  .admin-review__cover { grid-template-columns: 1fr; gap: 12px; }
 }
 
 /* Content operations: one surface per view, compact tools and bounded lists. */

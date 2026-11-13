@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
 import app.models  # noqa: F401,E402
 from app.database import Base, get_db  # noqa: E402
 from app.models.app_setting import AppSetting  # noqa: E402
+from app.models.content_revision import ContentRevision  # noqa: E402
 from app.models.daily import DailyContent  # noqa: E402
 from app.routers import daily  # noqa: E402
 from app.schemas.daily import ContentImport, DailyContentOut  # noqa: E402
@@ -269,6 +270,112 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await image_gen.generate_content_image(self.db, self.content))
         self.assertEqual(self.db.query(DailyContent).count(), 1)
         self.assertIsNone(self.content.image_path)
+
+    def _revision(self, revision_id="revision-1", status="pending"):
+        payload = ContentImport(
+            date="2020-01-02", theme_zh="机场值机", theme_en="Airport Check-in",
+            category="travel", category_zh="旅行", phrases=[], words=[],
+        )
+        revision = ContentRevision(
+            id=revision_id, target_date=payload.date, payload_json=payload.model_dump_json(),
+            base_hash="absent", status=status,
+        )
+        self.db.add(revision)
+        self.db.commit()
+        return revision
+
+    async def test_rejected_revision_never_calls_image_provider(self):
+        self._enable_image()
+        revision = self._revision(status="rejected")
+        with patch.object(image_gen, "generate_image", new=AsyncMock()) as request:
+            self.assertFalse(await image_gen.generate_revision_image(self.db, revision))
+        request.assert_not_awaited()
+        self.assertIsNone(revision.image_path)
+
+    async def test_revision_image_uses_draft_theme_and_serves_only_current_association(self):
+        self._enable_image()
+        revision = self._revision()
+        with patch.object(image_gen, "generate_image", new=AsyncMock(return_value=(PNG, "image/png"))) as request:
+            self.assertTrue(await image_gen.generate_revision_image(self.db, revision))
+        self.db.refresh(revision)
+        self.assertIn("Airport Check-in", request.await_args.args[0])
+        stored = (Path(self.directory.name) / revision.image_path).read_bytes()
+
+        app = FastAPI()
+        app.include_router(daily.router, prefix="/api/v1/daily")
+        app.dependency_overrides[get_db] = lambda: self.db
+        url = f"/api/v1/daily/revision-image/{revision.id}/{revision.image_path}"
+        with patch.object(daily, "settings", self.settings), TestClient(app) as client:
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, stored)
+            self.assertIn("immutable", response.headers["cache-control"])
+            self.assertEqual(client.get(url.replace(revision.image_path, "invalid.png")).status_code, 404)
+            revision.image_path = None
+            self.db.commit()
+            self.assertEqual(client.get(url).status_code, 404)
+
+    async def test_revision_image_late_result_discards_theme_and_manual_changes(self):
+        self._enable_image()
+        for revision_id, change in (
+            ("theme-race", lambda db: db.query(ContentRevision).filter_by(id="theme-race").update({
+                "payload_json": ContentImport(
+                    date="2020-01-02", theme_zh="新主题", theme_en="New Theme",
+                    category="travel", category_zh="旅行", phrases=[], words=[],
+                ).model_dump_json(),
+            })),
+            ("manual-race", lambda db: db.query(ContentRevision).filter_by(id="manual-race").update({
+                "image_path": "manual.webp",
+            })),
+        ):
+            with self.subTest(revision_id=revision_id):
+                revision = self._revision(revision_id)
+
+                async def change_revision(_prompt, _cfg=None):
+                    other = self.sessions()
+                    change(other)
+                    other.commit()
+                    other.close()
+                    return PNG, "image/png"
+
+                with patch.object(image_gen, "generate_image", side_effect=change_revision):
+                    self.assertFalse(await image_gen.generate_revision_image(self.db, revision))
+                self.db.expire_all()
+                current = self.db.get(ContentRevision, revision_id)
+                self.assertEqual(current.image_path, "manual.webp" if revision_id == "manual-race" else None)
+
+    async def test_revision_image_late_publish_only_fills_matching_empty_live_cover(self):
+        self._enable_image()
+        revision = self._revision(status="released")
+        revision.content_id = self.content.id
+        self.content.theme_zh = "机场值机"
+        self.content.theme_en = "Airport Check-in"
+        self.db.commit()
+        with patch.object(image_gen, "generate_image", new=AsyncMock(return_value=(PNG, "image/png"))):
+            self.assertTrue(await image_gen.generate_revision_image(self.db, revision))
+        self.db.expire_all()
+        self.assertEqual(self.db.get(DailyContent, self.content.id).image_path, revision.image_path)
+
+        revision = self.db.get(ContentRevision, revision.id)
+        revision.image_path = None
+        self.content = self.db.get(DailyContent, self.content.id)
+        self.content.image_path = "manual.webp"
+        self.db.commit()
+        with patch.object(image_gen, "generate_image", new=AsyncMock(return_value=(PNG, "image/png"))):
+            self.assertTrue(await image_gen.generate_revision_image(self.db, revision))
+        self.db.expire_all()
+        self.assertEqual(self.db.get(DailyContent, self.content.id).image_path, "manual.webp")
+
+        revision = self.db.get(ContentRevision, revision.id)
+        revision.image_path = None
+        self.content = self.db.get(DailyContent, self.content.id)
+        self.content.image_path = None
+        self.content.theme_en = "Different Live Theme"
+        self.db.commit()
+        with patch.object(image_gen, "generate_image", new=AsyncMock(return_value=(PNG, "image/png"))):
+            self.assertTrue(await image_gen.generate_revision_image(self.db, revision))
+        self.db.expire_all()
+        self.assertIsNone(self.db.get(DailyContent, self.content.id).image_path)
 
     def test_upsert_retains_same_theme_artwork_but_invalidates_changed_theme(self):
         self.content.image_path = "previous.png"
@@ -533,6 +640,30 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
                 main._ensure_daily_image_column()
                 main._ensure_daily_image_column()
             self.assertIn("image_path", {column["name"] for column in inspect(engine).get_columns("daily_content")})
+        finally:
+            engine.dispose()
+
+    def test_revision_image_migration_is_idempotent_without_backfill(self):
+        from app import main
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "CREATE TABLE content_revisions (id VARCHAR(32) PRIMARY KEY, payload_json TEXT NOT NULL)"
+                ))
+                connection.execute(text(
+                    "INSERT INTO content_revisions (id, payload_json) VALUES ('old-revision', '{\"theme_zh\":\"old\"}')"
+                ))
+            with patch.object(main, "engine", engine):
+                main._ensure_revision_image_column()
+                main._ensure_revision_image_column()
+            self.assertIn("image_path", {column["name"] for column in inspect(engine).get_columns("content_revisions")})
+            with engine.connect() as connection:
+                row = connection.execute(text(
+                    "SELECT payload_json, image_path FROM content_revisions WHERE id='old-revision'"
+                )).one()
+            self.assertEqual(row.payload_json, '{"theme_zh":"old"}')
+            self.assertIsNone(row.image_path)
         finally:
             engine.dispose()
 

@@ -10,7 +10,7 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Tables: `generation_jobs(id, revision_id INDEX NULLABLE, started_at, snapshot_json)` and
   `content_revisions(id, target_date, payload_json, base_hash, status,
   scheduled_date UNIQUE NULLABLE, created_at, reviewed_at, released_at,
-  rejection_reason, content_id)`.
+  rejection_reason, content_id, image_path NULLABLE)`.
 - `stage_content(db, ContentImport, base_hash=None) -> ContentRevision`.
 - `review_revision(db, revision_id, action, reason="") -> dict`.
 - `release_due_content(db, now=None)`.
@@ -24,6 +24,11 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - `GET /admin/content/revisions/{id}` includes validated `content`.
 - `POST /admin/content/revisions/{id}/publish`.
 - `POST /admin/content/revisions/{id}/reject?reason=...`.
+- `POST /admin/content/revisions/{id}/image/retry` starts one failed
+  `revision_image` attempt again; successful/running attempts and rejected
+  revisions return 409 without a provider call.
+- `GET /daily/revision-image/{revision_id}/{filename}` serves the current
+  draft-owned image only when the unguessable filename matches `image_path`.
 - `public_filters()`, `public_item(model)`, `public_progress()`.
 - `GET /daily/today` adds `availability` (`available|before_release|unavailable`)
   and UTC-aware `release_at`. `before_release` is today's pre-09:00 state,
@@ -81,6 +86,26 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Generation snapshots survive memory eviction/restart. Startup marks unfinished
   jobs interrupted/failed. Autofill counts pending/approved drafts as stock and
   never deletes review history just because a date exceeds its generation window.
+- New autofill, preview and regenerate drafts start a `revision_image` job after
+  the content draft/job commits. Use `start_revision_image_job_safely()` at
+  automatic call sites: scheduler/configuration failures must never change a
+  completed content job to failed or discard its draft. Do not put this paid
+  trigger in generic `stage_content()`; imports, manual assembly and historical
+  migration must not unexpectedly generate images.
+- Review output selects the latest content job and latest `revision_image` job
+  independently. Keep `generation_*` for text and `cover_*` for artwork;
+  selecting one latest job of any kind overwrites one side's metadata. Historical
+  revisions without an image job return `cover_status=not_generated`, null cover
+  timestamps and no backfill/provider call.
+- Coalesce only a running revision-image registry entry. A terminal entry can
+  be replaced immediately, and worker cleanup must remove the registry entry
+  only when it still belongs to that worker; otherwise an old worker's `finally`
+  can delete a newer retry and a retry can falsely return the old failed job.
+- Draft artwork belongs to `ContentRevision.image_path` until publication.
+  `apply_revision()` transfers it to the same-theme `DailyContent`; without a
+  draft image, same-theme replacements retain the live image and theme changes
+  clear it. A result arriving after release only fills a matching live lesson
+  whose image is still null, never a newer theme or manual cover.
 - AI daily generation uses the single `DAILY_PHRASE_COUNT = 10` and
   `DAILY_WORD_COUNT = 10` contract in `content_gen`; default and persisted prompt
   templates receive the same counts through `{phrase_count}` / `{word_count}`.
@@ -172,6 +197,11 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 | Generation interrupted by restart | Durable failed record, never endless running |
 | Retry missing task / nonfailed or image task | 404 / 409; do not call a provider |
 | Latest attempt succeeds | Old failure omitted from active exception projection |
+| Automatic cover scheduling fails | Content job stays done and draft remains reviewable |
+| Cover retry running/succeeded | 409; no duplicate paid request |
+| Cover retry for rejected revision | 409 before scheduling/provider; UI hides retry |
+| Cover generation disabled | `not_generated`; content review remains usable |
+| Late cover finds changed theme/manual reference | Discard association; preserve current state |
 
 ## 5. Good / Base / Bad Cases
 
@@ -179,6 +209,8 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - Base: generate a replacement; the old public lesson remains usable during review.
 - Bad: generic `status=published` metadata patch bypasses review.
 - Bad: rewriting UTC timestamps by adding eight hours in storage.
+- Bad: an unguarded automatic cover-start exception marks an already committed
+  content job failed.
 - Bad: an incorrect quiz answer bypasses the shared memory service or uses an
   accuracy multiplier. A known failure under active policy resets tomorrow on
   the Shanghai calendar; disabled-policy Quiz does not change a schedule.
@@ -194,6 +226,10 @@ identity, and Shanghai midnight.
 It also checks deadline order across pages, library search/category/visibility
 combinations and literal wildcard escaping, exception resolution/redaction, and
 authenticated/deduplicated retries with provider dispatch mocked.
+Revision-cover tests must prove independent text/image metadata, all three
+automatic entry points, fail-open scheduler errors, retry gating/deduplication,
+terminal-to-cleanup handoff, rejected no-provider behavior, historical
+no-backfill behavior, publication transfer and late-result races.
 
 Before deployment also exercise a PostgreSQL copy and take a database backup.
 Do not run table-dropping test fixtures against a shared database.
@@ -206,4 +242,14 @@ upsert_day_content(db, generated)
 
 # Correct: persist a pending revision; review and release are separate actions.
 revision = stage_content(db, generated)
+```
+
+```python
+# Wrong: a cover scheduler exception enters the content job's failure handler.
+record_done(content_job, result, "待审核", db=db)
+start_revision_image_job(revision.id)
+
+# Correct: paid artwork is optional and isolated from completed content.
+record_done(content_job, result, "待审核", db=db)
+start_revision_image_job_safely(revision.id)
 ```

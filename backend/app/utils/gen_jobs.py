@@ -21,10 +21,10 @@ from app.utils.content_gen import generate_day_content
 from app.utils.provider import resolve_provider, resolve_image_provider
 from app.schemas.daily import ContentImport
 from app.models.daily import DailyContent
-from app.models.content_revision import GenerationJob
+from app.models.content_revision import ContentRevision, GenerationJob
 from app.utils.publication import content_hash, stage_content
 import json
-from app.utils.image_gen import generate_content_image, generate_category_image
+from app.utils.image_gen import generate_content_image, generate_category_image, generate_revision_image
 
 logger = logging.getLogger("easyspeak.gen_jobs")
 
@@ -33,6 +33,7 @@ MAX_JOBS = 30  # 只保留最近 N 条记录
 _jobs: dict[str, dict] = {}
 _lock = threading.RLock()
 _image_running: dict[int, dict] = {}
+_revision_image_running: dict[str, dict] = {}
 _category_running: dict[str, dict] = {}
 _prewarm_running: dict[int, dict] = {}
 
@@ -61,6 +62,7 @@ def reset() -> None:
     with _lock:
         _jobs.clear()
         _image_running.clear()
+        _revision_image_running.clear()
         _category_running.clear()
         _prewarm_running.clear()
 
@@ -73,7 +75,7 @@ def find_running(date_str: str, kind: str) -> Optional[dict]:
     return None
 
 
-def new_job(kind: str, date_str: str, model: str = "", db=None, retry_of=None) -> dict:
+def new_job(kind: str, date_str: str, model: str = "", db=None, retry_of=None, revision_id=None) -> dict:
     job = {
         "id": uuid.uuid4().hex[:12],
         "kind": kind,  # preview 预览草稿 / regenerate 覆盖生成 / autofill 自动补货
@@ -88,12 +90,13 @@ def new_job(kind: str, date_str: str, model: str = "", db=None, retry_of=None) -
         "result": None,
         "error": None,
         "retry_of": retry_of,
+        "revision_id": revision_id,
     }
     with _lock:
         own_session = db is None
         session = db or SessionLocal()
         try:
-            if kind != "image":
+            if kind not in ("image", "revision_image"):
                 job["base_hash"] = content_hash(session, date.fromisoformat(date_str))
                 if not job["model"]:
                     job["model"] = resolve_provider(session).model
@@ -152,6 +155,17 @@ def get_job(job_id: str, db=None) -> Optional[dict]:
     finally:
         if own_session:
             db.close()
+
+
+def latest_revision_image_job(revision_id: str, db) -> Optional[dict]:
+    rows = db.query(GenerationJob).filter(
+        GenerationJob.revision_id == revision_id,
+    ).order_by(GenerationJob.started_at.desc(), GenerationJob.id.desc()).all()
+    for row in rows:
+        job = json.loads(row.snapshot_json)
+        if job.get("kind") == "revision_image":
+            return job
+    return None
 
 
 def list_jobs(limit: int = 10, db=None) -> list[dict]:
@@ -253,6 +267,69 @@ def start_image_job(content_id: int, target_date: Optional[date] = None) -> Opti
     return job
 
 
+def start_revision_image_job(revision_id: str, retry_of=None) -> Optional[dict]:
+    """Generate a draft-owned cover without blocking content generation or review."""
+    with SessionLocal() as db:
+        revision = db.get(ContentRevision, revision_id)
+        if revision is not None and revision.status == "rejected":
+            return None
+        cfg = resolve_image_provider(db)
+    if not (cfg.enabled and cfg.api_key):
+        return None
+    target_date = str(revision.target_date) if revision is not None else revision_id
+    with _lock:
+        existing = _revision_image_running.get(revision_id)
+        if existing and existing.get("status") == "running":
+            return existing
+        job = new_job(
+            "revision_image", target_date, cfg.model, retry_of=retry_of, revision_id=revision_id,
+        )
+        _revision_image_running[revision_id] = job
+
+    def run():
+        db = SessionLocal()
+        try:
+            revision = db.get(ContentRevision, revision_id)
+            if revision is None:
+                record_fail(job, "课程草稿已移除", db=db)
+                return
+            ok = asyncio.run(generate_revision_image(db, revision))
+            if ok:
+                record_done(
+                    job, {"revision_id": revision_id}, "主题封面已就绪", model=cfg.model, db=db,
+                )
+            else:
+                record_fail(job, "主题封面生成失败，可手动重试；课程审核不受影响", db=db)
+        except BaseException:  # noqa: BLE001 — background failure must become durable state
+            db.rollback()
+            logger.exception("revision image job %s failed", job["id"])
+            record_fail(job, "主题封面生成失败，可手动重试；课程审核不受影响", db=db)
+        finally:
+            db.close()
+            with _lock:
+                if _revision_image_running.get(revision_id) is job:
+                    _revision_image_running.pop(revision_id, None)
+
+    try:
+        _spawn(f"revision-image-{revision_id}", run)
+    except BaseException:
+        with _lock:
+            if _revision_image_running.get(revision_id) is job:
+                _revision_image_running.pop(revision_id, None)
+            record_fail(job, "主题封面任务启动失败，可手动重试；课程审核不受影响")
+        raise
+    return job
+
+
+def start_revision_image_job_safely(revision_id: str) -> Optional[dict]:
+    """Cover scheduling is optional and must never rewrite a completed content job."""
+    try:
+        return start_revision_image_job(revision_id)
+    except Exception:  # noqa: BLE001 — automatic artwork is isolated from content generation
+        logger.exception("could not start automatic cover generation for revision %s", revision_id)
+        return None
+
+
 def start_category_image_job(category: str) -> Optional[dict]:
     """后台重新生成大类默认封面（付费操作，force 覆盖）。返回 job 供管理端轮询。"""
     with SessionLocal() as db:
@@ -349,6 +426,7 @@ def start_preview_job(target: date) -> dict:
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
             job["revision_id"] = revision.id
             record_done(job, day, f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词", model, db=db)
+            start_revision_image_job_safely(revision.id)
         except BaseException as exc:  # noqa: BLE001 — 任务线程里任何异常都要落进记录
             db.rollback()
             logger.exception("preview job %s failed", job["id"])
@@ -381,6 +459,7 @@ def start_regenerate_job(target: date, retry_of=None) -> dict:
             result = {"revision_id": revision.id, "date": str(target), "phrases": len(day["phrases"]), "words": len(day["words"])}
             model = resolve_provider(db).model
             record_done(job, result, f"待审核 {result['phrases']} 短语 / {result['words']} 单词", model, db=db)
+            start_revision_image_job_safely(revision.id)
         except BaseException as exc:  # noqa: BLE001
             db.rollback()
             logger.exception("regenerate job %s failed", job["id"])

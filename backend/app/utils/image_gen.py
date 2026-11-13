@@ -8,6 +8,7 @@ import asyncio
 import base64
 import hashlib
 import io
+import json
 import logging
 import re
 import threading
@@ -23,6 +24,7 @@ from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
 from app.utils import oss
 from app.utils.provider import ImageProviderConfig, resolve_image_provider
@@ -560,6 +562,54 @@ async def generate_content_image(
     except (ImageGenerationError, oss.OssError, OSError):
         db.rollback()
         logger.warning("daily image generation unavailable for content %s", content_id)
+        return False
+
+
+def revision_theme_fingerprint(revision: ContentRevision) -> tuple[str, str, str]:
+    payload = json.loads(revision.payload_json)
+    return payload["theme_zh"], payload["theme_en"], payload["category"]
+
+
+async def generate_revision_image(
+    db: Session, revision: ContentRevision, expected_theme: Optional[tuple[str, str, str]] = None,
+) -> bool:
+    """Generate artwork owned by a review draft, then safely publish its association."""
+    if revision.status == "rejected":
+        return False
+    cfg = resolve_image_provider(db)
+    if not (cfg.enabled and cfg.api_key):
+        return False
+    revision_id = revision.id
+    snapshot = revision_theme_fingerprint(revision)
+    if expected_theme is not None and snapshot != expected_theme:
+        return False
+    previous_image = revision.image_path
+    try:
+        prompt = build_prompt(*snapshot)
+        db.rollback()  # Do not hold a transaction while waiting for the paid provider.
+        data, media_type = await generate_image(prompt, cfg)
+        filename = store_image(data, media_type, kind="daily")
+        current = db.query(ContentRevision).filter_by(id=revision_id).with_for_update().first()
+        if current is None or current.status == "rejected":
+            db.rollback()
+            return False
+        if revision_theme_fingerprint(current) != snapshot or current.image_path != previous_image:
+            db.rollback()
+            return False
+        current.image_path = filename
+        if current.status == "released" and current.content_id:
+            content = db.query(DailyContent).filter_by(id=current.content_id).with_for_update().first()
+            if (
+                content is not None
+                and theme_fingerprint(content) == snapshot
+                and content.image_path is None
+            ):
+                content.image_path = filename
+        db.commit()
+        return True
+    except (ImageGenerationError, oss.OssError, OSError, KeyError, ValueError):
+        db.rollback()
+        logger.warning("revision image generation unavailable for %s", revision_id)
         return False
 
 

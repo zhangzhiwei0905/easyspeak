@@ -6,6 +6,7 @@ import { PUBLICATION_LABELS } from '../lib/publicationState'
 import { toast } from '../lib/toast'
 import { useAdminApi } from '../hooks/useAdminApi'
 import type { ContentRevision } from '../types/admin'
+import ThemeCover from './ThemeCover'
 
 const STATUS: Record<ContentRevision['status'], string> = {
   pending: PUBLICATION_LABELS.pending, approved: PUBLICATION_LABELS.approved,
@@ -16,16 +17,38 @@ const GENERATION_KIND: Record<string, string> = {
   preview: '预览生成', regenerate: '手动生成', autofill: '自动补货',
 }
 
+const COVER_STATUS: Record<NonNullable<ContentRevision['cover_status']>, string> = {
+  running: '生成中', done: '已生成', failed: '生成失败', not_generated: '未生成',
+}
+
+function coverStatus(item: ContentRevision) {
+  return item.cover_status ?? 'not_generated'
+}
+
 function revisionTime(item: ContentRevision) {
   if (item.generation_time_source === 'generation_job') {
     return item.generation_finished_at
-      ? `生成完成：${formatDateTime(item.generation_finished_at)}`
-      : `生成开始：${formatDateTime(item.generation_started_at)}`
+      ? `课程生成完成：${formatDateTime(item.generation_finished_at)}`
+      : `课程生成开始：${formatDateTime(item.generation_started_at)}`
   }
   if (item.generation_time_source === 'legacy_content' && item.original_stored_at) {
     return `原始入库：${formatDateTime(item.original_stored_at)}`
   }
-  return '生成时间：暂无原始记录'
+  return '课程生成时间：暂无原始记录'
+}
+
+function coverTime(item: ContentRevision) {
+  const status = coverStatus(item)
+  if (status === 'not_generated') return '封面：未生成'
+  if (status === 'running') {
+    return item.cover_started_at
+      ? `封面生成开始：${formatDateTime(item.cover_started_at)}`
+      : '封面：生成中'
+  }
+  if (item.cover_finished_at) {
+    return `封面${status === 'done' ? '生成完成' : '生成失败'}：${formatDateTime(item.cover_finished_at)}`
+  }
+  return `封面：${COVER_STATUS[status]}`
 }
 
 export default function ContentReviewQueue() {
@@ -33,6 +56,7 @@ export default function ContentReviewQueue() {
   const [status, setStatus] = useState('pending')
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [coverBusy, setCoverBusy] = useState(false)
   const [reason, setReason] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const list = useAdminApi<{ items: ContentRevision[]; total: number }>(
@@ -66,6 +90,25 @@ export default function ContentReviewQueue() {
     } finally { setBusy(false) }
   }
   const row = detail.data?.id === selected ? detail.data : null
+  const rowCoverStatus = row ? coverStatus(row) : 'not_generated'
+  const refreshDetail = detail.refresh
+  useEffect(() => {
+    if (!selected || rowCoverStatus !== 'running') return
+    const timer = window.setInterval(() => { if (!document.hidden) refreshDetail() }, 3000)
+    return () => window.clearInterval(timer)
+  }, [refreshDetail, rowCoverStatus, selected])
+  const retryCover = async () => {
+    if (!selected || coverBusy) return
+    setCoverBusy(true)
+    try {
+      await adminApi.post<{ job_id: string; status: string }>(`/admin/content/revisions/${selected}/image/retry`, {})
+      toast('已开始重新生成封面')
+      detail.refresh()
+      list.refresh()
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '封面重试启动失败，请重试')
+    } finally { setCoverBusy(false) }
+  }
   return (
     <section className="admin-review">
       <div className="admin-review__head">
@@ -84,6 +127,7 @@ export default function ContentReviewQueue() {
         <div className="admin-review__row" key={item.id}>
           <div><strong>{item.date} {item.theme_zh}</strong><span className="src-badge">{STATUS[item.status]}</span>
             <div className="hint">{revisionTime(item)}</div>
+            <div className="hint">{coverTime(item)}</div>
             <div className="hint">定时开放：{formatDateTime(item.release_at)}（上海时间）</div>
           </div>
           <button className="btn btn-outline" onClick={() => { setSelected(item.id); setReason('') }}><Eye size={16} />{item.status === 'pending' ? '查看并审核' : '查看内容'}</button>
@@ -105,17 +149,48 @@ export default function ContentReviewQueue() {
         {!row && !detail.error && <Loader2 className="spin" aria-label="加载生成内容" />}
         {row?.content && <>
           <h3>{row.content.theme_zh}</h3><p>{row.content.theme_en}</p>
+          <section className="admin-review__cover" aria-label="主题封面">
+            <ThemeCover
+              theme={row.content.theme_zh}
+              category={row.category ?? row.content.category}
+              imageUrl={row.cover_image_url ?? row.effective_cover_url}
+              className="admin-review__cover-image"
+            />
+            <div className="admin-review__cover-meta">
+              <div className="admin-review__cover-status">
+                <strong>主题封面</strong>
+                <span className={`src-badge${rowCoverStatus === 'failed' ? ' is-error' : ''}`}>
+                  {COVER_STATUS[rowCoverStatus]}
+                </span>
+              </div>
+              <p className="hint">{coverTime(row)}</p>
+              {rowCoverStatus === 'failed' && row.status !== 'rejected' && <>
+                {row.cover_error && <p className="admin-review__cover-error" role="alert">{row.cover_error}</p>}
+                <button className="btn btn-outline" disabled={coverBusy} onClick={() => void retryCover()}>
+                  {coverBusy ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}重试生成封面
+                </button>
+              </>}
+            </div>
+          </section>
           <dl className="admin-review__times">
             <dt>课程日期</dt><dd>{row.date}</dd>
             {row.generation_time_source === 'generation_job' ? <>
-              <dt>生成开始</dt><dd>{formatDateTime(row.generation_started_at)}</dd>
-              <dt>生成完成</dt><dd>{formatDateTime(row.generation_finished_at)}</dd>
-              {row.generation_duration_ms != null && <><dt>生成耗时</dt><dd>{Math.round(row.generation_duration_ms / 1000)} 秒</dd></>}
-              {row.generation_kind && <><dt>生成来源</dt><dd>{GENERATION_KIND[row.generation_kind] ?? row.generation_kind}</dd></>}
-              {row.generation_model && <><dt>生成模型</dt><dd>{row.generation_model}</dd></>}
+              <dt>课程生成开始</dt><dd>{formatDateTime(row.generation_started_at)}</dd>
+              <dt>课程生成完成</dt><dd>{formatDateTime(row.generation_finished_at)}</dd>
+              {row.generation_duration_ms != null && <><dt>课程生成耗时</dt><dd>{Math.round(row.generation_duration_ms / 1000)} 秒</dd></>}
+              {row.generation_kind && <><dt>课程生成来源</dt><dd>{GENERATION_KIND[row.generation_kind] ?? row.generation_kind}</dd></>}
+              {row.generation_model && <><dt>课程生成模型</dt><dd>{row.generation_model}</dd></>}
             </> : <>
-              <dt>生成时间</dt><dd>未保留原始生成记录</dd>
+              <dt>课程生成时间</dt><dd>未保留原始生成记录</dd>
               {row.original_stored_at && <><dt>原始入库时间</dt><dd>{formatDateTime(row.original_stored_at)}</dd></>}
+            </>}
+            {rowCoverStatus === 'not_generated' ? <>
+              <dt>封面生成时间</dt><dd>暂无生成记录</dd>
+            </> : <>
+              <dt>封面生成开始</dt><dd>{formatDateTime(row.cover_started_at)}</dd>
+              <dt>封面生成完成</dt><dd>{formatDateTime(row.cover_finished_at)}</dd>
+              {row.cover_duration_ms != null && <><dt>封面生成耗时</dt><dd>{Math.round(row.cover_duration_ms / 1000)} 秒</dd></>}
+              {row.cover_model && <><dt>封面生成模型</dt><dd>{row.cover_model}</dd></>}
             </>}
             <dt>草稿创建时间</dt><dd>{formatDateTime(row.created_at)}</dd>
             <dt>审核时间</dt><dd>{formatDateTime(row.reviewed_at)}</dd>

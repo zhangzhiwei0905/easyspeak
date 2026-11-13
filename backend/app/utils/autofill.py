@@ -126,6 +126,7 @@ async def _pass_async(db) -> dict:
                     f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词",
                     model=resolve_provider(db).model, db=db,
                 )
+                gen_jobs.start_revision_image_job_safely(revision.id)
             except ProviderError as exc:
                 db.rollback()
                 failed += 1

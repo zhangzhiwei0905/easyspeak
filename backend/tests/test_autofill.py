@@ -22,7 +22,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 import app.models  # noqa: F401,E402
 from app.database import Base, get_db  # noqa: E402
 from app.models.daily import DailyContent  # noqa: E402
-from app.models.content_revision import ContentRevision
+from app.models.content_revision import ContentRevision, GenerationJob
 from app.routers import admin  # noqa: E402
 from app.utils import autofill  # noqa: E402
 from tests.test_admin_content_ai import ADMIN_KEY, make_day_payload  # noqa: E402
@@ -137,11 +137,14 @@ class AutofillTest(unittest.TestCase):
                 make_day_payload(target, phrase_text=f"make your point {counter['n']}"),
                 ensure_ascii=False)
 
-        with patch("app.utils.content_gen._chat", new=unique_chat):
+        with patch("app.utils.content_gen._chat", new=unique_chat), patch.object(
+            autofill.gen_jobs, "start_revision_image_job_safely", return_value=None,
+        ) as cover_start:
             result = autofill.run_fill_pass()
 
         window = autofill.RUNWAY_DAYS + 1  # 今天 + 未来 RUNWAY_DAYS 天
         self.assertEqual(result["filled"], window)
+        self.assertEqual(cover_start.call_count, window)
         db = self.SessionLocal()
         self.assertEqual(db.query(DailyContent).count(), 0)
         self.assertEqual(db.query(ContentRevision).filter_by(status="pending").count(), window)
@@ -150,6 +153,57 @@ class AutofillTest(unittest.TestCase):
         status = autofill.get_status(self.SessionLocal())
         self.assertEqual(status["missing_count"], 0)
         self.assertIsNotNone(status["last_run"])
+
+    def test_cover_start_failure_does_not_fail_completed_autofill_content(self):
+        target = autofill.shanghai_today()
+        payload = make_day_payload(target)
+        with patch.object(autofill, "missing_dates", return_value=[target]), patch.object(
+            autofill, "generate_day_content", new=AsyncMock(return_value=payload),
+        ), patch.object(
+            autofill.gen_jobs, "start_revision_image_job", side_effect=RuntimeError("scheduler unavailable"),
+        ) as cover_start:
+            result = autofill.run_fill_pass()
+
+        self.assertEqual(result["filled"], 1)
+        self.assertEqual(result["failed"], 0)
+        cover_start.assert_called_once()
+        db = self.SessionLocal()
+        revision = db.query(ContentRevision).one()
+        job = db.query(GenerationJob).one()
+        snapshot = json.loads(job.snapshot_json)
+        self.assertEqual(snapshot["status"], "done")
+        self.assertEqual(snapshot["kind"], "autofill")
+        self.assertEqual(snapshot["revision_id"], revision.id)
+        db.close()
+
+    def test_autofill_persists_independent_cover_job(self):
+        target = autofill.shanghai_today()
+        enabled = type("Cfg", (), {"enabled": True, "api_key": "image-key", "model": "image-model"})()
+        original_jobs_db = autofill.gen_jobs.SessionLocal
+        autofill.gen_jobs.SessionLocal = self.SessionLocal
+        self.addCleanup(setattr, autofill.gen_jobs, "SessionLocal", original_jobs_db)
+        self.addCleanup(autofill.gen_jobs.reset)
+        with patch.object(autofill, "missing_dates", return_value=[target]), patch.object(
+            autofill, "generate_day_content", new=AsyncMock(return_value=make_day_payload(target)),
+        ), patch.object(autofill.gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
+            autofill.gen_jobs, "_spawn",
+        ) as spawn:
+            result = autofill.run_fill_pass()
+
+        self.assertEqual((result["filled"], result["failed"]), (1, 0))
+        spawn.assert_called_once()
+        db = self.SessionLocal()
+        revision = db.query(ContentRevision).one()
+        jobs = [json.loads(row.snapshot_json) for row in db.query(GenerationJob).all()]
+        content_job = next(job for job in jobs if job["kind"] == "autofill")
+        cover_job = next(job for job in jobs if job["kind"] == "revision_image")
+        self.assertEqual(content_job["status"], "done")
+        self.assertEqual(cover_job["status"], "running")
+        self.assertEqual(cover_job["revision_id"], revision.id)
+        self.assertEqual(cover_job["date"], str(target))
+        self.assertEqual(cover_job["model"], "image-model")
+        self.assertNotEqual(cover_job["id"], content_job["id"])
+        db.close()
 
     def test_fill_pass_without_api_key_stops_early(self):
         # 未配置 Key：第一天就 ProviderError 且包含 API Key 提示，直接停止

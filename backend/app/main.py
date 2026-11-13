@@ -74,6 +74,22 @@ def _ensure_generation_revision_column():
         ))
 
 
+def _ensure_revision_image_column():
+    inspector = inspect(engine)
+    if "content_revisions" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("content_revisions")}
+    if "image_path" in columns:
+        return
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE content_revisions ADD COLUMN image_path VARCHAR(255)"))
+    except SQLAlchemyError:
+        refreshed = {column["name"] for column in inspect(engine).get_columns("content_revisions")}
+        if "image_path" not in refreshed:
+            raise
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: create all tables if they don't exist."""
@@ -88,6 +104,7 @@ async def lifespan(app: FastAPI):
     _ensure_word_enrichment_columns()
     _ensure_daily_image_column()
     _ensure_generation_revision_column()
+    _ensure_revision_image_column()
     from app.utils.conversation_schema import ensure_conversation_schema
     ensure_conversation_schema(engine)
     from app.database import SessionLocal

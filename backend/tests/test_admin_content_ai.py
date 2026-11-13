@@ -472,6 +472,61 @@ class AdminContentAiTest(unittest.TestCase):
         self.assertEqual(day["phrases"][0]["phrase"], "make your point")
         self.assertEqual(day["phrases"][0]["examples"][0]["en"], "Try to make your point clearly.")
 
+    def test_content_jobs_stay_done_when_automatic_cover_start_fails(self):
+        for offset, suffix in ((20, ""), (21, "/preview")):
+            with self.subTest(suffix=suffix or "regenerate"):
+                target = date.today() + timedelta(days=offset)
+                with patch(
+                    "app.utils.gen_jobs.generate_day_content",
+                    new=AsyncMock(return_value=make_day_payload(target)),
+                ), patch.object(
+                    gen_jobs, "start_revision_image_job", side_effect=RuntimeError("scheduler unavailable"),
+                ) as cover_start:
+                    job = self._start_and_wait(
+                        f"/api/v1/admin/generate/day/{target.isoformat()}{suffix}",
+                    )
+
+                self.assertEqual(job["status"], "done", job.get("error"))
+                self.assertEqual(job["kind"], "preview" if suffix else "regenerate")
+                cover_start.assert_called_once_with(job["revision_id"])
+                revision = self.client.get(
+                    f"/api/v1/admin/content/revisions/{job['revision_id']}", headers=ADMIN_KEY,
+                )
+                self.assertEqual(revision.status_code, 200, revision.text)
+                self.assertEqual(revision.json()["status"], "pending")
+
+    def test_preview_and_regenerate_persist_independent_cover_jobs(self):
+        enabled = type("Cfg", (), {"enabled": True, "api_key": "image-key", "model": "image-model"})()
+        for offset, starter, kind in (
+            (22, gen_jobs.start_regenerate_job, "regenerate"),
+            (23, gen_jobs.start_preview_job, "preview"),
+        ):
+            with self.subTest(kind=kind):
+                target = date.today() + timedelta(days=offset)
+
+                def dispatch(job_id, run):
+                    if not job_id.startswith("revision-image-"):
+                        run()
+
+                with patch.object(
+                    gen_jobs, "generate_day_content", new=AsyncMock(return_value=make_day_payload(target)),
+                ), patch.object(gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
+                    gen_jobs, "_spawn", side_effect=dispatch,
+                ):
+                    content_job = starter(target)
+
+                self.assertEqual(content_job["status"], "done", content_job.get("error"))
+                db = self.SessionLocal()
+                cover_job = gen_jobs.latest_revision_image_job(content_job["revision_id"], db)
+                db.close()
+                self.assertIsNotNone(cover_job)
+                self.assertNotEqual(cover_job["id"], content_job["id"])
+                self.assertEqual(cover_job["kind"], "revision_image")
+                self.assertEqual(cover_job["status"], "running")
+                self.assertEqual(cover_job["revision_id"], content_job["revision_id"])
+                self.assertEqual(cover_job["date"], str(target))
+                self.assertEqual(cover_job["model"], "image-model")
+
     def test_generate_day_retries_on_long_phrase_then_succeeds(self):
         target = date.today() + timedelta(days=11)
         bad = make_day_payload(target, phrase_text="Here is where I stand on this matter today")

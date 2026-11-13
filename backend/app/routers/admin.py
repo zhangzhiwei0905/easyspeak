@@ -750,6 +750,24 @@ async def get_content_revision(
     return revision_outputs(db, [row], include_payload=True)[0]
 
 
+@router.post("/content/revisions/{revision_id}/image/retry")
+def retry_revision_image(
+    revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    revision = db.get(ContentRevision, revision_id)
+    if revision is None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    if revision.status == "rejected":
+        raise HTTPException(status_code=409, detail="已驳回草稿不能生成封面")
+    previous = gen_jobs.latest_revision_image_job(revision_id, db)
+    if previous is None or previous.get("status") != "failed":
+        raise HTTPException(status_code=409, detail="只有失败的封面任务可以重试")
+    job = gen_jobs.start_revision_image_job(revision_id, retry_of=previous["id"])
+    if job is None:
+        raise HTTPException(status_code=503, detail="主题封面未启用：请在后台「AI 设置」打开图像生成开关")
+    return {"job_id": job["id"], "status": job["status"]}
+
+
 def _try_prewarm_published(db: Session, revision_id: str, date_str=None) -> None:
     """发布时预热干扰项：仅当草稿条目与线上内容一致（首发课）时立即预热。
 

@@ -19,6 +19,7 @@ class ContentRevision(Base):
     released_at = Column(DateTime(timezone=True))
     rejection_reason = Column(Text)
     content_id = Column(Integer)
+    image_path = Column(String(255), nullable=True)
 
 
 class GenerationJob(Base):

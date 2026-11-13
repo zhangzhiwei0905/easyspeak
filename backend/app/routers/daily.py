@@ -16,6 +16,7 @@ from jose import jwt
 from app.config import get_settings
 from app.database import get_db
 from app.models.daily import DailyContent
+from app.models.content_revision import ContentRevision
 from app.models.user import User
 from app.utils.spaced_repetition import today_review_cutoff
 from datetime import timezone
@@ -335,6 +336,19 @@ async def get_content_image(content_id: int, filename: str, db: Session = Depend
     content = db.get(DailyContent, content_id)
     if not content or content.image_path != filename or not IMAGE_NAME.fullmatch(filename):
         raise HTTPException(status_code=404, detail="Image not found")
+    return await _daily_image_response(filename)
+
+
+@router.get("/revision-image/{revision_id}/{filename}")
+async def get_revision_image(revision_id: str, filename: str, db: Session = Depends(get_db)):
+    """Draft artwork uses the same unguessable filename and exact-association guard."""
+    revision = db.get(ContentRevision, revision_id)
+    if not revision or revision.image_path != filename or not IMAGE_NAME.fullmatch(filename):
+        raise HTTPException(status_code=404, detail="Image not found")
+    return await _daily_image_response(filename)
+
+
+async def _daily_image_response(filename: str):
     image_root = Path(settings.DAILY_IMAGE_DIR).resolve()
     image_path = (image_root / filename).resolve()
     if image_root not in image_path.parents or not image_path.is_file():

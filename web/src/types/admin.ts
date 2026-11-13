@@ -262,7 +262,7 @@ export interface ApplyResult {
 /** 生成任务（预览/重新生成/自动补货），POST 后轮询 GET /admin/generate/job/{id} */
 export interface GenJob {
   id: string
-  kind: 'preview' | 'regenerate' | 'autofill' | 'image'
+  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image'
   date: string
   model: string
   status: 'running' | 'done' | 'failed'
@@ -297,6 +297,15 @@ export interface ContentRevision {
   generation_kind?: string | null
   generation_status?: 'running' | 'done' | 'failed' | null
   original_stored_at?: string | null
+  category?: string
+  cover_status?: 'running' | 'done' | 'failed' | 'not_generated'
+  cover_started_at?: string | null
+  cover_finished_at?: string | null
+  cover_duration_ms?: number | null
+  cover_model?: string | null
+  cover_error?: string | null
+  cover_image_url?: string | null
+  effective_cover_url?: string | null
   content?: Omit<DraftDay, 'model'>
 }
 

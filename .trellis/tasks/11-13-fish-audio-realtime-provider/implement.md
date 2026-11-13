@@ -1,9 +1,10 @@
 # Fish Audio realtime provider — implementation plan
 
-Status: approved offline execution. Deployment, provider activation and paid
-audio tests remain separate approvals. The original checklist below is the
-implementation plan; current evidence and remaining gates are recorded in
-`implementation-report.md`.
+Status: offline execution and the separately approved no-audio deployment are
+complete. Provider activation and paid audio tests remain separate approvals.
+The original checklist below is the implementation plan; current evidence and
+remaining gates are recorded in `implementation-report.md` and
+`docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
 
 ## 1. Freeze contracts and fixtures
 
@@ -160,11 +161,13 @@ python3 -m unittest discover -s deploy -p 'test_release_*.py' -v
 
 ## 9. Separately approved live gates
 
-These are not authorized by this planning artifact:
+These require separate authorization beyond the original offline plan. The
+first two deployment/no-audio gates were explicitly approved and completed;
+the remaining live-audio gates are still pending:
 
-- [ ] Configure the production server environment without printing secrets and
+- [x] Configure the production server environment without printing secrets and
   deploy backend + web with the current provider unchanged.
-- [ ] Verify public no-audio admin/API/migration/rollback behavior.
+- [x] Verify public no-audio admin/API/migration/rollback behavior.
 - [ ] Run a bounded paid test on an isolated account: two or more English turns,
   short answers, learner pauses, actual interruption during playback, mute,
   background/reconnect, remote stop and fresh restart.

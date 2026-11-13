@@ -2,9 +2,11 @@
 
 ## Status
 
-Offline implementation is complete. Production deployment, global provider
-activation and paid real-audio acceptance have not been performed. The current
-provider remains an operations choice; this task does not switch it.
+Offline implementation and the no-audio production release are complete.
+Production version **0.15.0** is live with **Qwen still selected**. Fish is
+configured and locally ready, but global provider activation and paid
+real-audio acceptance have not been performed. Deployment evidence and rollback
+details are in `docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
 
 ## Delivered
 
@@ -69,8 +71,6 @@ provider remains an operations choice; this task does not switch it.
 
 ## Remaining separately approved gates
 
-- Deploy backend + web with the previous provider selected and configure the
-  approved Agent ID without printing credentials.
 - Run bounded paid English conversations on an isolated account: multiple real
   turns, short answers, learner pauses, short tutor turns, follow-up questions
   and actual speaker interruption.
@@ -84,5 +84,5 @@ provider remains an operations choice; this task does not switch it.
 - Enable Fish globally only after those checks pass. Otherwise retain the
   previous provider; no silent fallback or unplanned WebRTC relay.
 
-This task is not ready to archive merely because offline checks pass: live
-acceptance and any requested deployment/commit remain explicit later steps.
+This task is not ready to archive merely because deployment and offline checks
+pass: live audio/device/cost/history acceptance remains an explicit later step.

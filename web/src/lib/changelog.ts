@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.15.0',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-11-13 14:14:04',
+    summary: '新增 Fish Audio 作为第三种 AI 英语对话源，当前线上仍保持 Qwen：管理员可在 ElevenLabs、Qwen 与 Fish Audio 间选择，切换只影响新对话。Fish 使用 Live 3 全双工，支持实时英文转写、静音、打断、账户级远程结束、按供应商时长结算和余额截止，不保存录音。新增英文对话历史列表与详情，可分页复盘并删除本地记录，删除不影响额度，也不能恢复旧对话。真实设备、语音质量、打断和费用验收完成前不自动切换供应商。',
+  },
+  {
     version: '0.14.1',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-11-13 10:10:41',

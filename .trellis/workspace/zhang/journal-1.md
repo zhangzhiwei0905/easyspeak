@@ -1297,3 +1297,38 @@ Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct aud
 ### Next Steps
 
 - None - task complete
+
+
+## Session 37: Deploy daily theme cover automation v0.16.0
+
+**Date**: 2026-11-13
+**Task**: Deploy daily theme cover automation v0.16.0
+**Branch**: `main`
+
+### Summary
+
+Implemented and deployed asynchronous daily draft covers with independent review metadata, fallbacks, retry and publication guards. Verified 484 backend tests, release/browser/static checks, nullable migration and one real draft/cover acceptance; rejected the test draft and retained backup/rollback.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5e01f66` | (see git log) |
+| `06fd704` | (see git log) |
+| `a5ef49e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

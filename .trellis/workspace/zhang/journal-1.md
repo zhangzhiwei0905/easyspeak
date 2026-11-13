@@ -1262,3 +1262,38 @@ Published v0.11.1 answer SFX tail fix (Web release 20261110-194159). Correct aud
 ### Next Steps
 
 - None - task complete
+
+
+## Session 36: Deploy learning completion audio and mobile polish v0.14.1
+
+**Date**: 2026-11-13
+**Task**: Deploy learning completion audio and mobile polish v0.14.1
+**Branch**: `main`
+
+### Summary
+
+完成单类型打卡引导、首页继续学习、例句预加载与第一阶段连播、音频失败放行、移动端拼写和复习页精简；514 项本地测试与 120 项线上适用回归通过，部署 0.14.1 并保留其他任务改动。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bc697d0` | (see git log) |
+| `757598d` | (see git log) |
+| `212ff8c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

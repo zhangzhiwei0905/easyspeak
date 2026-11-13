@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 35
-- **Last Active**: 2026-11-12
+- **Total Sessions**: 36
+- **Last Active**: 2026-11-13
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1264 | Active |
+| `journal-1.md` | ~1299 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 36 | 2026-11-13 | Deploy learning completion audio and mobile polish v0.14.1 | `bc697d0`, `757598d`, `212ff8c` | `main` |
 | 35 | 2026-11-12 | 区分测验错题与正式学习复习并发布 v0.14.0 | `515315f`, `bfc9faf`, `0e6785c`, `52aafb9` | `main` |
 | 34 | 2026-11-12 | Clarify Quiz hub and release v0.13.3 | `035f6ee`, `49daf6c`, `a9bbefd` | `main` |
 | 33 | 2026-11-11 | 统一记忆阶梯与今日学习节奏修复上线 | `c8dd522`, `f7375e9`, `3fffb99`, `c6a2083`, `91732ee`, `5ee07c7`, `c3711f7`, `5dd4839`, `82d81e8`, `3e1df5f` | `main` |

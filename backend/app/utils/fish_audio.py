@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from app.config import get_settings
 from app.database import SessionLocal
@@ -24,6 +24,7 @@ from app.utils.conversation_sessions import (
 from app.utils.quota import apply_adjustment, apply_deduction, net_deducted_seconds
 
 logger = logging.getLogger("easyspeak.fish_audio")
+EMPTY_TRANSCRIPT_JSON = '{"version":1,"messages":[]}'
 
 TUTOR_INSTRUCTIONS = (
     "You are a friendly English conversation tutor. Speak English only. Keep each turn "
@@ -172,7 +173,11 @@ def normalized_transcript(detail):
         if not isinstance(item, dict) or item.get("type") != "message":
             continue
         role = item.get("role")
-        text = item.get("text")
+        # The Agents history API returns message text in `content`. Retain the
+        # early beta `text` fixture fallback without accepting nested payloads.
+        text = item.get("content")
+        if not isinstance(text, str):
+            text = item.get("text")
         if role not in ("user", "assistant") or not isinstance(text, str):
             continue
         text = text.strip()
@@ -202,6 +207,21 @@ def sync_transcript(db, session, detail):
         # prior good snapshot, but leave a first-time sync visibly retryable.
         if not session.transcript_json:
             session.transcript_status = "failed"
+        return
+    duration = detail.get("duration_seconds")
+    if (detail.get("status") == "completed" and not snapshot["messages"]
+            and not isinstance(duration, bool)
+            and isinstance(duration, (int, float)) and duration > 0):
+        # A completed call's items can arrive after its duration. Do not seal
+        # that transient empty page as ready; retain any prior non-empty text.
+        try:
+            saved = json.loads(session.transcript_json) if session.transcript_json else {}
+            saved_messages = saved.get("messages") if isinstance(saved, dict) else None
+        except (TypeError, ValueError):
+            saved_messages = None
+        if not saved_messages:
+            session.transcript_status = "pending"
+            session.transcript_synced_at = None
         return
     session.transcript_json = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
     session.transcript_status = "ready"
@@ -339,6 +359,13 @@ async def observe_fish_sessions():
                 # Settlement may succeed while transcript history is temporarily
                 # unavailable. Keep retrying that snapshot after the call ends.
                 ConversationSession.transcript_status.in_(("pending", "failed")),
+                # v0.15.0 could seal an early empty page, or skip every real
+                # message because it read `text` instead of `content`.
+                and_(
+                    ConversationSession.transcript_status == "ready",
+                    ConversationSession.transcript_json == EMPTY_TRANSCRIPT_JSON,
+                    ConversationSession.server_duration_seconds > 0,
+                ),
             ),
             ConversationSession.transcript_deleted_at.is_(None),
         ).all()

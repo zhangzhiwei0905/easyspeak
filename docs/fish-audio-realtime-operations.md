@@ -73,6 +73,11 @@ after the call. Prompts, tools, errors, analysis and recordings are excluded.
 Whole-snapshot replacement is idempotent and can repair reconnect gaps.
 Transcript failure does not block valid duration settlement; a prior good
 snapshot is retained and the worker retries pending/failed synchronization.
+Message text is read from the history API's `items[].content` field. A completed
+positive-duration response with no items is treated as delayed history, not an
+empty ready conversation; the worker keeps it pending and retries. The retry
+scan also includes legacy empty-ready positive-duration rows so the initial
+v0.15.0 empty snapshots can be repaired without another quota deduction.
 
 Owner-only no-store APIs:
 

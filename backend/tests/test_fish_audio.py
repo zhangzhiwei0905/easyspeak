@@ -48,8 +48,8 @@ def detail(status="completed", seconds=12, messages=True):
         "started_at": "2026-11-13T01:00:00Z",
         "ended_at": "2026-11-13T01:00:12Z",
         "items": [
-            {"type": "message", "role": "user", "text": "Hello.", "created_at": "2026-11-13T01:00:01Z"},
-            {"type": "message", "role": "assistant", "text": "Hi! How are you?", "created_at": "2026-11-13T01:00:02Z"},
+            {"type": "message", "role": "user", "content": "Hello.", "created_at": "2026-11-13T01:00:01Z"},
+            {"type": "message", "role": "assistant", "content": "Hi! How are you?", "created_at": "2026-11-13T01:00:02Z"},
         ] if messages else [],
     }
     if status != "completed":
@@ -303,16 +303,58 @@ class FishAudioTest(unittest.TestCase):
             self.assertEqual(row.server_duration_seconds, 5)
             self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
 
+    def test_delayed_empty_history_stays_pending_and_legacy_empty_ready_is_repaired(self):
+        bootstrap = self.bootstrap()
+        with self.Session() as db:
+            result, _ = fish.apply_fish_detail(
+                db, bootstrap["session_id"], detail(seconds=7, messages=False))
+            self.assertEqual(result["status"], "settled")
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.transcript_status, "pending")
+            self.assertIsNone(row.transcript_json)
+            self.assertEqual(row.server_duration_seconds, 7)
+            # Reproduce the v0.15.0 persisted state after an early empty page.
+            row.transcript_status = "ready"
+            row.transcript_json = fish.EMPTY_TRANSCRIPT_JSON
+            db.commit()
+        with patch.object(fish, "SessionLocal", self.Session), \
+                patch.object(fish, "get_agent_session", AsyncMock(return_value=detail(seconds=7))) as get, \
+                patch.object(fish, "end_agent_session", AsyncMock()) as end:
+            asyncio.run(fish.observe_fish_sessions())
+        get.assert_awaited_once_with(self.settings, "fish-session-1")
+        end.assert_not_awaited()
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.transcript_status, "ready")
+            self.assertEqual(len(json.loads(row.transcript_json)["messages"]), 2)
+            self.assertEqual(row.server_duration_seconds, 7)
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+
+    def test_transient_empty_history_does_not_replace_saved_messages(self):
+        bootstrap = self.bootstrap()
+        with self.Session() as db:
+            fish.apply_fish_detail(db, bootstrap["session_id"], detail(seconds=8))
+            row = db.query(ConversationSession).one()
+            saved = row.transcript_json
+            fish.apply_fish_detail(
+                db, bootstrap["session_id"], detail(seconds=8, messages=False))
+            self.assertEqual(row.transcript_status, "ready")
+            self.assertEqual(row.transcript_json, saved)
+
     def test_transcript_filters_tools_prompts_and_bad_content(self):
         payload = detail()
         payload["items"] = [
             {"type": "system", "role": "system", "text": "secret prompt"},
             {"type": "tool_call", "role": "assistant", "text": "private tool output"},
-            {"type": "message", "role": "assistant", "text": "  English only.  "},
-            {"type": "message", "role": "user", "text": "Yes."},
+            {"type": "message", "role": "assistant", "content": "  English only.  "},
+            {"type": "message", "role": "user", "content": "Yes."},
+            {"type": "message", "role": "user", "text": "Legacy beta field."},
         ]
         snapshot = fish.normalized_transcript(payload)
-        self.assertEqual([m["text"] for m in snapshot["messages"]], ["English only.", "Yes."])
+        self.assertEqual(
+            [m["text"] for m in snapshot["messages"]],
+            ["English only.", "Yes.", "Legacy beta field."],
+        )
         self.assertNotIn("prompt", json.dumps(snapshot))
 
     def test_old_active_or_unknown_fish_session_blocks_replacement(self):

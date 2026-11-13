@@ -379,10 +379,15 @@ Deployment, global activation and paid acoustic tests require separate approval.
 - Reconcile `getTranscript()` after browser reconnect. Fish events during
   reconnect are not replayed. Reset mute and invalidate old generations on a
   fresh Start; no credential or transcript is persisted by the live adapter.
-- Provider history replaces one normalized whole snapshot of English
-  user/assistant messages. Filter prompts, tools, errors, analysis and
-  recordings. Transcript-sync failure must not block valid duration settlement,
-  must retain prior good text and remains retryable after settlement.
+- Provider history returns message text in `items[].content` (the early beta
+  fixture used `text`; the normalizer may retain that fallback). Replace one
+  normalized whole snapshot of English user/assistant messages. Filter prompts,
+  tools, errors, analysis and recordings. A completed positive-duration call
+  with `items=[]` is still synchronizing, not ready: keep it pending and retry,
+  and never replace prior non-empty text with that transient empty page. Include
+  legacy empty-ready positive-duration rows in the retry scan so v0.15.0 records
+  can self-heal. Transcript-sync failure must not block valid duration
+  settlement and remains retryable after settlement.
 - History is owner-only/read-only. Delete clears only local review text and
   leaves a tombstone; quota/ledger rows are unchanged and Fish cloud deletion is
   not claimed. Delete and snapshot sync share the quota lock so a stale worker
@@ -398,6 +403,8 @@ Deployment, global activation and paid acoustic tests require separate approval.
 | Old upstream active or unknown | Block replacement Start; do not assume local lease expiry stopped billing |
 | Provider duration unavailable | Remain pending/retryable; never promote client timer to verified usage |
 | Transcript unavailable after completed duration | Settle duration, retain previous snapshot, retry pending/failed text |
+| Completed with duration but `items=[]` | Keep/revert empty snapshot to pending; retry without another deduction |
+| Message has `content` but no `text` | Normalize its string content; never seal all messages as an empty ready transcript |
 | Older backend omits `providers.fish_audio` | Admin renders Fish as unconfigured and disables selection; never crash |
 | Deleted/foreign history ID | Uniform 404; later workers/reconciliation cannot reimport a tombstone |
 
@@ -416,8 +423,9 @@ Deployment, global activation and paid acoustic tests require separate approval.
 - `backend/tests/test_fish_audio.py`: config/readiness, private request shape,
   no-store bootstrap, cancellation with late credentials, remote Stop, active
   deadline/overrun, failed/completed idempotency, old-session overlap guard,
-  history ownership/delete, malformed transcript recovery and post-settlement
-  retry. Existing ElevenLabs/Qwen suites must stay green.
+  history ownership/delete, malformed transcript recovery, real `content`
+  normalization, delayed empty pages, legacy empty-ready repair and
+  post-settlement retry. Existing ElevenLabs/Qwen suites must stay green.
 - Real PostgreSQL rehearsal: fresh/populated/repeated additive migration and
   concurrent settlement create one consume row; SQLite alone is not proof.
 - `web/tests/fish-audio-conversation.spec.ts`: live partial/final upsert,

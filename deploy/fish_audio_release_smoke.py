@@ -68,8 +68,8 @@ token = _validate_token({
 assert token["max_duration_seconds"] == 600
 snapshot = normalized_transcript({"items": [
     {"type": "system", "role": "system", "text": "excluded prompt"},
-    {"type": "message", "role": "user", "text": " Hello. "},
-    {"type": "message", "role": "assistant", "text": "Hi! How are you?"},
+    {"type": "message", "role": "user", "content": " Hello. "},
+    {"type": "message", "role": "assistant", "content": "Hi! How are you?"},
     {"type": "tool_call", "role": "assistant", "text": "excluded tool"},
 ]})
 assert [message["role"] for message in snapshot["messages"]] == ["user", "agent"]

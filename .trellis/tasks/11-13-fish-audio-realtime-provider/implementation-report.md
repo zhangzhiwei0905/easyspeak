@@ -40,6 +40,12 @@ details are in `docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
   through the quota lock and refresh the tombstone before writing.
 - A fresh browser adapter start could inherit its previous mute state. Start
   now resets mute explicitly.
+- Live Fish history returned message text in `content`, not the early fixture's
+  `text`, and completed responses could briefly expose `items=[]`. The old
+  normalizer consequently stored an empty ready snapshot and stopped retrying.
+  Normalize the real field, keep delayed positive-duration empty pages pending,
+  retain prior non-empty snapshots and retry legacy empty-ready rows without
+  repeating settlement. No real transcript text was copied into tests or logs.
 
 ## Offline verification
 

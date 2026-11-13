@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes separate formal learning review and Quiz wrongs', () => {
+test('current release notes describe learning completion audio and mobile polish', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.14.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-12 16:12:29')
+  expect(LATEST_CHANGELOG.version).toBe('0.14.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-13 10:10:41')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['整课完成后', '中途退出', '仅测验接触不计入已学', '过期未完成课程', '测验错题只来自测验', '最新答对即可解决', '不提前晋级', '到期复习通过', '短语和单词可分别完成', '完成页与首页保持一致']) {
+  for (const change of ['继续另一类型', '全部完成才显示今日打卡完成', '继续学习', '预加载当前和下一项例句', '第一阶段', '自动连播例句', '音频失败或挂起不阻塞继续', '等宽居中', '长单词拼写保持单行', '不再展示开题时记忆状态']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

@@ -7,12 +7,13 @@ Qwen. The database setting `conversation.provider` changes **new calls only**.
 Existing calls retain their stored provider, model and upstream session ID.
 There is no automatic provider fallback or in-call provider switch.
 
-Version **0.15.0** was deployed on 2026-11-13 with **Qwen still selected**. The
-approved Agent configuration is present and Fish passes local readiness, but
-deployment does not authorize global Fish activation or paid audio sessions.
-Keep Qwen selected until the live gates below have separate approval and pass.
-Release evidence and rollback identity are recorded in
-`docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
+Version **0.15.0** was initially deployed on 2026-11-13 with Qwen selected. The
+administrator subsequently selected Fish. Version **0.15.1** repaired live
+transcript synchronization while preserving that Fish selection. Release
+evidence and rollback identities are recorded in
+`docs/deployments/2026-11-13-fish-audio-realtime-provider.md` and
+`docs/deployments/2026-11-13-fish-transcript-history-sync.md`. Further provider
+changes and paid acceptance remain separate operations decisions.
 
 Fish uses `@fishaudio/agent-client@1.0.0` and Live 3 full-duplex WebRTC. It does
 not reuse Qwen's PCM relay. The Agent is configured for English, interruption,

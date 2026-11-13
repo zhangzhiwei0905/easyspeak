@@ -2,11 +2,13 @@
 
 ## Status
 
-Offline implementation and the no-audio production release are complete.
-Production version **0.15.0** is live with **Qwen still selected**. Fish is
-configured and locally ready, but global provider activation and paid
-real-audio acceptance have not been performed. Deployment evidence and rollback
-details are in `docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
+Offline implementation and production transcript synchronization are complete.
+Production version **0.15.1** is live with the administrator's **Fish Audio**
+selection preserved. The v0.15.0 empty-history defect is repaired and existing
+empty records self-healed without another deduction. Paid device/acoustic/cost
+acceptance remains pending. Deployment evidence and rollback details are in
+`docs/deployments/2026-11-13-fish-audio-realtime-provider.md` and
+`docs/deployments/2026-11-13-fish-transcript-history-sync.md`.
 
 ## Delivered
 
@@ -49,7 +51,8 @@ details are in `docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
 
 ## Offline verification
 
-- Final backend suite: **433 passed, 34 skipped**. The skips are the existing
+- Final backend suite after the live transcript fix: **435 passed, 34 skipped**.
+  The skips are the existing
   environment-gated PostgreSQL/memory cases; Fish-specific SQLite contracts are
   included in the passing total.
 - Focused conversation/provider/quota suite after the final backend change:
@@ -85,8 +88,10 @@ details are in `docs/deployments/2026-11-13-fish-audio-realtime-provider.md`.
   returned LiveKit edge. Backend TTS proxy success is not WebRTC evidence.
 - Verify remote Stop during create/playback, low-balance cutoff and actual
   provider-duration/overrun ledger behavior.
-- Verify finalized history after leaving/reload, reconnect gap repair,
+- Verify authenticated history-page rendering, reconnect gap repair,
   pagination, responsive review and persistent local delete/tombstone.
+  Production metadata already confirms the repaired 28-message and subsequent
+  83-message snapshots with one consume row each.
 - Enable Fish globally only after those checks pass. Otherwise retain the
   previous provider; no silent fallback or unplanned WebRTC relay.
 

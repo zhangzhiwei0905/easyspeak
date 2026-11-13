@@ -11,8 +11,9 @@ export type VoiceCallbacks = {
   onDisconnect: (details: { reason: string }) => void
   onError: (message: string, context: unknown) => void
   onMessage: (event: { message: string; source: string; event_id: string | number }) => void
-  onState: (state: { status?: 'connecting' | 'connected' | 'disconnected' | 'error'; isSpeaking?: boolean }) => void
+  onState: (state: { status?: 'connecting' | 'connected' | 'disconnected' | 'error'; isSpeaking?: boolean; isMuted?: boolean }) => void
   onInterrupted?: () => void
+  onTranscriptSnapshot?: (lines: { id: string; role: 'user' | 'agent'; text: string }[]) => void
 }
 
 type Playback = { source: AudioBufferSourceNode; start: number; samples: number; responseId: string }

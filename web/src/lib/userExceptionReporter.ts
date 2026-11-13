@@ -17,6 +17,7 @@ export type BrowserExceptionCode =
   | 'browser.qwen.output_overload'
   | 'browser.qwen.invalid_message'
   | 'browser.elevenlabs.sdk_error'
+  | 'browser.fish_audio.sdk_error'
   | 'browser.page.unhandled_exception'
   | 'browser.page.unhandled_rejection'
   | 'browser.pwa.update_failed'

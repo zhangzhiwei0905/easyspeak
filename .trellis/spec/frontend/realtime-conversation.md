@@ -9,7 +9,8 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 
 - `POST /api/v1/conversation/sessions` requires JWT and returns a version-1
   provider-discriminated bootstrap with app UUID `session_id`, provider, balance,
-  grant and `connection.type` (`elevenlabs_webrtc` or `qwen_relay`). See §9.
+  grant and `connection.type` (`elevenlabs_webrtc`, `qwen_relay` or
+  `fish_audio_webrtc`). See §9 and §11.
 - Legacy `GET /api/v1/conversation/token` still requires JWT and serves ElevenLabs.
 - Response: `{ token, conversation_id, balance_seconds, session_limit_seconds }`;
   insufficient quota returns 402 with a dict detail
@@ -50,8 +51,9 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
   Practice-time provenance and provider billing telemetry are distinct (§9).
 - Suppress update prompts on `/conversation`. Existing global PWA activation
   behavior remains a separate concern; do not promise uninterrupted upgrades.
-- EasySpeak keeps transcripts in memory. Provider-side retention depends on
-  Agent settings; never claim that ElevenLabs cannot store audio.
+- ElevenLabs/Qwen live transcripts stay in memory. Fish finalized English text
+  has the separate owner-history contract in §11. Provider-side retention
+  depends on Agent settings; never claim that ElevenLabs cannot store audio.
 - The voice page and Profile entry must also work with the tracked base
   theme. New palette variables need fallbacks to existing tokens; do not
   pull an unrelated theme redesign into a voice-only commit. Login-gate
@@ -155,7 +157,7 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
 ### Bootstrap / ownership / admission
 
 - Admin GET/PUT `/api/v1/admin/conversation/config` uses existing `verify_admin`;
-  provider is only `elevenlabs|qwen`. The DB key `conversation.provider` is separate
+  provider choices are `elevenlabs|qwen|fish_audio`. The DB key `conversation.provider` is separate
   from text/image settings and defaults to ElevenLabs. Readiness is a local
   configuration check, never a paid test. A setting change affects new calls only.
 - Sessions durably pin provider/model/region, app UUID and optional upstream ID.
@@ -332,3 +334,122 @@ measured; no per-session fixed fee). The quota system mirrors that in seconds.
   through connect/readiness/active, ticket replay, ownership, draining accounting,
   migrations/provider changes); `web/tests/account-session-termination.spec.ts`
   exercises actual page/adapters with only external SDK/media/API fixtures.
+
+## 11. Fish Audio Live 3 and owner transcript history (2026-11-13)
+
+### 1. Scope / Trigger
+
+Applies to the third provider `fish_audio`, its backend Agents REST boundary,
+browser WebRTC adapter, lifecycle/settlement worker and read-only English
+history. Fish uses hosted Live 3 full duplex through
+`@fishaudio/agent-client@1.0.0`; do not copy Qwen's PCM relay into this path.
+Deployment, global activation and paid acoustic tests require separate approval.
+
+### 2. Signatures
+
+- Backend-only env: `FISH_API_KEY`, `FISH_AGENT_ID`,
+  `FISH_AGENT_API_BASE=https://api.fish.audio`, `FISH_AGENT_ENGINE=live3`;
+  optional existing `FISH_PROXY`. These never become `VITE_*` values.
+- Bootstrap `connection.type=fish_audio_webrtc` contains only the opaque
+  short-lived `session_token` (`session_id`, `expires_at`,
+  `max_duration_seconds`, `transport=livekit`, `livekit_url`, `token`). The
+  long-lived Fish key and server tutor prompt are never returned.
+- Additive `conversation_sessions` columns: `transcript_status` (`pending`,
+  `ready`, `failed`, `deleted`), `transcript_json`, `transcript_synced_at`,
+  `transcript_deleted_at`; non-Fish rows remain null.
+- JWT/no-store owner APIs: `GET /conversation/history?page=1&size=20`,
+  `GET /conversation/history/{app_session_id}` and `DELETE` on the same detail
+  route. There is no resume/restore credential or action.
+
+### 3. Contracts
+
+- Admit quota/start-attempt ownership before `POST /v1/agent/sessions`. Send a
+  pseudonymous user ID, app metadata, `record_audio=false`, `tool_events=false`
+  and server-owned English Live 3 overrides. Recheck the exact live claim after
+  upstream await; remotely discard late credentials after cancellation without
+  releasing a replacement session's lease.
+- The app UUID and Fish `provider_session_id` are distinct. Explicit Stop first
+  revokes the app session, then remotely ends the pinned Fish ID. Only a
+  successful end or completed provider history confirms physical closure.
+- Observe provider activation before starting the server deadline. Enforce
+  `min(600, admitted balance)` independently of Fish's 600-second Agent cap.
+  Completed `duration_seconds` settles once as verified `provider_reported`;
+  failed/unjoined is zero, while active/pending/unknown remains unsettled.
+  Preserve actual cutoff overrun and missing-cost uncertainty.
+- Reconcile `getTranscript()` after browser reconnect. Fish events during
+  reconnect are not replayed. Reset mute and invalidate old generations on a
+  fresh Start; no credential or transcript is persisted by the live adapter.
+- Provider history replaces one normalized whole snapshot of English
+  user/assistant messages. Filter prompts, tools, errors, analysis and
+  recordings. Transcript-sync failure must not block valid duration settlement,
+  must retain prior good text and remains retryable after settlement.
+- History is owner-only/read-only. Delete clears only local review text and
+  leaves a tombstone; quota/ledger rows are unchanged and Fish cloud deletion is
+  not claimed. Delete and snapshot sync share the quota lock so a stale worker
+  cannot reimport deleted text. Foreign/unknown/deleted IDs return uniform 404.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required behavior |
+| --- | --- |
+| Missing/invalid Fish env | Unready/422 on selection; no paid request or provider replacement |
+| Invalid/malformed join token | Safe setup failure; no token/body/key logging |
+| Stop while create is pending | Late token is not returned/started; exact Fish session is remotely discarded |
+| Old upstream active or unknown | Block replacement Start; do not assume local lease expiry stopped billing |
+| Provider duration unavailable | Remain pending/retryable; never promote client timer to verified usage |
+| Transcript unavailable after completed duration | Settle duration, retain previous snapshot, retry pending/failed text |
+| Older backend omits `providers.fish_audio` | Admin renders Fish as unconfigured and disables selection; never crash |
+| Deleted/foreign history ID | Uniform 404; later workers/reconciliation cannot reimport a tombstone |
+
+### 5. Good / Base / Bad Cases
+
+- Good: a completed call settles 13 provider seconds once under concurrent
+  workers, then exposes two ordered English messages to its owner only.
+- Base: a failed first transcript sync leaves a settled record in the retry
+  scan and becomes ready without a second consume transaction.
+- Bad: marking a timed-out Fish call free/closed, returning its LiveKit token in
+  history, resuming an old session, or deleting only the JSON without a durable
+  tombstone and lock ordering.
+
+### 6. Tests Required
+
+- `backend/tests/test_fish_audio.py`: config/readiness, private request shape,
+  no-store bootstrap, cancellation with late credentials, remote Stop, active
+  deadline/overrun, failed/completed idempotency, old-session overlap guard,
+  history ownership/delete, malformed transcript recovery and post-settlement
+  retry. Existing ElevenLabs/Qwen suites must stay green.
+- Real PostgreSQL rehearsal: fresh/populated/repeated additive migration and
+  concurrent settlement create one consume row; SQLite alone is not proof.
+- `web/tests/fish-audio-conversation.spec.ts`: live partial/final upsert,
+  reconnect snapshot, mute/fresh Start, permission/SDK failure, history
+  list/detail/delete/empty states and responsive overflow. Existing admin
+  fixtures without Fish readiness verify rolling-deploy compatibility.
+- Run complete backend/frontend/deploy regressions, lint/build and inspect SW
+  NetworkOnly ordering. Real English turns, interruption, mobile autoplay,
+  mainland WebRTC connectivity, remote Stop, low-balance cutoff and provider
+  billing remain separately approved live gates.
+
+### 7. Wrong vs Correct
+
+```python
+# Wrong: transcript failure prevents authoritative usage settlement forever.
+snapshot = normalized_transcript(detail)
+settle_completed_duration(detail["duration_seconds"])
+
+# Correct: preserve prior text/retry state and settle valid duration independently.
+try:
+    snapshot = normalized_transcript(detail)
+except FishUpstreamError:
+    retain_prior_snapshot_and_retry()
+settle_completed_duration(detail["duration_seconds"])
+```
+
+```tsx
+// Wrong: a rolling-deploy response without the new provider crashes Admin.
+config.providers.fish_audio.ready
+
+// Correct: absence means not configured; the backend still validates selection.
+config.providers.fish_audio?.ready ?? false
+```
+
+Operations and rollout details: `docs/fish-audio-realtime-operations.md`.

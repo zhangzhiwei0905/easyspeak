@@ -21,6 +21,7 @@ import Vocab from './pages/Vocab'
 import Settings from './pages/Settings'
 import Admin from './pages/Admin'
 import Conversation from './pages/Conversation'
+import { ConversationHistory, ConversationHistoryDetail } from './pages/ConversationHistory'
 import Recharge from './pages/Recharge'
 import { stopAudio } from './lib/audio'
 import AppStatus from './components/AppStatus'
@@ -90,6 +91,8 @@ function Shell() {
         <Route path="/search" element={<Search />} />
         <Route path="/settings" element={<Settings />} />
         {__CONVERSATION_ENABLED__ && <Route path="/conversation" element={<Conversation />} />}
+        {__CONVERSATION_ENABLED__ && <Route path="/conversation/history" element={<ConversationHistory />} />}
+        {__CONVERSATION_ENABLED__ && <Route path="/conversation/history/:sessionId" element={<ConversationHistoryDetail />} />}
         {__CONVERSATION_ENABLED__ && <Route path="/recharge" element={<Recharge />} />}
       </Route>
       <Route path="/quiz-play" element={<QuizPlay />} />

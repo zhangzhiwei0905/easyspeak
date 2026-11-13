@@ -76,6 +76,9 @@ BROWSER_EVENTS: dict[str, ExceptionDefinition] = {
     "browser.elevenlabs.sdk_error": ExceptionDefinition(
         "browser.elevenlabs.sdk_error", "conversation", "system", "error", "ElevenLabs SDK 连接失败",
     ),
+    "browser.fish_audio.sdk_error": ExceptionDefinition(
+        "browser.fish_audio.sdk_error", "conversation", "system", "error", "Fish Audio SDK 连接失败",
+    ),
     "browser.page.unhandled_exception": ExceptionDefinition(
         "browser.page.unhandled_exception", "page", "system", "error", "页面发生未捕获异常",
     ),

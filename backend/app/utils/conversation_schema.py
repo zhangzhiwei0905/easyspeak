@@ -15,6 +15,8 @@ SESSION_COLUMNS = {
     "duration_source": "VARCHAR(32)", "ticket_hash": "VARCHAR(64)",
     "accounted_seconds": "INTEGER NOT NULL DEFAULT 0", "provider_usage": "TEXT",
     "usage_complete": "BOOLEAN NOT NULL DEFAULT FALSE",
+    "transcript_status": "VARCHAR(16)", "transcript_json": "TEXT",
+    "transcript_synced_at": "TIMESTAMP", "transcript_deleted_at": "TIMESTAMP",
 }
 
 
@@ -36,6 +38,7 @@ def ensure_conversation_schema(engine):
             except SQLAlchemyError:
                 if name not in {col["name"] for col in inspect(engine).get_columns(table)}:
                     raise
+    session_columns = {col["name"] for col in inspect(engine).get_columns("conversation_sessions")}
     with engine.begin() as conn:
         if engine.dialect.name == "postgresql":
             # settled_unverified exceeds the legacy VARCHAR(16) declaration.
@@ -47,5 +50,7 @@ def ensure_conversation_schema(engine):
         conn.execute(text("UPDATE conversation_sessions SET provider_session_id=conversation_id WHERE provider='elevenlabs' AND provider_session_id IS NULL"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_sessions_session_id ON conversation_sessions(session_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_provider ON conversation_sessions(provider)"))
+        if "openid" in session_columns:
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_owner_history ON conversation_sessions(openid, provider, ended_at)"))
         # Old settlements keep their existing ledger; accounting snapshot is informational for ElevenLabs.
         conn.execute(text("UPDATE conversation_sessions SET duration_source='provider_reported' WHERE provider='elevenlabs' AND status='settled' AND duration_source IS NULL"))

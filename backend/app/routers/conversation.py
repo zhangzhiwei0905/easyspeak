@@ -1,5 +1,6 @@
 """Authenticated provider-pinned voice sessions and legacy ElevenLabs token proxy."""
 import hashlib
+import json
 import logging
 from typing import Any, Callable, Coroutine, Optional
 from uuid import UUID
@@ -235,6 +236,14 @@ async def terminate_account_session(payload: SessionTerminateRequest, response: 
         session = db.query(ConversationSession).filter_by(session_id=result["session_id"]).one()
         quota = db.query(UserQuota).filter_by(openid=user.openid).one()
         result = control_result(session, quota, result["start_attempt_id"])
+    elif result["provider"] == "fish_audio":
+        from app.utils.fish_audio import remote_end_fish
+        session = db.query(ConversationSession).filter_by(session_id=result["session_id"]).one()
+        await remote_end_fish(db, session)
+        db.expire_all()
+        session = db.query(ConversationSession).filter_by(session_id=result["session_id"]).one()
+        quota = db.query(UserQuota).filter_by(openid=user.openid).one()
+        result = control_result(session, quota, result["start_attempt_id"])
     return result
 
 
@@ -255,6 +264,44 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
                 "balance_seconds": token.balance_seconds, "session_limit_seconds": token.session_limit_seconds,
                 "connection": {"type": "elevenlabs_webrtc", "token": token.token,
                                "conversation_id": session.conversation_id}}
+    if provider == "fish_audio":
+        from app.utils.conversation_sessions import fail_setup, live_claim, lock_quota
+        from app.utils.fish_audio import (
+            FishUpstreamError,
+            create_agent_session,
+            parse_time,
+            prepare_fish_admission,
+            remote_end_fish,
+        )
+        if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
+            raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
+        snapshot = config["providers"][provider]
+        await prepare_fish_admission(db, user.openid)
+        session, _, balance = admit_session(
+            db, user.openid, provider, snapshot["model"], None, start_attempt_id)
+        try:
+            token = await create_agent_session(get_settings(), user.openid, session.session_id)
+        except FishUpstreamError as exc:
+            fail_setup(db, session)
+            logger.warning("Fish session creation failed: kind=%s status=%s", exc.kind, exc.status)
+            raise HTTPException(502, "实时对话服务暂时不可用", headers=NO_STORE) from exc
+        from datetime import timedelta
+        from app.utils.conversation_sessions import now
+        quota = lock_quota(db, user.openid)
+        db.refresh(session)
+        session.provider_session_id = token["session_id"]
+        session.transport_expires_at = parse_time(token["expires_at"])
+        if not live_claim(session, quota):
+            db.commit()
+            await remote_end_fish(db, session)
+            raise HTTPException(409, "本次对话已失效，请重新开始", headers=NO_STORE)
+        quota.active_session_expires_at = now() + timedelta(seconds=session.session_limit_seconds + 60)
+        db.commit()
+        return {"version": 1, "session_id": session.session_id, "provider": provider,
+                "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
+                "connection": {"type": "fish_audio_webrtc", "session_token": token}}
+    if provider != "qwen":
+        raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
         raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
     snapshot = config["providers"][provider]
@@ -275,6 +322,17 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
     session = db.query(ConversationSession).filter_by(session_id=session_id, openid=user.openid).first()
     if session is None:
         raise HTTPException(403, "无权操作该对话会话", headers=NO_STORE)
+    if session.provider == "fish_audio":
+        from app.utils.fish_audio import FishUpstreamError, get_agent_session, apply_fish_detail
+        if not session.provider_session_id:
+            return session_result(db, session)
+        try:
+            detail = await get_agent_session(get_settings(), session.provider_session_id)
+        except FishUpstreamError as exc:
+            logger.warning("Fish session detail failed: kind=%s status=%s", exc.kind, exc.status)
+            return session_result(db, session)
+        result, _ = apply_fish_detail(db, session.session_id, detail)
+        return result
     if session.provider == "qwen":
         if session.ended_at is None:
             lock_quota(db, user.openid)
@@ -296,6 +354,96 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
                                   api_base=settings.ELEVENLABS_API_BASE, api_key=settings.ELEVENLABS_API_KEY)
     return {**result, "session_id": session.session_id, "provider": session.provider,
             "duration_source": session.duration_source, "status": session.status}
+
+
+def _iso(value):
+    return value.isoformat() + "Z" if value else None
+
+
+def _transcript(session):
+    if not session.transcript_json:
+        return {"version": 1, "messages": []}
+    try:
+        data = json.loads(session.transcript_json)
+    except (TypeError, ValueError):
+        return {"version": 1, "messages": []}
+    messages = data.get("messages") if isinstance(data, dict) else None
+    return {"version": 1, "messages": messages if isinstance(messages, list) else []}
+
+
+def _history_summary(session):
+    transcript = _transcript(session)
+    messages = transcript["messages"]
+    first = next((item.get("text") for item in messages
+                  if isinstance(item, dict) and isinstance(item.get("text"), str)), "")
+    return {
+        "session_id": session.session_id,
+        "provider": "fish_audio",
+        "started_at": _iso(session.started_at),
+        "ended_at": _iso(session.ended_at),
+        "duration_seconds": session.server_duration_seconds,
+        "transcript_status": session.transcript_status or "pending",
+        "message_count": len(messages),
+        "preview": first[:160],
+    }
+
+
+@router.get("/history")
+def conversation_history(response: Response, page: int = 1, size: int = 20,
+                         user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import NO_STORE
+    response.headers.update(NO_STORE)
+    page = max(1, page)
+    size = max(1, min(50, size))
+    query = db.query(ConversationSession).filter(
+        ConversationSession.openid == user.openid,
+        ConversationSession.provider == "fish_audio",
+        ConversationSession.started_at.isnot(None),
+        ConversationSession.ended_at.isnot(None),
+        ConversationSession.transcript_status != "deleted",
+        ConversationSession.transcript_deleted_at.is_(None),
+    )
+    total = query.count()
+    rows = query.order_by(ConversationSession.started_at.desc()).offset((page - 1) * size).limit(size).all()
+    return {"items": [_history_summary(row) for row in rows], "total": total,
+            "page": page, "size": size, "pages": (total + size - 1) // size}
+
+
+@router.get("/history/{session_id}")
+def conversation_history_detail(session_id: str, response: Response,
+                                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import NO_STORE
+    response.headers.update(NO_STORE)
+    session = db.query(ConversationSession).filter_by(
+        session_id=session_id, openid=user.openid, provider="fish_audio").first()
+    if (session is None or session.started_at is None or session.ended_at is None
+            or session.transcript_status == "deleted" or session.transcript_deleted_at is not None):
+        raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
+    return {**_history_summary(session), "messages": _transcript(session)["messages"]}
+
+
+@router.delete("/history/{session_id}")
+def delete_conversation_history(session_id: str, response: Response,
+                                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import NO_STORE, lock_quota, now
+    response.headers.update(NO_STORE)
+    session = db.query(ConversationSession).filter_by(
+        session_id=session_id, openid=user.openid, provider="fish_audio").first()
+    if session is None or session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
+    if session.ended_at is None:
+        raise HTTPException(409, "进行中的对话不能删除记录", headers=NO_STORE)
+    # Settlement/worker snapshot writes take the same lock. Refresh after
+    # acquiring it so a stale pre-delete ORM object cannot reimport the text.
+    lock_quota(db, user.openid)
+    db.refresh(session)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
+    session.transcript_json = None
+    session.transcript_status = "deleted"
+    session.transcript_deleted_at = now()
+    db.commit()
+    return {"deleted": True}
 
 
 from fastapi import WebSocket

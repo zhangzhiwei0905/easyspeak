@@ -17,6 +17,12 @@ def provider_config(db):
         qwen_ready = False
     else:
         qwen_ready = bool(settings.QWEN_REALTIME_API_KEY and settings.CONVERSATION_ALLOWED_ORIGINS.strip())
+    try:
+        fish_audio_ready(settings)
+    except ValueError:
+        fish_ready = False
+    else:
+        fish_ready = True
     return {
         "provider": selected or "elevenlabs", "source": "database" if selected else "default",
         "providers": {
@@ -24,8 +30,23 @@ def provider_config(db):
                            "model": settings.ELEVENLABS_AGENT_ID or None, "region": None},
             "qwen": {"ready": qwen_ready, "model": settings.QWEN_REALTIME_MODEL,
                      "region": settings.QWEN_REALTIME_REGION},
+            "fish_audio": {"ready": fish_ready,
+                           "model": getattr(settings, "FISH_AGENT_ENGINE", "live3"), "region": None},
         },
     }
+
+
+def fish_audio_ready(settings):
+    """Validate local Fish Agents configuration without creating a paid session."""
+    from urllib.parse import urlsplit
+    base = getattr(settings, "FISH_AGENT_API_BASE", "https://api.fish.audio")
+    parsed = urlsplit(base)
+    if (not getattr(settings, "FISH_API_KEY", "") or not getattr(settings, "FISH_AGENT_ID", "")
+            or getattr(settings, "FISH_AGENT_ENGINE", "live3") != "live3"
+            or parsed.scheme != "https" or not parsed.netloc or parsed.path not in ("", "/")
+            or parsed.query or parsed.fragment or parsed.username or parsed.password):
+        raise ValueError("Unsupported Fish Audio Agents configuration")
+    return base.rstrip("/")
 
 
 def qwen_url(settings, model, region):

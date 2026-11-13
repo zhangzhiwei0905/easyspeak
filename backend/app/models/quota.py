@@ -69,6 +69,10 @@ class ConversationSession(Base):
     accounted_seconds = Column(Integer, nullable=False, default=0)
     provider_usage = Column(Text, nullable=True)
     usage_complete = Column(Boolean, nullable=False, default=False)
+    transcript_status = Column(String(16), nullable=True)
+    transcript_json = Column(Text, nullable=True)
+    transcript_synced_at = Column(DateTime, nullable=True)
+    transcript_deleted_at = Column(DateTime, nullable=True)
     token_issued_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     client_duration_seconds = Column(Integer, nullable=True)  # 前端上报（暂扣依据）
     server_duration_seconds = Column(Integer, nullable=True)  # ElevenLabs 核实（权威）

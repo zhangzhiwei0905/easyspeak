@@ -151,6 +151,7 @@ def admit_session(db, openid, provider, model, region, start_attempt_id=None):
                 provider_region=region, session_limit_seconds=limit,
                 ticket_hash=hashlib.sha256(ticket.encode()).hexdigest() if ticket else None,
                 ticket_expires_at=stamp + timedelta(seconds=30) if ticket else None,
+                transcript_status="pending" if provider == "fish_audio" else None,
             )
             db.add(session)
             if start_attempt:
@@ -211,7 +212,8 @@ def session_result(db, session):
     quota = ensure_quota(db, session.openid)
     return {"session_id": session.session_id, "provider": session.provider,
             "duration_source": session.duration_source, "status": session.status,
-            "consumed_seconds": session.accounted_seconds, "verified": session.duration_source == "relay_clock",
+            "consumed_seconds": session.accounted_seconds,
+            "verified": session.duration_source in ("relay_clock", "provider_reported"),
             "balance_seconds": quota.balance_seconds}
 
 
@@ -229,9 +231,14 @@ def control_result(session, quota, start_attempt_id=None):
                 "transport_state": "not_started", "settlement_state": "not_started"}
     application = ("revoked" if session.stop_requested_at else "ended" if session.ended_at
                    else "active" if live_claim(session, quota) else "expired")
-    transport = ("unconfirmed" if session.provider == "elevenlabs" else
-                 "closed" if session.transport_closed_at else
-                 "not_started" if session.ticket_consumed_at is None else "unconfirmed")
+    if session.provider == "elevenlabs":
+        transport = "unconfirmed"
+    elif session.provider == "fish_audio":
+        transport = ("closed" if session.transport_closed_at else
+                     "not_started" if session.provider_session_id is None else "unconfirmed")
+    else:
+        transport = ("closed" if session.transport_closed_at else
+                     "not_started" if session.ticket_consumed_at is None else "unconfirmed")
     return {"session_id": session.session_id, "start_attempt_id": start_attempt_id,
             "provider": session.provider, "application_state": application,
             "transport_state": transport, "settlement_state": session.status}

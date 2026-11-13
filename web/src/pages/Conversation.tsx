@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ArrowLeft, ChevronRight, Mic, MicOff, PhoneOff, Radio, RotateCcw, Volume2, Zap } from 'lucide-react'
+import { AlertCircle, ArrowLeft, ChevronRight, History, Mic, MicOff, PhoneOff, Radio, RotateCcw, Volume2, Zap } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
@@ -225,6 +225,10 @@ function ConversationSession() {
         return current.map((line, index) => index === lastAgent ? { ...line, interrupted: true } : line)
       })
     },
+    onTranscriptSnapshot: (lines) => {
+      if (!isAccountCurrent()) return
+      setTranscript(lines.map((line) => ({ id: line.id, role: line.role, text: line.text })))
+    },
     onConnect: () => {
       if (!isAccountCurrent() || !targetRef.current) return
       pendingStart.current = false
@@ -285,7 +289,11 @@ function ConversationSession() {
       setDiscovering(false)
       setControlNotice(result.provider === 'elevenlabs'
         ? '账户对话已结束，可明确开始新对话。其他设备的 ElevenLabs 连接及供应商停止计费尚未确认。'
-        : result.transport_state === 'unconfirmed'
+        : result.provider === 'fish_audio'
+          ? result.transport_state === 'unconfirmed'
+            ? '账户对话已结束；Fish Audio 远端关闭与结算尚待确认。'
+            : '账户对话已结束，英文记录将在同步后可查看。'
+          : result.transport_state === 'unconfirmed'
           ? '账户对话已结束，可明确开始新对话；Qwen 传输关闭尚待确认，结算独立进行。'
           : '账户对话已结束，可明确开始新对话；结算独立进行。')
       reportSessionEnd(false)
@@ -495,9 +503,14 @@ function ConversationSession() {
         title="口语对话"
         subtitle="和 AI 用英语聊几分钟"
         action={
-          <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => navigate(-1)}>
-            <ArrowLeft size={19} aria-hidden />
-          </button>
+          <div className="conversation-header-actions">
+            <button className="icon-button" type="button" aria-label="对话历史" title="对话历史" onClick={() => navigate('/conversation/history')}>
+              <History size={19} aria-hidden />
+            </button>
+            <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => navigate(-1)}>
+              <ArrowLeft size={19} aria-hidden />
+            </button>
+          </div>
         }
       />
 
@@ -617,6 +630,8 @@ function ConversationSession() {
           ? '对话由 ElevenLabs 提供，记录保留取决于 Agent 设置。'
           : provider === 'qwen'
             ? '对话由 Qwen 提供，请勿分享敏感信息。'
+            : provider === 'fish_audio'
+              ? '对话由 Fish Audio 提供，不保存录音；英文对话原文可在历史中复盘和删除。'
             : '对话由实时语音服务提供，请勿分享敏感信息。'}</p>
     </div>
   )

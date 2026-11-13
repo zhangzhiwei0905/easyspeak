@@ -103,6 +103,8 @@ async def lifespan(app: FastAPI):
     autofill_task = asyncio.ensure_future(autofill_loop())
     from app.utils.qwen_relay import recovery_loop, shutdown_relays
     recovery_task = asyncio.create_task(recovery_loop())
+    from app.utils.fish_audio import fish_lifecycle_loop
+    fish_lifecycle_task = asyncio.create_task(fish_lifecycle_loop())
     from app.utils.user_exceptions import (
         cleanup_loop,
         start_user_exception_worker,
@@ -115,12 +117,14 @@ async def lifespan(app: FastAPI):
     finally:
         autofill_task.cancel()
         recovery_task.cancel()
+        fish_lifecycle_task.cancel()
         user_exception_cleanup_task.cancel()
         await shutdown_relays()
         await stop_user_exception_worker()
         await asyncio.gather(
             autofill_task,
             recovery_task,
+            fish_lifecycle_task,
             user_exception_task,
             user_exception_cleanup_task,
             return_exceptions=True,

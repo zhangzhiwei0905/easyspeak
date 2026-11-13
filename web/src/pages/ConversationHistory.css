@@ -1,0 +1,122 @@
+.conversation-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.conversation-history-page {
+  width: min(100%, 860px);
+  margin: 0 auto;
+}
+
+.conversation-history-list {
+  display: grid;
+  gap: 12px;
+}
+
+.conversation-history-row {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.conversation-history-row:hover {
+  border-color: var(--color-primary);
+}
+
+.conversation-history-row__meta,
+.conversation-history-row__footer,
+.conversation-history-detail__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.conversation-history-row__meta span,
+.conversation-history-row__footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.conversation-history-row p {
+  margin: 0;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.conversation-history-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 20px;
+}
+
+.conversation-history-detail__meta {
+  justify-content: flex-start;
+  margin-bottom: 18px;
+}
+
+.conversation-history-messages {
+  display: grid;
+  gap: 16px;
+}
+
+.conversation-history-message {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.conversation-history-message > span {
+  padding-top: 10px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.conversation-history-message p {
+  margin: 0;
+  padding: 10px 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.conversation-history-message--user p {
+  background: var(--tint-primary);
+}
+
+.conversation-history-delete {
+  width: 100%;
+  margin-top: 24px;
+  color: var(--color-error);
+}
+
+.conversation-history-privacy,
+.conversation-history-delete-error {
+  margin: 12px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+@media (min-width: 768px) {
+  .conversation-history-row {
+    padding: 18px 20px;
+  }
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConversation as useElevenLabs } from './elevenLabsConversation'
 import { QwenConversation, type VoiceCallbacks } from './qwenConversation'
+import type { FishAudioConversation } from './fishAudioConversation'
 import type { SessionBootstrap } from '../types/api'
 
 export { ConversationProvider } from './elevenLabsConversation'
@@ -10,12 +11,13 @@ export type ConversationCallbacks = Omit<VoiceCallbacks, 'onState'>
 export function useConversation(callbacks: ConversationCallbacks) {
   const callbacksRef = useRef(callbacks)
   useEffect(() => { callbacksRef.current = callbacks }, [callbacks])
-  const [provider, setProvider] = useState<'elevenlabs' | 'qwen'>('elevenlabs')
+  const [provider, setProvider] = useState<'elevenlabs' | 'qwen' | 'fish_audio'>('elevenlabs')
   const providerRef = useRef(provider)
   const [qwenState, setQwenState] = useState<{
     status: 'disconnected' | 'connecting' | 'connected' | 'error'; isSpeaking: boolean; isMuted: boolean
   }>({ status: 'disconnected', isSpeaking: false, isMuted: false })
   const qwen = useRef<QwenConversation | null>(null)
+  const fish = useRef<FishAudioConversation | null>(null)
   const generation = useRef(0)
   const eleven = useElevenLabs({
     onMessage: (event) => callbacksRef.current.onMessage(event),
@@ -28,9 +30,29 @@ export function useConversation(callbacks: ConversationCallbacks) {
   const startSession = useCallback((bootstrap: SessionBootstrap) => {
     const epoch = ++generation.current
     qwen.current?.end()
+    fish.current?.end()
     providerRef.current = bootstrap.provider
     setProvider(bootstrap.provider)
-    if (bootstrap.provider === 'qwen') {
+    if (bootstrap.provider === 'fish_audio') {
+      setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
+      void import('./fishAudioConversation').then(({ FishAudioConversation }) => {
+        if (epoch !== generation.current) return
+        const adapter = new FishAudioConversation(() => ({
+          onMessage: (event) => { if (epoch === generation.current) callbacksRef.current.onMessage(event) },
+          onConnect: () => { if (epoch === generation.current) callbacksRef.current.onConnect() },
+          onDisconnect: (details) => { if (epoch === generation.current) callbacksRef.current.onDisconnect(details) },
+          onError: (message, context) => { if (epoch === generation.current) callbacksRef.current.onError(message, context) },
+          onTranscriptSnapshot: (lines) => { if (epoch === generation.current) callbacksRef.current.onTranscriptSnapshot?.(lines) },
+          onState: (state) => { if (epoch === generation.current) setQwenState((current) => ({ ...current, ...state })) },
+        }))
+        fish.current = adapter
+        void adapter.start(bootstrap)
+      }).catch((error: unknown) => {
+        if (epoch !== generation.current) return
+        setQwenState({ status: 'error', isSpeaking: false, isMuted: false })
+        callbacksRef.current.onError('Realtime connection failed', error)
+      })
+    } else if (bootstrap.provider === 'qwen') {
       qwen.current = new QwenConversation(() => ({
         onMessage: (event) => { if (epoch === generation.current) callbacksRef.current.onMessage(event) },
         onConnect: () => { if (epoch === generation.current) callbacksRef.current.onConnect() },
@@ -49,20 +71,24 @@ export function useConversation(callbacks: ConversationCallbacks) {
   const endSession = useCallback(() => {
     generation.current++
     qwen.current?.end()
+    fish.current?.end()
     elevenRef.current.endSession()
     setQwenState({ status: 'disconnected', isSpeaking: false, isMuted: false })
   }, [])
-  useEffect(() => () => { generation.current++; qwen.current?.end() }, [])
+  useEffect(() => () => { generation.current++; qwen.current?.end(); fish.current?.end() }, [])
   const setMuted = useCallback((muted: boolean) => {
-    if (providerRef.current === 'qwen') {
+    if (providerRef.current === 'fish_audio') {
+      fish.current?.setMuted(muted)
+      setQwenState((current) => ({ ...current, isMuted: muted }))
+    } else if (providerRef.current === 'qwen') {
       qwen.current?.setMuted(muted)
       setQwenState((current) => ({ ...current, isMuted: muted }))
     } else elevenRef.current.setMuted(muted)
   }, [setQwenState])
   return {
-    status: provider === 'qwen' ? qwenState.status : eleven.status,
-    isSpeaking: provider === 'qwen' ? qwenState.isSpeaking : eleven.isSpeaking,
-    isMuted: provider === 'qwen' ? qwenState.isMuted : eleven.isMuted,
+    status: provider === 'elevenlabs' ? eleven.status : qwenState.status,
+    isSpeaking: provider === 'elevenlabs' ? eleven.isSpeaking : qwenState.isSpeaking,
+    isMuted: provider === 'elevenlabs' ? eleven.isMuted : qwenState.isMuted,
     startSession, endSession, setMuted,
   }
 }

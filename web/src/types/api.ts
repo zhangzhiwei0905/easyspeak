@@ -465,7 +465,7 @@ export interface QuotaRedeemResult {
 
 export type SessionEndResult = {
   session_id: string
-  provider: 'elevenlabs' | 'qwen'
+  provider: 'elevenlabs' | 'qwen' | 'fish_audio'
   duration_source: string | null
 } & ({
   status: 'pending'
@@ -502,6 +502,19 @@ export type SessionBootstrap = {
 } | {
   provider: 'qwen'
   connection: { type: 'qwen_relay'; path: string; ticket: string; expires_at: string }
+} | {
+  provider: 'fish_audio'
+  connection: {
+    type: 'fish_audio_webrtc'
+    session_token: {
+      session_id: string
+      expires_at: string
+      max_duration_seconds: number
+      transport: 'livekit'
+      livekit_url: string
+      token: string
+    }
+  }
 })
 
 export type SessionTerminationTarget = { session_id: string } | { start_attempt_id: string }
@@ -510,14 +523,48 @@ export type SessionTerminationTarget = { session_id: string } | { start_attempt_
 export interface SessionControl {
   session_id: string | null
   start_attempt_id: string | null
-  provider: 'elevenlabs' | 'qwen' | null
+  provider: 'elevenlabs' | 'qwen' | 'fish_audio' | null
   application_state: 'none' | 'active' | 'expired' | 'revoked' | 'ended'
   transport_state: 'not_started' | 'closed' | 'unconfirmed'
   settlement_state: string
 }
 
 export interface ConversationConfig {
-  provider: 'elevenlabs' | 'qwen'
+  provider: 'elevenlabs' | 'qwen' | 'fish_audio'
   source: 'database' | 'default'
-  providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }>
+  providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }> & {
+    // A new frontend can briefly talk to an older backend during rolling deploys.
+    fish_audio?: { ready: boolean; model: string | null; region: string | null }
+  }
+}
+
+export interface ConversationHistorySummary {
+  session_id: string
+  provider: 'fish_audio'
+  started_at: string
+  ended_at: string
+  duration_seconds: number | null
+  transcript_status: 'pending' | 'ready' | 'failed'
+  message_count: number
+  preview: string
+}
+
+export interface ConversationHistoryMessage {
+  sequence: number
+  turn_id: number
+  role: 'user' | 'agent'
+  text: string
+  created_at: string | null
+}
+
+export interface ConversationHistoryPage {
+  items: ConversationHistorySummary[]
+  total: number
+  page: number
+  size: number
+  pages: number
+}
+
+export interface ConversationHistoryDetail extends ConversationHistorySummary {
+  messages: ConversationHistoryMessage[]
 }

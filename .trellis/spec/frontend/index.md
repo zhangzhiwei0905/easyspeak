@@ -21,7 +21,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
 | [Type Safety](./type-safety.md) | Type patterns, validation | To fill |
 | [Web Learning Experience](./web-experience.md) | React PWA navigation, persistence, responsive layout and verification | Filled |
-| [Realtime Conversation](./realtime-conversation.md) | ElevenLabs token safety, SDK retry/lifecycle and browser verification | Filled |
+| [Realtime Conversation](./realtime-conversation.md) | ElevenLabs/Qwen/Fish provider lifecycle, quota safety, Fish history and browser verification | Filled |
 | [Learning Feedback](./learning-feedback.md) | Sequential answer audio, favorite identity, Shanghai dates and admin review | Filled |
 
 ---

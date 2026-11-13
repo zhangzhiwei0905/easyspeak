@@ -1606,7 +1606,7 @@ async def delete_redeem_code(
 
 
 class ConversationConfigUpdate(BaseModel):
-    provider: Literal["elevenlabs", "qwen"]
+    provider: Literal["elevenlabs", "qwen", "fish_audio"]
 
     class Config:
         extra = "forbid"

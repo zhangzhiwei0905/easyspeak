@@ -9,6 +9,7 @@ DATABASE_URL / ELEVENLABS_API_KEY 等从 backend/.env 或环境变量读取（�
 不打印上游响应体（可能含转写文本），只输出 conversation_id 与时长/差额。
 """
 import argparse
+import asyncio
 import logging
 import sys
 from datetime import datetime, timezone
@@ -66,11 +67,11 @@ def fetch_conversations(api_base: str, api_key: str) -> dict:
 def reconcile(dry_run: bool) -> int:
     settings = get_settings()
     if not settings.ELEVENLABS_API_KEY:
-        logger.error("ELEVENLABS_API_KEY 未配置，退出")
-        return 1
-
-    upstream = fetch_conversations(settings.ELEVENLABS_API_BASE, settings.ELEVENLABS_API_KEY)
-    logger.info("上游会话 %s 条", len(upstream))
+        logger.warning("ELEVENLABS_API_KEY 未配置，跳过 ElevenLabs 对账")
+        upstream = {}
+    else:
+        upstream = fetch_conversations(settings.ELEVENLABS_API_BASE, settings.ELEVENLABS_API_KEY)
+        logger.info("ElevenLabs 上游会话 %s 条", len(upstream))
 
     db = SessionLocal()
     adjusted = settled = missing = 0
@@ -142,6 +143,30 @@ def reconcile(dry_run: bool) -> int:
         else:
             db.commit()
             logger.info("完成：结算 %s 条，差额修正 %s 条，库中缺失 %s 条", settled, adjusted, missing)
+
+        from app.utils.fish_audio import (
+            FishUpstreamError, apply_fish_detail, get_agent_session,
+        )
+        fish_sessions = db.query(ConversationSession).filter(
+            ConversationSession.provider == "fish_audio",
+            ConversationSession.status.in_(RECONCILEABLE),
+            ConversationSession.provider_session_id.isnot(None),
+        ).all()
+        fish_settled = 0
+        for session in fish_sessions:
+            try:
+                item = asyncio.run(get_agent_session(settings, session.provider_session_id))
+            except (FishUpstreamError, ValueError) as exc:
+                logger.warning("Fish 会话状态暂不可用：%s", type(exc).__name__)
+                continue
+            if dry_run:
+                logger.info("Fish 会话 %s [%s] 已获取权威状态，dry-run 不写库", session.session_id, session.status)
+                fish_settled += 1
+                continue
+            result, _ = apply_fish_detail(db, session.session_id, item)
+            if result and result["status"] == "settled":
+                fish_settled += 1
+        logger.info("Fish 对账：%s %s 条", "计划处理" if dry_run else "已结算", fish_settled)
     except Exception:
         db.rollback()
         raise

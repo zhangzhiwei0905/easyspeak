@@ -17,7 +17,7 @@ test('browser reporter batches fixed codes without messages, credentials or quer
     error.name = 'TypeError'
     error.stack = [
       'TypeError: secret error message',
-      '    at probe (http://127.0.0.1:5174/src/probe.ts?token=secret-ticket:12:7)',
+      `    at probe (${window.location.origin}/src/probe.ts?token=secret-ticket:12:7)`,
       '    at vendor (https://cdn.example.com/private.js:4:2)',
     ].join('\n')
     window.dispatchEvent(new ErrorEvent('error', { error, message: 'secret error message' }))

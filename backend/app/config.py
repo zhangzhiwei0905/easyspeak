@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     FISH_TEMPERATURE: float = 0.0  # >0 生效（如 0.8 更活），0 = 官方默认
     FISH_DIRECTION: str = ""  # drama-3 语气方向，如 "warm and friendly"
 
+    # Fish Audio Agents（实时全双工；与上方 TTS 配置和额度相互独立）
+    FISH_AGENT_ID: str = ""
+    FISH_AGENT_API_BASE: str = "https://api.fish.audio"
+    FISH_AGENT_ENGINE: str = "live3"
+
     # 每日内容生成（OpenAI 兼容 chat/completions；后台 AI 设置的 DB 配置优先于这些 env）
     GLM_API_KEY: str = ""
     GLM_API_BASE: str = "https://open.bigmodel.cn/api/paas/v4"

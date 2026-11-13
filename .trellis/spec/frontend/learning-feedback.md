@@ -100,12 +100,14 @@ administrative review controls, and timestamp/date presentation.
   server-confirmed streak and real awards. Partial saves retain `学习完成！`
   without streak/awards; two acknowledgements plus explicit server
   `daily_completed=true` change that same title to `今日打卡完成` and permit the
-  confirmed streak. Phrase-only completion in a dual-type lesson, false and
-  missing legacy values retain `学习完成！`. `AchievementCelebration` uses
-  `showCheckin={false}` and `awardsOnly` here, so daily-only saves do not add a
-  generic awards section.
+  confirmed streak. Explicit `daily_completed=false` instead shows the current
+  `短语打卡`/`单词打卡` and a primary action to the other type; only both types
+  produce the daily title. Missing legacy values retain `学习完成！` without a
+  guessed continuation. `AchievementCelebration` uses `showCheckin={false}` and
+  `awardsOnly` here, so daily-only saves do not add a generic awards section.
 - Mastery controls retain all four values 0/1/3/4 with current outline/radius/
-  focus/shadow tokens. Spelling audio hints do not fill tiles or change scores.
+  focus/shadow tokens. Recall's two self-report buttons use equal, centered
+  two-column tracks. Spelling audio hints do not fill tiles or change scores.
 - Word favorite state includes normalized spelling across dictionary/course
   views. Preserve phrase identity, roll back only the failed mutation's fields,
   and coalesce in-flight mutations for the same word.
@@ -260,4 +262,4 @@ void playCompletion()
 
 ### Memory snapshot and truthful completion copy
 
-Review opening badges are explicitly an opening snapshot, not a live mastery claim. Accepted receipt state is immutable history; it must never overwrite a newer current state. On capability_refresh, refresh authoritative overview/queue and show the version-refresh notice; exact restored activity/settings remain durable. A practice round with all answers right is 本轮全对, not automatically 完全掌握. Memory-policy disabled compatibility retains old self-rating copy. Completion sound/awards remain gated by acknowledged final save; queue/filter work must not bypass sealed first answers, audio continuation, pending checkpoints or account-bound restoration.
+Review sessions omit opening memory badges; the overview uses the authoritative current projection instead. Accepted receipt state is immutable history; it must never overwrite a newer current state. On capability_refresh, refresh authoritative overview/queue and show the version-refresh notice; exact restored activity/settings remain durable. A practice round with all answers right is 本轮全对, not automatically 完全掌握. Memory-policy disabled compatibility retains old self-rating copy. Completion sound/awards remain gated by acknowledged final save; queue/filter work must not bypass sealed first answers, audio continuation, pending checkpoints or account-bound restoration.

@@ -22,17 +22,23 @@ export function useAnswerAudio(key: string, text = '') {
   const start = (correct: boolean | null, target = text) => {
     if (sequence.current) return false
     const controller = new AbortController()
-    sequence.current = { controller, done: playAnswerAudio(correct, target, controller.signal) }
+    // Media is best effort; an unexpected rejection must not block Continue.
+    const done = playAnswerAudio(correct, target, controller.signal).catch(() => undefined)
+    sequence.current = { controller, done }
     return true
   }
 
   const advance = async (action: () => void | Promise<void>) => {
     if (advancing.current) return
     advancing.current = true
-    const current = sequence.current
-    if (current) await current.done
-    if (current?.controller.signal.aborted) return
-    try { await action() } finally { advancing.current = false }
+    try {
+      const current = sequence.current
+      if (current) await current.done
+      if (current?.controller.signal.aborted) return
+      await action()
+    } finally {
+      advancing.current = false
+    }
   }
 
   const cancel = () => {

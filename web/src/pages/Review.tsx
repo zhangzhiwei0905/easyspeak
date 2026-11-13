@@ -13,7 +13,6 @@ import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
-import { MemoryBadges } from '../components/MemoryQueue'
 import AchievementCelebration from '../components/AchievementCelebration'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 import AnswerFeedback from '../components/AnswerFeedback'
@@ -505,7 +504,6 @@ export default function Review() {
         </div>
 
         <div>
-          {current.item.memory && <div className="hint">开题时状态 <MemoryBadges item={current.item.memory} /></div>}
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
             <span className="hint mono" style={{ fontSize: 13 }}>
               第 {entryIdx + 1} / {entries.length} 题

@@ -77,7 +77,8 @@ export default function Home() {
   const nextReview = !hasActiveSession && allLearned && (data?.review.due_count ?? 0) > 0
   const progressTotal = (p?.phrases_total ?? 0) + (p?.words_total ?? 0)
   const completed = (p?.phrases_learned ?? 0) + (p?.words_learned ?? 0)
-  const primaryLabel = entry?.pendingSave ? '保存学习结果' : entry?.resumable ? '继续上次学习' : nextReview ? '开始复习' : allLearned ? '再练一遍' : '开始学习'
+  const hasLearningProgress = completed > 0 || !!entry?.phraseDone || !!entry?.wordDone
+  const primaryLabel = entry?.pendingSave ? '保存学习结果' : entry?.resumable ? '继续上次学习' : nextReview ? '开始复习' : allLearned ? '再练一遍' : hasLearningProgress ? '继续学习' : '开始学习'
   // 今日打卡完成：主区换成完成卡，不再展示数字进度
   const todayDone = isTodayView && !hasActiveSession
     && (allLearned || (progressTotal > 0 && completed >= progressTotal))

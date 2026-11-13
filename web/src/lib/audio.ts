@@ -200,21 +200,25 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
   const cued = await preparedTarget
   if (signal.aborted || !cued) return
   await new Promise<void>((resolve) => {
+    const { el } = cued
     let settled = false
+    let timer: number | undefined
     const finish = () => {
       if (settled) return
       settled = true
-      window.clearTimeout(timer)
+      if (timer !== undefined) window.clearTimeout(timer)
       el.removeEventListener('ended', finish)
       el.removeEventListener('error', finish)
       signal.removeEventListener('abort', finish)
       resolve()
     }
-    const el = playCuedTts(cued, finish)
-    const timer = window.setTimeout(() => { stopAudio(); finish() }, 15000)
     el.addEventListener('ended', finish, { once: true })
     el.addEventListener('error', finish, { once: true })
     signal.addEventListener('abort', finish, { once: true })
+    timer = window.setTimeout(() => { stopAudio(); finish() }, 15000)
+    // Listen before play(): some mobile engines dispatch error synchronously.
+    if (signal.aborted) finish()
+    else playCuedTts(cued, finish)
   })
 }
 
@@ -257,6 +261,7 @@ export function stopAudio() {
 
 const prefetchDone = new Set<string>()
 const prefetchInflight = new Map<string, Promise<void>>()
+const prefetchQueued = new Set<string>()
 const prefetchQueue: Array<() => void> = []
 let prefetchActive = 0
 const PREFETCH_CONCURRENCY = 2
@@ -272,12 +277,16 @@ function pumpPrefetch() {
 /** 预取一条发音（fire-and-forget）：同 URL 去重，最多 2 路并发，失败静默 */
 export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource): void {
   const url = ttsUrl(text, accent, source)
-  if (!url || prefetchDone.has(url) || prefetchInflight.has(url)) return
+  if (!url || prefetchDone.has(url) || prefetchInflight.has(url) || prefetchQueued.has(url)) return
   const task = () => {
+    prefetchQueued.delete(url)
     const promise = fetch(url)
-      .then((response) => {
-        if (response.ok) prefetchDone.add(url)
-        else reportBrowserException('browser.audio.prefetch_failed', {
+      .then(async (response) => {
+        if (response.ok) {
+          // Headers alone do not warm the browser media cache on mobile.
+          await response.arrayBuffer()
+          prefetchDone.add(url)
+        } else reportBrowserException('browser.audio.prefetch_failed', {
           stage: 'prefetch',
           audio_kind: 'tts',
           api_status: response.status,
@@ -296,6 +305,7 @@ export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource
       })
     prefetchInflight.set(url, promise)
   }
+  prefetchQueued.add(url)
   prefetchQueue.push(task)
   pumpPrefetch()
 }

@@ -100,8 +100,10 @@ learning persistence, development proxies or PWA behavior.
   `awardsOnly` after both saves. LearnSession owns the single completion mark,
   title, duration and confirmed streak; the title changes in place from
   `学习完成！` to `今日打卡完成` only after both saves AND the report response's
-  persisted `dailyCompleted === true`. A phrase-only save in a dual-type lesson
-  remains `学习完成！`; missing/false legacy fields never display check-in/streak.
+  persisted `dailyCompleted === true`. An explicit false value shows the current
+  `短语打卡`/`单词打卡` and guides the learner to the other type; a missing legacy
+  value remains `学习完成！`. Missing/false legacy fields never display the daily
+  check-in title or streak.
   Do not restore a percentage ring, first-pass copy, a duplicate check-in section
   or a generic achievement card when no award was earned. The completion mark, first-badge bounce and
   sparse particles run once, use current artwork/tier
@@ -238,6 +240,20 @@ learning persistence, development proxies or PWA behavior.
   Answer feedback first queues Continue through `useAnswerAudio` so the
   correct/incorrect SFX and one target pronunciation finish before that boundary;
   do not add a fixed pause. See `learning-feedback.md`.
+- Home labels an incomplete today with real progress `继续学习`; zero progress
+  remains `开始学习`. Pending saves, resumable drafts, review and repractice keep
+  their more specific labels and priorities.
+- Exposure immediately prefetches the current and next example audio plus the
+  next target, at the existing two-request concurrency with URL deduplication.
+  A successful prefetch consumes the response body before its done mark; failed
+  fetches/body reads remain retryable. Only exposure auto-plays the matching Fish
+  example after the target's `ended`; recall reveals remain target-only. A changed
+  audio owner, item cleanup, missing example or media error must not chain stale
+  playback. Answer-audio rejection/error/abort always releases one queued Continue.
+- Letter spelling uses one stable grid track per letter with compact gaps and no
+  page overflow at 360/390px; phrase word tiles keep their wrapping layout.
+  Review sessions omit the opening `开题时状态` badges while the overview retains
+  its two-state memory summary.
 - Desktop keyboard: exercise pages mirror their enabled primary button on
   Enter through `ignoreExerciseKey`: ignore IME/keyCode229, repeat, modifiers,
   prevented events, editables and open dialogs; focused buttons/links own native
@@ -424,7 +440,7 @@ integration and independent acceptance.
 
 Profile retains four existing stats, two columns below 768px and four from 768px, with explicit zero/nullish handling. Active mastery uses server memory.mastered, plus consolidating/due secondary text; streak and cumulative study days retain formal activity semantics. Quiz-only memory acquisition must not make a course learned. Never recompute phase/counts from old mastery, next_review or browser dates.
 
-Review uses only two state rows, 巩固中/已掌握, with authoritative server counts. Active/frozen responses may include five aggregate `review_schedule` rows for 1/3/7/15/30-day intervals; old/disabled responses omit this region. The overview does not render `MemoryQueue`, item text, filters, task labels or pagination and must not request `/review/queue`. Starting a new round always requests the default due queue. Opening badges contain only the phase, not the step or task flags. The detailed queue API remains available for other consumers, and a due failure still counts checked rather than passed; correcting now is not promotion or a second due check.
+Review uses only two state rows, 巩固中/已掌握, with authoritative server counts. Active/frozen responses may include five aggregate `review_schedule` rows for 1/3/7/15/30-day intervals; old/disabled responses omit this region. The overview does not render `MemoryQueue`, item text, filters, task labels or pagination and must not request `/review/queue`. Starting a new round always requests the default due queue. Review sessions omit opening badges entirely rather than presenting a sealed receipt as current mastery. The detailed queue API remains available for other consumers, and a due failure still counts checked rather than passed; correcting now is not promotion or a second due check.
 
 Loading/error must not masquerade as zero; retry is explicit. Frozen capability is read-only. Disabled compatibility merges legacy forgetting+consolidating into 巩固中 but does not invent schedule data. Counts come from the full server projection, never a 50-item page. Long Chinese and multi-digit counts wrap without horizontal overflow and targets retain existing 44px controls. Light/dark tests set `easyspeak_theme` explicitly: a dark OS preference alone intentionally does NOT switch application theme.
 

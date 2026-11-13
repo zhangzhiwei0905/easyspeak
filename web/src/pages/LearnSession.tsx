@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
-import { speak, stopAudio, prefetchTts } from '../lib/audio'
+import { speak, stopAudio, prefetchTts, getAudioState, cleanTtsText } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, durationText, todayCN } from '../lib/format'
@@ -33,6 +33,10 @@ const MIN_EXPOSURE_MS = 2000
 
 function itemText(item: LearnItem) {
   return item.type === 'phrase' ? item.phrase : item.word
+}
+
+function itemExample(item: LearnItem) {
+  return item.type === 'phrase' ? item.example_en : item.example
 }
 
 function newAttempt(): Attempt {
@@ -90,6 +94,10 @@ export default function LearnSession() {
   const items = useMemo(() => session?.items ?? [], [session])
   const completionFeedback = pendingSave.current?.achievementFeedback
   const dailyCompleted = saved && pendingSave.current?.dailyCompleted === true
+  const singleTypeCompleted = saved && pendingSave.current?.dailyCompleted === false
+  const currentTypeLabel = learnType === 'phrase' ? '短语' : '单词'
+  const nextLearnType = learnType === 'phrase' ? 'word' : 'phrase'
+  const nextTypeLabel = nextLearnType === 'phrase' ? '短语' : '单词'
   const activeStreakDays = completionFeedback?.active_streak_days
   const hasActiveStreak = typeof activeStreakDays === 'number'
     && Number.isSafeInteger(activeStreakDays) && activeStreakDays > 0
@@ -222,12 +230,27 @@ export default function LearnSession() {
   useEffect(() => {
     if (phase !== 'exposure' || !exposureItem) return
     setExposureReady(false)
-    speak(itemText(exposureItem))
-    // 预取下一项的发音：等用户读完当前卡，下一张的自动发音已焐热缓存、几乎零延迟
+    const target = itemText(exposureItem)
+    const example = itemExample(exposureItem)
+    const el = speak(target)
+    if (example) prefetchTts(example, 2, 'fish')
+    const onTargetEnded = example ? () => {
+      // A manual playback change or a new card owns the shared element now.
+      if (getAudioState().text === cleanTtsText(target)) speak(example, 2, 'fish')
+    } : undefined
+    if (onTargetEnded) el.addEventListener('ended', onTargetEnded, { once: true })
+    // Warm both audio files for the next card without prefetching the whole lesson.
     const next = items[exposureIndex + 1]
-    if (next) prefetchTts(itemText(next))
+    if (next) {
+      prefetchTts(itemText(next))
+      const nextExample = itemExample(next)
+      if (nextExample) prefetchTts(nextExample, 2, 'fish')
+    }
     const t = window.setTimeout(() => setExposureReady(true), MIN_EXPOSURE_MS)
-    return () => window.clearTimeout(t)
+    return () => {
+      window.clearTimeout(t)
+      if (onTargetEnded) el.removeEventListener('ended', onTargetEnded)
+    }
   }, [phase, exposureIndex, exposureItem, items])
 
   /* ===== 阶段 2/3 测验 ===== */
@@ -809,7 +832,13 @@ export default function LearnSession() {
                 {recallItem.meaning}
               </div>
               <SpeakButton text={itemText(recallItem)} size={18} preload />
-              <div className="slots" onClick={(e) => e.stopPropagation()}>
+              <div
+                className={`slots${recallItem.stage4_quiz?.type === 'letter_select' ? ' slots--letters' : ''}`}
+                style={recallItem.stage4_quiz?.type === 'letter_select'
+                  ? { display: 'grid', gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }
+                  : undefined}
+                onClick={(e) => e.stopPropagation()}
+              >
                 {slots.map((s, i) => (
                   <button
                     key={i}
@@ -884,10 +913,17 @@ export default function LearnSession() {
         <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="result-hero">
             <div className="result-hero__completion-mark result-hero__completion-mark--ceremony"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
-            <div className="result-hero__title" role="status" aria-live="polite">{dailyCompleted ? '今日打卡完成' : '学习完成！'}</div>
+            <div className="result-hero__title" role="status" aria-live="polite">
+              {dailyCompleted ? '今日打卡完成' : singleTypeCompleted ? `${currentTypeLabel}打卡` : '学习完成！'}
+            </div>
             <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
               本次学习用时 {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
             </div>
+            {singleTypeCompleted && (
+              <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+                继续{nextTypeLabel}打卡，完成后才算完成今日打卡
+              </div>
+            )}
             {dailyCompleted && hasActiveStreak && (
               <p className="result-hero__streak"><Flame size={16} aria-hidden />已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天</p>
             )}
@@ -904,9 +940,15 @@ export default function LearnSession() {
             ))}
           </div>
           {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
-          <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
-            去复习 <span aria-hidden>→</span>
-          </button>
+          {singleTypeCompleted ? (
+            <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`)}>
+              继续{nextTypeLabel}打卡 <span aria-hidden>→</span>
+            </button>
+          ) : (
+            <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
+              去复习 <span aria-hidden>→</span>
+            </button>
+          )}
           <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => navigate('/')}>返回今日</button>
         </div>
       )}

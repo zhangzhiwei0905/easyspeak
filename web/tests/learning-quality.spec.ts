@@ -19,6 +19,15 @@ async function mockMedia(page: Page) {
       if ((window as typeof window & { rejectTts?: boolean }).rejectTts && src.includes('/tts?')) {
         return Promise.reject(new DOMException('blocked', 'NotAllowedError'))
       }
+      if ((window as typeof window & { eventErrorTts?: boolean }).eventErrorTts && src.includes('/tts?')) {
+        this.dispatchEvent(new Event('error'))
+        return Promise.resolve()
+      }
+      const stallText = (window as typeof window & { stallTtsText?: string }).stallTtsText
+      if (((window as typeof window & { stallTts?: boolean }).stallTts && src.includes('/tts?'))
+        || (stallText && new URL(src).searchParams.get('text') === stallText)) {
+        return new Promise<void>(() => {})
+      }
       const old = timers.get(this)
       if (old) clearTimeout(old)
       this.dispatchEvent(new Event('playing'))
@@ -86,6 +95,87 @@ test('audio rejection releases queued Continue and exit cancels queued narration
   await expect(page).toHaveURL(/practice\/quiz/)
   await page.waitForTimeout(400)
   expect((await mediaMarks(page)).length).toBe(before)
+})
+
+test('synchronous media error releases queued Continue without reload', async ({ page }) => {
+  await mockApp(page)
+  await mockMedia(page)
+  await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [choice, { ...choice, question_id: 2 }] }))
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await page.evaluate(() => Object.assign(window, { eventErrorTts: true }))
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await page.getByRole('button', { name: '下一题', exact: true }).click()
+  await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
+})
+
+test('stalled answer audio releases one queued Continue at the safety timeout', async ({ page }) => {
+  test.setTimeout(40000)
+  await mockApp(page)
+  await mockMedia(page)
+  await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [choice, { ...choice, question_id: 2 }] }))
+  await page.addInitScript(() => Object.assign(window, { stallTts: true }))
+  await page.goto('/quiz-play?mode=theme&category=life')
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  const next = page.getByRole('button', { name: '下一题', exact: true })
+  await next.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+  await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
+  await expect(page.locator('.qplay-meta')).toContainText('2 / 2', { timeout: 18000 })
+})
+
+test('exposure plays the matching example once after the target pronunciation', async ({ page }) => {
+  await mockApp(page)
+  await mockMedia(page)
+  await page.goto('/learn/1/word')
+  await expect.poll(async () => (await mediaMarks(page)).filter((mark) =>
+    mark.event === 'play' && mark.src.includes('/tts?')).length).toBe(2)
+  await page.waitForTimeout(750)
+  const plays = (await mediaMarks(page)).filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))
+  expect(plays).toHaveLength(2)
+  expect(new URL(plays[0].src).searchParams.get('text')).toBe('barista')
+  expect(new URL(plays[1].src).searchParams.get('text')).toBe('The barista remembers my order')
+  expect(new URL(plays[1].src).searchParams.get('source')).toBe('fish')
+})
+
+test('manual example playback does not retrigger the exposure chain', async ({ page }) => {
+  await mockApp(page)
+  await mockMedia(page)
+  await page.goto('/learn/1/word')
+  await page.getByRole('button', { name: '播放 The barista remembers my order. 发音', exact: true }).click()
+  await page.waitForTimeout(1600)
+  const plays = (await mediaMarks(page)).filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))
+  expect(plays.map((mark) => new URL(mark.src).searchParams.get('text'))).toEqual([
+    'barista', 'The barista remembers my order',
+  ])
+})
+
+test('changing exposure items cannot chain the previous example', async ({ page }) => {
+  await mockApp(page)
+  await mockMedia(page)
+  await page.route('**/api/v1/learn/session', (route) => {
+    const quiz = { question: '选择正确释义', options: choice.options, answer: 'A' }
+    const first = { ...content.words[0], type: 'word', stage2_quiz: quiz, stage3_quiz: quiz }
+    const second = {
+      ...content.words[1], type: 'word', example: 'An espresso starts my morning.',
+      stage2_quiz: quiz, stage3_quiz: quiz,
+    }
+    return route.fulfill({ json: {
+      session_id: 'two-items-audio', learn_type: 'word', theme_zh: content.theme_zh, theme_en: content.theme_en,
+      total_items: 2, batch_size: 2, items: [first, second],
+    } })
+  })
+  await page.addInitScript(() => Object.assign(window, { stallTtsText: 'barista' }))
+  await page.goto('/learn/1/word')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await expect.poll(async () => (await mediaMarks(page)).filter((mark) =>
+    mark.event === 'play' && mark.src.includes('/tts?')).length).toBe(3)
+  await page.waitForTimeout(750)
+  const plays = (await mediaMarks(page)).filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))
+  expect(plays.map((mark) => new URL(mark.src).searchParams.get('text'))).toEqual([
+    'barista', 'espresso', 'An espresso starts my morning',
+  ])
 })
 
 test('phonetic definition is shown once inside submitted feedback', async ({ page }) => {
@@ -195,7 +285,7 @@ test('Shanghai timestamps explicitly convert UTC and tolerate legacy values', ()
   expect(formatDateTime('invalid')).toBe('-')
 })
 
-for (const width of [390, 1440]) {
+for (const width of [360, 390, 768, 1440]) {
   for (const theme of ['light', 'dark']) {
     test(`mastery controls follow the page style at ${width}px in ${theme}`, async ({ page }, testInfo) => {
       await mockApp(page)
@@ -218,6 +308,18 @@ for (const width of [390, 1440]) {
         await expect(button).toBeVisible()
         expect(await button.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('2px')
       }
+      const masteryLayout = await page.locator('.mastery-btns').evaluate((el) => {
+        const buttons = [...el.querySelectorAll('button')].map((button) => button.getBoundingClientRect())
+        const container = el.getBoundingClientRect()
+        return {
+          columns: getComputedStyle(el).gridTemplateColumns.split(' ').length,
+          widthDelta: Math.abs(buttons[0].width - buttons[1].width),
+          centerDelta: Math.abs((buttons[0].left + buttons[1].right) / 2 - (container.left + container.right) / 2),
+        }
+      })
+      expect(masteryLayout.columns).toBe(2)
+      expect(masteryLayout.widthDelta).toBeLessThanOrEqual(1)
+      expect(masteryLayout.centerDelta).toBeLessThanOrEqual(1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await page.screenshot({ path: testInfo.outputPath(`mastery-${width}-${theme}.png`), animations: 'disabled' })
       await page.getByRole('button', { name: '记住了', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })

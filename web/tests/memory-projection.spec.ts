@@ -110,7 +110,7 @@ test('frozen, disabled and old responses remain truthful and never enable a new 
   await expect(page.locator('.review-schedule')).toHaveCount(0)
 })
 
-test('default review uses the due queue and opening badges expose only the memory phase', async ({ page }) => {
+test('default review uses the due queue without opening memory badges', async ({ page }) => {
   const control = await projectionApp(page)
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = function () { setTimeout(() => this.dispatchEvent(new Event('ended')), 10); return Promise.resolve() }
@@ -136,8 +136,8 @@ test('default review uses the due queue and opening badges expose only the memor
   await expect(page.getByRole('button', { name: '提交答案', exact: true })).toBeVisible()
   expect(new URL(requested).searchParams.get('queue_filter')).toBe('due')
   expect(new URL(requested).searchParams.get('item_keys')).toBeNull()
-  await expect(page.locator('.memory-badges')).toHaveText('巩固中')
-  for (const text of ['第 0 阶', '待检验', '待巩固错项', '旧记录待验证', '今日可纠错']) {
+  await expect(page.locator('.memory-badges')).toHaveCount(0)
+  for (const text of ['开题时状态', '第 0 阶', '待检验', '待巩固错项', '旧记录待验证', '今日可纠错']) {
     await expect(page.getByText(text, { exact: false })).toHaveCount(0)
   }
   await page.locator('.opt').first().click()

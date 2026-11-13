@@ -36,7 +36,7 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
       }
       await page.evaluate(() => window.scrollTo(0, 0))
       if (route === '/') {
-        await expect(page.getByRole('button', { name: '开始学习', exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: '继续学习', exact: true })).toBeVisible()
         await page.screenshot({ path: path.join(screenshots, `today-${width}.png`), fullPage: true, animations: 'disabled' })
         await page.screenshot({ path: path.join(screenshots, `today-viewport-${width}.png`), animations: 'disabled' })
         const box = await page.locator('.tabbar').boundingBox()
@@ -577,11 +577,11 @@ test('today detail page offers a single start-learning button', async ({ page })
   await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
 })
 
-test('start-learning entry follows real-time progress across phrase and word', async ({ page }) => {
+test('home learning entry follows real-time progress across phrase and word', async ({ page }) => {
   await mockApp(page)
   // 1) 短语未学完（4/8）→ 从短语开始
   await page.goto('/')
-  await page.getByRole('button', { name: '开始学习' }).click()
+  await page.getByRole('button', { name: '继续学习' }).click()
   await expect(page).toHaveURL(/\/learn\/1\/phrase/)
 
   // 2) 短语已完成并保存（服务器进度仍是旧值 4/8）→ 直接进单词。
@@ -596,7 +596,7 @@ test('start-learning entry follows real-time progress across phrase and word', a
     }))
   })
   await page.goto('/')
-  await page.getByRole('button', { name: '开始学习' }).click()
+  await page.getByRole('button', { name: '继续学习' }).click()
   await expect(page).toHaveURL(/\/learn\/1\/word/)
 
   // 3) 单词学到一半退出 → 继续单词
@@ -633,7 +633,7 @@ test('start-learning entry follows real-time progress across phrase and word', a
   })
   await page.goto('/')
   await expect(page.getByRole('button', { name: '继续上次学习' })).toHaveCount(0)
-  await page.getByRole('button', { name: '开始学习' }).click()
+  await page.getByRole('button', { name: '继续学习' }).click()
   await expect(page).toHaveURL(/\/learn\/1\/word/)
 })
 
@@ -708,8 +708,23 @@ test('spelling correct plays the sfx then the phrase without an extra pause', as
 })
 
 /** 走到单词拼写（第四阶段）的公共路径：曝光 → 2/3 阶段全对 → 回忆 */
-async function gotoWordSpelling(page: import('@playwright/test').Page) {
+async function gotoWordSpelling(page: import('@playwright/test').Page, word = 'barista') {
   await mockApp(page, { wordStage4: true })
+  if (word !== 'barista') {
+    await page.route('**/api/v1/learn/session', (route) => route.fulfill({ json: {
+      session_id: 'long-word-spelling', learn_type: 'word', theme_zh: content.theme_zh, theme_en: content.theme_en,
+      total_items: 1, batch_size: 1,
+      items: [{
+        ...content.words[0], type: 'word', word,
+        stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+        stage3_quiz: { question: '在咖啡馆工作的专业人员是？', options: choice.options, answer: 'A' },
+        stage4_quiz: {
+          type: 'letter_select', prompt: content.words[0].meaning,
+          word_tiles: [...word, 'x', 'k'], correct_phrase: word,
+        },
+      }],
+    } }))
+  }
   await page.goto('/learn/1/word')
   await page.locator('.focus-actions button').click()
   for (let stage = 0; stage < 2; stage++) {
@@ -741,6 +756,36 @@ test('word spelling hint fills the next correct letter', async ({ page }) => {
   await expect(page.locator('.slot').nth(1)).toHaveText('a')
 })
 
+for (const width of [360, 390]) {
+  test(`mobile word spelling keeps every letter on one line at ${width}px`, async ({ page }) => {
+    const word = 'serendipity'
+    await page.setViewportSize({ width, height: 844 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await gotoWordSpelling(page, word)
+    await page.keyboard.type(word)
+    const layout = await page.locator('.slots--letters').evaluate((el) => {
+      const slots = [...el.querySelectorAll('.slot')].map((slot) => slot.getBoundingClientRect())
+      const container = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return {
+        rows: new Set(slots.map((slot) => Math.round(slot.top))).size,
+        outside: slots.filter((slot) => slot.left < container.left || slot.right > container.right + 1).length,
+        textOutside: [...el.querySelectorAll('.slot')].filter((slot) => slot.scrollWidth > slot.clientWidth + 1).length,
+        pageWidth: document.documentElement.scrollWidth,
+        viewportWidth: innerWidth,
+        display: style.display,
+        columns: style.gridTemplateColumns.split(' ').length,
+      }
+    })
+    expect(layout.display).toBe('grid')
+    expect(layout.columns).toBe(word.length)
+    expect(layout.rows).toBe(1)
+    expect(layout.outside).toBe(0)
+    expect(layout.textOutside).toBe(0)
+    expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth + 1)
+  })
+}
+
 test('word spelling skip behaves like a wrong answer', async ({ page }) => {
   await gotoWordSpelling(page)
   await page.getByRole('button', { name: '跳过' }).click()
@@ -753,6 +798,18 @@ test('word spelling skip behaves like a wrong answer', async ({ page }) => {
 
 test('exposure card prefetches example audio without clicking', async ({ page }) => {
   await mockApp(page)
+  await page.route('**/api/v1/learn/session', (route) => {
+    const quiz = { question: '选择正确释义', options: choice.options, answer: 'A' }
+    const first = { ...content.words[0], type: 'word', stage2_quiz: quiz, stage3_quiz: quiz }
+    const second = {
+      ...content.words[1], type: 'word', example: 'An espresso starts my morning.',
+      stage2_quiz: quiz, stage3_quiz: quiz,
+    }
+    return route.fulfill({ json: {
+      session_id: 'two-items', learn_type: 'word', theme_zh: content.theme_zh, theme_en: content.theme_en,
+      total_items: 2, batch_size: 2, items: [first, second],
+    } })
+  })
   const requested: string[] = []
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -764,4 +821,93 @@ test('exposure card prefetches example audio without clicking', async ({ page })
   await expect.poll(() => requested).toContain('barista')
   // cleanTtsText removes trailing periods before constructing the shared URL.
   await expect.poll(() => requested).toContain('The barista remembers my order')
+  await expect.poll(() => requested).toContain('espresso')
+  await expect.poll(() => requested).toContain('An espresso starts my morning')
+})
+
+test('home with zero learning progress keeps the start label', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/daily/today', (route) => route.fulfill({ json: {
+    content,
+    progress: { phrases_total: 8, phrases_learned: 0, words_total: 16, words_learned: 0 },
+    review: { due_count: 0 }, tomorrow: null, availability: 'available',
+  } }))
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: '开始学习', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '继续学习', exact: true })).toHaveCount(0)
+})
+
+test('audio prefetch consumes bodies, deduplicates success and retries failure', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/practice/quiz')
+  await page.evaluate(() => {
+    Object.assign(window, { prefetchProof: { successCalls: 0, successReads: 0, retryCalls: 0 } })
+  })
+  await page.evaluate(async () => {
+    const { prefetchTts } = await import('/src/lib/audio.ts')
+    const nativeFetch = window.fetch.bind(window)
+    const state = (window as typeof window & { prefetchProof: { successCalls: number; successReads: number; retryCalls: number } }).prefetchProof
+    window.fetch = async (input, init) => {
+      const url = String(input)
+      if (url.includes('prefetch-body-proof')) {
+        state.successCalls++
+        const response = new Response(new Uint8Array([1, 2, 3]), { status: 200 })
+        const read = response.arrayBuffer.bind(response)
+        response.arrayBuffer = () => { state.successReads++; return read() }
+        return response
+      }
+      if (url.includes('prefetch-retry-proof')) {
+        state.retryCalls++
+        return new Response(state.retryCalls === 1 ? 'failed' : 'ok', { status: state.retryCalls === 1 ? 503 : 200 })
+      }
+      return nativeFetch(input, init)
+    }
+    prefetchTts('prefetch-body-proof')
+    prefetchTts('prefetch-retry-proof')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { prefetchProof: { successReads: number } }).prefetchProof.successReads)).toBe(1)
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { prefetchProof: { retryCalls: number } }).prefetchProof.retryCalls)).toBe(1)
+  await page.evaluate(async () => {
+    const { prefetchTts } = await import('/src/lib/audio.ts')
+    prefetchTts('prefetch-body-proof')
+    prefetchTts('prefetch-retry-proof')
+  })
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { prefetchProof: { retryCalls: number } }).prefetchProof.retryCalls)).toBe(2)
+  expect(await page.evaluate(() => (window as typeof window & { prefetchProof: { successCalls: number } }).prefetchProof.successCalls)).toBe(1)
+})
+
+test('audio prefetch deduplicates URLs waiting behind the concurrency limit', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/practice/quiz')
+  await page.evaluate(async () => {
+    const { prefetchTts } = await import('/src/lib/audio.ts')
+    const releases: Array<() => void> = []
+    Object.assign(window, { prefetchQueueProof: { queuedCalls: 0, releases } })
+    const nativeFetch = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = String(input)
+      if (url.includes('prefetch-blocker')) {
+        await new Promise<void>((resolve) => releases.push(resolve))
+        return new Response(' blocker', { status: 200 })
+      }
+      if (url.includes('prefetch-queued-proof')) {
+        const state = (window as typeof window & { prefetchQueueProof: { queuedCalls: number } }).prefetchQueueProof
+        state.queuedCalls++
+        return new Response('queued', { status: 200 })
+      }
+      return nativeFetch(input, init)
+    }
+    prefetchTts('prefetch-blocker-one')
+    prefetchTts('prefetch-blocker-two')
+    prefetchTts('prefetch-queued-proof')
+    prefetchTts('prefetch-queued-proof')
+  })
+  expect(await page.evaluate(() => (window as typeof window & { prefetchQueueProof: { queuedCalls: number } }).prefetchQueueProof.queuedCalls)).toBe(0)
+  await page.evaluate(() => {
+    const state = (window as typeof window & { prefetchQueueProof: { releases: Array<() => void> } }).prefetchQueueProof
+    state.releases.forEach((release) => release())
+  })
+  await expect.poll(() => page.evaluate(() =>
+    (window as typeof window & { prefetchQueueProof: { queuedCalls: number } }).prefetchQueueProof.queuedCalls)).toBe(1)
 })

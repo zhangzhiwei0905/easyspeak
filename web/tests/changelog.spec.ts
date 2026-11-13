@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe automatic daily draft covers', () => {
+test('current release notes describe simplified content review and library states', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.16.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-13 15:33:16')
+  expect(LATEST_CHANGELOG.version).toBe('0.16.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-13 16:05:21')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['每日课程草稿', '小主题', '异步生成', '专属封面', '课程与封面', '大类缺省图', '手动重试', '不影响课程审核与发布', '历史内容不回填', '动态缺省']) {
+  for (const change of ['待处理', '未审批', '已审批未发布', '定时开放前', '各个审核状态', '移除重复的审批状态筛选和状态列', '搜索、大主题、分页与课程管理', '单日编辑器']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

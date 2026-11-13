@@ -68,6 +68,12 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   Changelog time `2026-11-11 18:48:00` identifies the Web release; record actual
   API/policy activation timestamps separately. This tool is not `deploy.sh` and
   must not be replaced with the fixed three-file feedback flow.
+- Content-workspace release: `deploy/release_content_workspace.py` reuses the
+  guarded feedback flow with exactly `app/config.py` and `app/routers/admin.py`.
+  Its network-disabled SQLite smoke verifies `status=active`, exact-state
+  compatibility and invalid-state rejection. Use this narrow patch when the
+  working tree contains unrelated learning changes; never upload the whole
+  backend through `deploy.sh` for that state.
 - Record: `docs/deployments/YYYY-MM-DD-<slug>.md`; the H1 title ends with the
   activation timestamp `YYYYMMDD-HHMMSS` and the `Date:` line carries the same
   second precision (Asia/Shanghai).

@@ -27,7 +27,7 @@
   memory-projection、completion-audio 等相关测试。
 - [x] 使用临时截图目录执行 Web 全量 Playwright、lint、build、git diff --check，满足 AC9。
 - [x] 根据最终实现更新 learning-feedback.md / web-experience.md 和 verification.md。
-- [ ] 只提交本任务文件；保留 receipt-repair 和其他任务的脏文件。部署与归档另行授权。
+- [x] 只提交本任务文件；保留 receipt-repair 和其他任务的脏文件。部署、提交与归档已获用户授权。
 
 ## 回滚点
 

@@ -24,6 +24,11 @@ async function workspace(page: Page) {
     generation_started_at: '2026-11-06T00:00:00Z', generation_finished_at: '2026-11-06T00:01:00Z',
     release_at: '2026-11-07T01:00:00Z', reviewed_at: null, released_at: null, content_id: 1,
   }
+  const approvedRevision = {
+    ...revision, id: 'approved', date: '2026-11-14', theme_zh: '音乐演出', status: 'approved',
+    release_at: '2026-11-14T01:00:00Z', reviewed_at: '2026-11-11T02:48:26Z', content_id: null,
+  }
+  const revisions = [revision, approvedRevision]
   await page.route('**/api/v1/admin/**', (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -37,7 +42,13 @@ async function workspace(page: Page) {
       }
       return json({ enabled: state.enabled, running: false, runway_days: 7, missing_count: 50, last_run: null, last_result: null })
     }
-    if (path.endsWith('/content/revisions')) return json({ items: [revision], total: 1, page: 1 })
+    if (path.endsWith('/content/revisions')) {
+      const status = url.searchParams.get('status')
+      const matching = status === 'active'
+        ? revisions.filter((item) => item.status === 'pending' || item.status === 'approved')
+        : status ? revisions.filter((item) => item.status === status) : revisions
+      return json({ items: matching, total: matching.length, page: 1 })
+    }
     if (path.endsWith('/content/revisions/priority')) return json({ ...revision, content })
     if (path.endsWith('/content/categories')) return json(categories)
     if (path.endsWith('/content/library')) {
@@ -86,13 +97,14 @@ test('review is the default view, with a simple persistent autofill switch and n
   const { state, calls } = await workspace(page)
   await page.goto('/admin')
   await expect(page.getByRole('tab', { name: '内容审核', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByLabel('审核状态')).toHaveValue('pending')
+  await expect(page.getByLabel('审核状态')).toHaveValue('active')
   await expect(page.getByRole('switch', { name: '自动补货' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('body')).not.toContainText('缺口')
   await expect(page.locator('body')).not.toContainText('缺内容')
   await expect(page.getByRole('button', { name: '立即补货' })).toHaveCount(0)
-  await expect(page.locator('.admin-review__row')).toContainText('生成完成：2026-11-06 08:01:00')
-  await expect(page.locator('.admin-review__row')).toContainText('2026-11-07 09:00:00')
+  const pendingRow = page.locator('.admin-review__row').filter({ hasText: '酒店入住' })
+  await expect(pendingRow).toContainText('生成完成：2026-11-06 08:01:00')
+  await expect(pendingRow).toContainText('2026-11-07 09:00:00')
   await page.getByRole('switch', { name: '自动补货' }).click()
   await expect(page.getByRole('switch', { name: '自动补货' })).toHaveAttribute('aria-checked', 'false')
   expect(state.enabled).toBe(false)
@@ -105,9 +117,27 @@ test('review is the default view, with a simple persistent autofill switch and n
   await expect(page.getByRole('switch', { name: '自动补货' })).toHaveAttribute('aria-checked', 'false')
 })
 
-test('content library paginates, searches and preserves theme/state filters after editing', async ({ page }) => {
-  await workspace(page)
+test('review defaults to pending and approved work while retaining exact status filters', async ({ page }) => {
+  const { calls } = await workspace(page)
+  await page.goto('/admin')
+  await expect(page.getByLabel('审核状态')).toHaveValue('active')
+  await expect(page.locator('.admin-review__row')).toHaveCount(2)
+  await expect(page.locator('.admin-review__row').filter({ hasText: '音乐演出' })).toContainText('已审批未发布')
+  await expect(page.locator('.admin-review__row').filter({ hasText: '音乐演出' })).toContainText('2026-11-14 09:00:00')
+  expect(calls.some((call) => call.path.endsWith('/content/revisions') && call.query.get('status') === 'active')).toBe(true)
+  await page.getByLabel('审核状态').selectOption('approved')
+  await expect(page.locator('.admin-review__row')).toHaveCount(1)
+  await expect(page.locator('.admin-review__row')).toContainText('音乐演出')
+  await page.getByLabel('审核状态').selectOption('pending')
+  await expect(page.locator('.admin-review__row')).toHaveCount(1)
+  await expect(page.locator('.admin-review__row')).toContainText('酒店入住')
+})
+
+test('content library paginates, searches and preserves theme filters after editing', async ({ page }) => {
+  const { calls } = await workspace(page)
   await page.goto('/admin?view=library')
+  await expect(page.getByLabel('审批与发布状态')).toHaveCount(0)
+  await expect(page.locator('.admin-library__table thead')).not.toContainText('状态')
   await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(10)
   await page.getByRole('button', { name: '内容库分页下一页' }).click()
   await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(10)
@@ -118,8 +148,6 @@ test('content library paginates, searches and preserves theme/state filters afte
   await page.getByLabel('大主题', { exact: true }).selectOption('travel')
   await expect(page).not.toHaveURL(/lib_page=/)
   await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(8)
-  await page.getByLabel('审批与发布状态').selectOption('published')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(4)
   const input = page.getByRole('textbox', { name: '搜索课程内容' })
   await input.dispatchEvent('compositionstart', { bubbles: true })
   await input.fill('课程')
@@ -133,40 +161,37 @@ test('content library paginates, searches and preserves theme/state filters afte
   await expect(page.locator('.admin-day__theme')).toHaveText('课程 20')
   await page.getByRole('button', { name: '返回', exact: true }).last().click()
   await expect(page.getByLabel('大主题', { exact: true })).toHaveValue('travel')
-  await expect(page.getByLabel('审批与发布状态')).toHaveValue('published')
   await expect(page.getByRole('textbox', { name: '搜索课程内容' })).toHaveValue('Course 20')
   await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(1)
   await page.getByRole('textbox', { name: '搜索课程内容' }).fill('没有这门课')
   await page.getByRole('button', { name: '搜索内容', exact: true }).click()
   await expect(page.getByText('没有符合条件的内容')).toBeVisible()
   await page.getByRole('button', { name: '清空内容搜索' }).click()
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(4)
+  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(8)
   await page.getByLabel('大主题', { exact: true }).selectOption('')
-  await page.getByLabel('审批与发布状态').selectOption('')
   await page.getByLabel('每页课程数').selectOption('20')
   await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(20)
   await page.reload()
   await expect(page.getByLabel('每页课程数')).toHaveValue('20')
   await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(20)
+  expect(calls.filter((call) => call.path.endsWith('/content/library')).every((call) =>
+    !call.query.has('state') && !call.query.has('publication_state'))).toBe(true)
 })
 
-test('approved future lessons have an explicit state, release time and matching filter/editor', async ({ page }) => {
+test('content library ignores legacy status params while the day editor retains release metadata', async ({ page }) => {
   const { calls } = await workspace(page)
-  await page.goto('/admin?view=library')
+  await page.goto('/admin?view=library&lib_status=approved&lib_state=hidden')
   const row = page.locator('.admin-library__table tbody tr').filter({ hasText: '课程 25' })
-  await expect(row).toContainText('已审批未发布')
-  await expect(row).toContainText('2026-11-07 09:00:00')
-  await expect(row).not.toContainText('未公开')
-  await page.getByLabel('审批与发布状态').selectOption('approved')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(1)
-  expect(calls.some((call) => call.query.get('publication_state') === 'approved')).toBe(true)
+  await expect(row).toBeVisible()
+  await expect(row).not.toContainText('已审批未发布')
+  await expect(row).not.toContainText('2026-11-07 09:00:00')
   await page.getByRole('button', { name: '管理 课程 25', exact: true }).click()
   await expect(page.locator('.admin-day__head')).toContainText('已审批未发布')
   await expect(page.locator('.admin-day__head')).toContainText('2026-11-07 09:00:00')
   await page.getByRole('button', { name: '返回', exact: true }).last().click()
-  await expect(page.getByLabel('审批与发布状态')).toHaveValue('approved')
-  await page.getByLabel('审批与发布状态').selectOption('pending')
-  await expect(page.locator('.admin-library__table tbody tr').first()).toContainText('未审批')
+  await expect(page.getByLabel('审批与发布状态')).toHaveCount(0)
+  expect(calls.filter((call) => call.path.endsWith('/content/library')).every((call) =>
+    !call.query.has('state') && !call.query.has('publication_state'))).toBe(true)
 })
 
 test('navigation clears a selected day before switching admin sections', async ({ page }) => {

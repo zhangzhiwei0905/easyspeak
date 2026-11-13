@@ -53,7 +53,7 @@ function coverTime(item: ContentRevision) {
 
 export default function ContentReviewQueue() {
   const [page, setPage] = useState(1)
-  const [status, setStatus] = useState('pending')
+  const [status, setStatus] = useState('active')
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
@@ -115,6 +115,7 @@ export default function ContentReviewQueue() {
         <h2>内容审核</h2>
         <select aria-label="审核状态" className="admin-input" value={status}
           onChange={(event) => { setStatus(event.target.value); setPage(1) }}>
+          <option value="active">待处理</option>
           <option value="">全部状态</option>
           {Object.entries(STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>

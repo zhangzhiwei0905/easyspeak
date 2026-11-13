@@ -16,7 +16,8 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
 - `release_due_content(db, now=None)`.
 - `revision_outputs(db, revisions, include_payload=False)` batch-loads job and
   original-storage metadata for an entire review page without per-row queries.
-- `GET /admin/content/revisions?page=1&limit=20&status=pending`.
+- `GET /admin/content/revisions?page=1&limit=20&status=active`; `active` means
+  `pending|approved`, while the four exact lifecycle filters remain available.
 - `GET /admin/content/library?page=1&size=10&q=&category=&state=public|hidden`.
 - `GET /admin/content/categories` exposes canonical major-theme keys/labels.
 - `GET /admin/generate/issues?page=1&size=20`.
@@ -127,7 +128,8 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
   associations explicitly present in old snapshots; no job/time fabrication.
 - Review pages sort by target date ascending, then draft creation and ID
   ascending, matching their 09:00 Shanghai release deadlines. The frontend
-  defaults to pending; the API retains optional status filtering.
+  defaults to `active` (pending + approved), so first lessons remain visible
+  between approval and their release time; the API retains exact status filters.
 - Library/editor expose `publication_state` with precedence:
   published-and-released -> approved -> latest pending -> latest rejected ->
   legacy scheduled->pending -> hidden. An active approved replacement outranks a

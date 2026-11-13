@@ -4,7 +4,6 @@ import { Check, ChevronLeft, ChevronRight, Eye, Loader2, Pencil, RefreshCw, Rota
 import { adminApi } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { formatDateTime } from '../lib/format'
-import { PUBLICATION_LABELS } from '../lib/publicationState'
 import { toast } from '../lib/toast'
 import { ErrorState } from './States'
 import ContentReviewQueue from './ContentReviewQueue'
@@ -87,21 +86,16 @@ function ContentLibrary({ onPick }: { onPick: (date: string) => void }) {
   const rawSize = Number(params.get('lib_size') ?? 10)
   const size = [10, 20, 50].includes(rawSize) ? rawSize : 10
   const category = params.get('lib_category') ?? ''
-  const requestedState = params.get('lib_status') ?? (params.get('lib_state') === 'public' ? 'published' : params.get('lib_state') === 'hidden' ? 'unpublished' : '')
-  const state = Object.hasOwn(PUBLICATION_LABELS, requestedState) || requestedState === 'unpublished' ? requestedState : ''
   const filters = new URLSearchParams({ page: String(page), size: String(size) })
   if (query) filters.set('q', query)
   if (category) filters.set('category', category)
-  if (state === 'unpublished') filters.set('state', 'hidden')
-  else if (state) filters.set('publication_state', state)
-  const data = useAdminApi<AdminLibraryResponse>(() => adminApi.get(`/admin/content/library?${filters}`), [page, size, query, category, state])
+  const data = useAdminApi<AdminLibraryResponse>(() => adminApi.get(`/admin/content/library?${filters}`), [page, size, query, category])
   const categories = useAdminApi<{ key: string; label: string }[]>(() => adminApi.get('/admin/content/categories'), [])
   const update = (key: string, value: string) => setParams((previous) => {
     const next = new URLSearchParams(previous)
     if (value) next.set(key, value)
     else next.delete(key)
     if (key !== 'lib_page') next.delete('lib_page')
-    if (key === 'lib_status') next.delete('lib_state')
     return next
   })
   const result = data.data
@@ -113,23 +107,15 @@ function ContentLibrary({ onPick }: { onPick: (date: string) => void }) {
         <option value="">全部大主题</option>
         {categories.data?.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
       </select></label>
-      <label><span>审批与发布状态</span><select className="admin-input" aria-label="审批与发布状态" value={state} onChange={(event) => update('lib_status', event.target.value)}>
-        <option value="">全部状态</option>
-        {Object.entries(PUBLICATION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        <option value="unpublished">全部未发布</option>
-      </select></label>
     </div>
     {categories.error && <div className="admin-inline-error" role="alert">分类加载失败<button className="text-action" onClick={categories.refresh}>重试</button></div>}
     {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : data.loading ? <div className="admin-list-loading" role="status"><Loader2 className="spin" size={20} />加载内容</div> : result && <>
       {result.items.length === 0 ? <div className="admin-empty">没有符合条件的内容</div> : <table className="admin-library__table">
-        <thead><tr><th>课程日期</th><th>主题</th><th>大主题</th><th>状态</th><th>内容</th><th><span className="sr-only">管理</span></th></tr></thead>
+        <thead><tr><th>课程日期</th><th>主题</th><th>大主题</th><th>内容</th><th><span className="sr-only">管理</span></th></tr></thead>
         <tbody>{result.items.map((item) => <tr key={item.id}>
           <td className="admin-cell-date mono">{item.date}</td>
           <td className="admin-cell-theme"><strong>{item.theme_zh}</strong><span className="muted">{item.theme_en}</span></td>
           <td className="admin-cell-category">{item.category_zh}</td>
-          <td className="admin-cell-state"><span className={`admin-status is-${item.publication_state}`}>{PUBLICATION_LABELS[item.publication_state] ?? '状态待确认'}</span>
-            {item.publication_state === 'approved' && <span className="admin-release-time">定时开放<br />{formatDateTime(item.release_at)}</span>}
-          </td>
           <td className="admin-cell-count">{item.phrase_count} 短语 · {item.word_count} 单词</td>
           <td className="admin-cell-action"><button className="icon-button" aria-label={`管理 ${item.theme_zh}`} title="管理内容" onClick={() => onPick(item.date)}><Pencil size={17} /></button></td>
         </tr>)}</tbody>

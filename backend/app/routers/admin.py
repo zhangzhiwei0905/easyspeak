@@ -724,12 +724,14 @@ async def prewarm_day_distractors(
 async def list_content_revisions(
     limit: int = Query(50, ge=1, le=200),
     page: int = Query(1, ge=1),
-    status: str = Query(None, pattern="^(pending|approved|released|rejected)$"),
+    status: str = Query(None, pattern="^(active|pending|approved|released|rejected)$"),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     release_due_content(db)
     query = db.query(ContentRevision)
-    if status:
+    if status == "active":
+        query = query.filter(ContentRevision.status.in_(("pending", "approved")))
+    elif status:
         query = query.filter(ContentRevision.status == status)
     total = query.count()
     pages = max(1, (total + limit - 1) // limit)

@@ -736,6 +736,27 @@ class PublicationQualityTest(unittest.TestCase):
         last = self.client.get("/api/v1/admin/content/revisions?limit=2&page=100", headers=ADMIN).json()
         self.assertEqual(last["page"], 2)
 
+    def test_review_active_filter_includes_pending_and_approved_only(self):
+        pending = publication.stage_content(self.db, self.draft(self.today + timedelta(days=1), "待审核"))
+        approved = publication.stage_content(self.db, self.draft(self.today + timedelta(days=2), "待开放"))
+        rejected = publication.stage_content(self.db, self.draft(self.today + timedelta(days=3), "已驳回"))
+        released = publication.stage_content(self.db, self.draft(self.today + timedelta(days=4), "已发布"))
+        approved.status = "approved"
+        rejected.status = "rejected"
+        released.status = "released"
+        self.db.commit()
+
+        active = self.client.get("/api/v1/admin/content/revisions?status=active", headers=ADMIN).json()
+        self.assertEqual(active["total"], 2)
+        self.assertEqual([row["id"] for row in active["items"]], [pending.id, approved.id])
+        self.assertEqual([row["status"] for row in active["items"]], ["pending", "approved"])
+        exact = self.client.get("/api/v1/admin/content/revisions?status=approved", headers=ADMIN).json()
+        self.assertEqual([row["id"] for row in exact["items"]], [approved.id])
+        self.assertEqual(
+            self.client.get("/api/v1/admin/content/revisions?status=invalid", headers=ADMIN).status_code,
+            422,
+        )
+
     def test_library_paginates_and_combines_major_theme_visibility_and_search(self):
         for index in range(25):
             self.db.add(DailyContent(

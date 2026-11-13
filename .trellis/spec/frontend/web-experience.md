@@ -284,6 +284,13 @@ learning persistence, development proxies or PWA behavior.
   `DayEditor` cannot remain mounted under another section. Admin tests scope
   primary-tab assertions to `.admin-tabs--primary` because nested tablists
   share the `role="tab"` interaction contract.
+- Content Review defaults to the `active` filter (待审核 + 已审批未发布), with
+  exact lifecycle filters still available. Content Library displays formal
+  `DailyContent` rows without approval-state filters or a repeated status
+  column; keep search, major-theme selection, pagination and editor metadata.
+  Legacy `lib_status` / `lib_state` URL parameters are inert, and library
+  requests no longer send `state` / `publication_state`. The backend retains
+  those library parameters for API compatibility.
 - Changelog entry `date` for new releases carries the real activation time to
   the second: `YYYY-MM-DD HH:MM:SS` (Asia/Shanghai), matching the deployment
   record's `YYYYMMDD-HHMMSS` title. Legacy entries predating this rule keep

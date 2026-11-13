@@ -482,7 +482,7 @@
 .admin-library, .admin-issues { min-width: 0; }
 .admin-section-head { margin-bottom: 18px; }
 .admin-section-head h2 { font-size: 19px; }
-.admin-library__filters { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(140px, 180px) minmax(130px, 160px); gap: 16px; align-items: end; margin-bottom: 20px; }
+.admin-library__filters { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(140px, 180px); gap: 16px; align-items: end; margin-bottom: 20px; }
 .admin-library__filters label { display: grid; gap: 6px; font-size: 12px; color: var(--color-text-secondary); }
 .admin-library__filters select { min-height: 44px; }
 .admin-library__search { display: flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--color-border-strong); background: var(--color-surface); border-radius: 6px; padding-left: 12px; }
@@ -506,7 +506,6 @@
 .admin-library__footer select { width: auto; min-height: 40px; }
 .admin-library__footer .admin-pagination { flex: 1; margin: 0; min-width: 200px; }
 .admin-status { display: inline-flex; padding: 3px 7px; margin-left: 8px; font-size: 12px; line-height: 1.5; border-radius: 4px; background: var(--tint-primary); color: var(--color-text-secondary); white-space: nowrap; }
-.admin-library__table .admin-status { margin-left: 0; }
 .admin-status.is-public { background: var(--tint-success); color: var(--color-success); }
 .admin-status.is-published { background: var(--tint-success); color: var(--color-success); }
 .admin-status.is-approved { background: var(--color-amber); color: #253044; }
@@ -538,7 +537,6 @@
   .admin-cell-theme { grid-column: 1; grid-row: 2; }
   .admin-cell-category { grid-column: 1; grid-row: 3; }
   .admin-cell-count { grid-column: 1; grid-row: 4; }
-  .admin-cell-state { grid-column: 2; grid-row: 1; justify-self: end; }
   .admin-cell-action { grid-column: 2; grid-row: 2 / span 3; justify-self: end; align-self: center; }
   .admin-issue-row { align-items: flex-start; flex-direction: column; gap: 12px; }
   .admin-issue-row__actions { align-self: flex-end; }

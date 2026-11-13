@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe Fish Audio realtime provider and history', () => {
+test('current release notes describe Fish transcript history repair', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.15.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-13 14:14:04')
+  expect(LATEST_CHANGELOG.version).toBe('0.15.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-13 14:32:45')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['Fish Audio', '第三种', '当前线上仍保持 Qwen', 'Live 3', '全双工', '实时英文转写', '静音', '打断', '远程结束', '供应商时长结算', '余额截止', '不保存录音', '历史列表与详情', '分页复盘', '删除本地记录', '不能恢复旧对话', '不自动切换供应商']) {
+  for (const change of ['Fish Audio', '对话复盘显示无文字', '英文消息', '持续同步', '空结果', '自动补回', '无需重新对话', '额度结算保持不变']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

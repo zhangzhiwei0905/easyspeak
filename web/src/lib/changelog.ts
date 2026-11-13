@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.15.1',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-11-13 14:32:45',
+    summary: '修复 Fish Audio 对话复盘显示无文字：正确读取供应商返回的英文消息，完成通话后文字尚未就绪时持续同步，不再过早将空结果标记为完成；此前受影响的空记录会自动补回，无需重新对话，额度结算保持不变。',
+  },
+  {
     version: '0.15.0',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-11-13 14:14:04',

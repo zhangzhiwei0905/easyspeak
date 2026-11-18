@@ -86,7 +86,8 @@ test('real SDK page shows missing configuration and retries authenticated token 
     return route.fulfill({ status: 503, json: { detail: '实时对话尚未配置' } })
   })
   await page.goto('/conversation')
-  await expect(page.locator('.conversation-card').getByRole('status')).toHaveText('准备开始')
+  await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
+  await expect(page.getByRole('region', { name: '对话记录' })).toHaveCount(0)
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('alert')).toContainText('实时对话尚未配置')
   await page.getByRole('button', { name: '重试', exact: true }).click()
@@ -130,11 +131,68 @@ test('provider choice requires explicit start, recovers from stale policy, and l
   expect(starts).toEqual(['qwen'])
   await start.click()
   await expect(page.getByText('本次：ElevenLabs')).toBeVisible()
-  await expect(picker).toBeDisabled()
+  await expect(picker).toHaveCount(0)
   expect(starts).toEqual(['qwen', 'elevenlabs'])
   await expect.poll(async () => (await voiceState(page)).starts.length).toBe(1)
   await page.getByRole('button', { name: '结束对话', exact: true }).click()
   await expect(picker).toBeEnabled()
+})
+
+test('setup stays locked until account discovery and stopping a discovered call are confirmed', async ({ page }) => {
+  const calls = await mockApp(page)
+  await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({ json: {
+    default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified',
+  } }))
+  let discovered!: () => void
+  const pending = new Promise<void>((resolve) => { discovered = resolve })
+  await page.route('**/api/v1/conversation/sessions/active', async (route) => {
+    await pending
+    return route.fulfill({ json: { session_id: 'old-call', provider: 'elevenlabs',
+      application_state: 'expired', transport_state: 'unconfirmed', settlement_state: 'pending' } })
+  })
+  await page.goto('/conversation')
+  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
+  const start = page.getByRole('button', { name: '开始对话' })
+  await expect(page.getByText('正在检查账户对话…')).toBeVisible()
+  await expect(picker).toHaveCount(0)
+  await expect(start).toBeDisabled()
+  discovered()
+  await expect(page.getByRole('status')).toHaveText('账户有未结束的对话')
+  await expect(picker).toHaveCount(0)
+  await expect(start).toHaveCount(0)
+  await page.getByRole('button', { name: '结束账户当前对话' }).click()
+  await expect(picker).toBeEnabled()
+  await expect(start).toBeEnabled()
+  expect(calls.find(({ path }) => path === '/conversation/sessions/terminate')?.body).toEqual({ session_id: 'old-call' })
+  expect(calls.some(({ path }) => path === '/conversation/sessions')).toBe(false)
+})
+
+test('short setup allows a provider refresh without offering an unavailable Start', async ({ page }) => {
+  const calls = await mockApp(page)
+  await page.setViewportSize({ width: 360, height: 300 })
+  let refreshes = 0
+  await page.route('**/api/v1/conversation/providers', (route) => {
+    if (++refreshes === 1) return route.fulfill({ status: 503, json: { detail: 'unavailable' } })
+    return route.fulfill({ json: { default_provider: 'elevenlabs',
+      providers: refreshes === 2 ? [] : ['fish_audio'], history_view: 'unified' } })
+  })
+  await page.goto('/conversation')
+  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
+  const start = page.getByRole('button', { name: '开始对话', exact: true })
+  const retry = page.getByRole('button', { name: '语音供应商加载失败，重试' })
+  await expect(start).toBeDisabled()
+  await expect(picker).toHaveCount(0)
+  await retry.click()
+  await expect(page.getByText('目前没有可用的语音供应商。')).toBeVisible()
+  await expect(start).toBeDisabled()
+  await expect(picker).toHaveCount(0)
+  await page.getByRole('button', { name: '重新检查语音供应商' }).click()
+  await expect(picker.locator('option:disabled')).toHaveText('请选择语音供应商')
+  await expect(start).toBeDisabled()
+  await picker.selectOption('fish_audio')
+  await expect(start).toBeEnabled()
+  expect(calls.some(({ path }) => path === '/conversation/sessions')).toBe(false)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
 })
 
 test('default Start does not pin the provider shown at discovery', async ({ page }) => {
@@ -221,6 +279,9 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
   test(`late token cannot start a session after ${action}`, async ({ page }) => {
     await mockApp(page)
     await mockConversationSdk(page)
+    await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({ json: {
+      default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified',
+    } }))
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })
     let requested = false
@@ -232,6 +293,8 @@ for (const action of ['cancel', 'navigate', 'pagehide'] as const) {
     await page.goto('/conversation')
     await page.getByRole('button', { name: '开始对话' }).click()
     await expect.poll(() => requested).toBe(true)
+    await expect(page.getByRole('status')).toHaveText('正在连接')
+    await expect(page.getByRole('combobox', { name: '下次对话供应商' })).toHaveCount(0)
     if (action === 'cancel') {
       await page.getByRole('button', { name: '取消连接' }).click()
       await expect(page.getByRole('status')).toHaveText('本次对话已结束')
@@ -312,22 +375,36 @@ test('only the transcript scrolls and every new message stays in view', async ({
     const transcript = document.querySelector<HTMLElement>('.conversation-transcript')!
     const pageEl = document.querySelector<HTMLElement>('.conversation-page')!
     return {
-      pageOverflow: getComputedStyle(pageEl).overflowY,
+      pageDoesNotScroll: pageEl.scrollHeight <= pageEl.clientHeight + 1,
       transcriptOverflow: getComputedStyle(transcript).overflowY,
       atBottom: Math.abs(transcript.scrollTop + transcript.clientHeight - transcript.scrollHeight) <= 2,
-      viewportHeight: innerHeight,
-      pageHeight: pageEl.getBoundingClientRect().height,
-      tabbarHeight: document.querySelector('.tabbar')?.getBoundingClientRect().height ?? 0,
     }
   })
-  expect(layout.pageOverflow).toBe('hidden')
+  expect(layout.pageDoesNotScroll).toBe(true)
   expect(layout.transcriptOverflow).toMatch(/auto|scroll/)
   expect(layout.atBottom).toBe(true)
-  expect(Math.round(layout.pageHeight + layout.tabbarHeight)).toBeLessThanOrEqual(layout.viewportHeight + 2)
   await expect(page.locator('.page-heading')).toBeVisible()
   const headerAfter = await page.locator('.page-heading').boundingBox()
   expect(headerAfter!.y).toBe(headerBefore!.y)
   await page.screenshot({ path: 'test-results/conversation-autoscroll-390.png', animations: 'disabled' })
+  const transcript = page.getByRole('region', { name: '对话记录' })
+  const newest = transcript.getByText(/^This is message number 24 /)
+  await page.setViewportSize({ width: 360, height: 380 })
+  await expect(newest).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: '结束对话', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('本次对话已结束')
+  await expect(page.getByText('本次消耗 1:05，剩余额度 11:25')).toBeVisible()
+  await expect(newest).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: '设置新对话' }).click()
+  await expect(transcript).toHaveCount(0)
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect(page.getByRole('status')).toHaveText('请说话')
+  await expect(newest).toHaveCount(0)
+  await page.evaluate(() => {
+    const voice = Reflect.get(window, 'voice')
+    for (let id = 1; id <= 16; id++) voice.message(`Fresh call message ${id}`, 'ai', id)
+  })
+  await expect(transcript.getByText('Fresh call message 16', { exact: true })).toBeInViewport({ ratio: 1 })
 })
 
 for (const width of [360, 390, 768, 1024, 1440, 1920]) {
@@ -395,10 +472,10 @@ test('session limit follows the balance and ends with the quota message', async 
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('status')).toHaveText('请说话')
-  await expect(page.locator('.conversation-card__timer')).toHaveText('0:00 / 5:00')
+  await expect(page.locator('.conversation-status__timer')).toHaveText('0:00 / 5:00')
   const before = (await voiceState(page)).ends
   await page.clock.fastForward(300_000)
-  await expect(page.getByRole('alert')).toContainText('对话额度已用完，本次自动结束')
+  await expect(page.getByRole('alert')).toContainText('本次对话已达到额度时长上限')
   await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
   expect((await voiceState(page)).ends).toBeGreaterThan(before)
 })
@@ -488,7 +565,6 @@ test('402 quota_exhausted guides to recharge and disables start', async ({ page 
   // 开始按钮进入禁用态「额度不足」，卡片余额同步为 402 携带的值
   await expect(page.getByRole('button', { name: '额度不足' })).toBeDisabled()
   await expect(page.getByTestId('quota-balance')).toHaveText('0:30')
-  await expect(page.getByRole('status')).toHaveText('额度不足')
   await page.getByRole('button', { name: /去充值/ }).click()
   await expect(page).toHaveURL('/recharge')
 })
@@ -504,5 +580,142 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     await page.screenshot({ path: `test-results/conversation-${width}.png`, animations: 'disabled', fullPage: true })
     expect(errors).toEqual([])
+  })
+}
+
+for (const viewport of [
+  { width: 360, height: 640, theme: 'light' },
+  { width: 390, height: 844, theme: 'dark' },
+] as const) {
+  test(`${viewport.width}×${viewport.height} ${viewport.theme} setup, call, and review stay usable`, async ({ page }) => {
+    const calls = await mockApp(page)
+    const admissions: string[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/conversation/sessions') {
+        admissions.push(request.postDataJSON().start_attempt_id)
+      }
+    })
+    await mockConversationSdk(page)
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    await page.addInitScript((theme) => localStorage.setItem('easyspeak_theme', theme), viewport.theme)
+    await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({ json: {
+      default_provider: 'elevenlabs', providers: ['elevenlabs', 'fish_audio'], history_view: 'unified',
+    } }))
+    let connect!: () => void
+    const connectPending = new Promise<void>((resolve) => { connect = resolve })
+    await page.route('**/api/v1/conversation/sessions', async (route) => {
+      await connectPending
+      return route.fulfill({ json: { version: 1, session_id: 'mobile-call', provider: 'elevenlabs',
+        connection: { type: 'elevenlabs_webrtc', token: 'test-mobile', conversation_id: 'mobile-call' },
+        balance_seconds: 900, session_limit_seconds: 600 } })
+    })
+    let acknowledge!: () => void
+    const stopPending = new Promise<void>((resolve) => { acknowledge = resolve })
+    let settle!: () => void
+    const settlementPending = new Promise<void>((resolve) => { settle = resolve })
+    let settlementRequests = 0
+    await page.route('**/api/v1/conversation/sessions/mobile-call/end', async (route) => {
+      settlementRequests++
+      await settlementPending
+      await route.fallback()
+    })
+    let stopAttempts = 0
+    await page.route('**/api/v1/conversation/sessions/terminate', async (route) => {
+      if (++stopAttempts === 1) {
+        await stopPending
+        return route.fulfill({ status: 503, json: { detail: 'try again' } })
+      }
+      return route.fulfill({ json: { session_id: 'mobile-call', provider: 'elevenlabs',
+        application_state: 'revoked', transport_state: 'unconfirmed', settlement_state: 'pending' } })
+    })
+    await page.goto('/conversation')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', viewport.theme)
+    const picker = page.getByRole('combobox', { name: '下次对话供应商' })
+    const start = page.getByRole('button', { name: '开始对话' })
+    const transcript = page.getByRole('region', { name: '对话记录' })
+    const aboveNavigation = async (selector: string) => page.locator(selector).evaluate((el) => {
+      const bounds = el.getBoundingClientRect()
+      return bounds.top >= 0 && bounds.bottom <= document.querySelector('.tabbar')!.getBoundingClientRect().top
+    })
+    await expect(start).toBeEnabled()
+    await expect(transcript).toHaveCount(0)
+    for (const selector of ['.conversation-quota', '.conversation-provider-choice', '.conversation-start']) {
+      expect(await aboveNavigation(selector)).toBe(true)
+    }
+    await page.screenshot({ path: `test-results/conversation-${viewport.theme}-setup.png`, animations: 'disabled' })
+    const privacy = page.locator('.conversation-note summary')
+    await privacy.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText(/供应商可能保留记录/)).toBeVisible()
+    await page.keyboard.press('Enter')
+    await start.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status')).toHaveText('正在连接')
+    await expect(transcript).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: '取消连接' })).toBeFocused()
+    await expect(picker).toHaveCount(0)
+    await expect(start).toHaveCount(0)
+    connect()
+    const mute = page.getByRole('button', { name: '静音', exact: true })
+    const end = page.getByRole('button', { name: '结束对话', exact: true })
+    await expect(end).toBeFocused()
+    await expect(mute).toBeInViewport({ ratio: 1 })
+    await expect(end).toBeInViewport({ ratio: 1 })
+    await expect(picker).toHaveCount(0)
+    const muteBox = (await mute.boundingBox())!
+    const endBox = (await end.boundingBox())!
+    expect(muteBox.y).toBe(endBox.y)
+    expect(muteBox.x + muteBox.width).toBeLessThan(endBox.x)
+    expect(await aboveNavigation('.conversation-actions')).toBe(true)
+    expect((await transcript.boundingBox())!.height).toBeGreaterThan(viewport.height / 2)
+    await page.evaluate(() => {
+      const voice = Reflect.get(window, 'voice')
+      voice.message('Hey! What’s one small thing that made you smile today?', 'ai', 1)
+      voice.message('I found a little coffee shop near my office.', 'user', 2)
+      voice.message('That sounds lovely. What did you order?', 'ai', 3)
+      voice.message('An iced latte. I sat by the window and watched the rain.', 'user', 4)
+      voice.message('Nice! Was it a busy place, or was it pretty quiet?', 'ai', 5)
+    })
+    await expect(transcript.getByText('An iced latte. I sat by the window and watched the rain.')).toBeInViewport()
+    await expect(transcript.getByText('Nice! Was it a busy place, or was it pretty quiet?')).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: `test-results/conversation-${viewport.theme}-call.png`, animations: 'disabled' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+    await page.keyboard.press('Enter')
+    const stopInProgress = page.getByRole('button', { name: '正在确认结束…' })
+    await expect(stopInProgress).toBeDisabled()
+    await expect(stopInProgress).toBeFocused()
+    await expect.poll(() => stopAttempts).toBe(1)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status')).toHaveText('正在确认结束')
+    await expect(picker).toHaveCount(0)
+    await expect(start).toHaveCount(0)
+    expect(admissions).toHaveLength(1)
+    acknowledge()
+    await expect(page.getByText(/本机媒体已停止，但账户结束尚未确认/)).toBeInViewport()
+    await expect(page.getByRole('status')).toHaveText('账户结束尚未确认')
+    await expect(picker).toHaveCount(0)
+    await expect(start).toHaveCount(0)
+    expect(admissions).toHaveLength(1)
+    expect(stopAttempts).toBe(1)
+    expect(settlementRequests).toBe(0)
+    await expect(page.getByRole('button', { name: '结束账户当前对话' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status')).toHaveText('本次对话已结束')
+    await expect(page.getByText('正在结算本次对话…')).toBeVisible()
+    await expect(transcript).toContainText('I found a little coffee shop near my office.')
+    await expect(transcript).toContainText('Nice! Was it a busy place, or was it pretty quiet?')
+    await expect(start).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '设置新对话' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('region', { name: '开始前设置' })).toBeFocused()
+    await expect(picker).toBeEnabled()
+    await expect(start).toBeEnabled()
+    settle()
+    await expect(page.getByText('本次消耗 1:05，剩余额度 11:25')).toBeVisible()
+    await expect(page.getByTestId('quota-balance')).toHaveText('11:25')
+    expect(stopAttempts).toBe(2)
+    expect((await voiceState(page)).starts).toHaveLength(1)
+    expect(calls.filter(({ path }) => path === '/conversation/sessions/mobile-call/end')).toHaveLength(1)
   })
 }

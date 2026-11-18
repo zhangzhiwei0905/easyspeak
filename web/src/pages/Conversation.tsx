@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ArrowLeft, ChevronRight, History, Mic, MicOff, PhoneOff, Radio, RotateCcw, Volume2, Zap } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Activity, AlertCircle, ArrowLeft, ChevronDown, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
@@ -10,7 +10,6 @@ import {
   formatQuotaClock, resolveSessionLimit,
 } from '../lib/quota'
 import type { ConversationProviderChoices, ConversationProviderId, SessionBootstrap, SessionControl, SessionTerminationTarget, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
-import PageHeader from '../components/PageHeader'
 import './Conversation.css'
 
 type TranscriptLine = {
@@ -56,6 +55,7 @@ function ConversationSession() {
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [ended, setEnded] = useState(false)
+  const [showNextSetup, setShowNextSetup] = useState(false)
   const [quota, setQuota] = useState<QuotaMe | null>(null)
   const [quotaFailed, setQuotaFailed] = useState(false)
   const [sessionLimit, setSessionLimit] = useState(MAX_SESSION_SECONDS)
@@ -88,7 +88,9 @@ function ConversationSession() {
   }, [])
   const isAccountCurrent = useCallback(() => mounted.current && accountRevision.current === getAuthSessionRevision(), [])
   const pendingStart = useRef(false)
+  const setupRef = useRef<HTMLElement | null>(null)
   const transcriptRef = useRef<HTMLElement | null>(null)
+  const phaseFocus = useRef<'transcript' | 'setup' | null>(null)
   const transcriptContentRef = useRef<HTMLDivElement | null>(null)
   // App-session settlement handle; the page timer is fallback evidence only.
   const conversationIdRef = useRef<string | null>(null)
@@ -142,7 +144,7 @@ function ConversationSession() {
     } catch {
       if (!request.signal.aborted && isAccountCurrent() && epoch === startAttempt.current) {
         setDiscoveryFailed(true)
-        setControlNotice('无法确认账户当前对话，请重试检查；未确认旧对话已结束。')
+        setControlNotice('无法确认账户当前对话状态，请重试检查后再开始。')
       }
     } finally {
       if (!request.signal.aborted && isAccountCurrent() && epoch === startAttempt.current) setDiscovering(false)
@@ -318,7 +320,7 @@ function ConversationSession() {
         : result.provider === 'fish_audio'
           ? result.transport_state === 'unconfirmed'
             ? '账户对话已结束；Fish Audio 远端关闭与结算尚待确认。'
-            : '账户对话已结束，英文记录将在同步后可查看。'
+            : '账户对话已结束；如有英文记录，同步后可在对话历史查看。'
           : result.transport_state === 'unconfirmed'
           ? '账户对话已结束，可明确开始新对话；Qwen 传输关闭尚待确认，结算独立进行。'
           : '账户对话已结束，可明确开始新对话；结算独立进行。')
@@ -373,15 +375,23 @@ function ConversationSession() {
   // 额度不足：402 之后，或 /quota/me 已知余额低于开话门槛
   const insufficient = quotaExhausted
     || (quota !== null && quota.balance_seconds < MIN_START_SECONDS)
-  const statusLabel = useMemo(() => {
-    if (starting || conversation.status === 'connecting') return '正在连接'
-    if (insufficient) return '额度不足'
-    if (error) return '连接失败'
-    if (conversation.status === 'connected' && conversation.isMuted) return '已静音'
-    if (conversation.status === 'connected' && conversation.isSpeaking) return 'AI 正在说话'
-    if (conversation.status === 'connected') return '请说话'
-    return ended ? '本次对话已结束' : '准备开始'
-  }, [conversation.isMuted, conversation.isSpeaking, conversation.status, ended, error, insufficient, starting])
+  // A stopped local adapter does not mean the account target was released.
+  const showCall = starting || isActive || hasTarget || stopping
+  const showReview = !showCall && ended && transcript.length > 0 && !showNextSetup
+  const showTranscript = showCall || showReview
+  const showCallActions = conversation.status === 'connected' && !stopping
+  const statusLabel = stopping ? '正在确认结束'
+    : showCallActions ? conversation.isMuted ? '已静音' : conversation.isSpeaking ? 'AI 正在说话' : '请说话'
+    : starting || isActive ? '正在连接'
+    : hasTarget ? ended || error ? '账户结束尚未确认' : '账户有未结束的对话'
+    : ended && !showNextSetup ? '本次对话已结束' : ''
+
+  useLayoutEffect(() => {
+    const destination = showTranscript ? transcriptRef.current : setupRef.current
+    if (phaseFocus.current !== (showTranscript ? 'transcript' : 'setup') || !destination) return
+    phaseFocus.current = null
+    if (document.activeElement === document.body) destination.focus({ preventScroll: true })
+  }, [showTranscript])
 
   useLayoutEffect(() => {
     const region = transcriptRef.current
@@ -393,7 +403,7 @@ function ConversationSession() {
     observer.observe(region)
     observer.observe(content)
     return () => observer.disconnect()
-  }, [transcript])
+  }, [showTranscript, transcript])
 
   useEffect(() => {
     if (!startedAt || conversation.status !== 'connected') return
@@ -405,7 +415,7 @@ function ConversationSession() {
         stopRef.current()
         setError(sessionLimit >= MAX_SESSION_SECONDS
           ? '本次对话已达到 10 分钟上限'
-          : '对话额度已用完，本次自动结束')
+          : '本次对话已达到额度时长上限')
       }
     }
     update()
@@ -460,7 +470,8 @@ function ConversationSession() {
   }, [endSession, reportSessionEnd, isAccountCurrent, setTarget])
 
   const startConversation = async () => {
-    if (!canStart || pendingStart.current) return
+    if (!canStart || insufficient || targetRef.current || pendingStart.current) return
+    phaseFocus.current = 'transcript'
     const requestedProvider = choices ? nextProvider : null
     const attempt = ++startAttempt.current
     const attemptId = crypto.randomUUID()
@@ -473,6 +484,7 @@ function ConversationSession() {
     pendingStart.current = true
     setStarting(true)
     setEnded(false)
+    setShowNextSetup(false)
     setError(null)
     setSummary(null)
     setSettlementNotice(null)
@@ -544,104 +556,50 @@ function ConversationSession() {
   const lowQuota = quota !== null && quota.balance_seconds <= LOW_QUOTA_SECONDS
 
   return (
-    <div className="page page-full conversation-page">
-      <PageHeader
-        title="口语对话"
-        subtitle="和 AI 用英语聊几分钟"
-        action={
-          <div className="conversation-header-actions">
-            <button className="icon-button" type="button" aria-label="对话历史" title="对话历史" onClick={() => navigate('/conversation/history')}>
-              <History size={19} aria-hidden />
-            </button>
-            <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => navigate(-1)}>
-              <ArrowLeft size={19} aria-hidden />
-            </button>
-          </div>
-        }
-      />
+    <div className={`page page-full conversation-page${showTranscript ? ' conversation-page--transcript' : ''}`}>
+      <header className="page-heading conversation-heading">
+        <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => navigate(-1)}>
+          <ArrowLeft size={19} aria-hidden />
+        </button>
+        <h1>口语对话</h1>
+        <button className="icon-button" type="button" aria-label="对话历史" title="对话历史" onClick={() => navigate('/conversation/history')}>
+          <History size={19} aria-hidden />
+        </button>
+      </header>
 
-      <section className={`conversation-quota${lowQuota ? ' is-low' : ''}`} aria-label="剩余对话额度">
-        <div className="conversation-quota__top">
-          <span className="conversation-quota__label"><Zap size={14} aria-hidden />剩余对话额度</span>
-          <button className="conversation-quota__detail" type="button" onClick={goRecharge}>
-            明细<ChevronRight size={14} aria-hidden />
-          </button>
-        </div>
-        <div className="conversation-quota__value" data-testid="quota-balance">
-          {quota ? formatQuotaClock(quota.balance_seconds) : '--:--'}
-        </div>
-        <div className="conversation-quota__sub">
-          {quota
-            ? `内测赠送 ${quota.gift_minutes} 分钟 · 已用 ${formatQuotaClock(quota.consumed_seconds)}`
-            : quotaFailed ? '额度暂不可用，开始对话时会自动校验' : '正在同步额度…'}
-        </div>
-        <div
-          className="conversation-quota__track"
-          role="progressbar"
-          aria-label="剩余对话额度进度"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={quotaPercent}
-        >
-          <div className="conversation-quota__fill" style={{ width: `${quotaPercent}%` }} />
-        </div>
-      </section>
+      <span className="sr-only" role="status">{statusLabel}</span>
+      {showTranscript ? (
+        <section className="conversation-status" aria-label="实时对话">
+          <span className={`conversation-status__badge${showCallActions ? ' is-live' : ''}`} aria-hidden>{statusLabel}</span>
+          {provider && <span className="conversation-status__provider">本次：{conversationProviderNames[provider]}</span>}
+          {(showCallActions || (showReview && elapsedSeconds > 0)) && (
+            <span className="conversation-status__timer" aria-label={`已对话 ${formatQuotaClock(elapsedSeconds)}`}>
+              <Clock size={14} aria-hidden />
+              {formatQuotaClock(elapsedSeconds)} / {formatQuotaClock(sessionLimit)}
+            </span>
+          )}
+        </section>
+      ) : statusLabel && <p className="conversation-notice" aria-hidden>{statusLabel}</p>}
 
-      {choices && <div className="conversation-provider-choice">
-        <label htmlFor="conversation-next-provider">下次对话供应商</label>
-        <select id="conversation-next-provider" value={nextProvider ?? ''} disabled={selectionLocked || choicesStatus !== 'ready'}
-          onChange={(event) => {
-            const choice = choices.providers.find((item) => item === event.target.value)
-            if ((choice || (event.target.value === '' && canUseDefault)) && !targetRef.current && !pendingStart.current) {
-              setNextProvider(choice ?? null)
-              setError(null)
-            }
-          }}>
-          <option value="" disabled={!canUseDefault}>
-            {canUseDefault ? `使用默认供应商 · ${conversationProviderNames[choices.default_provider]}` : '请选择语音供应商'}
-          </option>
-          {choices.providers.map((choice) => <option key={choice} value={choice}>{conversationProviderNames[choice]}</option>)}
-        </select>
-        {choicesStatus === 'ready' && choices.providers.length === 0 && <p>目前没有可用的语音供应商。</p>}
-      </div>}
-      {choicesStatus === 'loading' && <p className="conversation-settlement" role="status">正在读取语音供应商…</p>}
-      {choicesStatus === 'failed' && <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>语音供应商加载失败，重试</button>}
-
-      <section className={`conversation-card${conversation.status === 'connected' ? ' is-live' : ''}`} aria-label="实时对话">
-        <div className="conversation-card__orb" aria-hidden>
-          {conversation.status === 'connected' && conversation.isSpeaking ? <Volume2 size={30} /> : <Radio size={30} />}
-        </div>
-        <span className="conversation-card__status" role="status">{statusLabel}</span>
-        {provider && <span className="conversation-card__hint">本次：{conversationProviderNames[provider]}</span>}
-        {isActive && (
-          <span className="conversation-card__timer" aria-label={`已对话 ${formatQuotaClock(elapsedSeconds)}`}>
-            {formatQuotaClock(elapsedSeconds)} / {formatQuotaClock(sessionLimit)}
-          </span>
-        )}
-        <p className="conversation-card__hint">
-          {conversation.status === 'connected'
-            ? conversation.isMuted ? '麦克风已关闭' : conversation.isSpeaking ? '你可以随时插话，AI 会自动停下。' : '轮到你了，直接开口说英语。'
-            : '开始后请允许使用麦克风。按实际通话分钟从额度中扣除。'}
-        </p>
-      </section>
-
-      {controlNotice && <p className="conversation-settlement" aria-live="polite">{controlNotice}</p>}
-      {discoveryFailed && <button className="btn btn-outline conversation-action" type="button" onClick={() => { setDiscovering(true); void discoverActive() }}>重试检查账户对话</button>}
-
+      {controlNotice && !discovering && <p className="conversation-notice" aria-live="polite">{controlNotice}</p>}
+      {!showTranscript && discovering && <p className="conversation-notice" aria-live="polite">正在检查账户对话…</p>}
+      {discoveryFailed && (
+        <button className="btn btn-outline conversation-action" type="button" disabled={discovering}
+          onClick={() => { setDiscovering(true); setControlNotice(null); void discoverActive() }}>重试检查账户对话</button>
+      )}
       {(error || (insufficient && !isActive)) && (
         <div className="conversation-error" role="alert">
           <AlertCircle size={17} aria-hidden />
           <span>{error ?? '对话额度不足，充值后即可继续口语对话'}</span>
           {!isActive && (insufficient ? (
             <button type="button" onClick={goRecharge}>去充值<ChevronRight size={14} aria-hidden /></button>
-          ) : canStart ? (
+          ) : !showTranscript && canStart ? (
             <button type="button" onClick={startConversation}><RotateCcw size={15} aria-hidden />重试</button>
           ) : null)}
         </div>
       )}
-
       {settlementNotice && !isActive && (
-        <p className="conversation-settlement" aria-live="polite">{settlementNotice}</p>
+        <p className="conversation-notice" aria-live="polite">{settlementNotice}</p>
       )}
       {summary && !isActive && (
         <p className="conversation-summary" aria-live="polite">
@@ -649,51 +607,119 @@ function ConversationSession() {
         </p>
       )}
 
-      <section
-        ref={transcriptRef}
-        className="conversation-transcript"
-        aria-label="对话记录"
-        aria-live="polite"
-      >
-        <div ref={transcriptContentRef} className="conversation-transcript__lines">
-        {transcript.length === 0 ? (
-          <div className="conversation-empty">
-            <Mic size={22} aria-hidden />
-            <p>你的对话会显示在这里</p>
-            <span>不用准备话题，先从一句 Hello 开始。</span>
-          </div>
-        ) : transcript.map((line) => (
-          <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
-            <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
-            <p>{line.text}{line.interrupted && <small>（已打断）</small>}</p>
-          </div>
-        ))}
-        </div>
-      </section>
-
-      <div className="conversation-actions">
-        {conversation.status === 'connected' ? (
-          <>
-            <button className="btn btn-outline conversation-action" type="button" onClick={() => conversation.setMuted(!conversation.isMuted)}>
-              {conversation.isMuted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
-              {conversation.isMuted ? '打开麦克风' : '静音'}
+      {showTranscript ? (
+        <>
+          <section ref={transcriptRef} className="conversation-transcript" aria-label="对话记录" tabIndex={0}>
+            <div ref={transcriptContentRef} className="conversation-transcript__content">
+              <h2>对话原文</h2>
+              <div className="conversation-transcript__lines" aria-live="polite">
+                {transcript.length === 0 ? (
+                  <p className="conversation-notice">{starting || isActive ? '对话文字会显示在这里。' : '没有可供复盘的对话原文。'}</p>
+                ) : transcript.map((line) => (
+                  <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
+                    <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
+                    <p>{line.text}{line.interrupted && <small>（已打断）</small>}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+          <div className="conversation-actions">
+            {showCallActions && (
+              <button className="btn btn-outline conversation-action" type="button" onClick={() => conversation.setMuted(!conversation.isMuted)}>
+                {conversation.isMuted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
+                {conversation.isMuted ? '打开麦克风' : '静音'}
+              </button>
+            )}
+            <button
+              className={`btn conversation-action ${!showCall ? 'btn-primary' : showCallActions ? 'conversation-action--end' : 'btn-outline'}`}
+              type="button" aria-disabled={stopping || undefined}
+              onClick={() => {
+                if (stopping) return
+                phaseFocus.current = 'setup'
+                if (showCall) void endConversation()
+                else setShowNextSetup(true)
+              }}
+            >
+              {showCall ? <>
+                <PhoneOff size={18} aria-hidden />
+                {stopping ? '正在确认结束…' : showCallActions ? '结束对话' : starting || isActive ? '取消连接' : '结束账户当前对话'}
+              </> : <>设置新对话<ChevronRight size={17} aria-hidden /></>}
             </button>
-            <button className="btn btn-primary conversation-action conversation-action--end" type="button" onClick={endConversation}>
-              <PhoneOff size={18} aria-hidden />结束对话
-            </button>
-          </>
-        ) : starting || isActive || hasTarget ? (
-          <button className="btn btn-outline conversation-action" type="button" onClick={() => { void endConversation() }} disabled={stopping}>
-            <PhoneOff size={18} aria-hidden />{stopping ? '正在确认结束…' : starting || isActive ? '取消连接' : '结束账户当前对话'}
-          </button>
-        ) : (
-          <button className="btn btn-primary btn-lg conversation-start" type="button" onClick={startConversation} disabled={!canStart || insufficient}>
-            <Mic size={20} aria-hidden />{insufficient ? '额度不足' : starting ? '正在连接…' : '开始对话'}
-          </button>
-        )}
-      </div>
+          </div>
+        </>
+      ) : (
+        <section className="conversation-setup" aria-label="开始前设置" ref={setupRef} tabIndex={-1}>
+          <section className={`conversation-quota${lowQuota ? ' is-low' : ''}`} aria-labelledby="conversation-quota-label">
+            <h2 className="conversation-quota__label" id="conversation-quota-label"><Clock size={16} aria-hidden />剩余对话额度</h2>
+            <p className="conversation-quota__value" data-testid="quota-balance">
+              {quota ? formatQuotaClock(quota.balance_seconds) : '--:--'}
+            </p>
+            <div className="conversation-quota__foot">
+              <div>
+                {quota && <p className="conversation-quota__unit">分钟 : 秒{lowQuota && ' · 余额偏低'}</p>}
+                <p className="conversation-quota__sub">
+                  {quota
+                    ? `内测赠送 ${quota.gift_minutes} 分钟 · 已用 ${formatQuotaClock(quota.consumed_seconds)}`
+                    : quotaFailed ? '额度暂不可用，开始对话时会自动校验' : '正在同步额度…'}
+                </p>
+              </div>
+              <button className="conversation-quota__detail" type="button" onClick={goRecharge}>
+                额度明细<ChevronRight size={14} aria-hidden />
+              </button>
+            </div>
+            <div
+              className="conversation-quota__track"
+              role="progressbar"
+              aria-label="剩余对话额度进度"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={quotaPercent}
+            >
+              <div className="conversation-quota__fill" style={{ width: `${quotaPercent}%` }} />
+            </div>
+          </section>
 
-      <p className="conversation-note">EasySpeak 会保存可获取的对话原文供复盘，不保存录音；文字可能不完整或不可用。请勿分享敏感信息。删除本地复盘不会删除供应商记录。</p>
+          {!selectionLocked && choices && choices.providers.length > 0 && <div className="conversation-provider-choice">
+            <label htmlFor="conversation-next-provider">下次对话供应商</label>
+            <div className="conversation-provider-choice__field">
+              <Activity size={18} aria-hidden />
+              <select id="conversation-next-provider" value={nextProvider ?? ''} disabled={selectionLocked || choicesStatus !== 'ready'}
+                onChange={(event) => {
+                  const choice = choices.providers.find((item) => item === event.target.value)
+                  if ((choice || (event.target.value === '' && canUseDefault)) && !targetRef.current && !pendingStart.current) {
+                    setNextProvider(choice ?? null)
+                    setError(null)
+                  }
+                }}>
+                <option value="" disabled={!canUseDefault}>
+                  {canUseDefault ? `使用默认供应商 · ${conversationProviderNames[choices.default_provider]}` : '请选择语音供应商'}
+                </option>
+                {choices.providers.map((choice) => <option key={choice} value={choice}>{conversationProviderNames[choice]}</option>)}
+              </select>
+              <ChevronDown size={18} aria-hidden />
+            </div>
+          </div>}
+          {choicesStatus === 'ready' && choices?.providers.length === 0 && (
+            <div className="conversation-provider-choice">
+              <p className="conversation-notice">目前没有可用的语音供应商。</p>
+              <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>重新检查语音供应商</button>
+            </div>
+          )}
+          {choicesStatus === 'loading' && <p className="conversation-notice" aria-live="polite">正在读取语音供应商…</p>}
+          {choicesStatus === 'failed' && <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>语音供应商加载失败，重试</button>}
+
+          <div className="conversation-launch">
+            <button className="btn btn-primary conversation-start" type="button" onClick={startConversation} disabled={!canStart || insufficient}>
+              <Mic size={20} aria-hidden />{insufficient ? '额度不足' : '开始对话'}
+            </button>
+            <details className="conversation-note">
+              <summary>需授权麦克风 · EasySpeak 不保存录音</summary>
+              <p>EasySpeak 会保存可获取的对话原文供复盘，不保存录音；文字可能不完整或不可用。供应商可能保留记录，删除本地复盘不会删除供应商记录。请勿分享敏感信息。</p>
+            </details>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

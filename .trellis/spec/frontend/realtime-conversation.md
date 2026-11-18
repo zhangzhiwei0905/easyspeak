@@ -37,9 +37,18 @@ lifecycle, or PWA caching. MVP targets Web PWA, not Capacitor audio.
 - SDK errors must release existing SDK resources as well as display feedback.
 - Render muted, speaking, listening, connecting, ended and failure states.
   Ending before the first transcript still counts as ended.
-- Conversation is viewport bounded. On mobile subtract the bottom navigation
-  (including its border/safe area); only `.conversation-transcript` scrolls.
-  Header, status and call actions do not shrink or scroll with messages.
+- Before a call, prioritize the remaining-time clock, available provider and
+  Start. Do not render an empty transcript in setup. Setup may scroll on short
+  viewports so notices and controls remain reachable.
+- From pending Start through account-stop acknowledgement, hide setup and give
+  transcript priority over the compact status and clock. Do not unlock provider
+  selection merely because the local adapter disconnected. Keep two call actions
+  side by side at ordinary phone widths; support an accessible short-view fallback.
+- The call and review views are viewport bounded. On mobile subtract bottom
+  navigation (including its border/safe area); normally only
+  `.conversation-transcript` scrolls, not the header, status or call actions.
+  Once ending is acknowledged, a nonempty transcript remains available for
+  immediate read-only review until the learner explicitly returns to setup.
 - Render both user and agent transcripts. On transcript updates use a layout
   effect to scroll the region, not the window. Observe region/content resize
   so late fonts, connection-state changes and viewport resizing cannot leave

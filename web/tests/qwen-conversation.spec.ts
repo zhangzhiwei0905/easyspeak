@@ -13,6 +13,7 @@ test('Qwen page waits for readiness, keeps capture during barge-in, discards sta
   await fakeAudioAndRelay(page)
   await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: bootstrap }))
   await page.goto('/conversation')
+  await expect(page.locator('.conversation-note')).toContainText('EasySpeak 会保存可获取的对话原文供复盘，不保存录音')
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioTest').sent.length)).toBe(1)
   const initial = await page.evaluate(() => {
@@ -25,7 +26,6 @@ test('Qwen page waits for readiness, keeps capture during barge-in, discards sta
   await page.evaluate(() => Reflect.get(window, 'audioTest').socket.event({ type: 'ready' }))
   await expect(page.getByRole('status')).toHaveText('请说话')
   await expect(page.getByText('本次：Qwen')).toBeVisible()
-  await expect(page.locator('.conversation-note')).toContainText('EasySpeak 会保存可获取的对话原文供复盘，不保存录音')
   await page.evaluate(() => {
     const state = Reflect.get(window, 'audioTest')
     state.socket.event({ type: 'transcript', role: 'user', item_id: 'u1', text: 'Hi' })
@@ -519,7 +519,7 @@ test('Qwen hanging settlement has a session deadline and late final results cann
   await mockApp(page)
   let release: (() => void) | undefined
   let reports = 0
-  await page.route('**/api/v1/conversation/sessions/*/end', async (route) => {
+  await page.route('**/api/v1/conversation/sessions/qwen-app-id/end', async (route) => {
     reports++
     await new Promise<void>((resolve) => { release = resolve })
     await route.fulfill({ json: finalSettlement })
@@ -534,11 +534,19 @@ test('Qwen hanging settlement has a session deadline and late final results cann
   await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: { ...bootstrap, session_id: 'session-B' } }))
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('status')).toHaveText('正在连接')
+  const lateResult = page.waitForResponse('**/api/v1/conversation/sessions/qwen-app-id/end')
   release!()
-  await page.waitForTimeout(30)
+  expect(await (await lateResult).finished()).toBeNull()
   await expect(page.locator('.conversation-summary')).toHaveCount(0)
-  await expect(page.getByTestId('quota-balance')).toHaveText('12:30')
   expect(reports).toBe(1)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioTest').socket?.readyState)).toBe(1)
+  await page.evaluate(() => Reflect.get(window, 'audioTest').socket.event({ type: 'ready' }))
+  await expect(page.getByRole('status')).toHaveText('请说话')
+  await page.route('**/api/v1/conversation/sessions/session-B/end', (route) => route.fulfill({ json: { status: 'pending' } }))
+  const settlementB = page.waitForRequest('**/api/v1/conversation/sessions/session-B/end')
+  await page.getByRole('button', { name: '结束对话' }).click()
+  await settlementB
+  await expect(page.getByTestId('quota-balance')).toHaveText('12:30')
 })
 
 for (const leave of ['pagehide', 'unmount', 'new-session'] as const) {
@@ -578,7 +586,7 @@ for (const delayed of ['end-result', 'quota-refresh'] as const) {
         await route.fulfill({ json: { balance_seconds: 1, consumed_seconds: 899, gifted_seconds: 900, gift_minutes: 15, transactions: [] } })
       } else await route.fulfill({ json: { balance_seconds: 750, consumed_seconds: 150, gifted_seconds: 900, gift_minutes: 15, transactions: [] } })
     })
-    await page.route('**/api/v1/conversation/sessions/*/end', async (route) => {
+    await page.route('**/api/v1/conversation/sessions/qwen-app-id/end', async (route) => {
       if (delayed === 'end-result') await new Promise<void>((resolve) => { release = resolve })
       else delayQuota = true
       await route.fulfill({ json: finalSettlement })
@@ -590,12 +598,19 @@ for (const delayed of ['end-result', 'quota-refresh'] as const) {
     await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: { ...bootstrap, session_id: 'session-B' } }))
     await page.getByRole('button', { name: '开始对话' }).click()
     await expect(page.getByRole('status')).toHaveText('正在连接')
+    const lateResult = page.waitForResponse(delayed === 'end-result'
+      ? '**/api/v1/conversation/sessions/qwen-app-id/end' : '**/api/v1/quota/me')
     release!()
-    await page.waitForTimeout(100)
+    expect(await (await lateResult).finished()).toBeNull()
     await expect(page.locator('.conversation-summary')).toHaveCount(0)
-    await expect(page.getByTestId('quota-balance')).toHaveText(balanceBeforeB!)
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioTest').socket?.readyState)).toBe(1)
     await page.evaluate(() => Reflect.get(window, 'audioTest').socket.event({ type: 'ready' }))
     await expect(page.getByRole('status')).toHaveText('请说话')
     await expect(page.locator('.conversation-summary')).toHaveCount(0)
+    await page.route('**/api/v1/conversation/sessions/session-B/end', (route) => route.fulfill({ json: { status: 'pending' } }))
+    const settlementB = page.waitForRequest('**/api/v1/conversation/sessions/session-B/end')
+    await page.getByRole('button', { name: '结束对话' }).click()
+    await settlementB
+    await expect(page.getByTestId('quota-balance')).toHaveText(balanceBeforeB!)
   })
 }

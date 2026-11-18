@@ -89,12 +89,14 @@ test('Fish adapter handles live text, mute, reconnect snapshots and fresh restar
   await expect(page.locator('.conversation-line')).toHaveCount(3)
   await expect(page.locator('.conversation-line--user').last()).toContainText('I am well.')
   await page.getByRole('button', { name: '结束对话' }).click()
+  await expect(page.getByRole('region', { name: '对话记录' })).toContainText('I am well.')
+  await page.getByRole('button', { name: '设置新对话' }).click()
+  await expect(page.locator('.conversation-note')).toContainText('不保存录音')
   await expect(page.getByRole('button', { name: '开始对话' })).toBeEnabled()
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'fishTest').starts.length)).toBe(2)
   await expect(page.getByRole('status')).toHaveText('请说话')
   expect(await page.evaluate(() => Reflect.get(window, 'fishTest').muted)).toEqual([true])
-  await expect(page.locator('.conversation-note')).toContainText('不保存录音')
 })
 
 test('Fish permission and SDK failures remain retryable without exposing credentials', async ({ page }) => {

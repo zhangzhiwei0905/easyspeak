@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>EasySpeak · 口语对话设计演示</title>
+<style>
+:root{color-scheme:light;--paper:#fffdf7;--outer:#eeeaf6;--surface:#fffefa;--ink:#252434;--muted:#656171;--line:#e8e2eb;--primary:#6434df;--on-primary:#fff;--wash:#f1eaff;--live-bg:#def6ea;--live-ink:#175438;--danger-bg:#fae9ed;--danger:#a0294d;--measure:520px}
+:root[data-theme=dark]{color-scheme:dark;--paper:#15141b;--outer:#0e0c13;--surface:#1f1d27;--ink:#f4effa;--muted:#b7b0c0;--line:#34303e;--primary:#c6aeff;--on-primary:#21113e;--wash:#302445;--live-bg:#18372c;--live-ink:#a9e9c7;--danger-bg:#3d2330;--danger:#ffb1ca}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:var(--outer);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased}
+button,select{color:inherit;font:inherit} button{cursor:pointer} button:disabled{cursor:progress} a{color:inherit} h1,h2,p,ol{margin:0}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+button:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+.app{display:grid;grid-template-rows:3px max-content minmax(0,1fr) max-content;height:100vh;height:100dvh;background:var(--paper);max-width:var(--measure);margin:auto;overflow:hidden}
+.ribbon{background:var(--primary)}
+.top{padding:calc(10px + env(safe-area-inset-top)) 18px 12px;display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:8px}
+.top h1{font-size:20px;letter-spacing:.015em;font-weight:740;line-height:1.25}
+.top-actions{display:flex;gap:2px}
+.icon-button{width:44px;height:44px;border:0;border-radius:11px;background:transparent;display:grid;place-items:center}
+.icon-button:hover{background:var(--wash);color:var(--primary)}
+.workspace{overflow:auto;min-height:0}
+.setup{min-height:100%;padding:14px 24px 18px;display:grid;align-content:start;gap:25px}
+.quota{padding:22px 22px 19px;border-radius:22px;background:var(--wash);color:var(--primary)}
+.quota-kicker{font-size:13px;font-weight:690;display:flex;align-items:center;gap:8px}.quota-kicker svg{width:16px;height:16px}
+.quota-value{font-size:clamp(49px,16vw,68px);font-weight:700;letter-spacing:-.07em;line-height:1;font-variant-numeric:tabular-nums;margin:8px 0 4px}
+.quota-foot{display:flex;justify-content:space-between;align-items:center;color:var(--ink);font-size:12px}
+.text-button{min-height:44px;display:inline-flex;align-items:center;gap:3px;background:transparent;border:0;border-radius:8px;color:var(--primary);font-size:13px;font-weight:680;padding:0 5px;white-space:nowrap}
+.text-button svg{width:14px;height:14px}
+.model{display:grid;gap:8px}.model label{font-size:14px;font-weight:720}.select-wrap{position:relative}.select-wrap>svg:first-child{position:absolute;left:15px;top:16px;color:var(--primary);pointer-events:none}.select-wrap>svg:last-child{position:absolute;right:14px;top:16px;color:var(--muted);pointer-events:none}
+select{outline-offset:3px;appearance:none;width:100%;height:52px;border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:0 44px 0 44px;font-weight:650;font-size:15px}
+.launch{display:grid;gap:8px}.button{display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:14px;font-weight:690;padding:8px 12px;line-height:1.25}
+.button svg{width:17px;height:17px}.button-primary{background:var(--primary);color:var(--on-primary);border-color:transparent;min-height:52px;font-size:15px}.button-primary:hover{filter:brightness(.95)}
+.launch-note{color:var(--muted);font-size:12px;text-align:center}
+.call{height:100%;min-height:0;display:grid;grid-template-rows:max-content minmax(0,1fr) max-content;padding:0 22px}
+.status-strip{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:46px;padding:0 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:620}
+.status-info{display:flex;align-items:center;gap:8px;min-width:0}.provider{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.live-status{display:inline-flex;white-space:nowrap;align-items:center;gap:5px;color:var(--live-ink);background:var(--live-bg);padding:3px 8px;border-radius:999px;font-size:11px}
+.live-status::before{content:"";background:currentColor;width:5px;height:5px;border-radius:50%}.live-status.quiet{color:var(--muted);background:var(--wash)}
+.clock{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}.clock-icon{height:14px;width:14px;margin-right:4px}
+.transcript{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:14px 2px 13px;min-height:0}
+.transcript h2{font-size:12px;font-weight:590;color:var(--muted);margin:0 0 12px}
+.messages{list-style:none;padding:0;display:flex;flex-direction:column;gap:11px}
+.turn{display:grid;align-self:start;max-width:min(90%,34ch);gap:3px}.turn.user{align-self:end;text-align:right}.speaker{font-size:11px;color:var(--muted);padding-inline:3px;font-weight:600}
+.bubble{padding:9px 12px;background:var(--surface);border:1px solid var(--line);border-radius:4px 14px 14px 14px;text-align:left;font-size:15px;line-height:1.46;overflow-wrap:anywhere}.user .bubble{background:var(--wash);border-color:transparent;border-radius:14px 4px 14px 14px}.call-hint{color:var(--muted);font-size:13px;max-width:25em;margin-top:12px}
+.call-footer{border-top:1px solid var(--line);background:var(--paper);padding:10px 0 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}.call-footer.single{grid-template-columns:1fr}.end{background:var(--danger-bg);color:var(--danger);border-color:transparent}.button:hover:not(:disabled):not(.button-primary){border-color:var(--primary)}
+.tabbar{border-top:1px solid var(--line);background:var(--surface);padding:5px 12px calc(5px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
+.tab{min-height:47px;display:grid;place-content:center;justify-items:center;gap:2px;font-size:10px;color:var(--muted);text-align:center}.tab svg{width:20px;height:20px}.tab.current{color:var(--primary);font-weight:730}
+.footer-copy{grid-column:1/-1;text-align:center;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:20px;max-width:min(370px,calc(100vw - 36px));box-shadow:0 12px 50px #1a0b3b18}.dialog::backdrop{background:#180e2a60}.dialog h2{font-size:18px;margin-bottom:8px}.dialog p{color:var(--muted);margin-bottom:16px}.dialog .button{width:100%}
+@media(min-width:600px){.app{height:calc(100dvh - 56px);min-height:500px;max-height:880px;margin:28px auto;border:1px solid var(--line);border-radius:24px;box-shadow:0 18px 70px #21123b13}.top{padding-inline:22px}.setup{padding-inline:30px}.call{padding-inline:28px}}
+@media(max-height:670px){.top{padding-bottom:7px}.setup{gap:17px;padding-top:8px}.quota{padding-top:17px;padding-bottom:10px}.quota-value{font-size:52px}.call-footer{padding:7px 0 8px}.transcript{padding-top:9px}.messages{gap:8px}}
+@media(max-width:340px){.top{padding-inline:12px}.setup,.call{padding-inline:15px}.status-strip{padding-inline:8px}.clock-icon{display:none}}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7m-7 7h14"/></symbol>
+ <symbol id="history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.7 6.4M3 4v6h6m3-3v5l3 2"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14a8.6 8.6 0 0 1-10.5-10.5A8.8 8.8 0 1 0 20.5 14Z"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+ <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+ <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="wave" viewBox="0 0 24 24"><path d="M3 11v2m4-5v8m5-12v16m5-12v8m4-5v2"/></symbol>
+ <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></symbol>
+ <symbol id="mic-off" viewBox="0 0 24 24"><path d="m3 3 18 18M9 9v3a3 3 0 0 0 5 2m1-3V6a3 3 0 0 0-5.8-1.1M5 11v1a7 7 0 0 0 11 5.7m3-6.7v1a7 7 0 0 1-.4 2.3M12 19v3"/></symbol>
+ <symbol id="phone" viewBox="0 0 24 24"><path d="M3.4 16.2 2 13.5c-.3-.6 0-1.3.5-1.7a16.5 16.5 0 0 1 19 0c.6.4.8 1.1.5 1.7l-1.4 2.7-4.5-1.3-.5-2.2a12.5 12.5 0 0 0-7.2 0L8 14.9Z"/></symbol>
+ <symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm6 11v-7h6v7"/></symbol>
+ <symbol id="library" viewBox="0 0 24 24"><path d="M4 5v14M9 5v14m5-14 4 14m-8-9h3"/></symbol>
+ <symbol id="book" viewBox="0 0 24 24"><path d="M12 7v14M3 4h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3Z"/></symbol>
+ <symbol id="notes" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M3 7h3m-3 5h3m-3 5h3m5-9h5m-5 4h5"/></symbol>
+ <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2"/></symbol>
+</svg>
+<main class="app" data-phase="idle">
+ <div class="ribbon" aria-hidden="true"></div>
+ <header class="top">
+  <button id="back" class="icon-button" type="button" aria-label="返回演示起点" title="返回演示起点"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+  <h1>口语对话</h1>
+  <div class="top-actions">
+   <button id="theme" class="icon-button" type="button" aria-label="切换深色模式" title="切换深色模式"><svg aria-hidden="true"><use href="#moon"/></svg></button>
+   <button id="history-button" class="icon-button" type="button" aria-label="对话历史" title="对话历史"><svg aria-hidden="true"><use href="#history"/></svg></button>
+  </div>
+ </header>
+ <div class="workspace" id="workspace">
+  <section class="setup" id="setup" aria-label="开始前设置">
+   <section class="quota" aria-labelledby="quota-label">
+    <h2 class="quota-kicker" id="quota-label"><svg aria-hidden="true"><use href="#clock"/></svg>剩余对话时长</h2>
+    <p class="quota-value" id="balance" aria-label="12 分 48 秒">12:48</p>
+    <div class="quota-foot"><span>分钟 : 秒</span><button class="text-button" id="details" type="button">额度明细 <svg aria-hidden="true"><use href="#right"/></svg></button></div>
+   </section>
+   <div class="model">
+    <label for="model">对话模型</label>
+    <div class="select-wrap">
+     <svg aria-hidden="true"><use href="#wave"/></svg>
+     <select id="model"><option value="fish">Fish Audio · Live 3</option><option value="qwen">通义千问 · Qwen Realtime</option><option value="elevenlabs">ElevenLabs · Agents</option></select>
+     <svg aria-hidden="true"><use href="#down"/></svg>
+    </div>
+   </div>
+   <div class="launch">
+    <button class="button button-primary" id="start" type="button"><svg aria-hidden="true"><use href="#mic"/></svg>开始对话</button>
+    <p class="launch-note">开始后需授权麦克风 · 保存文字，不保存录音</p>
+   </div>
+  </section>
+  <section class="call" id="call" aria-label="实时对话" hidden>
+   <div class="status-strip">
+    <div class="status-info"><span id="status" class="live-status" role="status"></span><span class="provider" id="provider"></span></div>
+    <div class="clock" id="call-clock"><svg aria-hidden="true" class="clock-icon"><use href="#clock"/></svg><span id="elapsed" aria-label="通话用时">00:00</span></div>
+   </div>
+   <div class="transcript" id="transcript" tabindex="0" aria-labelledby="transcript-title">
+    <h2 id="transcript-title">对话原文</h2>
+    <p id="call-hint" class="call-hint" hidden></p>
+    <ol id="messages" class="messages" aria-live="polite"></ol>
+   </div>
+   <div class="call-footer" id="call-footer">
+    <button class="button" id="mute" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#mic"/></svg><span>静音</span></button>
+    <button class="button end" id="end" type="button"><svg aria-hidden="true"><use href="#phone"/></svg><span>结束对话</span></button>
+    <p class="footer-copy" id="receipt" role="status" hidden></p>
+    <button class="button button-primary" id="again" type="button" hidden>开始新对话</button>
+   </div>
+  </section>
+ </div>
+ <div class="tabbar" aria-hidden="true">
+  <span class="tab"><svg><use href="#home"/></svg>今日</span><span class="tab"><svg><use href="#library"/></svg>内容库</span><span class="tab current"><svg><use href="#book"/></svg>练习</span><span class="tab"><svg><use href="#notes"/></svg>生词本</span><span class="tab"><svg><use href="#user"/></svg>我的</span>
+ </div>
+</main>
+<dialog class="dialog" id="dialog" aria-labelledby="dialog-heading">
+ <h2 id="dialog-heading"></h2><p id="dialog-body"></p>
+ <form method="dialog"><button class="button" autofocus>关闭</button></form>
+</dialog>
+<script>
+(() => {
+ const $ = (id) => document.getElementById(id);
+ const q = new URLSearchParams(location.search);
+ const preview = q.get('view') === 'call';
+ const modelNames = {fish:'Fish Audio',qwen:'通义千问',elevenlabs:'ElevenLabs'};
+ const sample = [
+  ['ai','Hey! What’s one small thing that made you smile today?'],
+  ['user','I found a little coffee shop near my office.'],
+  ['ai','That sounds lovely. What did you order?'],
+  ['user','An iced latte. I sat by the window and watched the rain.'],
+  ['ai','Nice! Was it a busy place, or was it pretty quiet?'],
+  ['user','Pretty quiet. I think I’ll go back tomorrow.'],
+  ['ai','Good idea. How would you recommend it to a friend?'],
+  ['user','I’d say it’s a cozy spot when you need a break.'],
+  ['ai','“A cozy spot” is a great phrase. What made it feel cozy?'],
+ ];
+ const root = document.querySelector('.app');
+ const clock = s => `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+ let phase='idle', muted=false, balance=768, elapsed=0, timeout, ticking, sequence, index=0, saved=false;
+ function setTheme(dark){
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  const label=dark?'切换浅色模式':'切换深色模式';
+  $('theme').setAttribute('aria-label',label); $('theme').title=label;
+  $('theme').querySelector('use').setAttribute('href',dark?'#sun':'#moon');
+ }
+ function append(shouldFollow=true){
+  if(index>=sample.length)return;
+  const scroller=$('transcript');
+  const atEnd=scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop<56;
+  const [role,text]=sample[index++];
+  const turn=document.createElement('li'); turn.className=`turn ${role}`;
+  const speaker=document.createElement('span'); speaker.className='speaker'; speaker.textContent=role==='ai'?'AI':'你';
+  const bubble=document.createElement('p'); bubble.className='bubble'; bubble.lang='en'; bubble.textContent=text;
+  turn.append(speaker,bubble); $('messages').append(turn);
+  if(shouldFollow&&atEnd)scroller.scrollTop=scroller.scrollHeight;
+ }
+ function render(focus){
+  const connected=phase==='live', connecting=phase==='connecting', stopping=phase==='stopping', done=phase==='done', idle=phase==='idle';
+  root.dataset.phase=phase;
+  $('setup').hidden=!idle; $('call').hidden=idle;
+  $('status').textContent=connected?(muted?'已静音':'通话中'):connecting?'连接中':stopping?'正在确认结束':'已结束';
+  $('status').classList.toggle('quiet',!connected||muted);
+  $('provider').textContent=modelNames[$('model').value];
+  $('call-clock').hidden=connecting;
+  $('elapsed').textContent=clock(elapsed);
+  $('mute').hidden=!connected; $('mute').setAttribute('aria-pressed',String(muted));
+  $('mute').querySelector('use').setAttribute('href',muted?'#mic-off':'#mic');
+  $('mute').querySelector('span').textContent=muted?'打开麦克风':'静音';
+  $('end').hidden=done; $('end').disabled=stopping; $('end').querySelector('span').textContent=connecting?'取消连接':stopping?'正在结束…':'结束对话';
+  $('again').hidden=!done; $('receipt').hidden=!done;
+  $('call-footer').classList.toggle('single',!connected);
+  $('call-hint').hidden=!connecting;
+  $('call-hint').textContent=connecting?'正在连接所选模型，接通后对话会显示在这里。':'';
+  $('balance').textContent=clock(balance);
+  $('balance').setAttribute('aria-label',`${Math.floor(balance/60)} 分 ${balance%60} 秒`);
+  if(focus)$(focus).focus({preventScroll:true});
+ }
+ function clear(){clearTimeout(timeout);clearInterval(ticking);clearInterval(sequence);}
+ function reset(focus){clear();phase='idle';muted=false;elapsed=0;index=0;$('messages').replaceChildren();$('workspace').scrollTop=0;render(focus?'start':null);}
+ function connect(immediate=false){
+  clear(); phase='live'; render(immediate?null:'mute');
+  for(let count=0;count<(immediate?5:2);count++)append(false);
+  if(immediate)return;
+  ticking=setInterval(()=>{$('elapsed').textContent=clock(++elapsed);},1000);
+  sequence=setInterval(()=>{if(!muted){append();if(index===sample.length)clearInterval(sequence);}},3300);
+ }
+ function closeCall(){
+  if(phase==='connecting'){reset(true);return;}
+  if(phase!=='live')return;
+  clear();phase='stopping';render();
+  timeout=setTimeout(()=>{balance=Math.max(0,balance-elapsed);saved=true;phase='done';$('receipt').textContent=`演示结算 · 本次 ${clock(elapsed)} · 剩余 ${clock(balance)}`;render('again');},600);
+ }
+ function showDialog(heading,body){$('dialog-heading').textContent=heading;$('dialog-body').textContent=body;$('dialog').showModal();}
+ $('theme').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme!=='dark'));
+ $('details').addEventListener('click',()=>showDialog('额度明细',`演示账户剩余 ${Math.floor(balance/60)} 分 ${balance%60} 秒。不会消耗真实额度。`));
+ $('history-button').addEventListener('click',()=>showDialog('对话历史',saved?'本次演示结束后，可在通话结束页回顾对话。此样例不会上传文字或写入账户历史。':'这是页面演示，还没有已结束的通话。'));
+ $('back').addEventListener('click',()=>{if(phase==='stopping')return;if(phase==='live')closeCall();else reset(true);});
+ $('start').addEventListener('click',()=>{phase='connecting';render('end');timeout=setTimeout(()=>connect(),650);});
+ $('mute').addEventListener('click',()=>{muted=!muted;render();});
+ $('end').addEventListener('click',closeCall);
+ $('again').addEventListener('click',()=>reset(true));
+ setTheme(q.get('theme')==='dark');
+ if(preview){elapsed=42;connect(true);}else render();
+})();
+</script>
+</body>
+</html>

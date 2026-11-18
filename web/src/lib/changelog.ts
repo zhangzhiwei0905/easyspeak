@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.17.0',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-11-18 14:22:52',
+    summary: '开始 AI 语音对话前，可从管理员已启用的供应商中选择 ElevenLabs、Qwen 或 Fish Audio；默认沿用后台设置，通话中不会切换。对话记录统一展示供应商和可核实的模型，新通话可复盘双方文字，不新增录音或补采历史文本。供应商尚未返回文字时会显示相应状态。原有额度规则不变。',
+  },
+  {
     version: '0.16.1',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-11-13 16:05:21',

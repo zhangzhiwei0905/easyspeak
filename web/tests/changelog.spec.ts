@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe simplified content review and library states', () => {
+test('current release notes describe provider choice and model-attributed transcript history', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.16.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-13 16:05:21')
+  expect(LATEST_CHANGELOG.version).toBe('0.17.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-18 14:22:52')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['待处理', '未审批', '已审批未发布', '定时开放前', '各个审核状态', '移除重复的审批状态筛选和状态列', '搜索、大主题、分页与课程管理', '单日编辑器']) {
+  for (const change of ['管理员已启用', 'ElevenLabs、Qwen 或 Fish Audio', '通话中不会切换', '可核实的模型', '双方文字', '不新增录音或补采历史文本', '原有额度规则不变']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.16.1 release notes retain content review and library changes', () => {
+  const workspaceRelease = APP_CHANGELOG.find((entry) => entry.version === '0.16.1')
+  expect(workspaceRelease?.date).toBe('2026-11-13 16:05:21')
+  for (const change of ['待处理', '未审批', '已审批未发布', '定时开放前', '各个审核状态', '移除重复的审批状态筛选和状态列', '搜索、大主题、分页与课程管理', '单日编辑器']) {
+    expect(workspaceRelease?.summary).toContain(change)
   }
 })
 

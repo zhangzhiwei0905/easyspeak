@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe provider choice and model-attributed transcript history', () => {
+test('current release notes describe the mobile oral conversation layout', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.17.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-18 14:22:52')
+  expect(LATEST_CHANGELOG.version).toBe('0.17.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-18 17:01:59')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['管理员已启用', 'ElevenLabs、Qwen 或 Fish Audio', '通话中不会切换', '可核实的模型', '双方文字', '不新增录音或补采历史文本', '原有额度规则不变']) {
+  for (const change of ['剩余对话时长和语音供应商', '双方原文', '静音和结束按钮并排', '确认结束后可以先回看本次原文', '供应商设置和额度规则不变']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.17.0 release notes retain provider choice and model-attributed transcript history', () => {
+  const providerRelease = APP_CHANGELOG.find((entry) => entry.version === '0.17.0')
+  expect(providerRelease?.date).toBe('2026-11-18 14:22:52')
+  for (const change of ['管理员已启用', 'ElevenLabs、Qwen 或 Fish Audio', '通话中不会切换', '可核实的模型', '双方文字', '不新增录音或补采历史文本', '原有额度规则不变']) {
+    expect(providerRelease?.summary).toContain(change)
   }
 })
 

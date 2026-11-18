@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.17.1',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-11-18 17:01:59',
+    summary: '精简口语对话页：开始前优先显示剩余对话时长和语音供应商；连接后把主要空间留给双方原文，手机上静音和结束按钮并排。确认结束后可以先回看本次原文，再返回准备页。供应商设置和额度规则不变。',
+  },
+  {
     version: '0.17.0',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-11-18 14:22:52',

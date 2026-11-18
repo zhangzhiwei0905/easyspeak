@@ -491,6 +491,14 @@ export interface QuotaExhaustedDetail {
   balance_seconds: number
 }
 
+export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio'
+
+export interface ConversationProviderChoices {
+  default_provider: ConversationProviderId
+  providers: ConversationProviderId[]
+  history_view: 'unified'
+}
+
 export type SessionBootstrap = {
   version: 1
   session_id: string
@@ -523,15 +531,16 @@ export type SessionTerminationTarget = { session_id: string } | { start_attempt_
 export interface SessionControl {
   session_id: string | null
   start_attempt_id: string | null
-  provider: 'elevenlabs' | 'qwen' | 'fish_audio' | null
+  provider: ConversationProviderId | null
   application_state: 'none' | 'active' | 'expired' | 'revoked' | 'ended'
   transport_state: 'not_started' | 'closed' | 'unconfirmed'
   settlement_state: string
 }
 
 export interface ConversationConfig {
-  provider: 'elevenlabs' | 'qwen' | 'fish_audio'
+  provider: ConversationProviderId
   source: 'database' | 'default'
+  enabled_providers?: ConversationProviderId[]
   providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }> & {
     // A new frontend can briefly talk to an older backend during rolling deploys.
     fish_audio?: { ready: boolean; model: string | null; region: string | null }
@@ -540,21 +549,22 @@ export interface ConversationConfig {
 
 export interface ConversationHistorySummary {
   session_id: string
-  provider: 'fish_audio'
-  started_at: string
-  ended_at: string
+  provider: ConversationProviderId
+  started_at: string | null
+  ended_at: string | null
   duration_seconds: number | null
-  transcript_status: 'pending' | 'ready' | 'failed'
+  transcript_status: 'pending' | 'ready' | 'partial' | 'failed' | 'unavailable'
   message_count: number
-  preview: string
+  model_ids?: string[]
+  model_attribution_complete?: boolean
+  preview?: string
 }
 
 export interface ConversationHistoryMessage {
-  sequence: number
-  turn_id: number
+  sequence?: number
   role: 'user' | 'agent'
   text: string
-  created_at: string | null
+  interrupted?: boolean
 }
 
 export interface ConversationHistoryPage {

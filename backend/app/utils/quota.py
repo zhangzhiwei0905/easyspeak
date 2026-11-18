@@ -8,13 +8,23 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.models.quota import ConversationSession, QuotaTransaction, RedeemCode, UserQuota
 from app.utils.provider import get_setting
 
 logger = logging.getLogger("easyspeak.quota")
+_CONVERSATION_DETAIL_PATH = "/v1/convai/conversations/"
+
+
+class _PrivateConversationDetailFilter(logging.Filter):
+    def filter(self, record):
+        # HTTPX normally logs the full URL at INFO, including the bound vendor ID.
+        return _CONVERSATION_DETAIL_PATH not in record.getMessage()
+
+
+logging.getLogger("httpx").addFilter(_PrivateConversationDetailFilter())
 
 # 客户端上报时长的 clamp 上限：Agent 云端 600s 封顶，留 60s 余量兜住计时误差
 CLIENT_DURATION_CLAMP = (0, 660)
@@ -125,9 +135,18 @@ def redeem_code(db: Session, openid: str, raw_code: str) -> tuple[UserQuota, int
     return quota, added
 
 
-async def fetch_conversation_detail(api_base: str, api_key: str, conversation_id: str) -> Optional[dict]:
+class TranscriptAccessUnavailable(Exception):
+    def __init__(self, status: int):
+        self.status = status
+
+
+async def fetch_conversation_detail(api_base: str, api_key: str, conversation_id: str, *,
+                                    transcript: bool = False) -> Optional[dict]:
     """GET /v1/convai/conversations/{id} 取权威用量；失败/未就绪返回 None（只记状态或类型）。"""
-    url = f"{api_base.rstrip('/')}/v1/convai/conversations/{conversation_id}"
+    from urllib.parse import quote
+    if not conversation_id or conversation_id in (".", ".."):
+        return None
+    url = f"{api_base.rstrip('/')}{_CONVERSATION_DETAIL_PATH}{quote(conversation_id, safe='')}"
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             response = await client.get(url, headers={"xi-api-key": api_key})
@@ -135,6 +154,8 @@ async def fetch_conversation_detail(api_base: str, api_key: str, conversation_id
             data = response.json()
     except httpx.HTTPStatusError as exc:
         logger.warning("ElevenLabs conversation detail failed: status=%s", exc.response.status_code)
+        if transcript and exc.response.status_code in (401, 403, 404):
+            raise TranscriptAccessUnavailable(exc.response.status_code) from exc
         return None
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("ElevenLabs conversation detail failed: %s", type(exc).__name__)
@@ -246,6 +267,11 @@ async def settle_session(db: Session, openid: str, conversation_id: str,
 
     # Network work precedes the database write lock; re-read all accounting under it.
     detail = await fetch_conversation_detail(api_base, api_key, conversation_id)
+    if (session.transcript_status in ("pending", "failed", "unavailable")
+            and session.provider_session_id == conversation_id):
+        from app.utils.conversation_transcripts import queue_elevenlabs_snapshot
+        queue_elevenlabs_snapshot(sessionmaker(bind=db.get_bind()), session.session_id, openid,
+                                  conversation_id, session.provider_model, detail)
     server_duration = parse_server_duration(detail)
     from app.utils.conversation_sessions import lock_quota, release_lease
     ensure_quota(db, openid)

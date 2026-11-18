@@ -27,6 +27,41 @@ const usersPayload = {
   ],
 }
 
+test('admin conversation policy saves enabled providers and a ready enabled default together', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  let policy = { provider: 'elevenlabs', enabled_providers: ['elevenlabs'] }
+  const saved: typeof policy[] = []
+  await page.route('**/api/v1/admin/conversation/config', (route) => {
+    if (route.request().method() === 'PUT') {
+      policy = route.request().postDataJSON()
+      saved.push(policy)
+    }
+    return route.fulfill({ json: { ...policy, source: 'database', providers: {
+      elevenlabs: { ready: true }, qwen: { ready: true }, fish_audio: { ready: false },
+    } } })
+  })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '系统设置' }).click()
+  const panel = page.getByRole('region', { name: '语音对话供应商' })
+  const provider = panel.getByRole('combobox', { name: '默认语音供应商' })
+  const save = panel.getByRole('button', { name: '保存语音供应商' })
+  await expect(panel.getByRole('checkbox', { name: '启用 Fish Audio' })).toBeDisabled()
+  await panel.getByRole('checkbox', { name: '启用 Qwen' }).check()
+  await save.click()
+  await expect(panel.getByRole('status')).toContainText('已保存')
+  expect(saved).toEqual([{ provider: 'elevenlabs', enabled_providers: ['elevenlabs', 'qwen'] }])
+  await panel.getByRole('checkbox', { name: '启用 ElevenLabs' }).uncheck()
+  await expect(save).toBeDisabled()
+  await provider.selectOption('qwen')
+  await save.click()
+  await expect(provider).toHaveValue('qwen')
+  expect(saved).toEqual([
+    { provider: 'elevenlabs', enabled_providers: ['elevenlabs', 'qwen'] },
+    { provider: 'qwen', enabled_providers: ['qwen'] },
+  ])
+})
+
 test('admin users tab lists registered users with usage stats', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))

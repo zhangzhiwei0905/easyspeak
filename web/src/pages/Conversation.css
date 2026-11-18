@@ -319,3 +319,14 @@
     transition: none;
   }
 }
+
+.conversation-provider-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.conversation-provider-choice select {
+  max-width: 100%;
+}

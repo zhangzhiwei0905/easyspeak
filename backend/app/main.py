@@ -122,6 +122,8 @@ async def lifespan(app: FastAPI):
     recovery_task = asyncio.create_task(recovery_loop())
     from app.utils.fish_audio import fish_lifecycle_loop
     fish_lifecycle_task = asyncio.create_task(fish_lifecycle_loop())
+    from app.utils.conversation_transcripts import drain_transcript_writes, elevenlabs_transcript_loop
+    elevenlabs_transcript_task = asyncio.create_task(elevenlabs_transcript_loop())
     from app.utils.user_exceptions import (
         cleanup_loop,
         start_user_exception_worker,
@@ -135,13 +137,16 @@ async def lifespan(app: FastAPI):
         autofill_task.cancel()
         recovery_task.cancel()
         fish_lifecycle_task.cancel()
+        elevenlabs_transcript_task.cancel()
         user_exception_cleanup_task.cancel()
         await shutdown_relays()
+        await drain_transcript_writes()
         await stop_user_exception_worker()
         await asyncio.gather(
             autofill_task,
             recovery_task,
             fish_lifecycle_task,
+            elevenlabs_transcript_task,
             user_exception_task,
             user_exception_cleanup_task,
             return_exceptions=True,

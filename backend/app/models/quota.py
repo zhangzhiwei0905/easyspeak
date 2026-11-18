@@ -73,6 +73,11 @@ class ConversationSession(Base):
     transcript_json = Column(Text, nullable=True)
     transcript_synced_at = Column(DateTime, nullable=True)
     transcript_deleted_at = Column(DateTime, nullable=True)
+    transcript_message_count = Column(Integer, nullable=True)
+    transcript_models_json = Column(Text, nullable=True)
+    transcript_attempts = Column(Integer, nullable=False, default=0)
+    transcript_next_attempt_at = Column(DateTime, nullable=True)
+    history_duration_seconds = Column(Integer, nullable=True)
     token_issued_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     client_duration_seconds = Column(Integer, nullable=True)  # 前端上报（暂扣依据）
     server_duration_seconds = Column(Integer, nullable=True)  # ElevenLabs 核实（权威）

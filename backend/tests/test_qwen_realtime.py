@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import tempfile
 import threading
 import time
@@ -14,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from starlette.websockets import WebSocketState
 
+import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -27,9 +29,12 @@ from app.models.user import User
 from app.routers import admin, conversation
 from app.routers.auth import get_current_user
 from app.utils import conversation_provider as providers, conversation_sessions as sessions, qwen_relay as relay, ratelimit
+from app.utils import conversation_transcripts
+from app.utils.conversation_transcripts import sync_due_elevenlabs_transcripts
+from app.utils.quota import TranscriptAccessUnavailable
 from app.utils.conversation_schema import ensure_conversation_schema
-from app.utils.provider import set_setting
-from app.utils.quota import ensure_quota, settle_session
+from app.utils.provider import get_setting, set_setting
+from app.utils.quota import ensure_quota, fetch_conversation_detail, settle_session
 
 
 class FakeUpstream:
@@ -224,7 +229,7 @@ class QwenRealtimeTest(unittest.TestCase):
             row = db.query(ConversationSession).one()
             self.assertEqual(row.provider_model, providers.QWEN_MODEL)
             self.assertEqual(row.provider_region, "cn-beijing")
-            self.assertEqual(providers.get_setting(db, "ai.api_key"), "text-only-key")
+            self.assertEqual(get_setting(db, "ai.api_key"), "text-only-key")
         with self.connect(expected_url="wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime"):
             with self.socket() as ws:
                 self.auth(ws, bootstrap)
@@ -247,6 +252,61 @@ class QwenRealtimeTest(unittest.TestCase):
         self.app.dependency_overrides.pop(admin.verify_admin)
         self.assertEqual(self.client.get("/api/v1/admin/conversation/config", headers={"X-API-Key": "invalid"}).status_code, 403)
         self.assertEqual(self.client.put("/api/v1/admin/conversation/config", json={"provider": "qwen"}, headers={"X-API-Key": "invalid"}).status_code, 403)
+
+    def test_provider_policy_offers_only_ready_enabled_and_rejects_stale_admission(self):
+        providers_path = "/api/v1/conversation/providers"
+        config_path = "/api/v1/admin/conversation/config"
+        sessions_path = "/api/v1/conversation/sessions"
+        offered = self.client.get(providers_path)
+        self.assertIn("no-store", offered.headers["cache-control"])
+        self.assertEqual(offered.json(), {"default_provider": "qwen", "providers": ["qwen"], "history_view": "unified"})
+        invalid = self.client.put(config_path, json={"provider": "qwen", "enabled_providers": ["qwen", "fish_audio"]})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(self.client.get(config_path).json()["enabled_providers"], ["qwen"])
+        self.assertEqual(self.client.put(config_path, json={
+            "provider": "qwen", "enabled_providers": ["qwen", "elevenlabs"],
+        }).status_code, 200)
+        self.assertEqual(self.client.put(config_path, json={"provider": "elevenlabs"}).status_code, 200)
+        self.assertEqual(self.client.put(config_path, json={"provider": "elevenlabs", "enabled_providers": ["qwen"]}).status_code, 422)
+        self.assertEqual(set(self.client.get(providers_path).json()["providers"]), {"elevenlabs", "qwen"})
+        with patch.object(conversation, "_request_conversation_token", AsyncMock(return_value={
+            "token": "fake-test-token", "conversation_id": "bound-eleven-id",
+        })) as upstream:
+            self.settings.QWEN_REALTIME_API_KEY = ""
+            stale = self.client.post(sessions_path, json={"provider": "qwen"})
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(stale.json()["detail"], "provider_unavailable")
+            upstream.assert_not_called()
+            with self.Session() as db:
+                self.assertEqual(db.query(ConversationSession).count(), 0)
+            self.settings.QWEN_REALTIME_API_KEY = "qwen-secret"
+            self.assertEqual(self.client.post(sessions_path, json={"provider": "qwen"}).json()["provider"], "qwen")
+            self.app.dependency_overrides[get_current_user] = lambda: User(openid="other")
+            self.assertEqual(self.client.post(sessions_path).json()["provider"], "elevenlabs")
+            upstream.assert_awaited_once()
+        self.assertEqual(self.client.put(config_path, json={"provider": "qwen", "enabled_providers": ["qwen"]}).status_code, 200)
+        with patch.object(conversation, "_request_conversation_token", AsyncMock()) as upstream:
+            self.assertEqual(self.client.get("/api/v1/conversation/token").status_code, 503)
+            upstream.assert_not_called()
+        self.app.dependency_overrides.pop(get_current_user)
+        for path in (providers_path, "/api/v1/conversation/history?view=unified"):
+            denied = self.client.get(path, headers={"Authorization": "Bearer invalid"})
+            self.assertEqual(denied.status_code, 401)
+            self.assertIn("no-store", denied.headers["cache-control"])
+
+    def test_implicit_default_can_remain_enabled_when_it_becomes_unready(self):
+        self.settings.CONVERSATION_ALLOWED_ORIGINS = " , , "
+        config_path = "/api/v1/admin/conversation/config"
+        config = self.client.get(config_path).json()
+        self.assertFalse(config["providers"]["qwen"]["ready"])
+        self.assertEqual(config["enabled_providers"], ["qwen"])
+        self.assertEqual(self.client.post("/api/v1/conversation/sessions").status_code, 503)
+        result = self.client.put(config_path, json={
+            "provider": "elevenlabs", "enabled_providers": ["qwen", "elevenlabs"],
+        })
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["enabled_providers"], ["qwen", "elevenlabs"])
+        self.assertEqual(self.client.get("/api/v1/conversation/providers").json()["providers"], ["elevenlabs"])
 
     def test_snapshot_hash_and_switch_new_calls_only(self):
         bootstrap = self.bootstrap()
@@ -376,6 +436,85 @@ class QwenRealtimeTest(unittest.TestCase):
             self.assertIsNone(row.credits_cost)
             self.assertTrue(row.usage_complete)
             self.assertEqual(row.duration_source, "relay_clock")
+        history = "/api/v1/conversation/history"
+        path = f"{history}/{bootstrap['session_id']}?view=unified"
+        for _ in range(100):
+            item = self.client.get(path).json()
+            if item.get("message_count") == 2:
+                break
+            time.sleep(0.01)
+        self.assertEqual(item["transcript_status"], "partial")
+        self.assertEqual(item["model_ids"], [providers.QWEN_MODEL])
+        self.assertEqual([(m["role"], m["text"]) for m in item["messages"]],
+                         [("user", "Hi there"), ("agent", "Hello there")])
+        listed = self.client.get(f"{history}?view=unified").json()["items"]
+        self.assertEqual(len(listed), 1)
+        self.assertNotIn("messages", listed[0])
+        self.assertNotIn("preview", listed[0])
+        self.assertEqual(self.client.get(history).json()["total"], 0)
+        self.app.dependency_overrides[get_current_user] = lambda: User(openid="other")
+        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.client.delete(path).status_code, 404)
+        self.app.dependency_overrides[get_current_user] = lambda: User(openid="learner")
+        self.assertEqual(self.client.delete(path).status_code, 200)
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_qwen_checkpoint_retries_and_missing_committed_turn_leaves_partial_history(self):
+        events = [
+            {"type": "conversation.item.input_audio_transcription.completed", "item_id": "u1", "transcript": "你好"},
+            {"type": "response.audio_transcript.done", "response_id": "r1", "item_id": "a1", "transcript": "Bonjour"},
+            {"type": "conversation.item.input_audio_transcription.completed", "item_id": "u1", "transcript": "duplicate"},
+        ]
+        save = conversation_transcripts._save_qwen_snapshot
+        for mode in ("complete", "missing-turn", "disconnect"):
+            with self.subTest(mode=mode):
+                call_events = events + ([{"type": "input_audio_buffer.committed", "item_id": "u2"}]
+                                        if mode == "missing-turn" else [])
+                expected_status = "ready" if mode == "complete" else "partial"
+                bootstrap = self.bootstrap()
+                session_id = bootstrap["session_id"]
+                writes = []
+
+                def fail_once(*args):
+                    writes.append(args[-1])
+                    if len(writes) == 1:
+                        raise RuntimeError("private failure details")
+                    return save(*args)
+
+                with patch.object(relay, "TRANSCRIPT_CHECKPOINT_SECONDS", 0.05), \
+                        patch.object(conversation_transcripts, "_save_qwen_snapshot", side_effect=fail_once), self.connect(call_events):
+                    with self.socket() as ws:
+                        self.auth(ws, bootstrap)
+                        self.assertEqual(ws.receive_json()["type"], "ready")
+                        for _ in range(3):
+                            self.assertTrue(ws.receive_json()["final"])
+                        for _ in range(100):
+                            with self.Session() as db:
+                                row = db.query(ConversationSession).filter_by(session_id=session_id).one()
+                                if row.transcript_message_count == 2:
+                                    self.assertIsNone(row.ended_at)
+                                    break
+                            time.sleep(0.01)
+                        else:
+                            self.fail("finalized turns were not checkpointed before stop")
+                        self.assertEqual(writes[:2], [False, False])
+                        if mode == "disconnect":
+                            ws.close()
+                        else:
+                            ws.send_json({"type": "stop"})
+                            self.assertEqual(ws.receive_json()["type"], "ended")
+                        for _ in range(100):
+                            with self.Session() as db:
+                                row = db.query(ConversationSession).filter_by(session_id=session_id).one()
+                                if True in writes and row.ended_at and row.transcript_status == expected_status:
+                                    break
+                            time.sleep(0.01)
+                        else:
+                            self.fail("relay did not flush finalized speech after termination")
+                history = self.client.get(f"/api/v1/conversation/history/{session_id}?view=unified").json()
+                self.assertEqual(history["transcript_status"], expected_status)
+                self.assertEqual([(m["role"], m["text"]) for m in history["messages"]],
+                                 [("user", "你好"), ("agent", "Bonjour")])
 
     def test_initialization_rejection_is_free_and_private(self):
         bootstrap = self.bootstrap()
@@ -652,6 +791,142 @@ class QwenRealtimeTest(unittest.TestCase):
             self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
             self.assertEqual(db.query(UserQuota).one().consumed_seconds, 25)
 
+    def initiate_bound_elevenlabs_transcript(self):
+        self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
+        with patch.object(conversation, "_request_conversation_token", AsyncMock(return_value={
+            "token": "short", "conversation_id": "vendor-bound",
+        })):
+            bootstrap = self.bootstrap()
+        session_id = bootstrap["session_id"]
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(return_value=None)):
+            ended = self.client.post(f"/api/v1/conversation/sessions/{session_id}/end", json={"client_duration_seconds": 15})
+        self.assertEqual(ended.status_code, 200)
+        self.assertEqual(ended.json()["consumed_seconds"], 15)
+        self.assertEqual(self.client.get("/api/v1/conversation/sessions/active").json()["application_state"], "none")
+        return session_id
+
+    def make_elevenlabs_transcript_due(self):
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            row.transcript_next_attempt_at = sessions.now() - timedelta(seconds=1)
+            db.commit()
+
+    def test_elevenlabs_history_retries_bound_terminal_details_without_ledger_changes(self):
+        session_id = self.initiate_bound_elevenlabs_transcript()
+        path = f"/api/v1/conversation/history/{session_id}?view=unified"
+        detail = {
+            "conversation_id": "vendor-bound", "agent_id": "agent", "status": "done",
+            "metadata": {"call_duration_secs": 23}, "transcript": [
+                {"role": "user", "message": "Bonjour！", "producing_llm": "ignore-user-model"},
+                {"role": "agent", "message": "你好", "producing_llm": "model-v1", "tool_results": [{"secret": "private tool"}]},
+                {"role": "agent", "message": "", "tool_calls": [{"secret": "never store"}], "producing_llm": "ignore-tool-model"},
+                {"role": "agent", "multivoice_message": {"parts": [{"text": "À bientôt"}]}, "interrupted": True},
+                {"role": "system", "message": "never store prompt"},
+            ],
+        }
+        fetch = AsyncMock(side_effect=[{**detail, "agent_id": "not-the-agent"}, {**detail, "status": "processing"}, detail])
+        with patch("app.utils.quota.fetch_conversation_detail", fetch):
+            self.assertEqual(self.client.get(path).status_code, 404)
+            self.assertEqual(self.client.get("/api/v1/conversation/history?view=unified").json()["total"], 0)
+            fetch.assert_not_awaited()
+            for attempt in range(3):
+                self.make_elevenlabs_transcript_due()
+                asyncio.run(sync_due_elevenlabs_transcripts(self.Session, self.settings))
+                if attempt < 2:
+                    self.assertEqual(self.client.get(path).status_code, 404)
+            self.assertEqual(fetch.await_count, 3)
+            self.assertTrue(all(call.args[-1] == "vendor-bound" and call.kwargs == {"transcript": True}
+                                for call in fetch.await_args_list))
+            item = self.client.get(path).json()
+            self.assertEqual(fetch.await_count, 3)
+        self.assertEqual((item["provider"], item["transcript_status"], item["duration_seconds"]),
+                         ("elevenlabs", "partial", 23))
+        self.assertEqual(item["model_ids"], ["model-v1"])
+        self.assertFalse(item["model_attribution_complete"])
+        self.assertEqual(item["messages"], [
+            {"role": "user", "text": "Bonjour！", "interrupted": False},
+            {"role": "agent", "text": "你好", "interrupted": False},
+            {"role": "agent", "text": "À bientôt", "interrupted": True},
+        ])
+        with self.Session() as db:
+            self.assertEqual(db.query(UserQuota).one().consumed_seconds, 15)
+            self.assertEqual(db.query(QuotaTransaction).filter_by(kind="consume").count(), 1)
+            self.assertEqual(db.query(ConversationSession).one().provider_model, "agent")
+
+    def test_elevenlabs_late_settlement_snapshot_recovers_unavailable_text(self):
+        session_id = self.initiate_bound_elevenlabs_transcript()
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            row.transcript_status = "unavailable"
+            row.transcript_next_attempt_at = None
+            db.commit()
+        detail = {"conversation_id": "vendor-bound", "agent_id": "agent", "status": "done",
+                  "metadata": {"call_duration_secs": 15}, "transcript": [
+                      {"role": "user", "message": "hola"},
+                      {"role": "agent", "message": "你好", "producing_llm": "model-v1"},
+                  ]}
+        async def finish():
+            with self.Session() as db:
+                await settle_session(db, "learner", "vendor-bound", 15, api_base="unused", api_key="unused")
+            await conversation_transcripts.drain_transcript_writes()
+
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(return_value=detail)):
+            asyncio.run(finish())
+        item = self.client.get(f"/api/v1/conversation/history/{session_id}?view=unified").json()
+        self.assertEqual(item["transcript_status"], "ready")
+        self.assertEqual(item["model_ids"], ["model-v1"])
+        with self.Session() as db:
+            self.assertEqual(db.query(UserQuota).one().consumed_seconds, 15)
+
+    def test_elevenlabs_detail_http_logging_omits_privileged_identifier(self):
+        client = httpx.AsyncClient
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"transcript": ["private speech"]}))
+        with patch("app.utils.quota.httpx.AsyncClient", lambda **kwargs: client(transport=transport, **kwargs)):
+            with self.assertLogs("httpx", level="INFO") as logs:
+                detail = asyncio.run(fetch_conversation_detail("https://example.invalid", "test-only", "private-id"))
+                logging.getLogger("httpx").info("unrelated HTTP activity")
+        self.assertEqual(detail["transcript"], ["private speech"])
+        self.assertEqual(logs.output, ["INFO:httpx:unrelated HTTP activity"])
+
+    def test_elevenlabs_history_delete_wins_against_in_flight_retry(self):
+        session_id = self.initiate_bound_elevenlabs_transcript()
+        path = f"/api/v1/conversation/history/{session_id}?view=unified"
+        detail = {"conversation_id": "vendor-bound", "agent_id": "agent", "status": "done",
+                  "metadata": {"call_duration_secs": 15}, "transcript": []}
+        self.make_elevenlabs_transcript_due()
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(return_value=detail)):
+            asyncio.run(sync_due_elevenlabs_transcripts(self.Session, self.settings))
+        self.assertEqual(self.client.get(path).json()["transcript_status"], "pending")
+
+        async def delayed_result(*args, **kwargs):
+            self.assertEqual(self.client.delete(path).status_code, 200)
+            return {**detail, "transcript": [{"role": "agent", "message": "late transcript", "producing_llm": "late-model"}]}
+
+        self.make_elevenlabs_transcript_due()
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(side_effect=delayed_result)):
+            asyncio.run(sync_due_elevenlabs_transcripts(self.Session, self.settings))
+        self.assertEqual(self.client.get(path).status_code, 404)
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.transcript_status, "deleted")
+            self.assertIsNotNone(row.transcript_deleted_at)
+            self.assertIsNone(row.transcript_json)
+            self.assertIsNone(row.transcript_models_json)
+            self.assertIsNone(row.transcript_next_attempt_at)
+
+    def test_elevenlabs_transcript_permission_denial_is_unavailable_without_retry(self):
+        self.initiate_bound_elevenlabs_transcript()
+        self.make_elevenlabs_transcript_due()
+        with patch("app.utils.quota.fetch_conversation_detail", AsyncMock(side_effect=TranscriptAccessUnavailable(403))) as fetch:
+            for _ in range(2):
+                asyncio.run(sync_due_elevenlabs_transcripts(self.Session, self.settings))
+            fetch.assert_awaited_once()
+        with self.Session() as db:
+            row = db.query(ConversationSession).one()
+            self.assertEqual(row.transcript_status, "unavailable")
+            self.assertIsNone(row.transcript_next_attempt_at)
+            self.assertEqual(db.query(UserQuota).one().consumed_seconds, 15)
+
     def test_missing_elevenlabs_identity_uses_idempotent_unverified_fallback(self):
         self.client.put("/api/v1/admin/conversation/config", json={"provider": "elevenlabs"})
         with patch.object(conversation, "_request_conversation_token", AsyncMock(return_value={"token": "short"})):
@@ -666,6 +941,8 @@ class QwenRealtimeTest(unittest.TestCase):
         with self.Session() as db:
             row = db.query(ConversationSession).one()
             self.assertIsNone(row.provider_session_id)
+            self.assertEqual(row.transcript_status, "unavailable")
+            self.assertIsNone(row.transcript_next_attempt_at)
             self.assertIsNone(row.server_duration_seconds)
             self.assertIsNone(row.credits_cost)
             self.assertEqual(row.duration_source, "client_unverified")

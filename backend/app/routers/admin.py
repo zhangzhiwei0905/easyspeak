@@ -29,6 +29,7 @@ from app.schemas.admin import (
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
+from app.utils.conversation_provider import ConversationProvider
 from app.utils.provider import (
     ProviderConfig, ImageProviderConfig, chat_completion, mask_secret, normalize_base_url,
     prompt_defaults, resolve_provider, resolve_image_provider, set_setting,
@@ -1626,7 +1627,8 @@ async def delete_redeem_code(
 
 
 class ConversationConfigUpdate(BaseModel):
-    provider: Literal["elevenlabs", "qwen", "fish_audio"]
+    provider: ConversationProvider
+    enabled_providers: Optional[list[ConversationProvider]] = None
 
     class Config:
         extra = "forbid"
@@ -1642,10 +1644,10 @@ async def get_conversation_config(response: Response, db: Session = Depends(get_
 @router.put("/conversation/config")
 async def put_conversation_config(payload: ConversationConfigUpdate, response: Response,
                                   db: Session = Depends(get_db), _: str = Depends(verify_admin)):
-    from app.utils.conversation_provider import provider_config, PROVIDER_KEY
+    from app.utils.conversation_provider import save_provider_policy
     response.headers["Cache-Control"] = "no-store"
-    if not provider_config(db)["providers"][payload.provider]["ready"]:
-        raise HTTPException(422, "该语音供应商尚未配置完成", headers={"Cache-Control": "no-store"})
-    set_setting(db, PROVIDER_KEY, payload.provider)
-    db.commit()
-    return provider_config(db)
+    try:
+        return save_provider_policy(db, payload.provider, payload.enabled_providers)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc), headers={"Cache-Control": "no-store"}) from exc

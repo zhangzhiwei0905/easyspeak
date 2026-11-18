@@ -354,12 +354,13 @@ Deployment, global activation and paid acoustic tests require separate approval.
   short-lived `session_token` (`session_id`, `expires_at`,
   `max_duration_seconds`, `transport=livekit`, `livekit_url`, `token`). The
   long-lived Fish key and server tutor prompt are never returned.
-- Additive `conversation_sessions` columns: `transcript_status` (`pending`,
-  `ready`, `failed`, `deleted`), `transcript_json`, `transcript_synced_at`,
-  `transcript_deleted_at`; non-Fish rows remain null.
+- Fish uses `conversation_sessions.transcript_status` (`pending`, `ready`,
+  `failed`, `deleted`), `transcript_json`, `transcript_synced_at` and
+  `transcript_deleted_at`. See §12 for the other providers and additive columns.
 - JWT/no-store owner APIs: `GET /conversation/history?page=1&size=20`,
   `GET /conversation/history/{app_session_id}` and `DELETE` on the same detail
-  route. There is no resume/restore credential or action.
+  route. Without `view=unified` these remain the legacy Fish-only APIs.
+  There is no resume/restore credential or action.
 
 ### 3. Contracts
 
@@ -461,3 +462,120 @@ config.providers.fish_audio?.ready ?? false
 ```
 
 Operations and rollout details: `docs/fish-audio-realtime-operations.md`.
+
+## 12. Learner provider selection and unified transcript history (2026-11-18)
+
+### 1. Scope / Trigger
+
+Applies to the Web/PWA pre-call provider selector, admin voice policy, and
+owner-only review of new calls. The app stores bounded original speech text,
+not recordings. No historical transcript backfill; eligible older calls can
+appear with unavailable text or model information. §9–11 still govern
+transport, account-level stop, quota, and Fish snapshot behavior.
+
+### 2. Signatures
+
+- Admin `GET/PUT /api/v1/admin/conversation/config`: PUT body
+  `{provider, enabled_providers?}`; response `{provider, source,
+  enabled_providers, explicit_policy, providers}`. `provider` is the default;
+  IDs are `elevenlabs | qwen | fish_audio`. `providers` is the admin readiness
+  map (`ready`, `model`, `region` per entry). Persist default in
+  `conversation.provider` and explicit enablement as a JSON array in
+  `conversation.enabled_providers`.
+- JWT `GET /api/v1/conversation/providers` returns `{default_provider,
+  providers, history_view: "unified"}`, where `providers` is an array of
+  offered IDs, with no credentials or provider configuration. JWT `POST
+  /api/v1/conversation/sessions` accepts `{start_attempt_id?: UUID,
+  provider?: ConversationProvider}`; bootstrap stays version 1 and returns
+  the resolved provider for adapter validation.
+- JWT history list, detail and delete use the §11 routes with `?view=unified`
+  (combine with `page` and `size` for the list). Summary fields are `session_id`,
+  `provider`, nullable `started_at`, `ended_at`, `duration_seconds`,
+  `transcript_status`, `message_count`, `model_ids`, `model_attribution_complete`.
+  Detail alone adds `messages` (`role: "user" | "agent"`, `text`, optional
+  `sequence` / `interrupted`). Delete returns `{deleted: true}`.
+- `ensure_conversation_schema(engine)` adds `transcript_message_count`,
+  `transcript_models_json`, `transcript_attempts` (default `0`),
+  `transcript_next_attempt_at`, and `history_duration_seconds` to
+  `conversation_sessions` without rewriting old calls or their accounting.
+
+### 3. Contracts
+
+- Offered = enabled ∩ locally ready. Before any explicit list is saved, only
+  the current default is implicitly enabled. Default-only legacy writes keep
+  an explicit list unchanged; explicit writes serialize with legacy writes
+  and validate the list and default before committing both. A previously
+  enabled non-default may remain enabled when unready, but is not offered.
+- Omit `provider` for the untouched default; resolve it at Start, not at
+  discovery. For an explicit choice, reject a stale selection before
+  admission or vendor calls and require a fresh selection/Start. An older
+  backend may ignore the new field: if explicit choice differs from bootstrap,
+  terminate the issued session without connecting. Discovery `404` alone
+  permits old default-only UI and old Fish history. Lock the chooser during
+  setup, calls and unresolved stops; never let a choice change start a call.
+- Only eligible ended or provider-verified conversations appear, not token
+  issuance/setup attempts. Qwen/Fish use pinned session model; for ElevenLabs,
+  use verified captured `producing_llm` evidence (possibly multiple models).
+  Do not render an Agent ID or substitute current config when evidence is
+  absent or incomplete. Use provider-specific duration evidence rather than
+  inventing timestamps or promoting a client timer.
+- Qwen saves deduplicated finalized speech from the relay, not browser uploads
+  or deltas. Capture is bounded (256 messages, 4,000 chars/turn, 64,000 chars
+  total) and checkpoints are partial; retry unchanged data on transient write
+  failure. A final snapshot can still be partial after interruption, missing
+  speech, disconnect or truncation. Abrupt process loss can lose unflushed
+  text. ElevenLabs takes terminal REST snapshots only when both the upstream
+  session and agent match the issued row; retry delayed data independently of
+  settlement using bounded backoff. Do not weaken upstream retention to obtain
+  missing text. History reads never contact the provider.
+- `no-store` (including learner API errors), with conversation GETs routed
+  `NetworkOnly` ahead of general service-worker caches. Delete wipes local
+  speech/model evidence, preserves accounting and is not a provider-cloud
+  delete. Qwen and ElevenLabs writers serialize with deletion through
+  `lock_transcript(db, session_id, openid, provider)`; Fish uses the quota lock.
+  Re-read the tombstone under the lock before replacing text.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required behavior |
+| --- | --- |
+| Invalid provider enum, empty/duplicate enabled list, newly enabled unready provider, or default unready/not enabled | `422`; invalid policy writes leave both keys unchanged |
+| Explicit choice becomes disabled or unready | Start `409` (`detail: "provider_unavailable"`); no admission/vendor request/silent fallback |
+| Omitted choice with an unavailable default | Start `503`; do not choose a different provider automatically |
+| Legacy ElevenLabs token route after explicit ElevenLabs disablement | Reject issuance; policy cannot be bypassed by using the legacy route |
+| Missing/foreign/deleted history ID | `404`; late retries cannot resurrect deleted text |
+| Truncated or missing speech | Report `partial` for retained incomplete text; absent text may be `pending`, `failed`, or `unavailable`, not a fabricated transcript |
+
+### 5. Good / Base / Bad Cases
+
+- Good: enable Qwen and Fish, keep Qwen default, then explicitly start Fish;
+  the call and its history stay attributed to Fish after admin policy changes.
+- Base: the admin has not saved a list, so the ready default is the only
+  offer. An unmodified learner selection follows the server's current default.
+- Bad: assign ElevenLabs history the current Agent ID as an LLM label, read
+  transcript text from a browser cache, or let late sync undo deletion.
+
+### 6. Tests Required
+
+- Verify admin auth, readiness and atomic validation, legacy config/start,
+  unavailable choice before admission, old bootstrap mismatch and stop locking.
+- Verify all providers' ownership, list vs. detail payloads, unavailable model
+  evidence, and delete-vs-sync. Execute additive migration on populated
+  PostgreSQL and verify both Qwen and ElevenLabs writes wait on a delete lock
+  and respect its tombstone; SQLite-only tests do not prove this.
+- Test durable Qwen checkpoints, clean/incomplete/disconnected final capture,
+  ElevenLabs mismatched identity, delayed/recovered snapshots and quota
+  independence. Lint, build, and inspect generated service worker ordering.
+- Separately validate target ElevenLabs Agent transcript REST permission and
+  retention (including Zero Retention Mode) before relying on live review.
+  Local `ready` does not validate live/paid calls, billing, or target devices.
+
+### 7. Wrong vs Correct
+
+```ts
+// Wrong: sending an unchanged default pins a stale discovery response.
+const body = { start_attempt_id: attemptId, provider: discoveredDefault }
+
+// Correct: a manual choice is pinned; an untouched choice is resolved at Start.
+const body = { start_attempt_id: attemptId, ...(explicitChoice ? { provider: explicitChoice } : {}) }
+```

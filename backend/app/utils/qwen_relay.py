@@ -15,6 +15,7 @@ from app.database import SessionLocal
 from app.models.quota import ConversationSession
 from app.utils.conversation_provider import qwen_url
 from app.utils.conversation_sessions import consume_ticket, finalize_qwen, now, recover_orphans
+from app.utils.conversation_transcripts import QwenTranscript, queue_qwen_snapshot
 from app.utils.user_exception_events import (
     QWEN_EVENTS,
     ExceptionDefinition,
@@ -26,6 +27,7 @@ from app.utils.user_exceptions import enqueue_user_exception
 from app.utils.user_identity import UserIdentitySnapshot, identity_from_openid
 
 logger = logging.getLogger("easyspeak.relay")
+TRANSCRIPT_CHECKPOINT_SECONDS = 5
 _pending = defaultdict(int)
 _running = {}
 
@@ -180,6 +182,16 @@ async def run_relay(websocket, sid, settings):
     active_response = None
     suppressed = set()
     texts = {}
+    transcript = QwenTranscript()
+    final_keys = set()
+    audio_responses = set()
+    final_responses = set()
+    item_responses = {}
+    pending_user_items = set()
+    user_speech_pending = False
+    checkpoint_task = None
+    capture_failed = False
+    capture_owner = None
     phase = "initializing"
     identity = UserIdentitySnapshot(None, False, "anonymous", "未登录", None)
     provider_model = None
@@ -212,6 +224,7 @@ async def run_relay(websocket, sid, settings):
         with SessionLocal() as db:
             session = db.query(ConversationSession).filter_by(session_id=sid).one()
             identity = identity_from_openid(session.openid)
+            capture_owner = session.openid if session.transcript_status is not None else None
             provider_model = session.provider_model
             provider_region = session.provider_region
             url = qwen_url(settings, session.provider_model, session.provider_region)
@@ -244,10 +257,11 @@ async def run_relay(websocket, sid, settings):
                         queued_samples -= samples
 
             async def read_client():
-                nonlocal last_client, budget, last_input, control_count, control_window
+                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed
                 while True:
                     message = await websocket.receive()
                     if message["type"] == "websocket.disconnect":
+                        capture_failed = True
                         return
                     stamp = time.monotonic()
                     last_client = stamp
@@ -332,19 +346,37 @@ async def run_relay(websocket, sid, settings):
                 await emit({"type": "ready", "session_limit_seconds": limit})
 
             async def read_upstream():
-                nonlocal epoch, active_response, missing_usage
+                nonlocal epoch, active_response, missing_usage, capture_failed, user_speech_pending
                 async for raw in upstream:
                     event = decode_event(raw)
                     kind = event["type"]
                     rid = event.get("response_id") or (event.get("response") or {}).get("id")
                     if rid is not None and (not isinstance(rid, str) or len(rid) > 256):
                         raise RelayProtocolError("Invalid response identity")
+                    if kind in ("conversation.item.created", "input_audio_buffer.committed", "response.output_item.added"):
+                        item_data = event.get("item")
+                        item_id = event.get("item_id") or (item_data.get("id") if isinstance(item_data, dict) else None)
+                        transcript.observe_item(item_id)
+                        if isinstance(item_id, str) and 0 < len(item_id) <= 256:
+                            if rid and len(item_responses) < 512:
+                                item_responses[item_id] = rid
+                            if kind == "input_audio_buffer.committed":
+                                user_speech_pending = False
+                            if (kind == "input_audio_buffer.committed"
+                                    or (kind == "conversation.item.created" and isinstance(item_data, dict)
+                                        and item_data.get("role") == "user")):
+                                if ("user", item_id) not in transcript.messages:
+                                    if len(pending_user_items) < 512:
+                                        pending_user_items.add(item_id)
+                                    else:
+                                        capture_failed = True
                     if kind == "response.created" and rid:
                         if len(responses) >= 256:
                             raise RelayProtocolError("Too many responses")
                         responses.add(rid)
                         active_response = rid
                     elif kind == "input_audio_buffer.speech_started":
+                        user_speech_pending = True
                         epoch += 1
                         if active_response:
                             suppressed.add(active_response)
@@ -353,6 +385,8 @@ async def run_relay(websocket, sid, settings):
                         await emit({"type": "interrupted", "epoch": epoch})
                     elif kind == "response.done" and rid:
                         response = event.get("response", {})
+                        if response.get("status") not in (None, "completed"):
+                            capture_failed = True
                         if isinstance(response.get("usage"), dict):
                             # Retain the upstream token breakdown, not an invented invoice estimate.
                             record = response["usage"]
@@ -369,6 +403,11 @@ async def run_relay(websocket, sid, settings):
                     elif kind == "response.audio.delta":
                         if not rid or rid in suppressed:
                             continue
+                        if len(audio_responses) < 256:
+                            audio_responses.add(rid)
+                        item_id = event.get("item_id")
+                        if isinstance(item_id, str) and len(item_id) <= 256 and len(item_responses) < 512:
+                            item_responses[item_id] = rid
                         audio = event.get("delta", "")
                         if not isinstance(audio, str) or len(audio) > 128000:
                             raise RelayProtocolError("Invalid output PCM")
@@ -394,11 +433,35 @@ async def run_relay(websocket, sid, settings):
                         if not isinstance(text, str) or len(text) > 16000 or (key not in texts and len(texts) >= 512):
                             raise RelayProtocolError("Transcript overload")
                         texts[key] = text
+                        transcript.observe_item(item)
+                        if final:
+                            final_keys.add(key)
+                            capture_rid = rid or item_responses.get(item)
+                            if role == "user" or (capture_rid not in suppressed and (capture_rid or not suppressed)):
+                                if transcript.add_final(role, item, text, capture_rid):
+                                    if role == "user":
+                                        pending_user_items.discard(item)
+                                    elif capture_rid and len(final_responses) < 256:
+                                        final_responses.add(capture_rid)
                         await emit({"type": "transcript", "item_id": item, "role": role, "text": text, "final": final})
                     elif kind == "error":
                         code = event.get("error", {}).get("code", "")
                         if code not in ("response_cancel_not_active", "response_cancel_not_active_error"):
                             raise RelayProtocolError("Upstream rejected session")
+
+            async def checkpoint():
+                nonlocal checkpoint_task
+                last_snapshot = None
+                while True:
+                    await asyncio.sleep(TRANSCRIPT_CHECKPOINT_SECONDS)
+                    if not capture_owner or (checkpoint_task is not None and not checkpoint_task.done()):
+                        continue
+                    if checkpoint_task is not None and not checkpoint_task.result():
+                        last_snapshot = None
+                    snapshot = transcript.snapshot(suppressed, partial=True)
+                    if snapshot.messages and snapshot != last_snapshot:
+                        checkpoint_task = queue_qwen_snapshot(SessionLocal, sid, capture_owner, snapshot)
+                        last_snapshot = snapshot
 
             async def monitor():
                 while True:
@@ -436,17 +499,21 @@ async def run_relay(websocket, sid, settings):
             setup_deadline.cancel()
             tasks.remove(setup_deadline)
             await asyncio.gather(setup_deadline, return_exceptions=True)
-            tasks.extend([asyncio.create_task(read_upstream()), asyncio.create_task(monitor()),
+            read = asyncio.create_task(read_upstream())
+            tasks.extend([read, asyncio.create_task(monitor()), asyncio.create_task(checkpoint()),
                           asyncio.create_task(asyncio.sleep(limit)), asyncio.create_task(stop.wait())])
             finished, _ = await asyncio.wait([task for task in tasks if task is not init], return_when=asyncio.FIRST_COMPLETED)
             for task in finished:
                 task.result()
+            capture_failed |= read in finished
             if active_response:
                 await send_upstream({"type": "response.cancel"})
     except asyncio.CancelledError:
         if not stop.is_set():
+            capture_failed = True
             raise
     except RelayProtocolError as exc:
+        capture_failed = True
         definition = qwen_definition(str(exc))
         _record_qwen_failure(
             definition,
@@ -464,6 +531,7 @@ async def run_relay(websocket, sid, settings):
         except Exception:
             pass
     except (OSError, ConnectionClosed, asyncio.TimeoutError):
+        capture_failed = True
         definition = (
             QWEN_EVENTS["readiness_timeout"]
             if phase == "initializing" and not ready
@@ -485,6 +553,7 @@ async def run_relay(websocket, sid, settings):
         except Exception:
             pass
     except Exception as exc:
+        capture_failed = True
         definition = qwen_definition("")
         _record_qwen_failure(
             definition,
@@ -526,6 +595,11 @@ async def run_relay(websocket, sid, settings):
                     usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
                 )
                 logger.warning("Qwen relay settlement failed")
+            if ready and capture_owner:
+                partial = (capture_failed or bool(active_response) or user_speech_pending or bool(pending_user_items)
+                           or bool(texts.keys() - final_keys) or bool(audio_responses - final_responses))
+                queue_qwen_snapshot(SessionLocal, sid, capture_owner, transcript.snapshot(suppressed, partial),
+                                    final=True, predecessor=checkpoint_task)
             try:
                 await asyncio.wait_for(websocket.send_json({"type": "ended"}), 1)
                 await asyncio.wait_for(websocket.close(code=1000), 1)

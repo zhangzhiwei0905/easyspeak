@@ -2,7 +2,8 @@
 import hashlib
 import json
 import logging
-from typing import Any, Callable, Coroutine, Optional
+from datetime import timedelta
+from typing import Any, Callable, Coroutine, Literal, Optional
 from uuid import UUID
 
 import httpx
@@ -11,13 +12,16 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
 from app.database import get_db
 from app.models.quota import ConversationSession
 from app.models.user import User
 from app.routers.auth import get_current_user
+from app.utils.conversation_provider import ConversationProvider, offered_providers, provider_config
 from app.utils.quota import SessionNotFound, settle_session
 from app.utils.ratelimit import rate_limited
 
@@ -25,17 +29,19 @@ class ConversationRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
 
-        async def validation_no_store(request: Request) -> Response:
+        async def conversation_no_store(request: Request) -> Response:
+            from app.utils.conversation_sessions import NO_STORE
             try:
-                return await handler(request)
+                response = await handler(request)
             except RequestValidationError as exc:
-                # Validation precedes endpoint headers; retain FastAPI's standard body.
-                from app.utils.conversation_sessions import NO_STORE
                 response = await request_validation_exception_handler(request, exc)
-                response.headers.update(NO_STORE)
-                return response
+            except StarletteHTTPException as exc:
+                exc.headers = {**(exc.headers or {}), **NO_STORE}
+                raise
+            response.headers.update(NO_STORE)
+            return response
 
-        return validation_no_store
+        return conversation_no_store
 
 
 router = APIRouter(route_class=ConversationRoute)
@@ -95,6 +101,9 @@ async def get_conversation_token(
     签发前做额度预检（懒初始化账户；余额低于开话门槛返回 402 quota_exhausted），
     通过后创建 pending 会话行供挂断结算/对账兜底。
     """
+    config = provider_config(db)
+    if config["explicit_policy"] and "elevenlabs" not in config["enabled_providers"]:
+        raise HTTPException(503, "实时对话尚未配置", headers={"Cache-Control": "no-store"})
     token, _ = await _issue_elevenlabs_token(response, user, db)
     return token
 
@@ -133,7 +142,6 @@ async def _issue_elevenlabs_token(response, user, db, start_attempt_id=None):
         logger.warning("ElevenLabs token request failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="实时对话服务暂时不可用", headers=headers) from exc
 
-    from datetime import timedelta
     from app.utils.conversation_sessions import now, lock_quota, live_claim
     quota = lock_quota(db, user.openid)
     db.refresh(session)
@@ -143,6 +151,10 @@ async def _issue_elevenlabs_token(response, user, db, start_attempt_id=None):
     session.conversation_id = data.get("conversation_id")
     session.provider_session_id = data.get("conversation_id")
     session.started_at = now()
+    if session.provider_session_id:
+        session.transcript_next_attempt_at = session.started_at + timedelta(seconds=session.session_limit_seconds + 60)
+    else:
+        session.transcript_status = "unavailable"
     quota.active_session_expires_at = now() + timedelta(seconds=session.session_limit_seconds + 60)
     db.commit()
 
@@ -190,7 +202,7 @@ async def end_conversation_session(
         )
     except SessionNotFound as exc:
         # 不存在与不属于当前用户统一 403，避免 conversation_id 探测
-        logger.warning("session-end rejected: conversation_id=%s", exc)
+        logger.warning("session-end rejected: no owned session")
         raise HTTPException(status_code=403, detail="无权操作该对话会话") from exc
     return SessionEndResponse(**result)
 
@@ -201,6 +213,16 @@ class ProviderSessionEndRequest(BaseModel):
 
 class SessionStartRequest(BaseModel):
     start_attempt_id: Optional[UUID] = None
+    provider: Optional[ConversationProvider] = None
+
+
+@router.get("/providers")
+def list_conversation_providers(response: Response, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.utils.conversation_sessions import NO_STORE
+    response.headers.update(NO_STORE)
+    config = provider_config(db)
+    return {"default_provider": config["provider"], "providers": offered_providers(config),
+            "history_view": "unified"}
 
 
 class SessionTerminateRequest(BaseModel):
@@ -250,13 +272,15 @@ async def terminate_account_session(payload: SessionTerminateRequest, response: 
 @router.post("/sessions")
 async def create_conversation_session(response: Response, payload: Optional[SessionStartRequest] = None,
                                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    from app.utils.conversation_provider import provider_config
     from app.utils.conversation_sessions import admit_session, NO_STORE
     response.headers.update(NO_STORE)
     start_attempt_id = str(payload.start_attempt_id) if payload and payload.start_attempt_id else None
+    explicit_provider = payload.provider if payload else None
     config = provider_config(db)
-    provider = config["provider"]
-    if provider not in config["providers"] or not config["providers"][provider]["ready"]:
+    provider = explicit_provider or config["provider"]
+    if provider not in offered_providers(config):
+        if explicit_provider:
+            raise HTTPException(409, "provider_unavailable", headers=NO_STORE)
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if provider == "elevenlabs":
         token, session = await _issue_elevenlabs_token(response, user, db, start_attempt_id)
@@ -285,7 +309,6 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
             fail_setup(db, session)
             logger.warning("Fish session creation failed: kind=%s status=%s", exc.kind, exc.status)
             raise HTTPException(502, "实时对话服务暂时不可用", headers=NO_STORE) from exc
-        from datetime import timedelta
         from app.utils.conversation_sessions import now
         quota = lock_quota(db, user.openid)
         db.refresh(session)
@@ -388,58 +411,110 @@ def _history_summary(session):
     }
 
 
+def _history_query(db, openid, view):
+    row = ConversationSession
+    fish = and_(row.provider == "fish_audio", row.started_at.isnot(None), row.ended_at.isnot(None),
+                row.transcript_status != "deleted")
+    eligible = fish
+    if view == "unified":
+        qwen = and_(row.provider == "qwen", row.started_at.isnot(None), row.ended_at.isnot(None),
+                    row.duration_source.in_(("relay_clock", "relay_recovery")))
+        elevenlabs = and_(row.provider == "elevenlabs", or_(
+            and_(row.transcript_status.is_(None), row.status == "settled",
+                 row.duration_source == "provider_reported", row.server_duration_seconds > 0),
+            row.history_duration_seconds > 0,
+            row.transcript_message_count > 0,
+        ))
+        eligible = or_(fish, qwen, elevenlabs)
+    return db.query(row).filter(row.openid == openid, eligible, row.transcript_deleted_at.is_(None),
+                                or_(row.transcript_status.is_(None), row.transcript_status != "deleted"))
+
+
+def _unified_history_summary(session):
+    from app.utils.conversation_sessions import now
+    status = session.transcript_status or "unavailable"
+    models = [session.provider_model] if session.provider_model and session.provider != "elevenlabs" else []
+    models_complete = bool(models)
+    duration = session.server_duration_seconds
+    if session.provider == "elevenlabs":
+        if session.transcript_models_json:
+            evidence = json.loads(session.transcript_models_json)
+            models = evidence["ids"]
+            models_complete = evidence["complete"]
+        if session.history_duration_seconds is not None:
+            duration = session.history_duration_seconds
+        elif session.duration_source != "provider_reported":
+            duration = None
+    elif session.provider == "qwen":
+        duration = round(session.relay_active_seconds) if session.relay_active_seconds is not None else None
+        if status == "pending" and session.ended_at < now() - timedelta(seconds=30):
+            # No worker can recover speech lost with a relay process.
+            status = "unavailable"
+    message_count = session.transcript_message_count
+    if message_count is None and session.provider == "fish_audio":
+        message_count = len(_transcript(session)["messages"])
+    return {"session_id": session.session_id, "provider": session.provider,
+            "started_at": _iso(session.started_at), "ended_at": _iso(session.ended_at),
+            "duration_seconds": duration, "transcript_status": status, "message_count": message_count or 0,
+            "model_ids": models, "model_attribution_complete": models_complete}
+
+
 @router.get("/history")
 def conversation_history(response: Response, page: int = 1, size: int = 20,
+                         view: Optional[Literal["unified"]] = None,
                          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from app.utils.conversation_sessions import NO_STORE
     response.headers.update(NO_STORE)
     page = max(1, page)
     size = max(1, min(50, size))
-    query = db.query(ConversationSession).filter(
-        ConversationSession.openid == user.openid,
-        ConversationSession.provider == "fish_audio",
-        ConversationSession.started_at.isnot(None),
-        ConversationSession.ended_at.isnot(None),
-        ConversationSession.transcript_status != "deleted",
-        ConversationSession.transcript_deleted_at.is_(None),
-    )
+    query = _history_query(db, user.openid, view)
     total = query.count()
-    rows = query.order_by(ConversationSession.started_at.desc()).offset((page - 1) * size).limit(size).all()
-    return {"items": [_history_summary(row) for row in rows], "total": total,
+    rows = query.order_by(ConversationSession.started_at.desc().nulls_last(), ConversationSession.id.desc()
+                          ).offset((page - 1) * size).limit(size).all()
+    summarize = _unified_history_summary if view == "unified" else _history_summary
+    return {"items": [summarize(row) for row in rows], "total": total,
             "page": page, "size": size, "pages": (total + size - 1) // size}
 
 
 @router.get("/history/{session_id}")
-def conversation_history_detail(session_id: str, response: Response,
+def conversation_history_detail(session_id: str, response: Response, view: Optional[Literal["unified"]] = None,
                                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from app.utils.conversation_sessions import NO_STORE
     response.headers.update(NO_STORE)
-    session = db.query(ConversationSession).filter_by(
-        session_id=session_id, openid=user.openid, provider="fish_audio").first()
-    if (session is None or session.started_at is None or session.ended_at is None
-            or session.transcript_status == "deleted" or session.transcript_deleted_at is not None):
+    session = _history_query(db, user.openid, view).filter_by(session_id=session_id).first()
+    if session is None:
         raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
-    return {**_history_summary(session), "messages": _transcript(session)["messages"]}
+    summarize = _unified_history_summary if view == "unified" else _history_summary
+    return {**summarize(session), "messages": _transcript(session)["messages"]}
 
 
 @router.delete("/history/{session_id}")
-def delete_conversation_history(session_id: str, response: Response,
+def delete_conversation_history(session_id: str, response: Response, view: Optional[Literal["unified"]] = None,
                                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from app.utils.conversation_sessions import NO_STORE, lock_quota, now
+    from app.utils.conversation_transcripts import lock_transcript
     response.headers.update(NO_STORE)
-    session = db.query(ConversationSession).filter_by(
-        session_id=session_id, openid=user.openid, provider="fish_audio").first()
+    if view == "unified":
+        session = _history_query(db, user.openid, view).filter_by(session_id=session_id).first()
+    else:
+        session = db.query(ConversationSession).filter_by(
+            session_id=session_id, openid=user.openid, provider="fish_audio").first()
     if session is None or session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
         raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
-    if session.ended_at is None:
-        raise HTTPException(409, "进行中的对话不能删除记录", headers=NO_STORE)
-    # Settlement/worker snapshot writes take the same lock. Refresh after
-    # acquiring it so a stale pre-delete ORM object cannot reimport the text.
-    lock_quota(db, user.openid)
-    db.refresh(session)
-    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+    if session.provider == "fish_audio":
+        if session.ended_at is None:
+            raise HTTPException(409, "进行中的对话不能删除记录", headers=NO_STORE)
+        # Fish settlement and snapshot writers share the existing quota lock.
+        lock_quota(db, user.openid)
+        db.refresh(session)
+    else:
+        session = lock_transcript(db, session_id, user.openid, session.provider)
+    if session is None or session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
         raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
     session.transcript_json = None
+    session.transcript_message_count = None
+    session.transcript_models_json = None
+    session.transcript_next_attempt_at = None
     session.transcript_status = "deleted"
     session.transcript_deleted_at = now()
     db.commit()

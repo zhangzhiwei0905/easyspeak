@@ -17,6 +17,9 @@ SESSION_COLUMNS = {
     "usage_complete": "BOOLEAN NOT NULL DEFAULT FALSE",
     "transcript_status": "VARCHAR(16)", "transcript_json": "TEXT",
     "transcript_synced_at": "TIMESTAMP", "transcript_deleted_at": "TIMESTAMP",
+    "transcript_message_count": "INTEGER", "transcript_models_json": "TEXT",
+    "transcript_attempts": "INTEGER NOT NULL DEFAULT 0", "transcript_next_attempt_at": "TIMESTAMP",
+    "history_duration_seconds": "INTEGER",
 }
 
 
@@ -50,6 +53,9 @@ def ensure_conversation_schema(engine):
         conn.execute(text("UPDATE conversation_sessions SET provider_session_id=conversation_id WHERE provider='elevenlabs' AND provider_session_id IS NULL"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_sessions_session_id ON conversation_sessions(session_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_provider ON conversation_sessions(provider)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_transcript_due "
+                          "ON conversation_sessions(transcript_next_attempt_at) "
+                          "WHERE provider='elevenlabs' AND transcript_status='pending'"))
         if "openid" in session_columns:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_owner_history ON conversation_sessions(openid, provider, ended_at)"))
         # Old settlements keep their existing ledger; accounting snapshot is informational for ElevenLabs.

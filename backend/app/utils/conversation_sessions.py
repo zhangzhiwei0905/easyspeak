@@ -151,7 +151,7 @@ def admit_session(db, openid, provider, model, region, start_attempt_id=None):
                 provider_region=region, session_limit_seconds=limit,
                 ticket_hash=hashlib.sha256(ticket.encode()).hexdigest() if ticket else None,
                 ticket_expires_at=stamp + timedelta(seconds=30) if ticket else None,
-                transcript_status="pending" if provider == "fish_audio" else None,
+                transcript_status="pending",
             )
             db.add(session)
             if start_attempt:

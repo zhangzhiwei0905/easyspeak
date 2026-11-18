@@ -24,8 +24,8 @@ test('Qwen page waits for readiness, keeps capture during barge-in, discards sta
   expect(initial.url).not.toContain('ticket')
   await page.evaluate(() => Reflect.get(window, 'audioTest').socket.event({ type: 'ready' }))
   await expect(page.getByRole('status')).toHaveText('请说话')
-  await expect(page.locator('.conversation-note')).toHaveText('对话由 Qwen 提供，请勿分享敏感信息。')
-  await expect(page.locator('.conversation-note')).not.toContainText('ElevenLabs')
+  await expect(page.getByText('本次：Qwen')).toBeVisible()
+  await expect(page.locator('.conversation-note')).toContainText('EasySpeak 会保存可获取的对话原文供复盘，不保存录音')
   await page.evaluate(() => {
     const state = Reflect.get(window, 'audioTest')
     state.socket.event({ type: 'transcript', role: 'user', item_id: 'u1', text: 'Hi' })

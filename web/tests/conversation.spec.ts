@@ -86,13 +86,118 @@ test('real SDK page shows missing configuration and retries authenticated token 
     return route.fulfill({ status: 503, json: { detail: '实时对话尚未配置' } })
   })
   await page.goto('/conversation')
-  await expect(page.getByRole('status')).toHaveText('准备开始')
+  await expect(page.locator('.conversation-card').getByRole('status')).toHaveText('准备开始')
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('alert')).toContainText('实时对话尚未配置')
   await page.getByRole('button', { name: '重试', exact: true }).click()
   await expect.poll(() => attempts).toBe(2)
   await page.locator('.tabbar__links a[href="/"]').click()
   await expect(page).toHaveURL('/')
+})
+
+test('provider choice requires explicit start, recovers from stale policy, and locks the next selection until stop', async ({ page }) => {
+  await mockApp(page)
+  await mockConversationSdk(page)
+  let discoveries = 0
+  const starts: string[] = []
+  await page.route('**/api/v1/conversation/providers', (route) => {
+    discoveries++
+    return route.fulfill({ json: discoveries === 1
+      ? { default_provider: 'qwen', providers: ['qwen', 'elevenlabs'], history_view: 'unified' }
+      : { default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified' } })
+  })
+  await page.route('**/api/v1/conversation/sessions', (route) => {
+    const { provider } = route.request().postDataJSON()
+    starts.push(provider)
+    if (provider === 'qwen') return route.fulfill({ status: 409, json: { detail: 'provider_unavailable' } })
+    return route.fulfill({ json: { version: 1, session_id: 'choice-call', provider: 'elevenlabs',
+      connection: { type: 'elevenlabs_webrtc', token: 'test-choice', conversation_id: 'choice-call' },
+      balance_seconds: 900, session_limit_seconds: 600 } })
+  })
+  await page.goto('/conversation')
+  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
+  const start = page.getByRole('button', { name: '开始对话' })
+  await expect(picker).toHaveValue('')
+  await picker.selectOption('qwen')
+  expect(starts).toEqual([])
+  await start.click()
+  await expect(page.getByRole('alert')).toContainText('所选语音供应商已不可用')
+  await expect(picker).toBeEnabled()
+  await expect(picker).toHaveValue('')
+  await expect(start).toBeDisabled()
+  expect(starts).toEqual(['qwen'])
+  await picker.selectOption('elevenlabs')
+  expect(starts).toEqual(['qwen'])
+  await start.click()
+  await expect(page.getByText('本次：ElevenLabs')).toBeVisible()
+  await expect(picker).toBeDisabled()
+  expect(starts).toEqual(['qwen', 'elevenlabs'])
+  await expect.poll(async () => (await voiceState(page)).starts.length).toBe(1)
+  await page.getByRole('button', { name: '结束对话', exact: true }).click()
+  await expect(picker).toBeEnabled()
+})
+
+test('default Start does not pin the provider shown at discovery', async ({ page }) => {
+  await mockApp(page)
+  await mockConversationSdk(page)
+  await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({ json: {
+    default_provider: 'qwen', providers: ['qwen', 'elevenlabs'], history_view: 'unified',
+  } }))
+  await page.route('**/api/v1/conversation/sessions', (route) => {
+    expect(route.request().postDataJSON()).not.toHaveProperty('provider')
+    return route.fulfill({ json: { version: 1, session_id: 'updated-default', provider: 'elevenlabs',
+      connection: { type: 'elevenlabs_webrtc', token: 'test-default', conversation_id: 'updated-default' },
+      balance_seconds: 900, session_limit_seconds: 600 } })
+  })
+  await page.goto('/conversation')
+  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
+  await expect(picker.locator('option:checked')).toHaveText('使用默认供应商 · Qwen')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect(page.getByText('本次：ElevenLabs')).toBeVisible()
+  await expect.poll(async () => (await voiceState(page)).starts.length).toBe(1)
+})
+
+test('unified history shows metadata and speech separately and deletes only the local copy', async ({ page }) => {
+  await mockApp(page)
+  const qwen = { session_id: 'qwen-history', provider: 'qwen', started_at: '2026-11-18T01:00:00Z',
+    ended_at: '2026-11-18T01:01:00Z', duration_seconds: 60, transcript_status: 'partial',
+    message_count: 2, model_ids: ['recorded-qwen-model'], model_attribution_complete: true }
+  const eleven = { ...qwen, session_id: 'eleven-history', provider: 'elevenlabs', ended_at: null,
+    duration_seconds: null, transcript_status: 'unavailable', message_count: 0, model_ids: [], model_attribution_complete: false }
+  let deleted = false
+  await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({
+    json: { default_provider: 'fish_audio', providers: ['fish_audio'], history_view: 'unified' },
+  }))
+  await page.route('**/api/v1/conversation/history**', (route) => {
+    const url = new URL(route.request().url())
+    expect(url.searchParams.get('view')).toBe('unified')
+    expect(route.request().headers().authorization).toBe('Bearer local-browser-test')
+    if (url.pathname.endsWith('/qwen-history')) {
+      if (route.request().method() === 'DELETE') { deleted = true; return route.fulfill({ json: { deleted } }) }
+      return route.fulfill({ json: { ...qwen, messages: [
+        { role: 'user', text: '你好，世界', interrupted: false }, { role: 'agent', text: 'Good morning!', interrupted: true },
+      ] } })
+    }
+    const items = deleted ? [eleven] : [qwen, eleven]
+    return route.fulfill({ json: { items, total: items.length, page: 1, size: 20, pages: 1 } })
+  })
+  await page.goto('/conversation/history')
+  await expect(page.getByText('recorded-qwen-model')).toBeVisible()
+  await expect(page.getByText('模型未记录')).toBeVisible()
+  await expect(page.getByText('时长未记录')).toBeVisible()
+  await expect(page.getByText('你好，世界')).toHaveCount(0)
+  await page.getByRole('link', { name: /Qwen/ }).click()
+  await expect(page.getByText('你好，世界')).toBeVisible()
+  await expect(page.getByText('Good morning!（已打断）')).toBeVisible()
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('不会删除供应商端记录')
+    await dialog.accept()
+  })
+  await page.getByRole('button', { name: /删除/ }).click()
+  await expect(page).toHaveURL('/conversation/history')
+  await expect(page.getByText('模型未记录')).toBeVisible()
+  await expect(page.getByText('recorded-qwen-model')).toHaveCount(0)
+  expect(deleted).toBe(true)
 })
 
 test('SDK permission failure remains retryable without reloading', async ({ page }) => {

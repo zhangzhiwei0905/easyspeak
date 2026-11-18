@@ -1332,3 +1332,38 @@ Implemented and deployed asynchronous daily draft covers with independent review
 ### Next Steps
 
 - None - task complete
+
+
+## Session 38: 发布移动端口语对话布局 v0.17.1
+
+**Date**: 2026-11-18
+**Task**: 发布移动端口语对话布局 v0.17.1
+**Branch**: `main`
+
+### Summary
+
+发布移动端口语对话页：开始前突出剩余时长和供应商，通话中以双方原文为主，结束确认后支持本次回看。隔离回归 106 项及公开页面模拟冒烟 10 项通过，97 个静态文件校验一致，线上健康 v0.17.1。未修改供应商、额度或进行真实付费通话。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `99ea594` | (see git log) |
+| `425dd57` | (see git log) |
+| `ac793a9` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

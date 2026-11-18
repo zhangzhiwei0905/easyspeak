@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 37
-- **Last Active**: 2026-11-13
+- **Total Sessions**: 38
+- **Last Active**: 2026-11-18
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1334 | Active |
+| `journal-1.md` | ~1369 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 38 | 2026-11-18 | 发布移动端口语对话布局 v0.17.1 | `99ea594`, `425dd57`, `ac793a9` | `main` |
 | 37 | 2026-11-13 | Deploy daily theme cover automation v0.16.0 | `5e01f66`, `06fd704`, `a5ef49e` | `main` |
 | 36 | 2026-11-13 | Deploy learning completion audio and mobile polish v0.14.1 | `bc697d0`, `757598d`, `212ff8c` | `main` |
 | 35 | 2026-11-12 | 区分测验错题与正式学习复习并发布 v0.14.0 | `515315f`, `bfc9faf`, `0e6785c`, `52aafb9` | `main` |

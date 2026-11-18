@@ -74,6 +74,13 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   compatibility and invalid-state rejection. Use this narrow patch when the
   working tree contains unrelated learning changes; never upload the whole
   backend through `deploy.sh` for that state.
+- Conversation-provider-choice release: `deploy/release_conversation_provider_choice.py`
+  uses the guarded feedback flow and its exact `PATCH_FILES` allowlist. The
+  network-disabled SQLite smoke covers provider policy, both new transcript
+  writers, model attribution, owner isolation, and delete-vs-sync tombstones.
+  The production startup migration is additive; verify the five transcript
+  columns and the due index before Web activation. Preserve the current provider
+  policy and any already-live Web-only patches when building this release.
 - Record: `docs/deployments/YYYY-MM-DD-<slug>.md`; the H1 title ends with the
   activation timestamp `YYYYMMDD-HHMMSS` and the `Date:` line carries the same
   second precision (Asia/Shanghai).
@@ -97,6 +104,16 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   `curl -s https://easyspeak.amazingzz.xyz/api/v1/health`. The new value must
   differ from live; after deploy, health must return the new value — an
   unchanged value means the api container did not pick up the code.
+- For versioned API/Web staging, use `umask 022` for `prepare` and `rollback` so
+  the Nginx user can traverse staged static directories and read their files.
+  The private upload and release-state directories are independently `0700`;
+  `.env` and the database dump are explicitly `0600`. Before Web activation,
+  check that all staged static directories are world-traversable and all files
+  are world-readable (`find "$STAGED_WEB" -type d ! -perm -0001 -print -quit`
+  and `find "$STAGED_WEB" -type f ! -perm -0004 -print -quit` both return no
+  paths). Never apply permission widening to backend, environment, backups or
+  upload directories. After activation, verify public `GET /` and `GET /sw.js`
+  return `200` and match the release manifest; API health alone is not enough.
 - The bump ships in the work commit or a dedicated
   `chore(release): bump backend version to <X>` commit — always **before** the
   deploy, never after.
@@ -127,6 +144,7 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 | --- | --- |
 | Live health == bumped version after deploy | Release verified |
 | Live health shows the old version | Container not rebuilt / sync failed — check `docker compose ps`, `logs api`, redeploy |
+| Staged Web mode check fails or public static GET returns `403` while health is OK | Block activation, or inspect active Web symlink traversal and read modes, correct only the verified static tree, then recheck public hashes and GET responses |
 | Forgot to bump before deploying | Bump and redeploy; never present an old version as the new release |
 | Two releases would share one version | Forbidden — each deploy must be uniquely identifiable |
 | Changelog top entry != live health version | Release incomplete — prepend the entry and redeploy web (correction rule above) |

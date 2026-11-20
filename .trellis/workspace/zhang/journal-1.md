@@ -1367,3 +1367,38 @@ Implemented and deployed asynchronous daily draft covers with independent review
 ### Next Steps
 
 - None - task complete
+
+
+## Session 39: 情景翻译口语练习实现与离线验收
+
+**Date**: 2026-11-20
+**Task**: 情景翻译口语练习实现与离线验收
+**Branch**: `main`
+
+### Summary
+
+新增独立的 10 句情景翻译口语练习，使用 ElevenLabs STT/TTS 和现有文本 LLM；完成即时文字评价、would/could 对比讲解、重录与下一句、场景复盘、尝试幂等和鉴权隔离。后端全量 503 项通过（34 项 PostgreSQL 条件测试跳过），前端 lint、开关开启/关闭构建和 Playwright 537 项通过。付费 ElevenLabs、生产模型、PostgreSQL 与真机音频验收保持待办。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `aa6b25e` | (see git log) |
+| `319abad` | (see git log) |
+| `03d8f4b` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

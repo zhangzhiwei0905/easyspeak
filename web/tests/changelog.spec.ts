@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the mobile oral conversation layout', () => {
+test('current release notes describe scenario translation speaking practice', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.17.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-18 17:01:59')
+  expect(LATEST_CHANGELOG.version).toBe('0.18.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-20 10:37:03')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['剩余对话时长和语音供应商', '双方原文', '静音和结束按钮并排', '确认结束后可以先回看本次原文', '供应商设置和额度规则不变']) {
+  for (const change of ['情景翻译', '10 句中文', '立即获得文字级评分', '语法问题讲解', '最自然表达', 'ElevenLabs 示范音', '重录当前句', '场景复盘', '只基于转写文字', '不评分发音、口音或语速', '原始录音不保存', '不会推进题目']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.17.1 release notes retain the mobile oral conversation layout', () => {
+  const conversationLayout = APP_CHANGELOG.find((entry) => entry.version === '0.17.1')
+  expect(conversationLayout?.date).toBe('2026-11-18 17:01:59')
+  for (const change of ['剩余对话时长和语音供应商', '双方原文', '静音和结束按钮并排', '确认结束后可以先回看本次原文', '供应商设置和额度规则不变']) {
+    expect(conversationLayout?.summary).toContain(change)
   }
 })
 

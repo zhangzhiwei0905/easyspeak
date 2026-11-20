@@ -1470,3 +1470,37 @@ Shipped admin batch publish/reject for 1-50 pending speaking prompts with atomic
 ### Next Steps
 
 - None - task complete
+
+
+## Session 42: Deploy parallel speaking generation
+
+**Date**: 2026-11-20
+**Task**: Deploy parallel speaking generation
+**Branch**: `main`
+
+### Summary
+
+Fixed admin speaking generation jobs being blocked across categories by tracking and polling jobs per category. Added coordinated backend and production-bundle browser coverage, shipped guarded v0.20.1 to production, verified health, hashes, routes, parallel UI behavior and responsive widths, and recorded rollback evidence.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c745f00` | (see git log) |
+| `204746c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

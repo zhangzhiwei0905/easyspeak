@@ -107,6 +107,8 @@ async def lifespan(app: FastAPI):
     _ensure_revision_image_column()
     from app.utils.conversation_schema import ensure_conversation_schema
     ensure_conversation_schema(engine)
+    from app.utils.speaking_seed import ensure_speaking_schema
+    ensure_speaking_schema(engine)
     from app.database import SessionLocal
     from app.utils.publication import bootstrap_publication, release_due_content
     from app.utils.gen_jobs import backfill_revision_links, recover_interrupted_jobs
@@ -173,10 +175,18 @@ def create_app() -> FastAPI:
     from app.middleware.user_exception import user_exception_middleware
     app.middleware("http")(user_exception_middleware)
 
+    @app.middleware("http")
+    async def speaking_no_store(request, call_next):
+        result = await call_next(request)
+        if request.url.path.startswith("/api/v1/speaking"):
+            result.headers["Cache-Control"] = "no-store"
+        return result
+
     # Register routers
     from app.routers import (
         daily, auth, review, quiz, admin, learn, user, tts, favorites,
         dictionary, sms_auth, conversation, quota, user_exceptions,
+        speaking,
     )
     from app.utils.publication import prepare_public_content
     public_dependencies = [Depends(prepare_public_content)]
@@ -197,6 +207,7 @@ def create_app() -> FastAPI:
     app.include_router(conversation.router, prefix="/api/v1/conversation", tags=["conversation"])
     app.include_router(quota.router, prefix="/api/v1/quota", tags=["quota"])
     app.include_router(user_exceptions.router, prefix="/api/v1/user-exceptions", tags=["user-exceptions"])
+    app.include_router(speaking.router, prefix="/api/v1/speaking", tags=["speaking"])
 
     @app.get("/api/v1/health")
     async def health_check():

@@ -104,6 +104,13 @@ class Settings(BaseSettings):
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
 
+    # 情景翻译口语练习（独立于实时对话；STT 与示范音固定使用 ElevenLabs）
+    SPEAKING_ENABLED: bool = False
+    ELEVENLABS_STT_MODEL: str = "scribe_v3"
+    ELEVENLABS_TTS_MODEL: str = "eleven_multilingual_v2"
+    ELEVENLABS_TTS_VOICE_ID: str = ""
+    SPEAKING_MAX_AUDIO_SECONDS: int = 30
+
     # 对话额度（内测赠送分钟数可被 DB 设置 conversation_gift_minutes 覆盖；
     # 开话门槛：余额低于该秒数时 token 端点返回 402 quota_exhausted）
     CONVERSATION_GIFT_MINUTES: int = 15

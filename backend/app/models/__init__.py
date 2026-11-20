@@ -19,3 +19,6 @@ from app.models.memory import (
 )
 
 from app.models.memory_activity import MemoryActivity, MemoryActivityAnswer
+from app.models.speaking import (
+    SpeakingAttempt, SpeakingPrompt, SpeakingScene, SpeakingSession,
+)

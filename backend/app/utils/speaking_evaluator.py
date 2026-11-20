@@ -1,0 +1,330 @@
+"""Server-owned evaluator prompt, strict validation and deterministic summary."""
+import json
+from collections import Counter
+from typing import Any, Optional
+
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from app.schemas.speaking import EvaluationPayload, SummaryPayload
+from app.utils.provider import ProviderError, chat_completion, resolve_provider
+
+
+EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口语教练。你的任务是根据中文原句、场景上下文、
+沟通意图、参考表达和用户的英文语音转写，对用户的翻译进行准确、具体、可执行的评价。
+
+重要边界：
+1. 你只看到语音转写后的英文文本，没有听到原始录音。
+2. 不允许评价发音、口音、重音、语调、语速、停顿或音素准确度。
+3. “表达流畅度”只表示文本中的句子组织、衔接和完整度。
+4. 接受语义正确、符合场景的多种英文表达，不得因为与参考译文不同就判错。
+5. 优先指出影响理解、语法正确性或自然度的问题。
+6. 最多列出 3 个主要问题；不要罗列所有小瑕疵。
+7. 当用户的情态动词、时态、介词、搭配或语域使用不恰当时，必须解释正确项与用户
+   选项的实际区别，并给出对比例句。
+8. 不能编造错误。用户表达已经自然时，应明确说明无需强行修改。
+9. 只返回合法 JSON，不要返回 Markdown、代码围栏或额外说明。
+
+评分标准：
+- semantic_accuracy：30 分，是否完整传达中文意图和关键信息。
+- grammar：25 分，语法、时态、情态动词、介词、搭配和句法。
+- expression_flow：20 分，句子组织是否顺畅完整，只基于文本。
+- naturalness：15 分，是否为英语中常见、自然、地道的说法。
+- context_fit：10 分，礼貌程度、角色关系和场景是否得体。
+
+评价结果：
+- 90-100：自然地道，只需轻微润色。
+- 75-89：意思清楚，有小错误或可优化表达。
+- 60-74：基本可理解，但存在影响自然度或准确性的问题。
+- 0-59：关键含义或句子结构有明显问题，应重练。
+
+返回结构：
+{
+  "dimension_scores": {
+    "semantic_accuracy": 0,
+    "grammar": 0,
+    "expression_flow": 0,
+    "naturalness": 0,
+    "context_fit": 0
+  },
+  "corrected_translation": "最小修改后的正确英文",
+  "most_natural_version": "当前场景下最自然的一版英文",
+  "alternative_versions": ["最多两个同样自然的表达"],
+  "diagnoses": [
+    {
+      "original": "用户原文中的问题片段",
+      "issue_type": "grammar | modal_verb | tense | collocation | word_choice | register | structure | other",
+      "problem_zh": "用中文解释问题",
+      "contrast": {
+        "correct_option": "正确用法",
+        "user_option": "用户用法",
+        "difference_zh": "两者的区别和适用语境",
+        "correct_example": "正确表达例句",
+        "user_example": "用户用法在什么情况下反而正确"
+      }
+    }
+  ],
+  "overall_comment_zh": "两到三句话的总体评价，先肯定做到的部分，再说明核心问题。",
+  "retry_focus": "下一次重录时只需要关注的一到两个重点。"
+}"""
+
+
+class SpeakingEvaluatorError(RuntimeError):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
+    references = prompt.get("reference_answers") or []
+    reference_text = "\n".join(f"- {value}" for value in references)
+    return f"""场景：{scene.get('title', '')}
+场景说明：{scene.get('description', '')}
+地点：{scene.get('setting', '')}
+用户角色：{scene.get('user_role', '')}
+对话角色：{scene.get('counterpart_role', '')}
+语域：{scene.get('register', '')}
+沟通目标：{scene.get('communicative_goal', '')}
+
+第 {prompt.get('sequence')} 句中文原文：
+{prompt.get('chinese_text', '')}
+
+本句沟通意图：
+{prompt.get('communicative_intent', '')}
+
+参考表达：
+{reference_text}
+
+用户英文转写：
+{transcript}"""
+
+
+def _parse_payload(content: str) -> EvaluationPayload:
+    try:
+        raw = json.loads(content)
+    except (TypeError, ValueError) as exc:
+        raise SpeakingEvaluatorError("evaluator_invalid_json") from exc
+    if not isinstance(raw, dict):
+        raise SpeakingEvaluatorError("evaluator_invalid_json")
+    try:
+        return EvaluationPayload.model_validate(raw)
+    except ValidationError as exc:
+        raise SpeakingEvaluatorError("evaluator_invalid_output") from exc
+
+
+def verdict_for(score: int) -> str:
+    if score >= 90:
+        return "excellent"
+    if score >= 75:
+        return "good"
+    if score >= 60:
+        return "needs_improvement"
+    return "retry"
+
+
+def feedback_from_payload(payload: EvaluationPayload) -> dict:
+    dimensions = payload.dimension_scores.model_dump()
+    score = sum(dimensions.values())
+    return {
+        "score": score,
+        "verdict": verdict_for(score),
+        "dimension_scores": dimensions,
+        **payload.model_dump(exclude={"dimension_scores"}),
+    }
+
+
+async def evaluate_transcript(
+    db: Session,
+    scene: dict,
+    prompt: dict,
+    transcript: str,
+) -> tuple[dict, dict]:
+    cfg = resolve_provider(db)
+    if not cfg.api_key:
+        raise SpeakingEvaluatorError("evaluator_unavailable")
+    user_prompt = build_user_prompt(scene, prompt, transcript)
+    messages = [
+        {"role": "system", "content": EVALUATOR_SYSTEM_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]
+    try:
+        raw = await chat_completion(cfg, messages, temperature=0.2, max_tokens=2400, timeout=50.0)
+        try:
+            payload = _parse_payload(raw)
+        except SpeakingEvaluatorError:
+            repair_messages = messages + [
+                {"role": "assistant", "content": raw},
+                {"role": "user", "content": (
+                    "上一个输出未通过 JSON 结构或字段校验。请严格按同一结构重新返回合法 JSON，"
+                    "不要添加 Markdown 或解释。"
+                )},
+            ]
+            repaired = await chat_completion(
+                cfg, repair_messages, temperature=0.0, max_tokens=2400, timeout=50.0,
+            )
+            payload = _parse_payload(repaired)
+    except ProviderError as exc:
+        raise SpeakingEvaluatorError("evaluator_failed") from exc
+    except Exception as exc:
+        if isinstance(exc, SpeakingEvaluatorError):
+            if exc.code == "evaluator_invalid_json":
+                raise SpeakingEvaluatorError("evaluator_invalid_output") from exc
+            raise
+        raise SpeakingEvaluatorError("evaluator_failed") from exc
+    return feedback_from_payload(payload), {
+        "model": cfg.model,
+        "is_deepseek": "deepseek" in cfg.model.lower(),
+    }
+
+
+_ISSUE_LABELS = {
+    "grammar": "句子结构",
+    "modal_verb": "情态动词",
+    "tense": "时态",
+    "collocation": "固定搭配",
+    "word_choice": "用词",
+    "register": "语域",
+    "structure": "组织衔接",
+    "other": "表达细节",
+}
+
+
+def deterministic_summary(scene: dict, attempts_by_sequence: dict[int, Any]) -> dict:
+    attempts = [attempts_by_sequence[sequence] for sequence in range(1, 11)]
+    score = round(sum(attempt.score for attempt in attempts) / 10)
+    dimension_names = (
+        "semantic_accuracy", "grammar", "expression_flow",
+        "naturalness", "context_fit",
+    )
+    dimension_averages = {
+        name: round(sum(attempt.feedback_json["dimension_scores"][name] for attempt in attempts) / 10, 1)
+        for name in dimension_names
+    }
+    issue_counts = Counter(
+        diagnosis["issue_type"]
+        for attempt in attempts
+        for diagnosis in (attempt.feedback_json.get("diagnoses") or [])
+    )
+    highest_dimension = max(dimension_averages, key=dimension_averages.get)
+    strength_labels = {
+        "semantic_accuracy": "能够完整传达句子的核心意思",
+        "grammar": "句子结构稳定，语法错误较少",
+        "expression_flow": "句子组织清楚，前后衔接自然",
+        "naturalness": "用词和表达方式较为自然",
+        "context_fit": "礼貌程度和场景语域把握得当",
+    }
+    lowest = sorted(attempts, key=lambda attempt: (attempt.score, -attempt.id))[:3]
+    prompt_snapshot = {
+        item["sequence"]: item for item in (scene.get("prompts") or [])
+    }
+    recap_prompts = [
+        {
+            "sequence": attempt.sequence,
+            "chinese_text": prompt_snapshot.get(attempt.sequence, {}).get("chinese_text", ""),
+            "score": attempt.score,
+        }
+        for attempt in lowest
+    ]
+    return {
+        "score": score,
+        "dimension_scores": dimension_averages,
+        "strengths": [strength_labels[highest_dimension]],
+        "recurring_problems": [
+            f"{_ISSUE_LABELS.get(issue_type, '表达细节')}出现了 {count} 次"
+            for issue_type, count in issue_counts.most_common(3)
+        ],
+        "recap_prompts": recap_prompts,
+        "narrative_status": "fallback",
+    }
+
+
+def apply_summary_payload(
+    base: dict,
+    payload: SummaryPayload,
+    scene: Optional[dict] = None,
+    attempts_by_sequence: Optional[dict[int, Any]] = None,
+) -> dict:
+    prompt_snapshot = {
+        item["sequence"]: item for item in ((scene or {}).get("prompts") or [])
+    }
+    recap_prompts = []
+    for sequence in payload.recap_sequences:
+        prompt = prompt_snapshot.get(sequence, {})
+        attempt = (attempts_by_sequence or {}).get(sequence)
+        base_item = next(
+            (item for item in base["recap_prompts"] if item["sequence"] == sequence),
+            {},
+        )
+        recap_prompts.append({
+            "sequence": sequence,
+            "chinese_text": prompt.get("chinese_text", base_item.get("chinese_text", "")),
+            "score": attempt.score if attempt is not None else base_item.get("score", 0),
+        })
+    return {
+        **base,
+        "strengths": payload.strengths,
+        "recurring_problems": payload.recurring_problems,
+        "recap_prompts": recap_prompts,
+        "narrative_status": "ready",
+    }
+
+
+def build_summary_prompt(scene: dict, deterministic: dict, attempts_by_sequence: dict[int, Any]) -> str:
+    lines = []
+    for sequence in range(1, 11):
+        attempt = attempts_by_sequence[sequence]
+        issue_types = [
+            diagnosis["issue_type"]
+            for diagnosis in (attempt.feedback_json.get("diagnoses") or [])
+        ]
+        lines.append(
+            f"第 {sequence} 句：得分 {attempt.score}；问题类型 {', '.join(issue_types) or '无'}"
+        )
+    return f"""场景：{scene.get('title', '')}
+本场景确定性均分：{deterministic['score']}
+维度均分：{json.dumps(deterministic['dimension_scores'], ensure_ascii=False)}
+
+逐句结果：
+{chr(10).join(lines)}
+
+请只返回合法 JSON：
+{{
+  "strengths": ["1-4 条具体优势"],
+  "recurring_problems": ["最多 4 条重复问题"],
+  "recap_sequences": [2 到 3 个最值得重练的题号]
+}}"""
+
+
+async def generate_summary(
+    db: Session,
+    scene: dict,
+    deterministic: dict,
+    attempts_by_sequence: dict[int, Any],
+) -> tuple[dict, str]:
+    cfg = resolve_provider(db)
+    if not cfg.api_key:
+        raise SpeakingEvaluatorError("evaluator_unavailable")
+    prompt = build_summary_prompt(scene, deterministic, attempts_by_sequence)
+    try:
+        raw = await chat_completion(
+            cfg,
+            [
+                {"role": "system", "content": "你是一位严谨的英语学习复盘教练，只返回合法 JSON。"},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.2,
+            max_tokens=1200,
+            timeout=40.0,
+        )
+        payload = SummaryPayload.model_validate(json.loads(raw))
+    except (ValueError, ValidationError, ProviderError) as exc:
+        raise SpeakingEvaluatorError("summary_failed") from exc
+    return (
+        apply_summary_payload(
+            deterministic,
+            payload,
+            scene=scene,
+            attempts_by_sequence=attempts_by_sequence,
+        ),
+        cfg.model,
+    )

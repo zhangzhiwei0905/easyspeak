@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 40
+- **Total Sessions**: 41
 - **Last Active**: 2026-11-20
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1438 | Active |
+| `journal-1.md` | ~1472 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 41 | 2026-11-20 | v0.20.0 speaking batch review release | `0d055ec`, `27d2be8` | `main` |
 | 40 | 2026-11-20 | 口语翻译分类题库上线 | `221f8cd`, `d8edd0b` | `main` |
 | 39 | 2026-11-20 | 情景翻译口语练习实现与离线验收 | `aa6b25e`, `319abad`, `03d8f4b` | `main` |
 | 38 | 2026-11-18 | 发布移动端口语对话布局 v0.17.1 | `99ea594`, `425dd57`, `ac793a9` | `main` |

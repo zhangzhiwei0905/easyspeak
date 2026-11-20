@@ -1436,3 +1436,37 @@ Implemented and deployed asynchronous daily draft covers with independent review
 ### Next Steps
 
 - None - task complete
+
+
+## Session 41: v0.20.0 speaking batch review release
+
+**Date**: 2026-11-20
+**Task**: v0.20.0 speaking batch review release
+**Branch**: `main`
+
+### Summary
+
+Shipped admin batch publish/reject for 1-50 pending speaking prompts with atomic all-or-nothing review, staged AI generation progress in the admin UI, tests and specs. Released v0.20.0 through the guarded speaking wrapper; verified 515 backend tests, 93 deploy tests, 21 focused Playwright tests, both feature builds, isolated candidate smoke, PostgreSQL backup restore listing, public asset hashes, API/admin route checks and 390/1440 production UI layout.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0d055ec` | (see git log) |
+| `27d2be8` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

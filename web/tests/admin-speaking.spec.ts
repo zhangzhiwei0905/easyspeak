@@ -89,12 +89,14 @@ function makeJob(
     retryOf?: string | null
     error?: string | null
     progress?: number
+    categoryKey?: string
+    categoryId?: number
   } = {},
 ) {
   return {
     id,
-    category_id: 1,
-    category_key: 'life',
+    category_id: options.categoryId ?? 1,
+    category_key: options.categoryKey ?? 'life',
     focus: null,
     requested_count: 20,
     status,
@@ -114,6 +116,7 @@ async function mockSpeakingAdmin(
   options: {
     initialJob?: 'done' | 'failed'
     progressSequence?: number[]
+    parallelGeneration?: boolean
   } = {},
 ) {
   await mockApp(page)
@@ -139,10 +142,17 @@ async function mockSpeakingAdmin(
     retryOf: string | null = null,
     error: string | null = null,
     progress?: number,
+    categoryKey = 'life',
   ) => {
     const request = state.calls.find((call) => call.path.endsWith(`/generate/jobs/${id}`))
     return {
-      ...makeJob(id, status, { retryOf, error, progress }),
+      ...makeJob(id, status, {
+        retryOf,
+        error,
+        progress,
+        categoryKey,
+        categoryId: categoryKey === 'travel' ? 2 : 1,
+      }),
       focus: request?.body && typeof request.body === 'object' && 'focus' in request.body
         ? String((request.body as { focus?: string }).focus ?? '')
         : null,
@@ -288,9 +298,21 @@ async function mockSpeakingAdmin(
       return json({ job: job('job-1', 'running', null, null, 35) })
     }
 
+    if (
+      options.parallelGeneration
+      && path === '/admin/speaking/categories/travel/generate'
+      && method === 'POST'
+    ) {
+      state.generationFocus.push(String((body as { focus?: string } | undefined)?.focus ?? ''))
+      return json({ job: job('travel-job-1', 'running', null, null, 40, 'travel') })
+    }
+
     if (path === '/admin/speaking/generate/jobs/job-1' && method === 'GET') {
       const pollCount = (state.pollCounts['job-1'] ?? 0) + 1
       state.pollCounts['job-1'] = pollCount
+      if (options.parallelGeneration) {
+        return json(job('job-1', 'running', null, null, 50))
+      }
       if (options.initialJob === 'failed') {
         return json(job('job-1', 'failed', null, '模型返回格式错误'))
       }
@@ -307,6 +329,15 @@ async function mockSpeakingAdmin(
         source_job_id: 'job-1',
       })
       return json(job('job-1', 'done'))
+    }
+
+    if (
+      options.parallelGeneration
+      && path === '/admin/speaking/generate/jobs/travel-job-1'
+      && method === 'GET'
+    ) {
+      state.pollCounts['travel-job-1'] = (state.pollCounts['travel-job-1'] ?? 0) + 1
+      return json(job('travel-job-1', 'running', null, null, 60, 'travel'))
     }
 
     if (path === '/admin/speaking/generate/jobs/job-1/retry' && method === 'POST') {
@@ -378,6 +409,42 @@ test('admin retries a failed generation job without creating candidates prematur
   await expect(page.getByText('已生成 20 道', { exact: true })).toBeVisible({ timeout: 6000 })
   expect(state.counts.life.pending).toBe(22)
   await expect.poll(() => state.pollCounts['job-2']).toBeGreaterThan(0)
+})
+
+test('admin can start generation in another category while the first is running', async ({ page }) => {
+  const state = await mockSpeakingAdmin(page, { parallelGeneration: true })
+  await openSpeakingAdmin(page)
+
+  await page.getByRole('button', { name: 'AI 补 20 道候选题' }).click()
+  await expect(page.getByRole('progressbar', { name: 'AI 生成进度' })).toHaveAttribute(
+    'aria-valuenow',
+    '50',
+  )
+  await expect.poll(() => state.pollCounts['job-1']).toBeGreaterThan(0)
+
+  await page.getByRole('tab', { name: /旅行出行/ }).click()
+  const generateButton = page.getByRole('button', { name: 'AI 补 20 道候选题' })
+  await expect(generateButton).toBeEnabled()
+  await generateButton.click()
+
+  await expect.poll(() => (
+    state.calls.some((call) => (
+      call.path === '/admin/speaking/categories/travel/generate'
+      && call.method === 'POST'
+    ))
+  )).toBe(true)
+  await expect(page.getByRole('progressbar', { name: 'AI 生成进度' })).toHaveAttribute(
+    'aria-valuenow',
+    '60',
+  )
+  await expect.poll(() => state.pollCounts['job-1']).toBeGreaterThan(1)
+
+  await page.getByRole('tab', { name: /生活场景/ }).click()
+  await expect(page.getByRole('progressbar', { name: 'AI 生成进度' })).toHaveAttribute(
+    'aria-valuenow',
+    '50',
+  )
+  await expect(generateButton).toBeDisabled()
 })
 
 test('admin edits and publishes a candidate, then rejects another with a required reason', async ({ page }) => {

@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.20.1',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-11-20 16:10:36',
+    summary: '修复口语题库跨分类补题时被其他分类运行任务阻塞的问题：生成任务现在按分类独立跟踪和轮询，切换分类后可立即启动另一类 AI 补题，多个分类可以同时生成；各分类分别保留自己的进度、完成和失败状态。',
+  },
+  {
     version: '0.20.0',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-11-20 15:41:58',

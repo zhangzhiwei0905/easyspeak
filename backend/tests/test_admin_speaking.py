@@ -1,4 +1,5 @@
 """Admin contracts for the reviewed speaking question bank."""
+import asyncio
 import tempfile
 import threading
 import time
@@ -368,6 +369,73 @@ class AdminSpeakingApiTest(unittest.TestCase):
                     SpeakingPrompt.status == "published",
                 ).count(),
                 0,
+            )
+
+    def test_generation_jobs_run_in_parallel_across_categories(self):
+        payload = generation_payload()
+        release = threading.Event()
+        both_started = threading.Event()
+        state_lock = threading.Lock()
+        active = 0
+
+        async def coordinated_generate(_db, _category, _existing, _focus):
+            nonlocal active
+            with state_lock:
+                active += 1
+                if active == 2:
+                    both_started.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return payload, "deepseek-chat"
+
+        try:
+            with patch.object(
+                speaking_gen_jobs,
+                "_generate_questions",
+                side_effect=coordinated_generate,
+            ):
+                life_started = self.client.post(
+                    "/api/v1/admin/speaking/categories/life/generate",
+                    headers=ADMIN_KEY,
+                    json={"focus": "日常生活"},
+                )
+                travel_started = self.client.post(
+                    "/api/v1/admin/speaking/categories/travel/generate",
+                    headers=ADMIN_KEY,
+                    json={"focus": "旅行问路"},
+                )
+                self.assertEqual(life_started.status_code, 200, life_started.text)
+                self.assertEqual(travel_started.status_code, 200, travel_started.text)
+                life_job = life_started.json()["job"]
+                travel_job = travel_started.json()["job"]
+                self.assertNotEqual(life_job["id"], travel_job["id"])
+                self.assertEqual(life_job["category_key"], "life")
+                self.assertEqual(travel_job["category_key"], "travel")
+                self.assertTrue(
+                    both_started.wait(2),
+                    "both category jobs should enter generation concurrently",
+                )
+
+                release.set()
+                life_finished = self.wait_job(life_job["id"])
+                travel_finished = self.wait_job(travel_job["id"])
+        finally:
+            release.set()
+
+        self.assertEqual(life_finished["status"], "done")
+        self.assertEqual(travel_finished["status"], "done")
+        with self.Session() as db:
+            self.assertEqual(
+                db.query(SpeakingPrompt).filter(
+                    SpeakingPrompt.source_job_id == life_job["id"],
+                ).count(),
+                20,
+            )
+            self.assertEqual(
+                db.query(SpeakingPrompt).filter(
+                    SpeakingPrompt.source_job_id == travel_job["id"],
+                ).count(),
+                20,
             )
 
     def test_failed_generation_can_be_retried_without_partial_rows(self):

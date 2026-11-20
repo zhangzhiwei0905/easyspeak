@@ -64,7 +64,8 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
   explicitly publishes them. A generated payload must pass strict Pydantic
   validation, contain unique normalized Chinese, and avoid normalized
   duplicates already in the category. One JSON repair is allowed.
-- A category has at most one running generation job. Jobs are persisted before
+- A category has at most one running generation job, while different
+  categories may run generation jobs concurrently. Jobs are persisted before
   their worker starts. Startup marks orphaned `running` jobs failed; retry
   creates a new job linked with `retry_of`.
 - Editing a published or rejected prompt returns it to `pending`, clears review

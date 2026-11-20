@@ -91,7 +91,7 @@ export default function AdminSpeakingWorkspace() {
   const [queryDraft, setQueryDraft] = useState('')
   const [page, setPage] = useState(1)
   const [focus, setFocus] = useState('')
-  const [job, setJob] = useState<SpeakingGenerationJob | null>(null)
+  const [jobs, setJobs] = useState<Record<string, SpeakingGenerationJob>>({})
   const [editing, setEditing] = useState<AdminSpeakingQuestion | null>(null)
   const [draft, setDraft] = useState<QuestionDraft | null>(null)
   const [rejectReason, setRejectReason] = useState('')
@@ -127,6 +127,15 @@ export default function AdminSpeakingWorkspace() {
     .map((question) => question.id) ?? []
   const allPendingSelected = pendingPageIds.length > 0
     && pendingPageIds.every((id) => selectedIds.includes(id))
+  const currentJob = jobs[categoryKey] ?? null
+  const runningJobIds = Object.values(jobs)
+    .filter((generationJob) => generationJob.status === 'running')
+    .map((generationJob) => generationJob.id)
+    .sort()
+    .join(',')
+  const categoryTitle = (key: string) => (
+    categories.data?.categories.find((category) => category.key === key)?.title ?? key
+  )
 
   const refreshAll = () => {
     categories.refresh()
@@ -134,33 +143,69 @@ export default function AdminSpeakingWorkspace() {
   }
 
   useEffect(() => {
-    if (!job || job.status !== 'running') return
+    if (!runningJobIds) return
+    const ids = runningJobIds.split(',')
     let cancelled = false
-    const timer = window.setInterval(async () => {
+    let polling = false
+    let reportedPollError = false
+
+    const poll = async () => {
+      if (polling) return
+      polling = true
       try {
-        const next = await adminApi.get<SpeakingGenerationJob>(
-          `/admin/speaking/generate/jobs/${job.id}`,
-        )
+        const settled = await Promise.allSettled(ids.map((jobId) => (
+          adminApi.get<SpeakingGenerationJob>(`/admin/speaking/generate/jobs/${jobId}`)
+        )))
         if (cancelled) return
-        setJob(next)
-        if (next.status === 'done') {
-          toast(`已生成 ${next.result?.candidate_count ?? next.requested_count} 道待审核题`)
-          refreshAll()
-        } else if (next.status === 'failed') {
-          toast(next.error || '补题失败')
-          refreshAll()
+
+        const updates = settled.flatMap((item) => (
+          item.status === 'fulfilled' ? [item.value] : []
+        ))
+        const pollError = settled.find((item) => item.status === 'rejected')
+        if (pollError?.status === 'rejected' && !reportedPollError) {
+          toast(pollError.reason instanceof Error ? pollError.reason.message : '任务状态读取失败')
+          reportedPollError = true
+        } else if (!pollError) {
+          reportedPollError = false
         }
-      } catch (error) {
-        if (!cancelled) toast(error instanceof Error ? error.message : '任务状态读取失败')
+
+        if (updates.length === 0) return
+        setJobs((current) => {
+          const next = { ...current }
+          for (const update of updates) {
+            const currentKey = Object.keys(current).find(
+              (key) => current[key].id === update.id,
+            )
+            if (currentKey) next[update.category_key || currentKey] = update
+          }
+          return next
+        })
+
+        const finished = updates.filter((update) => update.status !== 'running')
+        for (const finishedJob of finished) {
+          const title = categoryTitle(finishedJob.category_key)
+          if (finishedJob.status === 'done') {
+            toast(
+              `${title}：已生成 ${finishedJob.result?.candidate_count ?? finishedJob.requested_count} 道待审核题`,
+            )
+          } else {
+            toast(`${title}：${finishedJob.error || '补题失败'}`)
+          }
+        }
+        if (finished.length > 0) refreshAll()
+      } finally {
+        polling = false
       }
-    }, 700)
+    }
+
+    const timer = window.setInterval(() => void poll(), 700)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-    // refreshAll intentionally reads the current hook refreshers.
+    // Category/question refreshers intentionally use the current hooks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job?.id, job?.status])
+  }, [runningJobIds])
 
   useEffect(() => {
     setSelectedIds([])
@@ -202,15 +247,19 @@ export default function AdminSpeakingWorkspace() {
 
   const startGeneration = async () => {
     if (busy) return
-    setBusy('generate')
+    const targetKey = categoryKey
+    setBusy(`generate:${targetKey}`)
     try {
       const response = await adminApi.post<{ job: SpeakingGenerationJob }>(
-        `/admin/speaking/categories/${categoryKey}/generate`,
+        `/admin/speaking/categories/${targetKey}/generate`,
         focus.trim() ? { focus: focus.trim() } : {},
       )
-      setJob(response.job)
+      setJobs((current) => ({
+        ...current,
+        [response.job.category_key || targetKey]: response.job,
+      }))
       setFocus('')
-      toast('补题任务已开始，可继续处理其他分类')
+      toast(`${categoryTitle(targetKey)}补题已开始，可切换其他分类继续生成`)
     } catch (error) {
       toast(error instanceof Error ? error.message : '补题任务启动失败')
     } finally {
@@ -219,14 +268,17 @@ export default function AdminSpeakingWorkspace() {
   }
 
   const retryGeneration = async () => {
-    if (!job || busy) return
+    if (!currentJob || busy) return
     setBusy('retry')
     try {
       const response = await adminApi.post<{ job: SpeakingGenerationJob }>(
-        `/admin/speaking/generate/jobs/${job.id}/retry`,
+        `/admin/speaking/generate/jobs/${currentJob.id}/retry`,
         {},
       )
-      setJob(response.job)
+      setJobs((current) => ({
+        ...current,
+        [response.job.category_key || categoryKey]: response.job,
+      }))
       toast('已重新开始补题')
     } catch (error) {
       toast(error instanceof Error ? error.message : '重试失败')
@@ -408,40 +460,47 @@ export default function AdminSpeakingWorkspace() {
         </label>
         <button
           className="btn btn-primary"
-          disabled={busy === 'generate' || job?.status === 'running'}
+          disabled={Boolean(busy) || currentJob?.status === 'running'}
           onClick={() => void startGeneration()}
         >
-          {busy === 'generate' ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
+          {busy === `generate:${categoryKey}`
+            ? <Loader2 className="spin" size={16} />
+            : <Sparkles size={16} />}
           AI 补 20 道候选题
         </button>
-        {job && (
-          <div className={`speaking-admin__job is-${job.status}`} role="status">
+        {currentJob && (
+          <div className={`speaking-admin__job is-${currentJob.status}`} role="status">
             <span>
-              {job.status === 'running'
-                ? job.progress < 20
+              {currentJob.status === 'running'
+                ? currentJob.progress < 20
                   ? '正在准备题目上下文'
-                  : job.progress < 90
+                  : currentJob.progress < 90
                     ? 'AI 正在生成并校验候选题'
                     : '正在写入待审核题库'
-                : job.status === 'done' ? `已生成 ${job.result?.candidate_count ?? 20} 道`
-                  : job.error || '生成失败'}
+                : currentJob.status === 'done'
+                  ? `已生成 ${currentJob.result?.candidate_count ?? 20} 道`
+                  : currentJob.error || '生成失败'}
             </span>
-            <small>{job.model || '模型记录中'} · {formatDateTime(job.started_at)}</small>
-            {job.status === 'running' && (
+            <small>
+              {currentJob.model || '模型记录中'} · {formatDateTime(currentJob.started_at)}
+            </small>
+            {currentJob.status === 'running' && (
               <div className="speaking-admin__job-progress">
                 <div
                   role="progressbar"
                   aria-label="AI 生成进度"
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={job.progress}
+                  aria-valuenow={currentJob.progress}
                 >
-                  <span style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} />
+                  <span
+                    style={{ width: `${Math.max(0, Math.min(100, currentJob.progress))}%` }}
+                  />
                 </div>
-                <b>{job.progress}%</b>
+                <b>{currentJob.progress}%</b>
               </div>
             )}
-            {job.status === 'failed' && (
+            {currentJob.status === 'failed' && (
               <button
                 className="icon-button"
                 aria-label="重试补题"

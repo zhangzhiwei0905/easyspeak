@@ -48,9 +48,11 @@ conversation or pronunciation scoring.
   and may only return to the category list.
 - Admin category tabs always show all ten categories and their pending and
   published counts. Generation is asynchronous: the page remains usable while
-  polling, shows a staged progress bar with live percentage updates, shows
-  terminal errors and exposes retry only for failed jobs. The progress bar is
-  synchronized UI feedback, not a promise of token-level LLM streaming.
+  polling, tracks jobs separately by category and can start another category
+  while existing category jobs continue. Each selected category shows its own
+  staged progress bar with live percentage updates, shows terminal errors and
+  exposes retry only for failed jobs. The progress bar is synchronized UI
+  feedback, not a promise of token-level LLM streaming.
 - Admin candidates show Chinese text, intent, references, key language,
   difficulty, subscene tags, register, review status, source job and timestamps.
   Editing published/rejected content returns it to pending. Rejection requires

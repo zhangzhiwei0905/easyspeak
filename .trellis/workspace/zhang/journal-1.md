@@ -1402,3 +1402,37 @@ Implemented and deployed asynchronous daily draft covers with independent review
 ### Next Steps
 
 - None - task complete
+
+
+## Session 40: 口语翻译分类题库上线
+
+**Date**: 2026-11-20
+**Task**: 口语翻译分类题库上线
+**Branch**: `main`
+
+### Summary
+
+完成并上线 v0.19.0 口语分类题库：十个固定大类、20 题开放门槛、每轮 10 题快照、AI 生成 20 道候选题并由管理员逐题审核、ElevenLabs STT/TTS、文本级即时纠错、独立口语历史与旧会话兼容。验证包括完整后端 512 项、Playwright 542 项、发布工具 93 项、功能开关双构建、候选镜像无网络冒烟、生产数据库迁移/备份、公网静态哈希和桌面/390px 页面检查。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `221f8cd` | (see git log) |
+| `d8edd0b` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

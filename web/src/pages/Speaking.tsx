@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowRight, CheckCircle2, ChevronDown, ChevronUp, LoaderCircle, Mic,
-  Play, RotateCcw, Square, Volume2,
+  LockKeyhole, Play, RotateCcw, Square, Volume2,
 } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import { useSpeakingRecorder, type SpeakingRecording } from '../hooks/useSpeakingRecorder'
 import type {
   SpeakingAttemptResult, SpeakingDimensionScores, SpeakingFeedback,
-  SpeakingSceneList, SpeakingSceneSummary, SpeakingSession, SpeakingSummary,
+  SpeakingCategoryList, SpeakingCategorySummary, SpeakingSession, SpeakingSummary,
 } from '../types/api'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import PageHeader from '../components/PageHeader'
@@ -28,7 +28,23 @@ const DIMENSIONS: { key: keyof SpeakingDimensionScores; label: string; max: numb
 function difficultyLabel(value: string) {
   if (value === 'basic') return '基础'
   if (value === 'intermediate') return '进阶'
+  if (value === 'advanced') return '挑战'
+  if (value === 'mixed') return '混合难度'
   return value
+}
+
+function registerLabel(value: string) {
+  if (value === 'casual') return '轻松口语'
+  if (value === 'neutral') return '日常口语'
+  if (value === 'polite') return '礼貌表达'
+  if (value === 'formal') return '正式表达'
+  return value
+}
+
+function categoryStatusLabel(status: SpeakingCategorySummary['status']) {
+  if (status === 'preparing') return '题库准备中'
+  if (status === 'service_unavailable') return '服务暂不可用'
+  return '可练习'
 }
 
 function errorMessage(caught: unknown, fallback: string) {
@@ -212,31 +228,35 @@ function FeedbackPanel({
 
 function SummaryPanel({
   summary,
-  sceneTitle,
+  categoryTitle,
   summaryStatus,
   model,
   retrying,
   onRetry,
   onPractice,
+  onBack,
+  canPractice,
 }: {
   summary: SpeakingSummary
-  sceneTitle: string
+  categoryTitle: string
   summaryStatus: 'pending' | 'ready' | 'failed' | null
   model?: string | null
   retrying: boolean
   onRetry: () => void
   onPractice: () => void
+  onBack: () => void
+  canPractice: boolean
 }) {
   return (
     <main className="speaking-summary">
       <header className="speaking-summary__hero">
         <div>
-          <span className="speaking-kicker">场景完成</span>
-          <h1>{sceneTitle}</h1>
+          <span className="speaking-kicker">本轮完成</span>
+          <h1>{categoryTitle}</h1>
           <p>{summary.strengths[0]}</p>
         </div>
         <div className={`speaking-summary__score speaking-score--${scoreTone(summary.score)}`}>
-          <strong>{summary.score}</strong><span>场景均分</span>
+          <strong>{summary.score}</strong><span>本轮均分</span>
         </div>
       </header>
 
@@ -294,10 +314,17 @@ function SummaryPanel({
       )}
 
       <footer className="speaking-summary__actions">
-        <button type="button" className="btn btn-primary" onClick={onPractice}>
-          <RotateCcw size={17} aria-hidden />再练一轮
-          <ArrowRight size={17} aria-hidden />
-        </button>
+        <div className="speaking-summary__action-buttons">
+          {canPractice && (
+            <button type="button" className="btn btn-primary" onClick={onPractice}>
+              <RotateCcw size={17} aria-hidden />继续练本类 10 句
+              <ArrowRight size={17} aria-hidden />
+            </button>
+          )}
+          <button type="button" className="btn btn-outline" onClick={onBack}>
+            返回主题列表
+          </button>
+        </div>
         <span>评价模型：{summaryStatus === 'ready' && model ? (model.toLowerCase().includes('deepseek') ? 'DeepSeek' : model) : '未记录'}</span>
       </footer>
     </main>
@@ -449,11 +476,11 @@ export function SpeakingSessionPage() {
   }
 
   const practiceAgain = async () => {
-    if (!session) return
+    if (!session || !session.category?.key) return
     setError(null)
     try {
       const nextSession = await api.post<SpeakingSession>('/speaking/sessions', {
-        scene_id: session.scene.scene_id,
+        category_key: session.category.key,
       })
       navigate(`/practice/speaking/${nextSession.session_id}`)
     } catch (caught) {
@@ -471,20 +498,26 @@ export function SpeakingSessionPage() {
     )
   }
   if (!session) return null
+  const categoryTitle = session.category?.title || session.scene.title
+  const canPracticeAgain = Boolean(
+    session.category?.key && session.category.key !== 'hotel-check-in',
+  )
 
   if (session.status === 'completed' && session.summary) {
     return (
       <div className="page speaking-page speaking-page--summary">
-        <Navbar title="场景复盘" onBack={() => navigate('/practice/speaking')} />
+        <Navbar title="本轮复盘" onBack={() => navigate('/practice/speaking')} />
         {error && <p className="speaking-alert" role="alert">{error}</p>}
         <SummaryPanel
           summary={session.summary}
-          sceneTitle={session.scene.title}
+          categoryTitle={categoryTitle}
           summaryStatus={session.summary_status}
           model={session.summary_model}
           retrying={retryingSummary}
           onRetry={() => void retrySummary()}
           onPractice={() => void practiceAgain()}
+          onBack={() => navigate('/practice/speaking')}
+          canPractice={canPracticeAgain}
         />
       </div>
     )
@@ -499,7 +532,7 @@ export function SpeakingSessionPage() {
 
   return (
     <div className="page speaking-page speaking-page--session">
-      <Navbar title={session.scene.title} onBack={() => navigate('/practice/speaking')} />
+      <Navbar title={categoryTitle} onBack={() => navigate('/practice/speaking')} />
       <header className="speaking-progress">
         <div>
           <span>第 {session.current_sequence} 句</span>
@@ -513,13 +546,10 @@ export function SpeakingSessionPage() {
       <div className="speaking-workbench">
         <section className="speaking-prompt" aria-label="本句中文">
           <div className="speaking-prompt__meta">
-            <span>{session.scene.setting}</span>
-            <span>{session.scene.register}</span>
+            {(prompt.subscene_tags || []).map((tag) => <span key={tag}>{tag}</span>)}
+            <span>{registerLabel(prompt.register || session.scene.register)}</span>
+            <span>{difficultyLabel(prompt.difficulty || session.scene.difficulty)}</span>
           </div>
-          <p className="speaking-prompt__roles">
-            <span>你：{session.scene.user_role}</span>
-            <span>对方：{session.scene.counterpart_role}</span>
-          </p>
           <blockquote>{prompt.chinese_text}</blockquote>
           <div className="speaking-prompt__intent">
             <span>这一句要完成</span>
@@ -618,54 +648,72 @@ export function SpeakingSessionPage() {
   )
 }
 
-function SceneRow({
-  scene,
+function CategoryRow({
+  category,
+  index,
   starting,
   onStart,
 }: {
-  scene: SpeakingSceneSummary
+  category: SpeakingCategorySummary
+  index: number
   starting: boolean
   onStart: () => void
 }) {
+  const available = category.status === 'available'
   return (
-    <li className="speaking-scene-row">
-      <div className="speaking-scene-row__index">01</div>
+    <li className={`speaking-scene-row${available ? '' : ' is-unavailable'}`}>
+      <div className="speaking-scene-row__index">{String(index).padStart(2, '0')}</div>
       <div className="speaking-scene-row__main">
         <div className="speaking-scene-row__title">
-          <h2>{scene.title}</h2>
-          <span>{difficultyLabel(scene.difficulty)}</span>
+          <h2>{category.title}</h2>
+          <span className={`speaking-category-state is-${category.status}`}>
+            {categoryStatusLabel(category.status)}
+          </span>
         </div>
-        <p>{scene.description}</p>
+        <p>{category.description}</p>
         <div className="speaking-scene-row__meta">
-          <span>{scene.setting}</span>
-          <span>{scene.prompt_count} 句</span>
+          <span>已练 {category.progress.practiced_count} / 题库 {category.published_count}</span>
+          <span>新题剩余 {category.progress.new_count}</span>
+          <span>满 {category.required_count} 句开放</span>
         </div>
       </div>
-      <button type="button" className="speaking-scene-row__start" onClick={onStart} disabled={starting}>
-        {starting ? <LoaderCircle size={18} className="speaking-spin" /> : <ArrowRight size={19} />}
-        <span>{starting ? '正在准备' : '开始'}</span>
-      </button>
+      {available ? (
+        <button type="button" className="speaking-scene-row__start" onClick={onStart} disabled={starting}>
+          {starting ? <LoaderCircle size={18} className="speaking-spin" /> : <ArrowRight size={19} />}
+          <span>{starting ? '正在准备' : '开始'}</span>
+        </button>
+      ) : (
+        <span className="speaking-scene-row__locked">
+          <LockKeyhole size={17} aria-hidden />
+          <span>{category.status === 'preparing' ? '准备中' : '暂不可用'}</span>
+        </span>
+      )}
     </li>
   )
 }
 
 export default function Speaking() {
   const navigate = useNavigate()
-  const scenes = useApi<SpeakingSceneList>(() => api.get<SpeakingSceneList>('/speaking/scenes'), [])
-  const [startingId, setStartingId] = useState<number | null>(null)
+  const categories = useApi<SpeakingCategoryList>(
+    () => api.get<SpeakingCategoryList>('/speaking/categories'),
+    [],
+  )
+  const [startingKey, setStartingKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const start = async (scene: SpeakingSceneSummary) => {
-    if (startingId !== null) return
-    setStartingId(scene.id)
+  const start = async (category: SpeakingCategorySummary) => {
+    if (startingKey !== null || !category.available) return
+    setStartingKey(category.key)
     setError(null)
     try {
-      const session = await api.post<SpeakingSession>('/speaking/sessions', { scene_id: scene.id })
+      const session = await api.post<SpeakingSession>('/speaking/sessions', {
+        category_key: category.key,
+      })
       navigate(`/practice/speaking/${session.session_id}`)
     } catch (caught) {
       setError(errorMessage(caught, '暂时无法开始练习，请重试'))
     } finally {
-      setStartingId(null)
+      setStartingKey(null)
     }
   }
 
@@ -675,29 +723,30 @@ export default function Speaking() {
       <PracticeTabs />
       <header className="speaking-hub__intro">
         <div>
-          <span className="speaking-kicker">SCENARIO TRANSLATION</span>
-          <h2>情景翻译</h2>
-          <p>每句录完立即反馈，一轮 10 句。评价只基于转写文字。</p>
+          <span className="speaking-kicker">DAILY TRANSLATION</span>
+          <h2>口语翻译</h2>
+          <p>选一个主题，把日常中文自然地说成英文。每句录完立即纠错，一轮 10 句。</p>
         </div>
-        <div className="speaking-hub__stat"><strong>10</strong><span>句 / 场景</span></div>
+        <div className="speaking-hub__stat"><strong>10</strong><span>句 / 轮</span></div>
       </header>
 
-      {scenes.loading && <LoadingDots />}
-      {scenes.error && scenes.error !== '__AUTH__' && (
-        <ErrorState message={scenes.error} onRetry={scenes.refresh} />
+      {categories.loading && <LoadingDots />}
+      {categories.error && categories.error !== '__AUTH__' && (
+        <ErrorState message={categories.error} onRetry={categories.refresh} />
       )}
       {error && <p className="speaking-alert" role="alert">{error}</p>}
-      {scenes.data && scenes.data.scenes.length === 0 && (
-        <EmptyState title="场景正在准备中" desc="稍后再来看看。" />
+      {categories.data && categories.data.categories.length === 0 && (
+        <EmptyState title="主题正在准备中" desc="稍后再来看看。" />
       )}
-      {scenes.data && scenes.data.scenes.length > 0 && (
+      {categories.data && categories.data.categories.length > 0 && (
         <ul className="speaking-scenes">
-          {scenes.data.scenes.map((scene) => (
-            <SceneRow
-              key={scene.id}
-              scene={scene}
-              starting={startingId === scene.id}
-              onStart={() => void start(scene)}
+          {categories.data.categories.map((category, index) => (
+            <CategoryRow
+              key={category.key}
+              category={category}
+              index={index + 1}
+              starting={startingKey === category.key}
+              onStart={() => void start(category)}
             />
           ))}
         </ul>

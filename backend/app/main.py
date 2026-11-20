@@ -116,6 +116,8 @@ async def lifespan(app: FastAPI):
         bootstrap_publication(db)
         backfill_revision_links(db)
         recover_interrupted_jobs(db)
+        from app.utils.speaking_gen_jobs import recover_interrupted_jobs as recover_speaking_jobs
+        recover_speaking_jobs(db)
         release_due_content(db)
     # 内容自动补货（替代服务器 cron，生成走后台管理的提示词与模型）
     from app.utils.autofill import autofill_loop
@@ -178,7 +180,7 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def speaking_no_store(request, call_next):
         result = await call_next(request)
-        if request.url.path.startswith("/api/v1/speaking"):
+        if request.url.path.startswith(("/api/v1/speaking", "/api/v1/admin/speaking")):
             result.headers["Cache-Control"] = "no-store"
         return result
 
@@ -186,7 +188,7 @@ def create_app() -> FastAPI:
     from app.routers import (
         daily, auth, review, quiz, admin, learn, user, tts, favorites,
         dictionary, sms_auth, conversation, quota, user_exceptions,
-        speaking,
+        speaking, admin_speaking,
     )
     from app.utils.publication import prepare_public_content
     public_dependencies = [Depends(prepare_public_content)]
@@ -200,6 +202,7 @@ def create_app() -> FastAPI:
     from app.routers import memory_activity
     app.include_router(memory_activity.router, prefix="/api/v1/memory", tags=["memory"], dependencies=public_dependencies)
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
+    app.include_router(admin_speaking.router, prefix="/api/v1/admin", tags=["admin-speaking"])
     app.include_router(user.router, prefix="/api/v1/user", tags=["user"])
     app.include_router(tts.router, prefix="/api/v1/tts", tags=["tts"])
     app.include_router(favorites.router, prefix="/api/v1/favorites", tags=["favorites"], dependencies=public_dependencies)

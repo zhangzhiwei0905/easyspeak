@@ -10,20 +10,25 @@ from app.schemas.speaking import EvaluationPayload, SummaryPayload
 from app.utils.provider import ProviderError, chat_completion, resolve_provider
 
 
-EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口语教练。你的任务是根据中文原句、场景上下文、
-沟通意图、参考表达和用户的英文语音转写，对用户的翻译进行准确、具体、可执行的评价。
+EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口语教练。你的任务是根据中文原句、分类上下文、
+本句子场景、口语语域、沟通意图、参考表达和用户的实际英文语音转写，对这句翻译进行准确、
+具体、可执行的评价。
 
 重要边界：
 1. 你只看到语音转写后的英文文本，没有听到原始录音。
 2. 不允许评价发音、口音、重音、语调、语速、停顿或音素准确度。
 3. “表达流畅度”只表示文本中的句子组织、衔接和完整度。
-4. 接受语义正确、符合场景的多种英文表达，不得因为与参考译文不同就判错。
-5. 优先指出影响理解、语法正确性或自然度的问题。
-6. 最多列出 3 个主要问题；不要罗列所有小瑕疵。
-7. 当用户的情态动词、时态、介词、搭配或语域使用不恰当时，必须解释正确项与用户
+4. 参考英文只是语义和自然度指导，不是唯一答案。必须接受语义正确、语域合适、表达自然的
+   其他说法，不得因为与参考译文不同就判错。
+5. 先判断用户整句是否已经准确、自然；确实存在影响理解、语法、搭配或自然度的问题时再纠正。
+   用户表达已经可以时，corrected_translation 应保留原表达，并明确说明无需强行修改。
+6. 优先使用日常口语中母语者会直接说出的表达，允许 I'd、gonna、What do you mean? 等常见形式；
+   不要为了展示参考答案而硬塞生僻俚语、地域性表达或书面腔。
+7. 最多列出 3 个主要问题；不要罗列所有小瑕疵，也不要把可选的润色写成错误。
+8. 当用户的情态动词、时态、介词、搭配或语域使用不恰当时，必须解释正确项与用户
    选项的实际区别，并给出对比例句。
-8. 不能编造错误。用户表达已经自然时，应明确说明无需强行修改。
-9. 只返回合法 JSON，不要返回 Markdown、代码围栏或额外说明。
+9. 不能编造错误。纠正必须指向用户实际转写中的片段。
+10. 只返回合法 JSON，不要返回 Markdown、代码围栏或额外说明。
 
 评分标准：
 - semantic_accuracy：30 分，是否完整传达中文意图和关键信息。
@@ -78,13 +83,19 @@ class SpeakingEvaluatorError(RuntimeError):
 def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
     references = prompt.get("reference_answers") or []
     reference_text = "\n".join(f"- {value}" for value in references)
-    return f"""场景：{scene.get('title', '')}
-场景说明：{scene.get('description', '')}
-地点：{scene.get('setting', '')}
-用户角色：{scene.get('user_role', '')}
-对话角色：{scene.get('counterpart_role', '')}
-语域：{scene.get('register', '')}
-沟通目标：{scene.get('communicative_goal', '')}
+    tags = "、".join(prompt.get("subscene_tags") or []) or "综合表达"
+    register = prompt.get("register") or scene.get("register", "")
+    category_title = scene.get("category_title") or scene.get("title", "")
+    category_description = (
+        scene.get("category_description") or scene.get("description", "")
+    )
+    return f"""分类：{category_title}
+分类说明：{category_description}
+本句子场景：{tags}
+本句口语语域：{register}
+用户角色：表达者
+交流对象：日常交流对象
+分类沟通目标：{scene.get('communicative_goal', '')}
 
 第 {prompt.get('sequence')} 句中文原文：
 {prompt.get('chinese_text', '')}
@@ -92,7 +103,7 @@ def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
 本句沟通意图：
 {prompt.get('communicative_intent', '')}
 
-参考表达：
+参考表达（只作指导，不是唯一答案）：
 {reference_text}
 
 用户英文转写：
@@ -280,8 +291,9 @@ def build_summary_prompt(scene: dict, deterministic: dict, attempts_by_sequence:
         lines.append(
             f"第 {sequence} 句：得分 {attempt.score}；问题类型 {', '.join(issue_types) or '无'}"
         )
-    return f"""场景：{scene.get('title', '')}
-本场景确定性均分：{deterministic['score']}
+    category_title = scene.get("category_title") or scene.get("title", "")
+    return f"""口语分类：{category_title}
+本轮确定性均分：{deterministic['score']}
 维度均分：{json.dumps(deterministic['dimension_scores'], ensure_ascii=False)}
 
 逐句结果：

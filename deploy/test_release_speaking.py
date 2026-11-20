@@ -1,4 +1,4 @@
-"""Scope and inheritance guards for the scenario speaking release wrapper."""
+"""Scope and inheritance guards for the category speaking-bank release wrapper."""
 
 from pathlib import Path
 import unittest
@@ -11,15 +11,22 @@ import release_speaking as release
 class SpeakingReleaseTests(unittest.TestCase):
     def test_only_the_speaking_runtime_patch_and_version_can_ship(self):
         self.assertEqual(set(release.PATCH_FILES), {
+            "app/categories.py",
             "app/config.py",
             "app/main.py",
             "app/models/__init__.py",
             "app/models/speaking.py",
+            "app/routers/admin_speaking.py",
+            "app/routers/daily.py",
+            "app/routers/quiz.py",
             "app/routers/speaking.py",
+            "app/schemas/admin_speaking.py",
             "app/schemas/speaking.py",
-            "app/utils/speaking_audio.py",
             "app/utils/speaking_evaluator.py",
+            "app/utils/speaking_gen_jobs.py",
+            "app/utils/speaking_question_bank.py",
             "app/utils/speaking_seed.py",
+            "app/utils/speaking_text.py",
         })
         release_class = release.SpeakingRelease
         self.assertEqual(release_class.patch_files, release.PATCH_FILES)

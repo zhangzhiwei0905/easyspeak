@@ -1,12 +1,21 @@
-"""Typed API and model-output contracts for scenario translation practice."""
+"""Typed API and model-output contracts for category translation practice."""
 import re
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.utils.speaking_text import normalize_chinese
+
 
 class StartSessionRequest(BaseModel):
-    scene_id: int = Field(gt=0)
+    category_key: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    scene_id: Optional[int] = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def exactly_one_target(self):
+        if (self.category_key is None) == (self.scene_id is None):
+            raise ValueError("provide exactly one of category_key or scene_id")
+        return self
 
 
 class PlaybackRequest(BaseModel):
@@ -107,4 +116,40 @@ class SummaryPayload(BaseModel):
             raise ValueError("recap sequences must be unique")
         if any(sequence < 1 or sequence > 10 for sequence in self.recap_sequences):
             raise ValueError("recap sequence out of range")
+        return self
+
+
+class GeneratedSpeakingQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chinese_text: str = Field(min_length=2, max_length=120)
+    communicative_intent: str = Field(min_length=2, max_length=300)
+    reference_answers: list[str] = Field(min_length=1, max_length=3)
+    key_language: list[str] = Field(min_length=1, max_length=4)
+    difficulty: Literal["basic", "intermediate", "advanced"]
+    subscene_tags: list[str] = Field(min_length=1, max_length=3)
+    register: Literal["casual", "neutral", "polite", "formal"]
+
+    @model_validator(mode="after")
+    def clean_fields(self):
+        for name in ("reference_answers", "key_language", "subscene_tags"):
+            values = [str(value).strip() for value in getattr(self, name)]
+            if any(not value for value in values):
+                raise ValueError(f"{name} cannot contain blank values")
+            setattr(self, name, values)
+        if not normalize_chinese(self.chinese_text):
+            raise ValueError("chinese_text cannot be blank")
+        return self
+
+
+class SpeakingGenerationPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[GeneratedSpeakingQuestion] = Field(min_length=20, max_length=20)
+
+    @model_validator(mode="after")
+    def unique_chinese(self):
+        normalized = [normalize_chinese(item.chinese_text) for item in self.questions]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("generated Chinese questions must be unique")
         return self

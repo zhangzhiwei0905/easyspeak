@@ -48,6 +48,11 @@ async function request<T>(
     try {
       const data = await resp.json()
       if (typeof data.detail === 'string') detail = data.detail
+      else if (
+        data.detail
+        && typeof data.detail === 'object'
+        && typeof data.detail.message === 'string'
+      ) detail = data.detail.message
     } catch {
       /* ignore parse error */
     }
@@ -81,6 +86,11 @@ export const adminApi = {
       try {
         const data = await resp.json()
         if (typeof data.detail === 'string') detail = data.detail
+        else if (
+          data.detail
+          && typeof data.detail === 'object'
+          && typeof data.detail.message === 'string'
+        ) detail = data.detail.message
       } catch {
         /* ignore parse error */
       }

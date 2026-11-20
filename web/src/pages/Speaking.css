@@ -105,6 +105,28 @@
   font-size: 11px;
 }
 
+.speaking-scene-row.is-unavailable {
+  background: color-mix(in srgb, var(--color-surface) 82%, var(--color-bg));
+}
+
+.speaking-scene-row__title .speaking-category-state.is-available {
+  border-color: var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+
+.speaking-scene-row__title .speaking-category-state.is-preparing {
+  border-color: var(--color-warning);
+  background: var(--tint-warning);
+  color: var(--color-warning);
+}
+
+.speaking-scene-row__title .speaking-category-state.is-service_unavailable {
+  border-color: var(--color-error);
+  background: var(--tint-error);
+  color: var(--color-error);
+}
+
 .speaking-scene-row__main > p {
   margin-top: 6px;
   color: var(--color-text-secondary);
@@ -136,6 +158,21 @@
   font-size: 13px;
   font-weight: 700;
   box-shadow: var(--shadow-offset);
+}
+
+.speaking-scene-row__locked {
+  min-width: 88px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--r-md);
+  color: var(--color-text-hint);
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .speaking-page--session {
@@ -887,6 +924,13 @@
   font-size: 10px;
 }
 
+.speaking-summary__action-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .speaking-spin {
   animation: speakingSpin 0.8s linear infinite;
 }
@@ -917,6 +961,11 @@
   }
 
   .speaking-scene-row__start {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .speaking-scene-row__locked {
     grid-column: 2;
     justify-self: start;
   }
@@ -1016,6 +1065,15 @@
     display: none;
   }
 
+  .speaking-scene-row__locked {
+    min-width: 44px;
+    padding: 0 8px;
+  }
+
+  .speaking-scene-row__locked span {
+    display: none;
+  }
+
   .speaking-prompt {
     padding: 18px 16px;
   }
@@ -1065,7 +1123,13 @@
     flex-direction: column;
   }
 
-  .speaking-summary__actions .btn {
+  .speaking-summary__action-buttons {
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .speaking-summary__action-buttons .btn {
     width: 100%;
   }
 }

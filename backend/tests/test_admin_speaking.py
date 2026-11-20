@@ -1,0 +1,329 @@
+"""Admin contracts for the reviewed speaking question bank."""
+import tempfile
+import threading
+import time
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import app.models  # noqa: F401
+from app.database import Base, get_db
+from app.models.speaking import SpeakingPrompt, SpeakingScene
+from app.routers import admin_speaking
+from app.schemas.speaking import SpeakingGenerationPayload
+from app.utils import speaking_gen_jobs
+from app.utils.provider import set_setting
+from app.utils.speaking_seed import ensure_speaking_schema
+
+
+ADMIN_KEY = {"X-API-Key": "change-me-in-production"}
+
+
+def generation_payload(count: int = 20) -> SpeakingGenerationPayload:
+    return SpeakingGenerationPayload.model_validate({
+        "questions": [
+            {
+                "chinese_text": f"请把这句话自然地翻成英文 {index}",
+                "communicative_intent": "完成一次日常表达",
+                "reference_answers": [
+                    f"Please say this naturally in English {index}.",
+                    f"Could you say this naturally in English {index}?",
+                ],
+                "key_language": ["naturally"],
+                "difficulty": ("basic", "intermediate", "advanced")[(index - 1) % 3],
+                "subscene_tags": [f"日常子场景{(index - 1) % 4 + 1}"],
+                "register": ("casual", "neutral", "polite")[(index - 1) % 3],
+            }
+            for index in range(1, count + 1)
+        ],
+    })
+
+
+def question_update(text: str = "我想确认一下明天的时间可以吗？") -> dict:
+    return {
+        "chinese_text": text,
+        "communicative_intent": "礼貌确认明天的安排",
+        "reference_answers": [
+            "Can I just confirm tomorrow's time?",
+            "Could I check the time for tomorrow?",
+        ],
+        "key_language": ["confirm", "tomorrow's time"],
+        "difficulty": "intermediate",
+        "subscene_tags": ["约时间", "确认安排"],
+        "register": "polite",
+    }
+
+
+class AdminSpeakingApiTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.engine = create_engine(
+            f"sqlite:///{self.tmp.name}/admin-speaking.db",
+            connect_args={"check_same_thread": False},
+        )
+        self.addCleanup(self.engine.dispose)
+        Base.metadata.create_all(self.engine)
+        ensure_speaking_schema(self.engine)
+        self.Session = sessionmaker(bind=self.engine, autoflush=False)
+        with self.Session() as db:
+            set_setting(db, "ai.base_url", "https://text.example/v1")
+            set_setting(db, "ai.api_key", "text-secret")
+            set_setting(db, "ai.model", "deepseek-chat")
+            db.commit()
+
+        self._original_jobs_session = speaking_gen_jobs.SessionLocal
+        speaking_gen_jobs.SessionLocal = self.Session
+        speaking_gen_jobs.reset()
+        self.addCleanup(self._restore_generation)
+
+        self.app = FastAPI()
+        self.app.include_router(admin_speaking.router, prefix="/api/v1/admin")
+
+        def database():
+            with self.Session() as db:
+                yield db
+
+        self.app.dependency_overrides[get_db] = database
+        self.client = TestClient(self.app)
+
+    def _restore_generation(self):
+        speaking_gen_jobs.SessionLocal = self._original_jobs_session
+        speaking_gen_jobs.reset()
+
+    def add_question(
+        self,
+        db,
+        *,
+        key: str = "life",
+        status: str = "pending",
+        text: str = "明天下午三点方便吗？",
+    ) -> SpeakingPrompt:
+        scene = db.query(SpeakingScene).filter(SpeakingScene.slug == key).one()
+        sequence = db.query(SpeakingPrompt).filter(
+            SpeakingPrompt.scene_id == scene.id,
+        ).count() + 1
+        prompt = SpeakingPrompt(
+            scene_id=scene.id,
+            sequence=sequence,
+            chinese_text=text,
+            communicative_intent="确认一个方便的时间",
+            reference_answers_json=["Is three tomorrow afternoon okay?"],
+            key_language_json=["be okay"],
+            status=status,
+            source="ai",
+            difficulty="basic",
+            subscene_tags_json=["约时间"],
+            register="neutral",
+            normalized_chinese=f"候选{sequence}",
+            version=1,
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        db.add(prompt)
+        db.commit()
+        db.refresh(prompt)
+        return prompt
+
+    def wait_job(self, job_id: str) -> dict:
+        deadline = time.time() + 5
+        thread = next(
+            (
+                item for item in threading.enumerate()
+                if item.name == f"speaking-generation-{job_id}"
+            ),
+            None,
+        )
+        while thread and thread.is_alive() and time.time() < deadline:
+            time.sleep(0.02)
+        if thread and thread.is_alive():
+            self.fail(f"speaking generation job {job_id} did not finish")
+        response = self.client.get(
+            f"/api/v1/admin/speaking/generate/jobs/{job_id}",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_category_stats_and_question_pagination(self):
+        with self.Session() as db:
+            for index in range(20):
+                self.add_question(
+                    db,
+                    status="published",
+                    text=f"已发布日常题 {index + 1}",
+                )
+            self.add_question(db, status="pending", text="待审核的确认时间题")
+            self.add_question(db, status="rejected", text="已经驳回的题目")
+
+        categories = self.client.get(
+            "/api/v1/admin/speaking/categories",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(categories.status_code, 200, categories.text)
+        life = next(
+            item for item in categories.json()["categories"]
+            if item["key"] == "life"
+        )
+        self.assertTrue(life["ready"])
+        self.assertEqual(life["published_count"], 20)
+        self.assertEqual(life["pending_count"], 1)
+        self.assertEqual(life["rejected_count"], 1)
+
+        pending = self.client.get(
+            "/api/v1/admin/speaking/questions",
+            headers=ADMIN_KEY,
+            params={"category": "life", "status": "pending", "q": "确认"},
+        )
+        self.assertEqual(pending.status_code, 200, pending.text)
+        self.assertEqual(pending.json()["total"], 1)
+        self.assertEqual(
+            pending.json()["items"][0]["status"],
+            "pending",
+        )
+
+    def test_publish_edit_reject_preserves_review_lifecycle(self):
+        with self.Session() as db:
+            prompt = self.add_question(db)
+            prompt_id = prompt.id
+
+        published = self.client.post(
+            f"/api/v1/admin/speaking/questions/{prompt_id}/publish",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+        self.assertEqual(published.json()["status"], "published")
+        self.assertIsNotNone(published.json()["reviewed_at"])
+
+        edited = self.client.put(
+            f"/api/v1/admin/speaking/questions/{prompt_id}",
+            headers=ADMIN_KEY,
+            json=question_update(),
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()["status"], "pending")
+        self.assertEqual(edited.json()["version"], 2)
+        self.assertIsNone(edited.json()["reviewed_at"])
+
+        empty_reason = self.client.post(
+            f"/api/v1/admin/speaking/questions/{prompt_id}/reject",
+            headers=ADMIN_KEY,
+            json={"reason": ""},
+        )
+        self.assertEqual(empty_reason.status_code, 422)
+        rejected = self.client.post(
+            f"/api/v1/admin/speaking/questions/{prompt_id}/reject",
+            headers=ADMIN_KEY,
+            json={"reason": "中文表达不够日常，请重写。"},
+        )
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertEqual(rejected.json()["status"], "rejected")
+        self.assertIn("不够日常", rejected.json()["rejection_reason"])
+
+    def test_generation_creates_exactly_twenty_pending_candidates(self):
+        payload = generation_payload()
+
+        async def fake_generate(_db, _category, _existing, _focus):
+            return payload, "deepseek-chat"
+
+        with patch.object(
+            speaking_gen_jobs,
+            "_generate_questions",
+            side_effect=fake_generate,
+        ):
+            started = self.client.post(
+                "/api/v1/admin/speaking/categories/life/generate",
+                headers=ADMIN_KEY,
+                json={"focus": "约时间、租房和邻里沟通"},
+            )
+            self.assertEqual(started.status_code, 200, started.text)
+            job_id = started.json()["job"]["id"]
+            finished = self.wait_job(job_id)
+
+        self.assertEqual(finished["status"], "done", finished)
+        self.assertEqual(finished["result"]["candidate_count"], 20)
+        with self.Session() as db:
+            pending = db.query(SpeakingPrompt).filter(
+                SpeakingPrompt.status == "pending",
+                SpeakingPrompt.source == "ai",
+                SpeakingPrompt.source_job_id == job_id,
+            ).all()
+            self.assertEqual(len(pending), 20)
+            self.assertTrue(all(item.status == "pending" for item in pending))
+            self.assertEqual(
+                db.query(SpeakingPrompt).filter(
+                    SpeakingPrompt.status == "published",
+                ).count(),
+                0,
+            )
+
+    def test_failed_generation_can_be_retried_without_partial_rows(self):
+        payload = generation_payload()
+
+        async def failing_generate(_db, _category, _existing, _focus):
+            raise RuntimeError("provider response failed")
+
+        async def successful_generate(_db, _category, _existing, _focus):
+            return payload, "deepseek-chat"
+
+        with patch.object(
+            speaking_gen_jobs,
+            "_generate_questions",
+            side_effect=failing_generate,
+        ):
+            started = self.client.post(
+                "/api/v1/admin/speaking/categories/life/generate",
+                headers=ADMIN_KEY,
+                json={},
+            )
+            failed_job_id = started.json()["job"]["id"]
+            failed = self.wait_job(failed_job_id)
+        self.assertEqual(failed["status"], "failed")
+        with self.Session() as db:
+            self.assertEqual(db.query(SpeakingPrompt).count(), 0)
+
+        with patch.object(
+            speaking_gen_jobs,
+            "_generate_questions",
+            side_effect=successful_generate,
+        ):
+            retried = self.client.post(
+                f"/api/v1/admin/speaking/generate/jobs/{failed_job_id}/retry",
+                headers=ADMIN_KEY,
+            )
+            self.assertEqual(retried.status_code, 200, retried.text)
+            retry_job = retried.json()["job"]
+            self.assertEqual(retry_job["retry_of"], failed_job_id)
+            finished = self.wait_job(retry_job["id"])
+        self.assertEqual(finished["status"], "done")
+        with self.Session() as db:
+            self.assertEqual(
+                db.query(SpeakingPrompt).filter(
+                    SpeakingPrompt.source_job_id == retry_job["id"],
+                ).count(),
+                20,
+            )
+
+    def test_generation_requires_text_llm(self):
+        with self.Session() as db:
+            set_setting(db, "ai.api_key", "")
+            db.commit()
+        response = self.client.post(
+            "/api/v1/admin/speaking/categories/life/generate",
+            headers=ADMIN_KEY,
+            json={},
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"]["code"],
+            "text_llm_unavailable",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

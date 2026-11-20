@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Optional
 from jose import jwt
+from app.categories import CATEGORY_LABELS
 from app.config import get_settings
 from app.database import get_db
 from app.models.daily import DailyContent
@@ -25,20 +26,6 @@ from app.utils.learning_progress import course_learning_progress
 from app.schemas.daily import DailyContentOut, DailyContentListItem, PaginatedResponse, TodayResponse, CalendarResponse, CalendarItem, TomorrowInfo
 router = APIRouter()
 settings = get_settings()
-
-CATEGORY_LABELS = {
-    "life": "生活场景",
-    "travel": "旅行出行",
-    "work": "职场商务",
-    "social": "社交关系",
-    "shopping": "购物消费",
-    "health": "医疗健康",
-    "education": "学习教育",
-    "communication": "电话邮件",
-    "emergency": "紧急情况",
-    "entertainment": "文化娱乐",
-}
-
 
 def _build_content_list_item(c):
     return DailyContentListItem(

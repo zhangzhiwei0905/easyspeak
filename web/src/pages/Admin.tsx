@@ -9,6 +9,7 @@ import { adminApi, adminStorage, AdminKeyError, apiUrl } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import ConversationSettingsPanel from '../components/ConversationSettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
+import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
 import AdminUserExceptions from '../components/AdminUserExceptions'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
@@ -55,7 +56,7 @@ export default function Admin() {
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
   const [tab, setTab] = useState<'content' | 'users' | 'settings'>('content')
-  const [contentTab, setContentTab] = useState<'workspace' | 'covers'>('workspace')
+  const [contentTab, setContentTab] = useState<'workspace' | 'speaking' | 'covers'>('workspace')
   const [userTab, setUserTab] = useState<'records' | 'exceptions' | 'redeem'>('records')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
@@ -164,6 +165,17 @@ export default function Admin() {
             </button>
             <button
               role="tab"
+              aria-selected={contentTab === 'speaking'}
+              className={`admin-tab${contentTab === 'speaking' ? ' is-active' : ''}`}
+              onClick={() => {
+                setContentTab('speaking')
+                setSelectedDate(null)
+              }}
+            >
+              口语题库
+            </button>
+            <button
+              role="tab"
               aria-selected={contentTab === 'covers'}
               className={`admin-tab${contentTab === 'covers' ? ' is-active' : ''}`}
               onClick={() => {
@@ -177,6 +189,7 @@ export default function Admin() {
           {contentTab === 'workspace' && (selectedDate
             ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
             : <AdminContentWorkspace onPick={setSelectedDate} />)}
+          {contentTab === 'speaking' && <AdminSpeakingWorkspace />}
           {contentTab === 'covers' && <AdminCoversPanel />}
         </>
       )}

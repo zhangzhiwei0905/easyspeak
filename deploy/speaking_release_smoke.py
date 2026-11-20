@@ -1,8 +1,9 @@
-"""No-network smoke of the scenario speaking API and persisted attempt flow."""
+"""No-network smoke of the reviewed speaking category question bank."""
 
 import json
 import os
 import socket
+import time
 from unittest.mock import AsyncMock, patch
 
 if os.environ.get("DATABASE_URL") != "sqlite://":
@@ -34,16 +35,29 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
+from app.categories import CATEGORY_LABELS
 from app.database import Base, get_db
-from app.models.speaking import SpeakingPrompt, SpeakingScene, SpeakingSession
-from app.models.user import User
-from app.routers import speaking
+from app.models.memory import MemoryState
+from app.models.speaking import (
+    SpeakingGenerationJob,
+    SpeakingPrompt,
+    SpeakingScene,
+    SpeakingSession,
+)
+from app.models.user import User, UserProgress
+from app.routers import admin_speaking, speaking
+from app.routers.admin import verify_admin
 from app.routers.auth import get_current_user
-from app.schemas.speaking import EvaluationPayload
+from app.schemas.speaking import (
+    EvaluationPayload,
+    SpeakingGenerationPayload,
+)
+from app.utils import speaking_gen_jobs
 from app.utils.provider import set_setting
 from app.utils.speaking_audio import TranscriptResult
 from app.utils.speaking_evaluator import feedback_from_payload
 from app.utils.speaking_seed import ensure_speaking_schema
+from app.utils.speaking_text import REQUIRED_QUESTIONS, ROUND_SIZE
 
 
 WEBM = b"\x1aE\xdf\xa3" + b"\x00" * 220
@@ -57,24 +71,48 @@ Base.metadata.create_all(engine)
 ensure_speaking_schema(engine)
 ensure_speaking_schema(engine)
 
-expected_tables = {"speaking_scenes", "speaking_prompts", "speaking_sessions", "speaking_attempts"}
+expected_tables = {
+    "speaking_scenes",
+    "speaking_prompts",
+    "speaking_sessions",
+    "speaking_attempts",
+    "speaking_generation_jobs",
+}
 if not expected_tables.issubset(set(inspect(engine).get_table_names())):
     raise RuntimeError("Speaking schema is incomplete")
 
 with sessions() as db:
-    db.add_all([User(openid="speaking-owner"), User(openid="speaking-other")])
+    db.add_all([
+        User(openid="speaking-owner"),
+        User(openid="speaking-other"),
+    ])
     set_setting(db, "ai.base_url", "https://text.example/v1")
     set_setting(db, "ai.api_key", "isolated-text-key")
     set_setting(db, "ai.model", "deepseek-smoke")
+    life = db.query(SpeakingScene).filter(SpeakingScene.slug == "life").one()
+    for sequence in range(1, REQUIRED_QUESTIONS + 1):
+        db.add(SpeakingPrompt(
+            scene_id=life.id,
+            sequence=sequence,
+            chinese_text=f"生活场景日常练习第 {sequence} 句",
+            communicative_intent="用自然英文完成日常表达",
+            reference_answers_json=[
+                f"Here is a natural everyday expression number {sequence}.",
+            ],
+            key_language_json=["everyday expression"],
+            status="published",
+            source="ai",
+            difficulty=("basic", "intermediate", "advanced")[(sequence - 1) % 3],
+            subscene_tags_json=[f"子场景{sequence % 4}"],
+            register="neutral",
+            normalized_chinese=f"生活场景日常练习第{sequence}句",
+            version=1,
+        ))
     db.commit()
-    scene = db.query(SpeakingScene).one()
-    prompts = db.query(SpeakingPrompt).order_by(SpeakingPrompt.sequence).all()
-    assert scene.enabled and scene.version == 1
-    assert [prompt.sequence for prompt in prompts] == list(range(1, 11))
-    assert len({prompt.chinese_text for prompt in prompts}) == 10
 
 app = FastAPI()
 app.include_router(speaking.router, prefix="/api/v1/speaking")
+app.include_router(admin_speaking.router, prefix="/api/v1/admin")
 
 
 def database():
@@ -84,6 +122,7 @@ def database():
 
 app.dependency_overrides[get_db] = database
 app.dependency_overrides[get_current_user] = lambda: User(openid="speaking-owner")
+app.dependency_overrides[verify_admin] = lambda: "smoke-admin"
 
 payload = EvaluationPayload.model_validate({
     "dimension_scores": {
@@ -93,32 +132,79 @@ payload = EvaluationPayload.model_validate({
         "naturalness": 13,
         "context_fit": 9,
     },
-    "corrected_translation": "I have a reservation under Wang Ming.",
-    "most_natural_version": "Hi, I have a reservation under the name Wang Ming.",
-    "alternative_versions": ["Hello, the reservation is under Wang Ming."],
+    "corrected_translation": "Does three tomorrow afternoon work for you?",
+    "most_natural_version": "Would three tomorrow afternoon work for you?",
+    "alternative_versions": ["Are you free at three tomorrow afternoon?"],
     "diagnoses": [{
-        "original": "I have a booking",
-        "issue_type": "word_choice",
-        "problem_zh": "酒店前台场景里 reservation 更自然。",
-        "contrast": None,
+        "original": "Could three tomorrow afternoon work for you?",
+        "issue_type": "modal_verb",
+        "problem_zh": "这里用 would 询问意愿更自然，could 更偏向能力或可能性。",
+        "contrast": {
+            "correct_option": "would",
+            "user_option": "could",
+            "difference_zh": "would 适合礼貌询问意愿；could 常用于能力或可能性。",
+            "correct_example": "Would three tomorrow afternoon work for you?",
+            "user_example": "Could you work tomorrow afternoon?",
+        },
     }],
-    "overall_comment_zh": "信息完整，场景表达自然。",
-    "retry_focus": "记住酒店入住常用 reservation。",
+    "overall_comment_zh": "语义正确，换成 would 会更像自然口语。",
+    "retry_focus": "对比 would 和 could 在礼貌询问中的用法。",
 })
 transcript = TranscriptResult(
-    text="Hi, I have a booking under Wang Ming.",
+    text="Could three tomorrow afternoon work for you?",
     language_code="en",
     language_probability=0.99,
     audio_duration_seconds=1.2,
 )
 
+generated = SpeakingGenerationPayload.model_validate({
+    "questions": [
+        {
+            "chinese_text": f"职场会议沟通第 {sequence} 句",
+            "communicative_intent": "用自然英文完成职场日常沟通",
+            "reference_answers": [
+                f"Could you share the meeting note number {sequence}?",
+            ],
+            "key_language": ["meeting note"],
+            "difficulty": ("basic", "intermediate", "advanced")[(sequence - 1) % 3],
+            "subscene_tags": [f"会议{sequence % 4}"],
+            "register": "polite",
+        }
+        for sequence in range(1, 21)
+    ],
+})
+
 with TestClient(app) as client:
-    scenes = client.get("/api/v1/speaking/scenes")
-    assert scenes.status_code == 200 and "no-store" in scenes.headers["cache-control"]
-    scene_id = scenes.json()["scenes"][0]["id"]
-    started = client.post("/api/v1/speaking/sessions", json={"scene_id": scene_id})
+    categories = client.get("/api/v1/speaking/categories")
+    assert categories.status_code == 200, categories.text
+    assert "no-store" in categories.headers["cache-control"]
+    category_items = categories.json()["categories"]
+    assert len(category_items) == 10
+    assert {item["key"] for item in category_items} == set(CATEGORY_LABELS)
+    by_key = {item["key"]: item for item in category_items}
+    assert by_key["life"]["status"] == "available"
+    assert by_key["work"]["status"] == "preparing"
+
+    started = client.post(
+        "/api/v1/speaking/sessions",
+        json={"category_key": "life"},
+    )
     assert started.status_code == 200, started.text
     session = started.json()
+    assert session["category"]["key"] == "life"
+    assert session["total_sequences"] == ROUND_SIZE
+
+    selected_prompt_id = session["prompt"]["prompt_id"]
+    selected_text = session["prompt"]["chinese_text"]
+    with sessions() as db:
+        selected = db.get(SpeakingPrompt, selected_prompt_id)
+        selected.chinese_text = "管理员修改后的新题面"
+        selected.status = "disabled"
+        db.commit()
+    frozen = client.get(f"/api/v1/speaking/sessions/{session['session_id']}")
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()["prompt"]["chinese_text"] == selected_text
+
     with patch.object(
         speaking.speaking_audio,
         "transcribe_audio",
@@ -141,9 +227,12 @@ with TestClient(app) as client:
             files={"audio": ("speech.webm", WEBM, "audio/webm")},
         )
     assert attempt.status_code == 200, attempt.text
-    body = attempt.json()
-    assert body["feedback"]["score"] == 89
-    assert body["evaluator"] == {"model": "deepseek-smoke", "is_deepseek": True}
+    attempt_body = attempt.json()
+    assert attempt_body["feedback"]["score"] == 89
+    assert attempt_body["evaluator"] == {
+        "model": "deepseek-smoke",
+        "is_deepseek": True,
+    }
     stt.assert_awaited_once()
     llm.assert_awaited_once()
 
@@ -153,12 +242,67 @@ with TestClient(app) as client:
         AsyncMock(return_value=b"ID3" + b"\x00" * 700),
     ) as tts:
         playback = client.post(
-            f"/api/v1/speaking/attempts/{body['attempt_id']}/playback",
+            f"/api/v1/speaking/attempts/{attempt_body['attempt_id']}/playback",
             json={"variant": "natural"},
         )
     assert playback.status_code == 200
     assert playback.headers["content-type"].startswith("audio/mpeg")
     tts.assert_awaited_once()
+
+    admin_categories = client.get("/api/v1/admin/speaking/categories")
+    assert admin_categories.status_code == 200, admin_categories.text
+    assert len(admin_categories.json()["categories"]) == 10
+
+    with patch.object(speaking_gen_jobs, "SessionLocal", sessions), patch.object(
+        speaking_gen_jobs,
+        "_generate_questions",
+        AsyncMock(return_value=(generated, "deepseek-smoke")),
+    ):
+        generation = client.post(
+            "/api/v1/admin/speaking/categories/work/generate",
+            json={"focus": "会议沟通"},
+        )
+        assert generation.status_code == 200, generation.text
+        job_id = generation.json()["job"]["id"]
+        current_job = None
+        for _ in range(100):
+            status = client.get(f"/api/v1/admin/speaking/generate/jobs/{job_id}")
+            assert status.status_code == 200, status.text
+            current_job = status.json()
+            if current_job["status"] != "running":
+                break
+            time.sleep(0.05)
+    assert current_job is not None and current_job["status"] == "done", current_job
+    assert current_job["result"]["candidate_count"] == 20
+
+    pending = client.get(
+        "/api/v1/admin/speaking/questions",
+        params={"category": "work", "status": "pending", "size": 50},
+    )
+    assert pending.status_code == 200, pending.text
+    pending_items = pending.json()["items"]
+    assert len(pending_items) == 20
+    still_preparing = client.get("/api/v1/speaking/categories")
+    still_preparing_by_key = {
+        item["key"]: item for item in still_preparing.json()["categories"]
+    }
+    assert still_preparing_by_key["work"]["status"] == "preparing"
+
+    for item in pending_items:
+        published = client.post(
+            f"/api/v1/admin/speaking/questions/{item['id']}/publish",
+        )
+        assert published.status_code == 200, published.text
+
+    ready = client.get("/api/v1/speaking/categories")
+    ready_by_key = {item["key"]: item for item in ready.json()["categories"]}
+    assert ready_by_key["work"]["status"] == "available"
+    work_session = client.post(
+        "/api/v1/speaking/sessions",
+        json={"category_key": "work"},
+    )
+    assert work_session.status_code == 200, work_session.text
+    assert work_session.json()["category"]["key"] == "work"
 
     app.dependency_overrides[get_current_user] = lambda: User(openid="speaking-other")
     assert client.get(
@@ -166,12 +310,27 @@ with TestClient(app) as client:
     ).status_code == 404
 
 with sessions() as db:
-    row = db.query(SpeakingSession).one()
-    assert row.current_sequence == 1 and row.status == "in_progress"
+    assert db.query(SpeakingScene).count() == 10
+    assert db.query(SpeakingScene).filter(
+        SpeakingScene.slug == "hotel-check-in",
+    ).count() == 0
+    assert db.query(SpeakingSession).count() == 2
+    assert db.query(SpeakingGenerationJob).count() == 1
+    assert db.query(MemoryState).count() == 0
+    assert db.query(UserProgress).count() == 0
+    audio_columns = {
+        column["name"]
+        for column in inspect(engine).get_columns("speaking_attempts")
+        if "audio" in column["name"]
+    }
+    assert audio_columns == {"audio_duration_seconds"}
 
 print(json.dumps({
-    "isolated_speaking_smoke": "passed",
+    "isolated_speaking_category_smoke": "passed",
+    "canonical_categories": 10,
+    "generated_pending_candidates": 20,
     "provider_called": False,
     "production_database_touched": False,
     "original_audio_persisted": False,
+    "unified_memory_written": False,
 }))

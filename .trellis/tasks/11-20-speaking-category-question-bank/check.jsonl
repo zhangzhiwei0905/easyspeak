@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/speaking-practice.md", "reason": "Verify signed-off category gates, question lifecycle, transcript-only evaluation and isolated history."}
+{"file": ".trellis/spec/frontend/speaking-practice.md", "reason": "Verify learner and administrator behavior, feature switch and responsive layout."}
+{"file": ".trellis/spec/backend/release-versioning.md", "reason": "Verify APP_VERSION, changelog date, guarded rollout and exact deployment evidence."}

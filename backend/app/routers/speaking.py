@@ -1,4 +1,4 @@
-"""Authenticated scenario-translation practice APIs."""
+"""Authenticated category-translation practice APIs."""
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
@@ -7,6 +7,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.categories import (
+    CATEGORY_LABELS,
+    CATEGORY_ORDER,
+    SPEAKING_CATEGORY_DESCRIPTIONS,
+)
 from app.config import get_settings
 from app.database import get_db
 from app.models.speaking import SpeakingAttempt, SpeakingPrompt, SpeakingScene, SpeakingSession
@@ -16,6 +21,14 @@ from app.schemas.speaking import PlaybackRequest, StartSessionRequest
 from app.utils import speaking_audio, speaking_evaluator
 from app.utils.provider import resolve_provider
 from app.utils.ratelimit import rate_limited
+from app.utils.speaking_question_bank import (
+    InsufficientQuestions,
+    category_progress,
+    published_count,
+    question_snapshot,
+    select_round_questions,
+)
+from app.utils.speaking_text import REQUIRED_QUESTIONS, ROUND_SIZE
 
 
 router = APIRouter()
@@ -25,8 +38,10 @@ MIN_AUDIO_MS = 100
 EVALUATING_ATTEMPT_TTL = timedelta(seconds=180)
 
 
-def _safe_error(status_code: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+def _safe_error(status_code: int, code: str, message: str, **extra) -> HTTPException:
+    detail = {"code": code, "message": message}
+    detail.update(extra)
+    return HTTPException(status_code=status_code, detail=detail)
 
 
 def _no_store(response: Response) -> None:
@@ -42,54 +57,97 @@ def _require_enabled() -> None:
         raise HTTPException(status_code=404, detail="not found")
 
 
+def _providers_ready(db: Session, settings) -> bool:
+    return speaking_audio.provider_ready(settings) and bool(resolve_provider(db).api_key)
+
+
 def _require_ready(db: Session, settings) -> None:
-    if not speaking_audio.provider_ready(settings):
-        raise _safe_error(503, "speaking_unavailable", "口语练习暂不可用")
-    if not resolve_provider(db).api_key:
+    if not _providers_ready(db, settings):
         raise _safe_error(503, "speaking_unavailable", "口语练习暂不可用")
     if db.query(SpeakingScene.id).filter(SpeakingScene.enabled.is_(True)).first() is None:
         raise _safe_error(503, "speaking_unavailable", "口语练习暂不可用")
 
 
-def _prompt_snapshot(prompt: SpeakingPrompt) -> dict:
+def _category_status(scene: Optional[SpeakingScene], count: int, providers_ready: bool) -> str:
+    if scene is None or not scene.enabled or not providers_ready:
+        return "service_unavailable"
+    if count < REQUIRED_QUESTIONS:
+        return "preparing"
+    return "available"
+
+
+def _category_summary(
+    db: Session,
+    openid: str,
+    key: str,
+    scene: Optional[SpeakingScene],
+    *,
+    providers_ready: bool,
+) -> dict:
+    if scene is None:
+        count = 0
+        progress = {"practiced_count": 0, "published_count": 0, "new_count": 0}
+        title = CATEGORY_LABELS[key]
+        description = SPEAKING_CATEGORY_DESCRIPTIONS[key]
+        version = 0
+    else:
+        count = published_count(db, scene.id)
+        progress = category_progress(db, openid, scene.id)
+        title = scene.title or CATEGORY_LABELS[key]
+        description = scene.description or SPEAKING_CATEGORY_DESCRIPTIONS[key]
+        version = scene.version
+    status = _category_status(scene, count, providers_ready)
     return {
-        "prompt_id": prompt.id,
-        "sequence": prompt.sequence,
-        "chinese_text": prompt.chinese_text,
-        "communicative_intent": prompt.communicative_intent,
-        "reference_answers": list(prompt.reference_answers_json or []),
-        "key_language": list(prompt.key_language_json or []),
+        "id": scene.id if scene is not None else None,
+        "key": key,
+        "title": title,
+        "description": description,
+        "version": version,
+        "status": status,
+        "available": status == "available",
+        "published_count": count,
+        "required_count": REQUIRED_QUESTIONS,
+        "progress": progress,
     }
 
 
-def _scene_snapshot(scene: SpeakingScene, prompts: list[SpeakingPrompt]) -> dict:
+def _category_snapshot(scene: SpeakingScene, prompts: list[SpeakingPrompt]) -> dict:
+    question_items = [
+        question_snapshot(prompt, sequence)
+        for sequence, prompt in enumerate(prompts, start=1)
+    ]
     return {
+        "category_id": scene.id,
+        "category_key": scene.slug,
+        "category_title": scene.title,
+        "category_description": scene.description,
         "scene_id": scene.id,
         "slug": scene.slug,
         "title": scene.title,
         "description": scene.description,
-        "setting": scene.setting,
-        "user_role": scene.user_role,
-        "counterpart_role": scene.counterpart_role,
-        "register": scene.register,
-        "difficulty": scene.difficulty,
-        "communicative_goal": scene.communicative_goal,
+        "setting": "日常交流",
+        "user_role": "表达者",
+        "counterpart_role": "交流对象",
+        "register": scene.register or "自然口语",
+        "difficulty": "mixed",
+        "communicative_goal": scene.communicative_goal or scene.description,
         "objectives": list(scene.objectives_json or []),
         "version": scene.version,
-        "prompts": [_prompt_snapshot(prompt) for prompt in prompts],
+        "prompts": question_items,
     }
 
 
-def _scene_summary(scene: SpeakingScene, prompt_count: int) -> dict:
+def _scene_summary(scene: SpeakingScene, count: int) -> dict:
+    """Compatibility projection for clients that still read the scene list."""
     return {
         "id": scene.id,
         "slug": scene.slug,
         "title": scene.title,
         "description": scene.description,
-        "difficulty": scene.difficulty,
-        "setting": scene.setting,
-        "communicative_goal": scene.communicative_goal,
-        "prompt_count": prompt_count,
+        "difficulty": "mixed",
+        "setting": "每轮 10 句",
+        "communicative_goal": scene.communicative_goal or scene.description,
+        "prompt_count": min(count, ROUND_SIZE),
     }
 
 
@@ -273,18 +331,27 @@ def _session_response(db: Session, session: SpeakingSession) -> dict:
         if session.status == "in_progress"
         else None
     )
+    category = {
+        "id": snapshot.get("category_id") or snapshot.get("scene_id"),
+        "key": snapshot.get("category_key") or snapshot.get("slug"),
+        "title": snapshot.get("category_title") or snapshot.get("title"),
+        "description": snapshot.get("category_description") or snapshot.get("description"),
+        "version": snapshot.get("version"),
+    }
+    scene = {
+        key: snapshot.get(key)
+        for key in (
+            "scene_id", "slug", "title", "description", "setting", "user_role",
+            "counterpart_role", "register", "difficulty", "communicative_goal",
+            "objectives", "version",
+        )
+    }
     return {
         "session_id": session.session_id,
-        "scene": {
-            key: snapshot.get(key)
-            for key in (
-                "scene_id", "slug", "title", "description", "setting", "user_role",
-                "counterpart_role", "register", "difficulty", "communicative_goal",
-                "objectives", "version",
-            )
-        },
+        "category": category,
+        "scene": scene,
         "current_sequence": session.current_sequence,
-        "total_sequences": 10,
+        "total_sequences": ROUND_SIZE,
         "status": session.status,
         "prompt": _current_prompt(snapshot, session.current_sequence)
         if session.status == "in_progress" else None,
@@ -339,8 +406,8 @@ def _rate_or_429(key: str, limit: int, window_ms: int = 60_000) -> None:
         raise _safe_error(429, "rate_limited", "操作过于频繁，请稍后再试")
 
 
-@router.get("/scenes")
-async def list_scenes(
+@router.get("/categories")
+async def list_categories(
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -348,16 +415,52 @@ async def list_scenes(
     _no_store(response)
     _require_enabled()
     settings = get_settings()
+    ready = _providers_ready(db, settings)
+    scenes = {
+        scene.slug: scene
+        for scene in db.query(SpeakingScene).filter(
+            SpeakingScene.slug.in_(CATEGORY_LABELS),
+        ).all()
+    }
+    categories = [
+        _category_summary(
+            db,
+            user.openid,
+            key,
+            scenes.get(key),
+            providers_ready=ready,
+        )
+        for key in sorted(CATEGORY_LABELS, key=lambda item: CATEGORY_ORDER[item])
+    ]
+    return {"categories": categories}
+
+
+@router.get("/scenes")
+async def list_scenes(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Compatibility endpoint for clients built before category-by-key support."""
+    _no_store(response)
+    _require_enabled()
+    settings = get_settings()
     _require_ready(db, settings)
-    scenes = db.query(SpeakingScene).filter(
-        SpeakingScene.enabled.is_(True),
-    ).order_by(SpeakingScene.id.asc()).all()
+    categories = {
+        scene.slug: scene
+        for scene in db.query(SpeakingScene).filter(
+            SpeakingScene.slug.in_(CATEGORY_LABELS),
+            SpeakingScene.enabled.is_(True),
+        ).all()
+    }
     result = []
-    for scene in scenes:
-        count = db.query(SpeakingPrompt).filter(SpeakingPrompt.scene_id == scene.id).count()
-        if count != 10:
-            raise _safe_error(503, "invalid_scene", "口语练习暂不可用")
-        result.append(_scene_summary(scene, count))
+    for key in sorted(CATEGORY_LABELS, key=lambda item: CATEGORY_ORDER[item]):
+        scene = categories.get(key)
+        if scene is None:
+            continue
+        count = published_count(db, scene.id)
+        if count >= REQUIRED_QUESTIONS:
+            result.append(_scene_summary(scene, count))
     return {"scenes": result}
 
 
@@ -368,6 +471,7 @@ async def get_scene(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Compatibility detail without exposing the whole reviewable question bank."""
     _no_store(response)
     _require_enabled()
     _require_ready(db, get_settings())
@@ -377,13 +481,25 @@ async def get_scene(
     ).first()
     if scene is None:
         raise HTTPException(status_code=404, detail="scene not found")
-    prompts = db.query(SpeakingPrompt).filter(
-        SpeakingPrompt.scene_id == scene.id,
-    ).order_by(SpeakingPrompt.sequence.asc()).all()
-    if [prompt.sequence for prompt in prompts] != list(range(1, 11)):
-        raise _safe_error(503, "invalid_scene", "口语练习暂不可用")
-    snapshot = _scene_snapshot(scene, prompts)
-    return snapshot
+    count = published_count(db, scene.id)
+    if count < REQUIRED_QUESTIONS:
+        raise _safe_error(
+            409,
+            "category_preparing",
+            "题库准备中",
+            published_count=count,
+            required_count=REQUIRED_QUESTIONS,
+        )
+    return {
+        **_scene_summary(scene, count),
+        "setting": "日常交流",
+        "user_role": "表达者",
+        "counterpart_role": "交流对象",
+        "register": "自然口语",
+        "objectives": [],
+        "version": scene.version,
+        "prompts": [],
+    }
 
 
 @router.post("/sessions")
@@ -398,18 +514,39 @@ async def start_session(
     settings = get_settings()
     _require_ready(db, settings)
     _rate_or_429(f"speaking-start:{user.openid}", 10)
-    scene = db.query(SpeakingScene).filter(
-        SpeakingScene.id == payload.scene_id,
-        SpeakingScene.enabled.is_(True),
-    ).first()
-    if scene is None:
-        raise HTTPException(status_code=404, detail="scene not found")
-    prompts = db.query(SpeakingPrompt).filter(
-        SpeakingPrompt.scene_id == scene.id,
-    ).order_by(SpeakingPrompt.sequence.asc()).all()
-    if [prompt.sequence for prompt in prompts] != list(range(1, 11)):
-        raise _safe_error(503, "invalid_scene", "口语练习暂不可用")
-    snapshot = _scene_snapshot(scene, prompts)
+
+    if payload.category_key is not None:
+        scene = db.query(SpeakingScene).filter(
+            SpeakingScene.slug == payload.category_key,
+        ).first()
+    else:
+        scene = db.query(SpeakingScene).filter(
+            SpeakingScene.id == payload.scene_id,
+        ).first()
+    if scene is None or scene.slug not in CATEGORY_LABELS or not scene.enabled:
+        raise _safe_error(404, "category_not_found", "没有找到这个口语分类")
+
+    count = published_count(db, scene.id)
+    if count < REQUIRED_QUESTIONS:
+        raise _safe_error(
+            409,
+            "category_preparing",
+            "这个分类的题库正在准备中",
+            published_count=count,
+            required_count=REQUIRED_QUESTIONS,
+        )
+    try:
+        prompts = select_round_questions(db, user.openid, scene)
+    except InsufficientQuestions as exc:
+        raise _safe_error(
+            409,
+            "insufficient_questions",
+            "这个分类暂时没有足够题目",
+            published_count=exc.available,
+            required_count=ROUND_SIZE,
+        ) from exc
+
+    snapshot = _category_snapshot(scene, prompts)
     session = SpeakingSession(
         openid=user.openid,
         scene_id=scene.id,
@@ -480,7 +617,7 @@ async def submit_attempt(
         prompt is None
         or prompt.get("prompt_id") != prompt_id
         or session.current_sequence < 1
-        or session.current_sequence > 10
+        or session.current_sequence > ROUND_SIZE
     ):
         raise _safe_error(409, "wrong_sequence", "请按当前题号继续练习")
 
@@ -558,7 +695,7 @@ async def submit_attempt(
 
 def _best_attempts(db: Session, session: SpeakingSession) -> dict[int, SpeakingAttempt]:
     best: dict[int, SpeakingAttempt] = {}
-    for sequence in range(1, 11):
+    for sequence in range(1, ROUND_SIZE + 1):
         attempt = (
             db.query(SpeakingAttempt)
             .filter(
@@ -648,7 +785,7 @@ async def advance_session(
     best_map[str(session.current_sequence)] = current_attempt.attempt_id
     session.best_attempt_ids_json = best_map
 
-    if session.current_sequence < 10:
+    if session.current_sequence < ROUND_SIZE:
         session.current_sequence += 1
         db.commit()
         db.refresh(session)
@@ -658,7 +795,7 @@ async def advance_session(
     session.completed_at = datetime.now(timezone.utc)
     session.summary_status = "pending"
     best = _best_attempts(db, session)
-    if len(best) != 10:
+    if len(best) != ROUND_SIZE:
         db.rollback()
         raise _safe_error(409, "attempt_required", "还有句子没有完成评价")
     await _finish_summary(db, session, best)

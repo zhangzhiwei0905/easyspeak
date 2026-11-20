@@ -5,8 +5,11 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from random import Random
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI
@@ -15,9 +18,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
+from app.categories import CATEGORY_LABELS
 from app.database import Base, get_db
+from app.models.memory import MemoryState
 from app.models.speaking import SpeakingAttempt, SpeakingPrompt, SpeakingScene, SpeakingSession
-from app.models.user import User
+from app.models.user import User, UserProgress
 from app.routers import speaking
 from app.routers.auth import get_current_user
 from app.schemas.speaking import EvaluationPayload, SummaryPayload
@@ -29,7 +34,9 @@ from app.utils.speaking_evaluator import (
     deterministic_summary,
     feedback_from_payload,
 )
-from app.utils.speaking_seed import HOTEL_CHECK_IN_SCENE, ensure_speaking_schema
+from app.utils.speaking_question_bank import select_round_questions
+from app.utils.speaking_seed import ensure_speaking_schema
+from app.utils.speaking_text import LOW_SCORE_THRESHOLD, REQUIRED_QUESTIONS
 
 
 WEBM = b"\x1aE\xdf\xa3" + b"\x00" * 220
@@ -65,6 +72,30 @@ def payload_for(score: int = 88, *, modal: bool = False) -> EvaluationPayload:
 
 
 class SpeakingApiTest(unittest.TestCase):
+    def add_questions(self, db, category_key: str, count: int, *, status: str = "published"):
+        scene = db.query(SpeakingScene).filter(SpeakingScene.slug == category_key).one()
+        start = db.query(SpeakingPrompt).filter(
+            SpeakingPrompt.scene_id == scene.id,
+        ).count()
+        for offset in range(1, count + 1):
+            sequence = start + offset
+            db.add(SpeakingPrompt(
+                scene_id=scene.id,
+                sequence=sequence,
+                chinese_text=f"{CATEGORY_LABELS[category_key]}练习题 {sequence}",
+                communicative_intent="用自然英文完成日常表达",
+                reference_answers_json=["Here is a natural everyday expression."],
+                key_language_json=["everyday expression"],
+                status=status,
+                source="ai",
+                difficulty=("basic", "intermediate", "advanced")[(sequence - 1) % 3],
+                subscene_tags_json=[f"子场景{sequence % 4}"],
+                register="neutral",
+                normalized_chinese=f"{category_key}{sequence}",
+                version=1,
+            ))
+        db.commit()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -94,6 +125,8 @@ class SpeakingApiTest(unittest.TestCase):
             set_setting(db, "ai.base_url", "https://text.example/v1")
             set_setting(db, "ai.api_key", "text-secret")
             set_setting(db, "ai.model", "deepseek-chat")
+            self.add_questions(db, "life", REQUIRED_QUESTIONS)
+            self.add_questions(db, "travel", 15)
             db.commit()
 
         self.app = FastAPI()
@@ -108,11 +141,18 @@ class SpeakingApiTest(unittest.TestCase):
         self.client = TestClient(self.app)
 
     def start(self) -> dict:
-        scenes = self.client.get("/api/v1/speaking/scenes")
-        self.assertEqual(scenes.status_code, 200, scenes.text)
-        self.assertEqual(scenes.headers["cache-control"], "no-store")
-        scene_id = scenes.json()["scenes"][0]["id"]
-        started = self.client.post("/api/v1/speaking/sessions", json={"scene_id": scene_id})
+        categories = self.client.get("/api/v1/speaking/categories")
+        self.assertEqual(categories.status_code, 200, categories.text)
+        self.assertEqual(categories.headers["cache-control"], "no-store")
+        available = [
+            item for item in categories.json()["categories"]
+            if item["status"] == "available"
+        ]
+        self.assertEqual([item["key"] for item in available], ["life"])
+        started = self.client.post(
+            "/api/v1/speaking/sessions",
+            json={"category_key": available[0]["key"]},
+        )
         self.assertEqual(started.status_code, 200, started.text)
         return started.json()
 
@@ -142,18 +182,273 @@ class SpeakingApiTest(unittest.TestCase):
             )
         return response, stt, llm
 
-    def test_scene_seed_is_exact_and_provider_failure_is_quiet(self):
+    def session_snapshot(self, session_id: str) -> dict:
         with self.Session() as db:
-            scene = db.query(SpeakingScene).one()
-            prompts = db.query(SpeakingPrompt).order_by(SpeakingPrompt.sequence).all()
-            self.assertEqual([prompt.sequence for prompt in prompts], list(range(1, 11)))
-            self.assertEqual(len({prompt.chinese_text for prompt in prompts}), 10)
-            self.assertEqual(scene.version, 1)
+            row = db.query(SpeakingSession).filter(
+                SpeakingSession.session_id == session_id,
+            ).one()
+            return dict(row.scene_snapshot_json)
+
+    def record_practice(
+        self,
+        db,
+        scene: SpeakingScene,
+        prompt: SpeakingPrompt,
+        *,
+        score: int,
+        last_at: datetime,
+    ) -> SpeakingSession:
+        session = SpeakingSession(
+            openid="learner",
+            scene_id=scene.id,
+            scene_version=scene.version,
+            scene_snapshot_json={"title": scene.title, "prompts": []},
+            current_sequence=1,
+            status="completed",
+            started_at=last_at,
+            completed_at=last_at,
+            best_attempt_ids_json={},
+        )
+        db.add(session)
+        db.flush()
+        db.add(SpeakingAttempt(
+            client_attempt_id=str(uuid4()),
+            status="ready",
+            session_id=session.session_id,
+            openid="learner",
+            prompt_id=prompt.id,
+            sequence=1,
+            attempt_number=1,
+            transcript="A saved spoken translation.",
+            stt_provider="elevenlabs",
+            stt_model="scribe_v3",
+            audio_duration_seconds=2.0,
+            evaluator_provider="https://text.example/v1",
+            evaluator_model="deepseek-chat",
+            evaluator_is_deepseek=True,
+            feedback_json=feedback_from_payload(payload_for(score)),
+            score=score,
+            created_at=last_at,
+        ))
+        return session
+
+    def test_category_seed_is_exact_and_provider_failure_is_quiet(self):
+        with self.Session() as db:
+            scenes = db.query(SpeakingScene).order_by(SpeakingScene.id).all()
+            self.assertEqual({scene.slug for scene in scenes}, set(CATEGORY_LABELS))
+            self.assertFalse(any(scene.slug == "hotel-check-in" for scene in scenes))
+            legacy_prompts = db.query(SpeakingPrompt).filter(
+                SpeakingPrompt.status == "legacy",
+            ).count()
+            self.assertEqual(legacy_prompts, 0)
+        categories = self.client.get("/api/v1/speaking/categories")
+        self.assertEqual(categories.status_code, 200)
+        by_key = {item["key"]: item for item in categories.json()["categories"]}
+        self.assertEqual(by_key["life"]["status"], "available")
+        self.assertEqual(by_key["travel"]["status"], "preparing")
+        self.assertEqual(by_key["travel"]["published_count"], 15)
+        self.assertEqual(by_key["travel"]["required_count"], 20)
+        self.assertEqual(by_key["work"]["status"], "preparing")
         self.settings.ELEVENLABS_API_KEY = ""
         response = self.client.get("/api/v1/speaking/scenes")
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "speaking_unavailable")
         self.assertNotIn("eleven-secret", response.text)
+        unavailable = self.client.get("/api/v1/speaking/categories")
+        self.assertEqual(unavailable.status_code, 200)
+        self.assertTrue(all(
+            item["status"] == "service_unavailable"
+            for item in unavailable.json()["categories"]
+        ))
+
+    def test_category_gate_and_session_snapshot_survive_bank_edits(self):
+        preparing = self.client.post(
+            "/api/v1/speaking/sessions",
+            json={"category_key": "travel"},
+        )
+        self.assertEqual(preparing.status_code, 409)
+        self.assertEqual(preparing.json()["detail"]["code"], "category_preparing")
+        self.assertEqual(preparing.json()["detail"]["published_count"], 15)
+
+        session = self.start()
+        prompt = session["prompt"]
+        original_text = prompt["chinese_text"]
+        self.assertEqual(len({
+            item["prompt_id"]
+            for item in self.session_snapshot(session["session_id"])["prompts"]
+        }), 10)
+        with self.Session() as db:
+            row = db.get(SpeakingPrompt, prompt["prompt_id"])
+            row.chinese_text = "管理员修改后的新题面"
+            row.status = "disabled"
+            row.updated_at = datetime.now(timezone.utc)
+            db.commit()
+        current = self.client.get(
+            f"/api/v1/speaking/sessions/{session['session_id']}",
+        )
+        self.assertEqual(current.status_code, 200)
+        self.assertEqual(current.json()["prompt"]["chinese_text"], original_text)
+
+    def test_round_prioritizes_new_then_low_then_oldest_stale(self):
+        now = datetime.now(timezone.utc)
+        with self.Session() as db:
+            scene = db.query(SpeakingScene).filter(SpeakingScene.slug == "life").one()
+            questions = db.query(SpeakingPrompt).filter(
+                SpeakingPrompt.scene_id == scene.id,
+            ).order_by(SpeakingPrompt.sequence).all()
+            for question in questions:
+                question.difficulty = "basic"
+                question.subscene_tags_json = ["日常"]
+            for index, question in enumerate(questions[3:7]):
+                self.record_practice(
+                    db,
+                    scene,
+                    question,
+                    score=70,
+                    last_at=now - timedelta(hours=index + 1),
+                )
+            for index, question in enumerate(questions[7:]):
+                self.record_practice(
+                    db,
+                    scene,
+                    question,
+                    score=85,
+                    last_at=now - timedelta(days=20 - index),
+                )
+            db.commit()
+            selected = select_round_questions(
+                db,
+                "learner",
+                scene,
+                rng=Random(7),
+            )
+        selected_ids = {question.id for question in selected}
+        self.assertEqual(len(selected), 10)
+        self.assertEqual(len(selected_ids), 10)
+        self.assertEqual(selected_ids & {question.id for question in questions[:3]}, {
+            question.id for question in questions[:3]
+        })
+        self.assertEqual(selected_ids & {question.id for question in questions[3:7]}, {
+            question.id for question in questions[3:7]
+        })
+        self.assertEqual(selected_ids & {question.id for question in questions[7:]}, {
+            question.id for question in questions[7:10]
+        })
+
+    def test_old_legacy_session_can_continue_and_complete(self):
+        with self.Session() as db:
+            scene = SpeakingScene(
+                slug="hotel-check-in",
+                title="酒店入住",
+                description="历史会话兼容",
+                setting="酒店前台",
+                user_role="住客",
+                counterpart_role="前台",
+                register="礼貌",
+                difficulty="basic",
+                communicative_goal="完成入住",
+                objectives_json=[],
+                version=1,
+                enabled=False,
+            )
+            db.add(scene)
+            db.flush()
+            prompts = []
+            for sequence in range(1, 11):
+                prompt = SpeakingPrompt(
+                    scene_id=scene.id,
+                    sequence=sequence,
+                    chinese_text=f"历史酒店题 {sequence}",
+                    communicative_intent="完成入住沟通",
+                    reference_answers_json=["I have a reservation."],
+                    key_language_json=["reservation"],
+                    status="legacy",
+                    source="legacy",
+                    difficulty="basic",
+                    subscene_tags_json=["酒店"],
+                    register="polite",
+                    normalized_chinese=f"历史酒店题{sequence}",
+                    version=1,
+                )
+                db.add(prompt)
+                db.flush()
+                prompts.append(prompt)
+            snapshot = {
+                "scene_id": scene.id,
+                "slug": scene.slug,
+                "title": scene.title,
+                "description": scene.description,
+                "setting": scene.setting,
+                "user_role": scene.user_role,
+                "counterpart_role": scene.counterpart_role,
+                "register": scene.register,
+                "difficulty": scene.difficulty,
+                "communicative_goal": scene.communicative_goal,
+                "objectives": [],
+                "version": scene.version,
+                "prompts": [
+                    {
+                        "prompt_id": prompt.id,
+                        "sequence": sequence,
+                        "chinese_text": prompt.chinese_text,
+                        "communicative_intent": prompt.communicative_intent,
+                        "reference_answers": ["I have a reservation."],
+                        "key_language": ["reservation"],
+                    }
+                    for sequence, prompt in enumerate(prompts, start=1)
+                ],
+            }
+            session_row = SpeakingSession(
+                openid="learner",
+                scene_id=scene.id,
+                scene_version=1,
+                scene_snapshot_json=snapshot,
+                current_sequence=1,
+                status="in_progress",
+                best_attempt_ids_json={},
+            )
+            db.add(session_row)
+            db.commit()
+            session_id = session_row.session_id
+
+        session = self.client.get(
+            f"/api/v1/speaking/sessions/{session_id}",
+        )
+        self.assertEqual(session.status_code, 200, session.text)
+        self.assertEqual(session.json()["scene"]["title"], "酒店入住")
+
+        async def fake_summary(_db, _scene, deterministic, _best):
+            return {**deterministic, "narrative_status": "ready"}, "deepseek-chat"
+
+        with patch.object(
+            speaking.speaking_evaluator,
+            "generate_summary",
+            side_effect=fake_summary,
+        ):
+            current = session.json()
+            for index in range(10):
+                submitted, _, _ = self.submit(
+                    current,
+                    client_id=f"44444444-4444-4444-8444-{index + 1:012d}",
+                )
+                self.assertEqual(submitted.status_code, 200, submitted.text)
+                advanced = self.client.post(
+                    f"/api/v1/speaking/sessions/{session_id}/advance",
+                )
+                self.assertEqual(advanced.status_code, 200, advanced.text)
+                current = advanced.json()
+        self.assertEqual(current["status"], "completed")
+
+    def test_speaking_does_not_write_memory_or_course_progress(self):
+        session = self.start()
+        response, _, _ = self.submit(session)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.client.post(
+            f"/api/v1/speaking/sessions/{session['session_id']}/advance",
+        )
+        with self.Session() as db:
+            self.assertEqual(db.query(MemoryState).count(), 0)
+            self.assertEqual(db.query(UserProgress).count(), 0)
 
     def test_attempt_is_immediate_idempotent_and_owner_scoped(self):
         session = self.start()
@@ -250,7 +545,19 @@ class SpeakingApiTest(unittest.TestCase):
             )
             for sequence in range(1, 11)
         }
-        deterministic = deterministic_summary(HOTEL_CHECK_IN_SCENE, attempts)
+        category_snapshot = {
+            "category_key": "life",
+            "category_title": "生活场景",
+            "category_description": "租房、家务、日程和日常沟通",
+            "prompts": [
+                {
+                    "sequence": sequence,
+                    "chinese_text": f"生活场景第 {sequence} 句",
+                }
+                for sequence in range(1, 11)
+            ],
+        }
+        deterministic = deterministic_summary(category_snapshot, attempts)
         summary = apply_summary_payload(
             deterministic,
             SummaryPayload(
@@ -258,13 +565,13 @@ class SpeakingApiTest(unittest.TestCase):
                 recurring_problems=[],
                 recap_sequences=[1, 9],
             ),
-            scene=HOTEL_CHECK_IN_SCENE,
+            scene=category_snapshot,
             attempts_by_sequence=attempts,
         )
         self.assertEqual([item["sequence"] for item in summary["recap_prompts"]], [1, 9])
         self.assertEqual(
             summary["recap_prompts"][1]["chinese_text"],
-            "没问题，我给您安排一间不临街的。",
+            "生活场景第 9 句",
         )
         self.assertEqual(summary["recap_prompts"][1]["score"], 69)
 

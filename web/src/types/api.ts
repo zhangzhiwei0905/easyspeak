@@ -581,6 +581,35 @@ export interface ConversationHistoryDetail extends ConversationHistorySummary {
 
 /* ===== Scenario translation speaking ===== */
 
+export type SpeakingCategoryStatus = 'available' | 'preparing' | 'service_unavailable'
+
+export interface SpeakingCategoryProgress {
+  practiced_count: number
+  published_count: number
+  new_count: number
+}
+
+export interface SpeakingCategorySummary {
+  id: number | null
+  key: string
+  title: string
+  description: string
+  version: number
+  status: SpeakingCategoryStatus
+  available: boolean
+  published_count: number
+  required_count: number
+  progress: SpeakingCategoryProgress
+}
+
+export interface SpeakingCategoryDetail {
+  id: number | null
+  key: string
+  title: string
+  description: string
+  version: number
+}
+
 export interface SpeakingSceneSummary {
   id: number
   slug: string
@@ -599,6 +628,10 @@ export interface SpeakingPrompt {
   communicative_intent: string
   reference_answers: string[]
   key_language: string[]
+  difficulty: 'basic' | 'intermediate' | 'advanced'
+  subscene_tags: string[]
+  register: 'casual' | 'neutral' | 'polite' | 'formal'
+  version: number
 }
 
 export interface SpeakingSceneDetail {
@@ -682,6 +715,7 @@ export interface SpeakingSummary {
 
 export interface SpeakingSession {
   session_id: string
+  category: SpeakingCategoryDetail
   scene: SpeakingSceneDetail
   current_sequence: number
   total_sequences: number
@@ -695,4 +729,8 @@ export interface SpeakingSession {
 
 export interface SpeakingSceneList {
   scenes: SpeakingSceneSummary[]
+}
+
+export interface SpeakingCategoryList {
+  categories: SpeakingCategorySummary[]
 }

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 
+from app.categories import CATEGORY_LABELS, CATEGORY_ORDER
 from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.phrase import Phrase
@@ -65,19 +66,6 @@ DEFAULT_QUESTION_TYPES = [
     "phrase_reorder",
 ]
 MAX_WRONG_REVIEW_COUNT = 20
-CATEGORY_LABELS = {
-    "life": "生活场景",
-    "travel": "旅行出行",
-    "work": "职场商务",
-    "social": "社交关系",
-    "shopping": "购物消费",
-    "health": "医疗健康",
-    "education": "学习教育",
-    "communication": "电话邮件",
-    "emergency": "紧急情况",
-    "entertainment": "文化娱乐",
-}
-CATEGORY_ORDER = {key: index for index, key in enumerate(CATEGORY_LABELS)}
 WORD_CONTEXT_LABELS = {
     "hotel": "酒店场景",
     "phone": "电话沟通",

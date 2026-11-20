@@ -1,4 +1,4 @@
-"""Guarded scenario-translation speaking release with an exact backend patch."""
+"""Guarded category speaking-bank release with an exact backend patch."""
 
 import argparse
 from pathlib import Path
@@ -8,15 +8,22 @@ import release_feedback as feedback
 
 
 PATCH_FILES = (
+    "app/categories.py",
     "app/config.py",
     "app/main.py",
     "app/models/__init__.py",
     "app/models/speaking.py",
+    "app/routers/admin_speaking.py",
+    "app/routers/daily.py",
+    "app/routers/quiz.py",
     "app/routers/speaking.py",
+    "app/schemas/admin_speaking.py",
     "app/schemas/speaking.py",
-    "app/utils/speaking_audio.py",
     "app/utils/speaking_evaluator.py",
+    "app/utils/speaking_gen_jobs.py",
+    "app/utils/speaking_question_bank.py",
     "app/utils/speaking_seed.py",
+    "app/utils/speaking_text.py",
 )
 
 

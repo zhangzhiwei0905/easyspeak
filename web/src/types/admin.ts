@@ -56,6 +56,88 @@ export interface GenerationIssueResponse {
   running_count: number
 }
 
+/* ===== 口语题库审核 ===== */
+
+export type SpeakingQuestionStatus =
+  | 'legacy'
+  | 'pending'
+  | 'published'
+  | 'rejected'
+  | 'disabled'
+
+export type SpeakingDifficulty = 'basic' | 'intermediate' | 'advanced'
+export type SpeakingRegister = 'casual' | 'neutral' | 'polite' | 'formal'
+
+export interface AdminSpeakingCategory {
+  id: number | null
+  key: string
+  title: string
+  description: string
+  version: number
+  enabled: boolean
+  pending_count: number
+  published_count: number
+  rejected_count: number
+  disabled_count: number
+  legacy_count: number
+  required_count: number
+  ready: boolean
+}
+
+export interface AdminSpeakingQuestion {
+  id: number
+  category: {
+    id: number
+    key: string
+    title: string
+  }
+  sequence: number
+  chinese_text: string
+  communicative_intent: string
+  reference_answers: string[]
+  key_language: string[]
+  difficulty: SpeakingDifficulty
+  subscene_tags: string[]
+  register: SpeakingRegister
+  status: SpeakingQuestionStatus
+  source: 'legacy' | 'ai'
+  source_job_id: string | null
+  version: number
+  rejection_reason: string | null
+  reviewed_at: string | null
+  published_at: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface AdminSpeakingQuestionList {
+  items: AdminSpeakingQuestion[]
+  total: number
+  page: number
+  pages: number
+  size: number
+}
+
+export interface SpeakingGenerationJob {
+  id: string
+  category_id: number
+  category_key: string
+  focus: string | null
+  requested_count: number
+  status: 'running' | 'done' | 'failed'
+  model: string | null
+  progress: number
+  started_at: string
+  finished_at: string | null
+  duration_ms: number | null
+  result: {
+    candidate_count: number
+    prompt_ids: number[]
+  } | null
+  error: string | null
+  retry_of: string | null
+}
+
 export interface AdminExample {
   en: string
   cn: string

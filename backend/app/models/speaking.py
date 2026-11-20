@@ -44,6 +44,19 @@ class SpeakingPrompt(Base):
     communicative_intent = Column(Text, nullable=False)
     reference_answers_json = Column(JSON, nullable=False, default=list)
     key_language_json = Column(JSON, nullable=False, default=list)
+    status = Column(String(24), nullable=False, default="legacy", index=True)
+    source = Column(String(24), nullable=False, default="ai")
+    source_job_id = Column(String(32), nullable=True, index=True)
+    difficulty = Column(String(24), nullable=False, default="basic")
+    subscene_tags_json = Column(JSON, nullable=False, default=list)
+    register = Column(String(24), nullable=False, default="neutral")
+    normalized_chinese = Column(String(320), nullable=True)
+    version = Column(Integer, nullable=False, default=1)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
     __table_args__ = (
         UniqueConstraint("scene_id", "sequence", name="uq_speaking_prompt_sequence"),
     )
@@ -101,3 +114,18 @@ class SpeakingAttempt(Base):
         UniqueConstraint("session_id", "client_attempt_id",
                          name="uq_speaking_attempt_idempotency"),
     )
+
+
+class SpeakingGenerationJob(Base):
+    __tablename__ = "speaking_generation_jobs"
+
+    id = Column(String(32), primary_key=True)
+    category_id = Column(Integer, ForeignKey("speaking_scenes.id"), nullable=False, index=True)
+    focus = Column(Text, nullable=True)
+    requested_count = Column(Integer, nullable=False, default=20)
+    status = Column(String(24), nullable=False, default="running", index=True)
+    model = Column(String(160), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    snapshot_json = Column(Text, nullable=False)

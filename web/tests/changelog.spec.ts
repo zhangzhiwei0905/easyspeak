@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe scenario translation speaking practice', () => {
+test('current release notes describe the reviewed speaking category bank', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.18.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-20 10:37:03')
+  expect(LATEST_CHANGELOG.version).toBe('0.19.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-20 14:40:31')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['情景翻译', '10 句中文', '立即获得文字级评分', '语法问题讲解', '最自然表达', 'ElevenLabs 示范音', '重录当前句', '场景复盘', '只基于转写文字', '不评分发音、口音或语速', '原始录音不保存', '不会推进题目']) {
+  for (const change of ['分类题库', '10 个固定大类', '至少发布 20 道', '每轮固定抽练 10 句', 'AI 生成 20 道候选题', '逐题编辑、通过或驳回', '未练、低分和较久未练', '文字级', '针对性用法对比', '最地道表达', '独立于学习进度和复习计划', '旧版已开始的情景会话仍可完成']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

@@ -1000,3 +1000,416 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== 口语题库 ===== */
+
+.speaking-admin {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.speaking-admin__head,
+.speaking-admin__summary,
+.speaking-admin__filters,
+.speaking-admin__dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+
+.speaking-admin__head h1 {
+  font-family: var(--font-display);
+  font-size: 28px;
+}
+
+.speaking-admin__head p {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.speaking-admin__categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.speaking-admin__categories button {
+  min-width: 0;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.speaking-admin__categories button.is-active {
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  box-shadow: inset 0 -3px 0 var(--color-primary);
+}
+
+.speaking-admin__categories button > span {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.speaking-admin__categories strong {
+  font-size: 13px;
+}
+
+.speaking-admin__categories small {
+  color: var(--color-text-secondary);
+  font-size: 10px;
+}
+
+.speaking-admin__categories b {
+  min-width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--color-bg);
+  font: 700 11px var(--font-mono);
+}
+
+.speaking-admin__summary {
+  padding: 14px 0;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.speaking-admin__summary > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.speaking-admin__summary > div span {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.speaking-admin__summary dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0;
+}
+
+.speaking-admin__summary dl div {
+  display: grid;
+  gap: 2px;
+  min-width: 54px;
+}
+
+.speaking-admin__summary dt {
+  color: var(--color-text-hint);
+  font-size: 10px;
+}
+
+.speaking-admin__summary dd {
+  margin: 0;
+  font: 700 17px var(--font-mono);
+}
+
+.speaking-admin__generator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--color-outline);
+  border-radius: 7px;
+  background: var(--color-surface);
+}
+
+.speaking-admin__generator label,
+.speaking-admin__filters form,
+.speaking-admin__dialog-grid label,
+.speaking-admin__reject {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.speaking-admin__generator label > span,
+.speaking-admin__dialog-grid label > span,
+.speaking-admin__reject > span {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.speaking-admin__job {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+}
+
+.speaking-admin__job > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.speaking-admin__job small {
+  margin-left: auto;
+  color: var(--color-text-hint);
+}
+
+.speaking-admin__job.is-failed > span {
+  color: var(--color-error);
+}
+
+.speaking-admin__job.is-done > span {
+  color: var(--color-success);
+}
+
+.speaking-admin__filters {
+  align-items: stretch;
+}
+
+.speaking-admin__filters form {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--color-outline);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.speaking-admin__filters form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+}
+
+.speaking-admin__filters > select {
+  width: min(160px, 30%);
+}
+
+.speaking-admin__list {
+  border-top: 2px solid var(--color-outline);
+}
+
+.speaking-admin__list-head,
+.speaking-admin__question {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(100px, 0.55fr) 44px;
+  align-items: center;
+  gap: 14px;
+}
+
+.speaking-admin__list-head {
+  min-height: 42px;
+  color: var(--color-text-hint);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.speaking-admin__question {
+  min-width: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.speaking-admin__question-main,
+.speaking-admin__question-meta,
+.speaking-admin__question-status {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.speaking-admin__question-main strong {
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.speaking-admin__question-main p,
+.speaking-admin__question-meta span,
+.speaking-admin__question-status small {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.speaking-admin__question-status small {
+  color: var(--color-error);
+}
+
+.speaking-admin__question-actions {
+  justify-self: end;
+}
+
+.speaking-admin__dialog {
+  width: min(920px, calc(100% - 32px));
+}
+
+.speaking-admin__dialog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.speaking-admin__dialog-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.speaking-admin__source {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.speaking-admin__source dt {
+  color: var(--color-text-hint);
+  font-size: 10px;
+}
+
+.speaking-admin__source dd {
+  margin: 4px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.speaking-admin__reject {
+  margin: 14px 0;
+}
+
+.speaking-admin__dialog-actions {
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.speaking-admin__disable {
+  margin-left: auto;
+  color: var(--color-error);
+}
+
+@media (max-width: 767px) {
+  .speaking-admin__head h1 {
+    font-size: 24px;
+  }
+
+  .speaking-admin__categories {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .speaking-admin__summary,
+  .speaking-admin__filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .speaking-admin__summary dl {
+    justify-content: space-between;
+  }
+
+  .speaking-admin__filters > select {
+    width: 100%;
+  }
+
+  .speaking-admin__generator {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .speaking-admin__generator .btn {
+    width: 100%;
+  }
+
+  .speaking-admin__job {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .speaking-admin__job small {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .speaking-admin__list-head {
+    display: none;
+  }
+
+  .speaking-admin__list {
+    display: grid;
+    gap: 10px;
+    border-top: 0;
+  }
+
+  .speaking-admin__question {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: start;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+  }
+
+  .speaking-admin__question-meta,
+  .speaking-admin__question-status {
+    grid-column: 1 / -1;
+  }
+
+  .speaking-admin__question-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .speaking-admin__dialog-grid,
+  .speaking-admin__dialog-selects,
+  .speaking-admin__source {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .speaking-admin__dialog-actions {
+    align-items: stretch;
+  }
+
+  .speaking-admin__dialog-actions .btn {
+    flex: 1 1 140px;
+  }
+
+  .speaking-admin__disable {
+    width: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+}

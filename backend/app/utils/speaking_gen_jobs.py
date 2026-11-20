@@ -251,6 +251,28 @@ def _started_ts(job: dict) -> float:
     return started.timestamp()
 
 
+def _set_progress(job_id: str, progress: int) -> None:
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None or job.get("status") != "running":
+            return
+        job["progress"] = max(int(job.get("progress") or 0), min(progress, 99))
+
+
+def _report_progress(job_id: str) -> None:
+    """Bridge a long LLM call with staged progress; real stages use _set_progress."""
+    while True:
+        time.sleep(1.4)
+        with _lock:
+            job = _jobs.get(job_id)
+            if job is None or job.get("status") != "running":
+                return
+            current = int(job.get("progress") or 0)
+            if current >= 86:
+                continue
+            job["progress"] = min(86, current + 2)
+
+
 def _finish_failed(job_id: str, error: object) -> None:
     with _lock:
         job = _jobs.get(job_id)
@@ -270,6 +292,7 @@ def _finish_failed(job_id: str, error: object) -> None:
 def _run_job(job_id: str) -> None:
     db = SessionLocal()
     try:
+        _set_progress(job_id, 12)
         with _lock:
             job = dict(_jobs[job_id])
         category = db.get(SpeakingScene, job["category_id"])
@@ -281,13 +304,16 @@ def _run_job(job_id: str) -> None:
                 SpeakingPrompt.status != "disabled",
             ).order_by(SpeakingPrompt.sequence.asc()).all()
         ]
+        _set_progress(job_id, 20)
         payload, model = asyncio.run(_generate_questions(
             db,
             category,
             existing,
             job.get("focus") or "",
         ))
+        _set_progress(job_id, 90)
         prompt_ids = _store_candidates(db, job, payload)
+        _set_progress(job_id, 96)
         now = _now_iso()
         with _lock:
             current = _jobs[job_id]
@@ -347,7 +373,7 @@ def start_generation_job(
                 "requested_count": REQUIRED_CANDIDATES,
                 "status": "running",
                 "model": cfg.model,
-                "progress": 5,
+                "progress": 8,
                 "started_at": _now_iso(),
                 "finished_at": None,
                 "duration_ms": None,
@@ -358,6 +384,12 @@ def start_generation_job(
             _persist(job, session)
             _jobs[job_id] = job
             _running[category_id] = job_id
+        threading.Thread(
+            target=_report_progress,
+            args=(job_id,),
+            daemon=True,
+            name=f"speaking-generation-progress-{job_id}",
+        ).start()
         threading.Thread(
             target=_run_job,
             args=(job_id,),

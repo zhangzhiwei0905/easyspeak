@@ -30,6 +30,7 @@ Admin API, authenticated by `X-API-Key`:
 - `GET /api/v1/admin/speaking/questions?category=&status=&q=&page=&size=`
 - `PUT /api/v1/admin/speaking/questions/{id}`
 - `POST /api/v1/admin/speaking/questions/{id}/publish|reject|disable`
+- `POST /api/v1/admin/speaking/questions/batch-review`
 - `POST /api/v1/admin/speaking/categories/{key}/generate`
 - `GET /api/v1/admin/speaking/generate/jobs/{job_id}`
 - `POST /api/v1/admin/speaking/generate/jobs/{job_id}/retry`
@@ -60,7 +61,7 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
   changes never mutate an in-progress session.
 - AI generation requests exactly 20 candidates. Candidates are inserted as
   `pending` in one transaction and can never be sampled until an administrator
-  publishes each prompt. A generated payload must pass strict Pydantic
+  explicitly publishes them. A generated payload must pass strict Pydantic
   validation, contain unique normalized Chinese, and avoid normalized
   duplicates already in the category. One JSON repair is allowed.
 - A category has at most one running generation job. Jobs are persisted before
@@ -70,6 +71,11 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
   metadata, increments its version and, for a published edit, increments the
   category version. Publishing records review and publication timestamps.
   Rejection requires a nonblank reason.
+- Batch review accepts 1-50 unique pending prompt IDs and either publishes or
+  rejects all of them atomically. Missing or nonpending IDs fail the whole
+  request with no partial update. Rejection uses one shared nonblank reason.
+  Batch publishing increments each affected category version once, regardless
+  of how many prompts from that category are selected.
 - STT and playback are ElevenLabs-only. The server never falls back to Fish,
   Qwen, Youdao, Baidu or browser recognition. STT allowlist is
   `scribe_v2 | scribe_v3`; TTS allowlist is
@@ -111,6 +117,10 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
 | Retry a nonfailed job | `409 job_not_retryable`; no provider traffic |
 | Edit a legacy or disabled prompt | `409 question_not_editable` |
 | Publish a nonpending prompt | `409 invalid_question_status` |
+| Batch contains a missing prompt | `404 question_not_found`; update no rows |
+| Batch contains a nonpending prompt | `409 invalid_question_status`; update no rows |
+| Batch has more than 50 IDs | `422`; update no rows |
+| Batch rejection has no shared reason | `422`; update no rows |
 | Empty rejection reason | `422` |
 | Duplicate normalized Chinese in category | `409 duplicate_question` |
 | Summary model failure | Keep deterministic scores and recap; mark narrative failed |
@@ -120,7 +130,8 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
 - Good: a category has 19 prompts and returns `preparing`; publishing the 20th
   immediately makes it available without affecting other categories.
 - Good: an administrator generates 20 pending prompts, edits several, then
-  publishes them individually; learners see only published prompts.
+  selects the reviewed prompts and publishes them in one atomic batch;
+  learners see only published prompts.
 - Base: a learner re-records the current sentence; a new attempt is added but
   `current_sequence` changes only after explicit advance.
 - Bad: select fewer than ten prompts, generate questions directly as
@@ -138,10 +149,11 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
   writes.
 - `backend/tests/test_admin_speaking.py` covers category counts, SQL filters,
   exact 20-candidate pending insertion, duplicate rejection, edit-to-pending, publish,
-  rejection reason, disable, job persistence, interrupted recovery and retry
-  without partial rows.
-- Frontend tests must cover ten categories, preparing states, progress counts,
-  manager generation polling/retry, per-question review and six-width layout.
+  rejection reason, atomic batch publish/reject, category version bumps,
+  disable, job persistence, interrupted recovery and retry without partial rows.
+- Frontend tests must cover ten categories, preparing states, synchronized
+  progress counts, generation polling/retry, per-question review, batch
+  selection/review and six-width layout.
 - Run:
 
 ```bash
@@ -161,8 +173,9 @@ for question in generated:
     db.add(SpeakingPrompt(..., status="published"))
 session.prompts = published_questions(db, category.id)
 
-# Correct: persist pending candidates, require per-question review, and freeze
-# exactly ten selected prompts into the session snapshot.
+# Correct: persist pending candidates, require an explicit administrator
+# batch-review action, and freeze exactly ten selected prompts into the session
+# snapshot.
 for question in generated:
     db.add(SpeakingPrompt(..., status="pending"))
 selected = select_round_questions(db, user.openid, category)

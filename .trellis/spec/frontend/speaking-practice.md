@@ -16,7 +16,7 @@ conversation or pronunciation scoring.
 - `SummaryPanel` receives the frozen category title and supports
   `继续练本类 10 句` and `返回主题列表`.
 - `AdminSpeakingWorkspace` owns category summary, filters, pagination, AI job
-  polling, candidate editing and per-question publish/reject/disable.
+  polling, candidate editing, per-question review and explicit batch review.
 - Build switch: `EASYSPEAK_SPEAKING=1` sets `__SPEAKING_ENABLED__`.
 
 ## 3. Contracts
@@ -48,13 +48,18 @@ conversation or pronunciation scoring.
   and may only return to the category list.
 - Admin category tabs always show all ten categories and their pending and
   published counts. Generation is asynchronous: the page remains usable while
-  polling, shows terminal errors and exposes retry only for failed jobs.
+  polling, shows a staged progress bar with live percentage updates, shows
+  terminal errors and exposes retry only for failed jobs. The progress bar is
+  synchronized UI feedback, not a promise of token-level LLM streaming.
 - Admin candidates show Chinese text, intent, references, key language,
   difficulty, subscene tags, register, review status, source job and timestamps.
   Editing published/rejected content returns it to pending. Rejection requires
   a reason before the request is sent.
-- AI generation has no batch-publish action. Each candidate must be opened,
-  edited if needed and published individually.
+- Pending candidates can be selected individually or with a current-page
+  select-all control. Batch publish and batch reject use one atomic API request;
+  batch reject requires one shared reason. Generated candidates are never
+  published automatically and a batch action runs only after explicit admin
+  selection. The UI sends at most the 20 pending rows visible on one page.
 - Playback stops on re-record, advance, summary, error and unmount. Object URLs
   are revoked after use.
 - Font sizes use fixed responsive values and breakpoints, not viewport-width
@@ -75,6 +80,9 @@ conversation or pronunciation scoring.
 | Completed session with failed summary | Render deterministic score; offer summary retry |
 | AI job failed | Show sanitized error and retry icon; keep candidate list usable |
 | Reject without reason | Inline validation; no PUT/POST review request |
+| Batch rejection without shared reason | Inline validation; no batch request |
+| No batch selection | Disable batch publish/reject actions |
+| Batch API returns conflict/not found | Keep the page usable and show the server message |
 | Viewport 360/390/768/1024/1440/1920 | No horizontal overflow or covered actions |
 
 ## 5. Good / Base / Bad Cases
@@ -82,12 +90,13 @@ conversation or pronunciation scoring.
 - Good: a preparing category is visible with `题库 19/20`; publishing the 20th
   candidate makes its start action available on the next refresh.
 - Good: an administrator starts a 20-candidate job, works in another category,
-  returns to see progress, edits one candidate and publishes each approved one.
+  returns to see a moving progress bar, edits one candidate, selects the page's
+  pending rows and batch publishes them.
 - Base: a learner records a sentence, sees feedback, re-records without progress
   change, then explicitly advances.
 - Bad: show only available categories, let a preparing row issue a start
-  request, let a batch approval publish unreviewed candidates, or hardcode the
-  old hotel title in the summary.
+  request, auto-publish generated candidates, submit batch review without an
+  explicit admin action, or hardcode the old hotel title in the summary.
 
 ## 6. Tests Required
 
@@ -96,8 +105,9 @@ conversation or pronunciation scoring.
   progress counts, immediate feedback, playback, auth replay, same-category
   continuation, legacy summary and six-width overflow.
 - `web/tests/admin-speaking.spec.ts` covers all categories and thresholds,
-  asynchronous generation polling, failed-job retry, editing/publishing,
-  rejection validation and six-width layout.
+  asynchronous generation polling and progress updates, failed-job retry,
+  editing/publishing, batch selection/publish/reject, rejection validation and
+  six-width layout.
 - Run:
 
 ```bash
@@ -125,10 +135,12 @@ categories.map((item) => (
 ```
 
 ```tsx
-// Wrong: approve a whole generated batch.
+// Wrong: publish generated candidates immediately after generation.
 await adminApi.post(`/admin/speaking/categories/${key}/publish-all`, {})
 
-// Correct: save and publish one reviewed candidate.
-await adminApi.put(`/admin/speaking/questions/${question.id}`, edited)
-await adminApi.post(`/admin/speaking/questions/${question.id}/publish`, {})
+// Correct: after explicit admin selection, review all selected rows atomically.
+await adminApi.post('/admin/speaking/questions/batch-review', {
+  ids: selectedIds,
+  action: 'publish',
+})
 ```

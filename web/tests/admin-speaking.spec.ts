@@ -72,10 +72,24 @@ const secondPendingQuestion: Question = {
   register: 'neutral',
 }
 
+function cloneQuestion(question: Question): Question {
+  return {
+    ...question,
+    category: { ...question.category },
+    reference_answers: [...question.reference_answers],
+    key_language: [...question.key_language],
+    subscene_tags: [...question.subscene_tags],
+  }
+}
+
 function makeJob(
   id: string,
   status: JobStatus,
-  options: { retryOf?: string | null; error?: string | null } = {},
+  options: {
+    retryOf?: string | null
+    error?: string | null
+    progress?: number
+  } = {},
 ) {
   return {
     id,
@@ -85,7 +99,7 @@ function makeJob(
     requested_count: 20,
     status,
     model: 'deepseek-chat',
-    progress: status === 'running' ? 35 : 100,
+    progress: options.progress ?? (status === 'running' ? 35 : 100),
     started_at: '2026-11-20T01:00:00Z',
     finished_at: status === 'running' ? null : '2026-11-20T01:01:00Z',
     duration_ms: status === 'running' ? null : 60000,
@@ -97,7 +111,10 @@ function makeJob(
 
 async function mockSpeakingAdmin(
   page: Page,
-  options: { initialJob?: 'done' | 'failed' } = {},
+  options: {
+    initialJob?: 'done' | 'failed'
+    progressSequence?: number[]
+  } = {},
 ) {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'speaking-admin-test'))
@@ -109,17 +126,23 @@ async function mockSpeakingAdmin(
         published: key === 'life' ? 19 : index === 1 ? 12 : 0,
       },
     ])),
-    questions: [pendingQuestion, secondPendingQuestion],
+    questions: [pendingQuestion, secondPendingQuestion].map(cloneQuestion),
     calls: [] as { method: string; path: string; query: URLSearchParams; body: unknown }[],
     pollCounts: {} as Record<string, number>,
     generationFocus: [] as string[],
     retryCalls: 0,
   }
 
-  const job = (id: string, status: JobStatus, retryOf: string | null = null, error: string | null = null) => {
+  const job = (
+    id: string,
+    status: JobStatus,
+    retryOf: string | null = null,
+    error: string | null = null,
+    progress?: number,
+  ) => {
     const request = state.calls.find((call) => call.path.endsWith(`/generate/jobs/${id}`))
     return {
-      ...makeJob(id, status, { retryOf, error }),
+      ...makeJob(id, status, { retryOf, error, progress }),
       focus: request?.body && typeof request.body === 'object' && 'focus' in request.body
         ? String((request.body as { focus?: string }).focus ?? '')
         : null,
@@ -183,6 +206,40 @@ async function mockSpeakingAdmin(
       })
     }
 
+    if (path === '/admin/speaking/questions/batch-review' && method === 'POST') {
+      const payload = body as {
+        ids: number[]
+        action: 'publish' | 'reject'
+        reason?: string
+      }
+      const ids = [...new Set(payload.ids)]
+      const questions = ids.map((id) => (
+        state.questions.find((question) => question.id === id)
+      ))
+      if (questions.some((question) => question?.status !== 'pending')) {
+        return json({ detail: { code: 'invalid_question_status' } }, 409)
+      }
+      for (const question of questions) {
+        if (!question) continue
+        question.status = payload.action === 'publish' ? 'published' : 'rejected'
+        question.rejection_reason = payload.action === 'reject'
+          ? (payload.reason ?? '').trim()
+          : null
+        question.reviewed_at = '2026-11-20T02:10:00Z'
+        question.published_at = payload.action === 'publish'
+          ? '2026-11-20T02:10:00Z'
+          : null
+        question.updated_at = '2026-11-20T02:10:00Z'
+        state.counts.life.pending -= 1
+        if (payload.action === 'publish') state.counts.life.published += 1
+      }
+      return json({
+        action: payload.action,
+        updated_count: ids.length,
+        question_ids: ids,
+      })
+    }
+
     if (/^\/admin\/speaking\/questions\/\d+$/.test(path) && method === 'PUT') {
       const id = Number(path.split('/').at(-1))
       const current = state.questions.find((question) => question.id === id)
@@ -228,13 +285,18 @@ async function mockSpeakingAdmin(
 
     if (path === '/admin/speaking/categories/life/generate' && method === 'POST') {
       state.generationFocus.push(String((body as { focus?: string } | undefined)?.focus ?? ''))
-      return json({ job: job('job-1', 'running') })
+      return json({ job: job('job-1', 'running', null, null, 35) })
     }
 
     if (path === '/admin/speaking/generate/jobs/job-1' && method === 'GET') {
-      state.pollCounts['job-1'] = (state.pollCounts['job-1'] ?? 0) + 1
+      const pollCount = (state.pollCounts['job-1'] ?? 0) + 1
+      state.pollCounts['job-1'] = pollCount
       if (options.initialJob === 'failed') {
         return json(job('job-1', 'failed', null, '模型返回格式错误'))
+      }
+      const nextProgress = options.progressSequence?.[pollCount - 1]
+      if (nextProgress !== undefined) {
+        return json(job('job-1', 'running', null, null, nextProgress))
       }
       state.counts.life.pending += 20
       state.questions.unshift({
@@ -271,7 +333,7 @@ async function openSpeakingAdmin(page: Page) {
 }
 
 test('admin shows all categories, tracks the 20-question gate and polls AI generation', async ({ page }) => {
-  const state = await mockSpeakingAdmin(page)
+  const state = await mockSpeakingAdmin(page, { progressSequence: [55, 82] })
   await openSpeakingAdmin(page)
 
   const categoryTabs = page.getByRole('tablist', { name: '口语分类' }).getByRole('tab')
@@ -285,7 +347,16 @@ test('admin shows all categories, tracks the 20-question gate and polls AI gener
 
   await page.getByPlaceholder('如：租房、约时间、邻里沟通').fill('约时间和邻里沟通')
   await page.getByRole('button', { name: 'AI 补 20 道候选题' }).click()
-  await expect(page.getByText('正在生成候选题')).toBeVisible()
+  await expect(page.getByText('AI 正在生成并校验候选题')).toBeVisible()
+  const progress = page.getByRole('progressbar', { name: 'AI 生成进度' })
+  const progressLabel = page.locator('.speaking-admin__job-progress')
+  await expect(progress).toBeVisible()
+  await expect(progress).toHaveAttribute('aria-valuenow', '35')
+  await expect(progressLabel.getByText('35%')).toBeVisible()
+  await expect(progress).toHaveAttribute('aria-valuenow', '55', { timeout: 3000 })
+  await expect(progressLabel.getByText('55%')).toBeVisible()
+  await expect(progress).toHaveAttribute('aria-valuenow', '82', { timeout: 3000 })
+  await expect(progressLabel.getByText('82%')).toBeVisible()
   await expect(page.getByText('已生成 20 道', { exact: true })).toBeVisible({ timeout: 6000 })
   await expect(page.getByText('已生成 20 道待审核题')).toBeVisible()
   await expect(page.getByText('补题后新增的待审核题目。')).toBeVisible()
@@ -336,9 +407,65 @@ test('admin edits and publishes a candidate, then rejects another with a require
   await expect(page.getByText('中文表达不够自然，请换一个日常说法。')).toBeVisible()
 })
 
+test('admin batch publishes all pending questions on the current page', async ({ page }) => {
+  const state = await mockSpeakingAdmin(page)
+  await openSpeakingAdmin(page)
+
+  await page.getByRole('checkbox', { name: '选择本页待审核' }).check()
+  await expect(page.getByText('已选 2 题', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '批量通过' }).click()
+
+  await expect.poll(() => (
+    state.calls.find((call) => call.path === '/admin/speaking/questions/batch-review')?.body
+  )).toEqual({
+    ids: [501, 502],
+    action: 'publish',
+  })
+  await expect(page.getByText('已批量发布 2 道题')).toBeVisible()
+  await expect.poll(() => (
+    state.questions.filter((question) => question.status === 'published').length
+  )).toBe(2)
+  expect(state.counts.life.pending).toBe(0)
+  expect(state.counts.life.published).toBe(21)
+  await expect(page.getByText('已选 2 题', { exact: true })).toBeHidden()
+})
+
+test('admin batch rejects selected questions with one required reason', async ({ page }) => {
+  const state = await mockSpeakingAdmin(page)
+  await openSpeakingAdmin(page)
+
+  await page.getByRole('checkbox', {
+    name: `选择 ${secondPendingQuestion.chinese_text}`,
+  }).check()
+  await expect(page.getByText('已选 1 题', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '批量驳回' }).click()
+  await page.getByRole('button', { name: '确认驳回' }).click()
+  await expect(page.getByText('请填写批量驳回原因')).toBeVisible()
+  expect(
+    state.calls.some((call) => call.path === '/admin/speaking/questions/batch-review'),
+  ).toBe(false)
+
+  await page.getByLabel('批量驳回原因').fill('这些句子不够贴近日常口语，请统一重写。')
+  await page.getByRole('button', { name: '确认驳回' }).click()
+  await expect.poll(() => (
+    state.calls.find((call) => call.path === '/admin/speaking/questions/batch-review')?.body
+  )).toEqual({
+    ids: [502],
+    action: 'reject',
+    reason: '这些句子不够贴近日常口语，请统一重写。',
+  })
+  await expect(page.getByText('已批量驳回 1 道题')).toBeVisible()
+  expect(state.questions.find((question) => question.id === 502)?.status).toBe('rejected')
+  expect(state.questions.find((question) => question.id === 501)?.status).toBe('pending')
+  expect(state.counts.life.pending).toBe(1)
+})
+
 test('speaking admin stays bounded across supported widths', async ({ page }, testInfo) => {
   await mockSpeakingAdmin(page)
   await openSpeakingAdmin(page)
+  await page.getByRole('checkbox', { name: '选择本页待审核' }).check()
+  await page.getByRole('button', { name: '批量驳回' }).click()
+  await expect(page.getByLabel('批量驳回原因')).toBeVisible()
   for (const width of [360, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 950 })
     await expect(page.locator('.speaking-admin')).toBeVisible()

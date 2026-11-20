@@ -90,9 +90,10 @@ with sessions() as db:
     set_setting(db, "ai.api_key", "isolated-text-key")
     set_setting(db, "ai.model", "deepseek-smoke")
     life = db.query(SpeakingScene).filter(SpeakingScene.slug == "life").one()
+    life_id = life.id
     for sequence in range(1, REQUIRED_QUESTIONS + 1):
         db.add(SpeakingPrompt(
-            scene_id=life.id,
+            scene_id=life_id,
             sequence=sequence,
             chinese_text=f"生活场景日常练习第 {sequence} 句",
             communicative_intent="用自然英文完成日常表达",
@@ -175,6 +176,33 @@ generated = SpeakingGenerationPayload.model_validate({
 })
 
 with TestClient(app) as client:
+    def generate_and_wait(category_key: str, focus: str) -> dict:
+        with patch.object(speaking_gen_jobs, "SessionLocal", sessions), patch.object(
+            speaking_gen_jobs,
+            "_generate_questions",
+            AsyncMock(return_value=(generated, "deepseek-smoke")),
+        ):
+            generation = client.post(
+                f"/api/v1/admin/speaking/categories/{category_key}/generate",
+                json={"focus": focus},
+            )
+            assert generation.status_code == 200, generation.text
+            started_job = generation.json()["job"]
+            assert 8 <= started_job["progress"] <= 20, started_job
+            job_id = started_job["id"]
+            current_job = None
+            for _ in range(100):
+                status = client.get(f"/api/v1/admin/speaking/generate/jobs/{job_id}")
+                assert status.status_code == 200, status.text
+                current_job = status.json()
+                if current_job["status"] != "running":
+                    break
+                time.sleep(0.05)
+        assert current_job is not None and current_job["status"] == "done", current_job
+        assert current_job["progress"] == 100, current_job
+        assert current_job["result"]["candidate_count"] == 20
+        return current_job
+
     categories = client.get("/api/v1/speaking/categories")
     assert categories.status_code == 200, categories.text
     assert "no-store" in categories.headers["cache-control"]
@@ -253,27 +281,7 @@ with TestClient(app) as client:
     assert admin_categories.status_code == 200, admin_categories.text
     assert len(admin_categories.json()["categories"]) == 10
 
-    with patch.object(speaking_gen_jobs, "SessionLocal", sessions), patch.object(
-        speaking_gen_jobs,
-        "_generate_questions",
-        AsyncMock(return_value=(generated, "deepseek-smoke")),
-    ):
-        generation = client.post(
-            "/api/v1/admin/speaking/categories/work/generate",
-            json={"focus": "会议沟通"},
-        )
-        assert generation.status_code == 200, generation.text
-        job_id = generation.json()["job"]["id"]
-        current_job = None
-        for _ in range(100):
-            status = client.get(f"/api/v1/admin/speaking/generate/jobs/{job_id}")
-            assert status.status_code == 200, status.text
-            current_job = status.json()
-            if current_job["status"] != "running":
-                break
-            time.sleep(0.05)
-    assert current_job is not None and current_job["status"] == "done", current_job
-    assert current_job["result"]["candidate_count"] == 20
+    generate_and_wait("work", "会议沟通")
 
     pending = client.get(
         "/api/v1/admin/speaking/questions",
@@ -288,11 +296,31 @@ with TestClient(app) as client:
     }
     assert still_preparing_by_key["work"]["status"] == "preparing"
 
-    for item in pending_items:
-        published = client.post(
-            f"/api/v1/admin/speaking/questions/{item['id']}/publish",
-        )
-        assert published.status_code == 200, published.text
+    with sessions() as db:
+        published_life_id = db.query(SpeakingPrompt.id).filter(
+            SpeakingPrompt.scene_id == life_id,
+            SpeakingPrompt.status == "published",
+        ).limit(1).scalar()
+    mixed_batch = client.post(
+        "/api/v1/admin/speaking/questions/batch-review",
+        json={
+            "ids": [pending_items[0]["id"], published_life_id],
+            "action": "publish",
+        },
+    )
+    assert mixed_batch.status_code == 409, mixed_batch.text
+    with sessions() as db:
+        assert db.get(SpeakingPrompt, pending_items[0]["id"]).status == "pending"
+
+    batch_published = client.post(
+        "/api/v1/admin/speaking/questions/batch-review",
+        json={
+            "ids": [item["id"] for item in pending_items],
+            "action": "publish",
+        },
+    )
+    assert batch_published.status_code == 200, batch_published.text
+    assert batch_published.json()["updated_count"] == 20
 
     ready = client.get("/api/v1/speaking/categories")
     ready_by_key = {item["key"]: item for item in ready.json()["categories"]}
@@ -303,6 +331,34 @@ with TestClient(app) as client:
     )
     assert work_session.status_code == 200, work_session.text
     assert work_session.json()["category"]["key"] == "work"
+
+    generate_and_wait("entertainment", "周末娱乐")
+    entertainment_pending = client.get(
+        "/api/v1/admin/speaking/questions",
+        params={"category": "entertainment", "status": "pending", "size": 50},
+    )
+    assert entertainment_pending.status_code == 200, entertainment_pending.text
+    entertainment_items = entertainment_pending.json()["items"]
+    assert len(entertainment_items) == 20
+    batch_rejected = client.post(
+        "/api/v1/admin/speaking/questions/batch-review",
+        json={
+            "ids": [item["id"] for item in entertainment_items],
+            "action": "reject",
+            "reason": "这批表达不够贴近日常口语，请统一重写。",
+        },
+    )
+    assert batch_rejected.status_code == 200, batch_rejected.text
+    assert batch_rejected.json()["updated_count"] == 20
+    with sessions() as db:
+        rejected = db.query(SpeakingPrompt).filter(
+            SpeakingPrompt.id.in_([item["id"] for item in entertainment_items]),
+        ).all()
+        assert all(item.status == "rejected" for item in rejected)
+        assert all(
+            item.rejection_reason == "这批表达不够贴近日常口语，请统一重写。"
+            for item in rejected
+        )
 
     app.dependency_overrides[get_current_user] = lambda: User(openid="speaking-other")
     assert client.get(
@@ -315,7 +371,7 @@ with sessions() as db:
         SpeakingScene.slug == "hotel-check-in",
     ).count() == 0
     assert db.query(SpeakingSession).count() == 2
-    assert db.query(SpeakingGenerationJob).count() == 1
+    assert db.query(SpeakingGenerationJob).count() == 2
     assert db.query(MemoryState).count() == 0
     assert db.query(UserProgress).count() == 0
     audio_columns = {
@@ -329,6 +385,8 @@ print(json.dumps({
     "isolated_speaking_category_smoke": "passed",
     "canonical_categories": 10,
     "generated_pending_candidates": 20,
+    "batch_review_passed": True,
+    "generation_progress_passed": True,
     "provider_called": False,
     "production_database_touched": False,
     "original_audio_persisted": False,

@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the reviewed speaking category bank', () => {
+test('current release notes describe speaking batch review and generation progress', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.19.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-20 14:40:31')
+  expect(LATEST_CHANGELOG.version).toBe('0.20.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-20 15:41:58')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['分类题库', '10 个固定大类', '至少发布 20 道', '每轮固定抽练 10 句', 'AI 生成 20 道候选题', '逐题编辑、通过或驳回', '未练、低分和较久未练', '文字级', '针对性用法对比', '最地道表达', '独立于学习进度和复习计划', '旧版已开始的情景会话仍可完成']) {
+  for (const change of ['勾选待审核题', '一键批量通过', '统一原因批量驳回', '最多处理 50 题', '全部成功或全部不更新', '不会自动发布', '实时进度条', '百分比']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
   }
 })

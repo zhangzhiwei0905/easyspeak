@@ -35,3 +35,20 @@ class SpeakingGenerateRequest(BaseModel):
 
 class SpeakingRejectRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
+
+
+class SpeakingBatchReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[int] = Field(min_length=1, max_length=50)
+    action: Literal["publish", "reject"]
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def clean_batch(self):
+        self.ids = list(dict.fromkeys(self.ids))
+        if self.action == "reject" and not (self.reason or "").strip():
+            raise ValueError("reason is required when rejecting")
+        if self.action == "publish":
+            self.reason = None
+        return self

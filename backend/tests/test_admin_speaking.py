@@ -225,6 +225,111 @@ class AdminSpeakingApiTest(unittest.TestCase):
         self.assertEqual(rejected.json()["status"], "rejected")
         self.assertIn("不够日常", rejected.json()["rejection_reason"])
 
+    def test_batch_publish_updates_all_rows_and_bumps_each_category_once(self):
+        with self.Session() as db:
+            life_one = self.add_question(db, text="生活题一")
+            life_two = self.add_question(db, text="生活题二")
+            travel_one = self.add_question(db, key="travel", text="旅行题一")
+            ids = [life_one.id, life_two.id, life_one.id, travel_one.id]
+            life = db.query(SpeakingScene).filter(SpeakingScene.slug == "life").one()
+            travel = db.query(SpeakingScene).filter(SpeakingScene.slug == "travel").one()
+            life_version = life.version
+            travel_version = travel.version
+
+        response = self.client.post(
+            "/api/v1/admin/speaking/questions/batch-review",
+            headers=ADMIN_KEY,
+            json={"ids": ids, "action": "publish"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["updated_count"], 3)
+        self.assertEqual(response.json()["question_ids"], ids[:2] + [travel_one.id])
+
+        with self.Session() as db:
+            prompts = db.query(SpeakingPrompt).filter(
+                SpeakingPrompt.id.in_(ids),
+            ).all()
+            self.assertEqual(len(prompts), 3)
+            self.assertTrue(all(prompt.status == "published" for prompt in prompts))
+            self.assertTrue(all(prompt.reviewed_at is not None for prompt in prompts))
+            self.assertTrue(all(prompt.published_at is not None for prompt in prompts))
+            self.assertTrue(all(prompt.rejection_reason is None for prompt in prompts))
+            life = db.query(SpeakingScene).filter(SpeakingScene.slug == "life").one()
+            travel = db.query(SpeakingScene).filter(SpeakingScene.slug == "travel").one()
+            self.assertEqual(life.version, life_version + 1)
+            self.assertEqual(travel.version, travel_version + 1)
+
+    def test_batch_reject_requires_and_applies_one_shared_reason(self):
+        with self.Session() as db:
+            first = self.add_question(db, text="驳回题一")
+            second = self.add_question(db, text="驳回题二")
+            ids = [first.id, second.id]
+
+        empty_reason = self.client.post(
+            "/api/v1/admin/speaking/questions/batch-review",
+            headers=ADMIN_KEY,
+            json={"ids": ids, "action": "reject", "reason": "   "},
+        )
+        self.assertEqual(empty_reason.status_code, 422)
+
+        rejected = self.client.post(
+            "/api/v1/admin/speaking/questions/batch-review",
+            headers=ADMIN_KEY,
+            json={
+                "ids": ids,
+                "action": "reject",
+                "reason": "  中文表达不够日常，请统一重写。  ",
+            },
+        )
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertEqual(rejected.json()["updated_count"], 2)
+        with self.Session() as db:
+            prompts = db.query(SpeakingPrompt).filter(
+                SpeakingPrompt.id.in_(ids),
+            ).all()
+            self.assertTrue(all(prompt.status == "rejected" for prompt in prompts))
+            self.assertTrue(all(
+                prompt.rejection_reason == "中文表达不够日常，请统一重写。"
+                for prompt in prompts
+            ))
+            self.assertTrue(all(prompt.reviewed_at is not None for prompt in prompts))
+
+    def test_batch_review_rejects_invalid_batches_without_partial_updates(self):
+        with self.Session() as db:
+            pending = self.add_question(db, text="合法待审核题")
+            published = self.add_question(db, status="published", text="已经发布的题")
+            pending_id = pending.id
+            published_id = published.id
+
+        mixed = self.client.post(
+            "/api/v1/admin/speaking/questions/batch-review",
+            headers=ADMIN_KEY,
+            json={"ids": [pending_id, published_id], "action": "publish"},
+        )
+        self.assertEqual(mixed.status_code, 409, mixed.text)
+        with self.Session() as db:
+            pending = db.get(SpeakingPrompt, pending_id)
+            published = db.get(SpeakingPrompt, published_id)
+            self.assertEqual(pending.status, "pending")
+            self.assertIsNone(pending.reviewed_at)
+            self.assertEqual(published.status, "published")
+
+        missing = self.client.post(
+            "/api/v1/admin/speaking/questions/batch-review",
+            headers=ADMIN_KEY,
+            json={"ids": [pending_id, 999999], "action": "publish"},
+        )
+        self.assertEqual(missing.status_code, 404, missing.text)
+        with self.Session() as db:
+            self.assertEqual(db.get(SpeakingPrompt, pending_id).status, "pending")
+
+        too_many = self.client.post(
+            "/api/v1/admin/speaking/questions/batch-review",
+            headers=ADMIN_KEY,
+            json={"ids": list(range(1, 52)), "action": "publish"},
+        )
+        self.assertEqual(too_many.status_code, 422)
+
     def test_generation_creates_exactly_twenty_pending_candidates(self):
         payload = generation_payload()
 
@@ -242,10 +347,13 @@ class AdminSpeakingApiTest(unittest.TestCase):
                 json={"focus": "约时间、租房和邻里沟通"},
             )
             self.assertEqual(started.status_code, 200, started.text)
+            self.assertGreaterEqual(started.json()["job"]["progress"], 8)
+            self.assertLessEqual(started.json()["job"]["progress"], 20)
             job_id = started.json()["job"]["id"]
             finished = self.wait_job(job_id)
 
         self.assertEqual(finished["status"], "done", finished)
+        self.assertEqual(finished["progress"], 100)
         self.assertEqual(finished["result"]["candidate_count"], 20)
         with self.Session() as db:
             pending = db.query(SpeakingPrompt).filter(

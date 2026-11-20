@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models.speaking import SpeakingGenerationJob, SpeakingPrompt, SpeakingScene
 from app.routers.admin import verify_admin
 from app.schemas.admin_speaking import (
+    SpeakingBatchReviewRequest,
     SpeakingGenerateRequest,
     SpeakingQuestionUpdate,
     SpeakingRejectRequest,
@@ -270,6 +271,57 @@ async def publish_speaking_question(
     db.commit()
     db.refresh(prompt)
     return _question_item(prompt, scene)
+
+
+@router.post("/speaking/questions/batch-review")
+async def batch_review_speaking_questions(
+    payload: SpeakingBatchReviewRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    rows = _question_query(db).filter(
+        SpeakingPrompt.id.in_(payload.ids),
+    ).with_for_update().all()
+    found = {prompt.id for prompt, _scene in rows}
+    missing = [question_id for question_id in payload.ids if question_id not in found]
+    if missing:
+        raise _safe_error(
+            404,
+            "question_not_found",
+            f"题目不存在：{', '.join(str(item) for item in missing)}",
+        )
+    invalid = [
+        prompt.id for prompt, _scene in rows
+        if prompt.status != "pending"
+    ]
+    if invalid:
+        raise _safe_error(
+            409,
+            "invalid_question_status",
+            f"只有待审核题目可以批量处理：{', '.join(str(item) for item in invalid)}",
+        )
+
+    now = datetime.now(timezone.utc)
+    scenes = {scene.id: scene for _prompt, scene in rows}
+    for prompt, _scene in rows:
+        prompt.reviewed_at = now
+        prompt.updated_at = now
+        if payload.action == "publish":
+            prompt.status = "published"
+            prompt.published_at = now
+            prompt.rejection_reason = None
+        else:
+            prompt.status = "rejected"
+            prompt.rejection_reason = (payload.reason or "").strip()
+    if payload.action == "publish":
+        for scene in scenes.values():
+            _bump_category_version(scene)
+    db.commit()
+    return {
+        "action": payload.action,
+        "updated_count": len(rows),
+        "question_ids": payload.ids,
+    }
 
 
 @router.post("/speaking/questions/{question_id}/reject")

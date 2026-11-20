@@ -97,6 +97,10 @@ export default function AdminSpeakingWorkspace() {
   const [rejectReason, setRejectReason] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [batchRejectOpen, setBatchRejectOpen] = useState(false)
+  const [batchRejectReason, setBatchRejectReason] = useState('')
+  const [batchError, setBatchError] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   const categories = useAdminApi<{ categories: AdminSpeakingCategory[] }>(
@@ -109,7 +113,7 @@ export default function AdminSpeakingWorkspace() {
   const filters = new URLSearchParams({
     category: categoryKey,
     page: String(page),
-    size: '10',
+    size: '20',
   })
   if (status) filters.set('status', status)
   if (query) filters.set('q', query)
@@ -117,6 +121,12 @@ export default function AdminSpeakingWorkspace() {
     () => adminApi.get(`/admin/speaking/questions?${filters}`),
     [categoryKey, status, query, page],
   )
+  const result = questions.data
+  const pendingPageIds = result?.items
+    .filter((question) => question.status === 'pending')
+    .map((question) => question.id) ?? []
+  const allPendingSelected = pendingPageIds.length > 0
+    && pendingPageIds.every((id) => selectedIds.includes(id))
 
   const refreshAll = () => {
     categories.refresh()
@@ -143,7 +153,7 @@ export default function AdminSpeakingWorkspace() {
       } catch (error) {
         if (!cancelled) toast(error instanceof Error ? error.message : '任务状态读取失败')
       }
-    }, 1500)
+    }, 700)
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -151,6 +161,21 @@ export default function AdminSpeakingWorkspace() {
     // refreshAll intentionally reads the current hook refreshers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.id, job?.status])
+
+  useEffect(() => {
+    setSelectedIds([])
+    setBatchRejectOpen(false)
+    setBatchError(null)
+  }, [categoryKey, status, query, page])
+
+  useEffect(() => {
+    const available = new Set(
+      questions.data?.items
+        .filter((question) => question.status === 'pending')
+        .map((question) => question.id) ?? [],
+    )
+    setSelectedIds((current) => current.filter((id) => available.has(id)))
+  }, [questions.data])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -205,6 +230,55 @@ export default function AdminSpeakingWorkspace() {
       toast('已重新开始补题')
     } catch (error) {
       toast(error instanceof Error ? error.message : '重试失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const toggleQuestionSelection = (questionId: number, checked: boolean) => {
+    setSelectedIds((current) => (
+      checked
+        ? [...new Set([...current, questionId])]
+        : current.filter((id) => id !== questionId)
+    ))
+    setBatchError(null)
+  }
+
+  const togglePendingPage = () => {
+    setSelectedIds(allPendingSelected ? [] : pendingPageIds)
+    setBatchRejectOpen(false)
+    setBatchError(null)
+  }
+
+  const batchReview = async (action: 'publish' | 'reject') => {
+    if (selectedIds.length === 0 || busy) return
+    const reason = batchRejectReason.trim()
+    if (action === 'reject' && !reason) {
+      setBatchError('请填写批量驳回原因')
+      return
+    }
+    setBusy(`batch-${action}`)
+    setBatchError(null)
+    try {
+      const response = await adminApi.post<{ updated_count: number }>(
+        '/admin/speaking/questions/batch-review',
+        {
+          ids: selectedIds,
+          action,
+          ...(action === 'reject' ? { reason } : {}),
+        },
+      )
+      toast(
+        action === 'publish'
+          ? `已批量发布 ${response.updated_count} 道题`
+          : `已批量驳回 ${response.updated_count} 道题`,
+      )
+      setSelectedIds([])
+      setBatchRejectOpen(false)
+      setBatchRejectReason('')
+      refreshAll()
+    } catch (error) {
+      setBatchError(error instanceof Error ? error.message : '批量审核失败')
     } finally {
       setBusy(null)
     }
@@ -270,7 +344,6 @@ export default function AdminSpeakingWorkspace() {
     }
   }
 
-  const result = questions.data
   const editable = Boolean(editing && !['legacy', 'disabled'].includes(editing.status))
 
   return (
@@ -278,7 +351,7 @@ export default function AdminSpeakingWorkspace() {
       <header className="speaking-admin__head">
         <div>
           <h1>口语题库</h1>
-          <p className="muted">AI 生成候选题，逐题审核后进入学习者题库。</p>
+          <p className="muted">AI 生成候选题，管理员审核后进入学习者题库。</p>
         </div>
         <button className="icon-button" aria-label="刷新口语题库" title="刷新" onClick={refreshAll}>
           <RefreshCw size={17} />
@@ -344,11 +417,30 @@ export default function AdminSpeakingWorkspace() {
         {job && (
           <div className={`speaking-admin__job is-${job.status}`} role="status">
             <span>
-              {job.status === 'running' ? '正在生成候选题'
+              {job.status === 'running'
+                ? job.progress < 20
+                  ? '正在准备题目上下文'
+                  : job.progress < 90
+                    ? 'AI 正在生成并校验候选题'
+                    : '正在写入待审核题库'
                 : job.status === 'done' ? `已生成 ${job.result?.candidate_count ?? 20} 道`
                   : job.error || '生成失败'}
             </span>
             <small>{job.model || '模型记录中'} · {formatDateTime(job.started_at)}</small>
+            {job.status === 'running' && (
+              <div className="speaking-admin__job-progress">
+                <div
+                  role="progressbar"
+                  aria-label="AI 生成进度"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={job.progress}
+                >
+                  <span style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} />
+                </div>
+                <b>{job.progress}%</b>
+              </div>
+            )}
             {job.status === 'failed' && (
               <button
                 className="icon-button"
@@ -413,15 +505,110 @@ export default function AdminSpeakingWorkspace() {
         </div>
       ) : result && (
         <>
+          {pendingPageIds.length > 0 && (
+            <div className="speaking-admin__batch">
+              <div className="speaking-admin__batch-main">
+                <label className="speaking-admin__batch-select">
+                  <input
+                    type="checkbox"
+                    checked={allPendingSelected}
+                    disabled={Boolean(busy)}
+                    onChange={togglePendingPage}
+                  />
+                  <span>选择本页待审核</span>
+                </label>
+                <b>已选 {selectedIds.length} 题</b>
+                <div className="speaking-admin__batch-actions">
+                  <button
+                    className="btn btn-primary"
+                    disabled={selectedIds.length === 0 || Boolean(busy)}
+                    onClick={() => void batchReview('publish')}
+                  >
+                    {busy === 'batch-publish'
+                      ? <Loader2 className="spin" size={16} />
+                      : <Check size={16} />}
+                    批量通过
+                  </button>
+                  <button
+                    className="btn btn-outline"
+                    disabled={selectedIds.length === 0 || Boolean(busy)}
+                    aria-expanded={batchRejectOpen}
+                    onClick={() => {
+                      setBatchRejectOpen((open) => !open)
+                      setBatchError(null)
+                    }}
+                  >
+                    <X size={16} />批量驳回
+                  </button>
+                </div>
+              </div>
+              {batchRejectOpen && (
+                <div className="speaking-admin__batch-reject">
+                  <label>
+                    <span>批量驳回原因</span>
+                    <input
+                      className="admin-input"
+                      maxLength={500}
+                      value={batchRejectReason}
+                      placeholder="填写统一原因，将应用到已选题目"
+                      onChange={(event) => {
+                        setBatchRejectReason(event.target.value)
+                        setBatchError(null)
+                      }}
+                    />
+                  </label>
+                  <div className="speaking-admin__batch-actions">
+                    <button
+                      className="btn btn-outline"
+                      disabled={Boolean(busy)}
+                      onClick={() => {
+                        setBatchRejectOpen(false)
+                        setBatchError(null)
+                      }}
+                    >
+                      取消
+                    </button>
+                    <button
+                      className="btn btn-outline is-danger"
+                      disabled={selectedIds.length === 0 || Boolean(busy)}
+                      onClick={() => void batchReview('reject')}
+                    >
+                      {busy === 'batch-reject'
+                        ? <Loader2 className="spin" size={16} />
+                        : <X size={16} />}
+                      确认驳回
+                    </button>
+                  </div>
+                </div>
+              )}
+              {batchError && (
+                <p className="admin-inline-error" role="alert">{batchError}</p>
+              )}
+            </div>
+          )}
           {result.items.length === 0 ? (
             <div className="admin-empty">没有符合条件的中译英题</div>
           ) : (
             <div className="speaking-admin__list">
               <div className="speaking-admin__list-head" aria-hidden>
+                <span />
                 <span>中文题干</span><span>内容信息</span><span>状态</span><span>操作</span>
               </div>
               {result.items.map((question) => (
                 <article className="speaking-admin__question" key={question.id}>
+                  <div className="speaking-admin__question-select">
+                    {question.status === 'pending' && (
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${question.chinese_text}`}
+                        checked={selectedIds.includes(question.id)}
+                        disabled={Boolean(busy)}
+                        onChange={(event) => (
+                          toggleQuestionSelection(question.id, event.target.checked)
+                        )}
+                      />
+                    )}
+                  </div>
                   <div className="speaking-admin__question-main">
                     <strong>{question.chinese_text}</strong>
                     <p>{question.communicative_intent}</p>

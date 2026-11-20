@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/frontend/realtime-conversation.md", "reason": "Verify no-store, microphone cleanup, provider isolation and privacy regressions."}
+{"file": ".trellis/spec/frontend/web-experience.md", "reason": "Verify route gating, responsive behavior, state persistence and browser tests."}
+{"file": ".trellis/spec/backend/user-exception-diagnostics.md", "reason": "Verify sanitized diagnostics and forbidden sensitive logging."}
+{"file": ".trellis/tasks/11-20-scenario-translation-speaking-practice/research/elevenlabs-speaking-audio.md", "reason": "Check request shape, response parsing and no cross-provider fallback."}
+{"file": ".trellis/tasks/11-20-scenario-translation-speaking-practice/research/evaluator-prompt-v1.md", "reason": "Check structured evaluator output and would/could teaching fixture."}

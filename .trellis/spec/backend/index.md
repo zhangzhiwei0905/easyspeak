@@ -25,6 +25,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Content Publication](./publication.md) | Reviewed revisions, durable generation jobs, Shanghai release, public gates and quiz/review isolation | Filled |
 | [Release Versioning](./release-versioning.md) | Per-deploy APP_VERSION bumps (patch=optimization, minor=feature), live-version comparison, second-precision records and changelog dates | Filled |
 | [User Exception Diagnostics](./user-exception-diagnostics.md) | Fixed-code failure collection, fail-open persistence, 30-day retention, admin-only diagnostics and changelog placement | Filled |
+| [Scenario Translation Speaking](./speaking-practice.md) | ElevenLabs-only STT/TTS, transcript evaluation, attempt idempotency and deterministic summaries | Filled |
 
 ---
 

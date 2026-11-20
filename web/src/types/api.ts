@@ -578,3 +578,121 @@ export interface ConversationHistoryPage {
 export interface ConversationHistoryDetail extends ConversationHistorySummary {
   messages: ConversationHistoryMessage[]
 }
+
+/* ===== Scenario translation speaking ===== */
+
+export interface SpeakingSceneSummary {
+  id: number
+  slug: string
+  title: string
+  description: string
+  difficulty: string
+  setting: string
+  communicative_goal: string
+  prompt_count: number
+}
+
+export interface SpeakingPrompt {
+  prompt_id: number
+  sequence: number
+  chinese_text: string
+  communicative_intent: string
+  reference_answers: string[]
+  key_language: string[]
+}
+
+export interface SpeakingSceneDetail {
+  scene_id: number
+  slug: string
+  title: string
+  description: string
+  setting: string
+  user_role: string
+  counterpart_role: string
+  register: string
+  difficulty: string
+  communicative_goal: string
+  objectives: string[]
+  version: number
+  prompts?: SpeakingPrompt[]
+}
+
+export interface SpeakingDimensionScores {
+  semantic_accuracy: number
+  grammar: number
+  expression_flow: number
+  naturalness: number
+  context_fit: number
+}
+
+export interface SpeakingDiagnosisContrast {
+  correct_option: string
+  user_option: string
+  difference_zh: string
+  correct_example: string
+  user_example: string
+}
+
+export interface SpeakingDiagnosis {
+  original: string
+  issue_type: string
+  problem_zh: string
+  contrast: SpeakingDiagnosisContrast | null
+}
+
+export interface SpeakingFeedback {
+  score: number
+  verdict: 'excellent' | 'good' | 'needs_improvement' | 'retry'
+  dimension_scores: SpeakingDimensionScores
+  corrected_translation: string
+  most_natural_version: string
+  alternative_versions: string[]
+  diagnoses: SpeakingDiagnosis[]
+  overall_comment_zh: string
+  retry_focus: string
+}
+
+export interface SpeakingAttemptResult {
+  attempt_id: string
+  sequence: number
+  transcript: string
+  feedback: SpeakingFeedback
+  evaluator: {
+    model: string | null
+    is_deepseek: boolean
+  }
+  can_advance: boolean
+  created_at: string | null
+}
+
+export interface SpeakingRecapPrompt {
+  sequence: number
+  chinese_text: string
+  score: number
+}
+
+export interface SpeakingSummary {
+  score: number
+  dimension_scores: SpeakingDimensionScores
+  strengths: string[]
+  recurring_problems: string[]
+  recap_prompts: SpeakingRecapPrompt[]
+  narrative_status: 'ready' | 'fallback'
+}
+
+export interface SpeakingSession {
+  session_id: string
+  scene: SpeakingSceneDetail
+  current_sequence: number
+  total_sequences: number
+  status: 'in_progress' | 'completed'
+  prompt: SpeakingPrompt | null
+  attempt: SpeakingAttemptResult | null
+  summary: SpeakingSummary | null
+  summary_status: 'pending' | 'ready' | 'failed' | null
+  summary_model?: string | null
+}
+
+export interface SpeakingSceneList {
+  scenes: SpeakingSceneSummary[]
+}

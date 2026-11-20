@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { BookOpenCheck, Zap } from 'lucide-react'
+import { BookOpenCheck, MessageSquareText, Zap } from 'lucide-react'
 
 export default function PracticeTabs() {
   return (
@@ -12,6 +12,12 @@ export default function PracticeTabs() {
         <Zap size={16} />
         <span>测验练习</span>
       </NavLink>
+      {__SPEAKING_ENABLED__ && (
+        <NavLink to="/practice/speaking" className={({ isActive }) => isActive ? 'is-active' : ''}>
+          <MessageSquareText size={16} />
+          <span>口语翻译</span>
+        </NavLink>
+      )}
     </nav>
   )
 }

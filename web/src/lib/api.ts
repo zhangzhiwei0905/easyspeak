@@ -88,25 +88,23 @@ export function registerUnauthorizedHandler(fn: (() => void) | null) {
   unauthorizedHandler = fn
 }
 
-async function request<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+async function authorizedRequest<T>(
   path: string,
-  body?: unknown,
+  init: RequestInit,
+  parseResponse: (response: Response) => Promise<T>,
   retry = true,
   credentialExchange = false,
 ): Promise<T> {
   const revision = getAuthSessionRevision()
-  const headers: Record<string, string> = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const headers = new Headers(init.headers)
   const token = storage.getToken()
-  if (token) headers['Authorization'] = `Bearer ${token}`
+  if (token) headers.set('Authorization', `Bearer ${token}`)
 
   let resp: Response
   try {
     resp = await fetch(BASE + path, {
-      method,
+      ...init,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, '网络连接失败，请检查网络')
@@ -124,7 +122,7 @@ async function request<T>(
         ? !!storage.getToken()
         : await silentRelogin?.()
       if (!isCurrent()) throw new AuthError()
-      if (ok) return request<T>(method, path, body, false)
+      if (ok) return authorizedRequest<T>(path, init, parseResponse, false, credentialExchange)
     }
     if (isCurrent() && token === storage.getToken()) {
       advanceAuthSession()
@@ -134,27 +132,50 @@ async function request<T>(
     throw new AuthError()
   }
 
-  if (!resp.ok) {
-    let detail = `请求失败（${resp.status}）`
-    let detailPayload: unknown
-    try {
-      const data = await resp.json()
-      if (typeof data.detail === 'string') detail = data.detail
-      else if (data.detail && typeof data.detail === 'object') {
-        // dict detail：抽取 message 作为文案，原始对象挂在 ApiError.detail 上
-        detailPayload = data.detail
-        const message = (data.detail as { message?: unknown }).message
-        if (typeof message === 'string' && message) detail = message
-      }
-    } catch {
-      /* ignore parse error */
-    }
-    throw new ApiError(resp.status, detail, detailPayload)
-  }
+  if (!resp.ok) throw await parseResponseError(resp)
 
-  const data = (await resp.json()) as T
+  const data = await parseResponse(resp)
   if (!credentialExchange && !isCurrent()) throw new AuthError()
   return data
+}
+
+async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: unknown,
+  retry = true,
+  credentialExchange = false,
+): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  return authorizedRequest<T>(
+    path,
+    {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    (response) => response.json() as Promise<T>,
+    retry,
+    credentialExchange,
+  )
+}
+
+async function parseResponseError(resp: Response): Promise<ApiError> {
+  let detail = `请求失败（${resp.status}）`
+  let detailPayload: unknown
+  try {
+    const data = await resp.json()
+    if (typeof data.detail === 'string') detail = data.detail
+    else if (data.detail && typeof data.detail === 'object') {
+      detailPayload = data.detail
+      const message = (data.detail as { message?: unknown }).message
+      if (typeof message === 'string' && message) detail = message
+    }
+  } catch {
+    /* ignore parse error */
+  }
+  return new ApiError(resp.status, detail, detailPayload)
 }
 
 export const api = {
@@ -170,4 +191,20 @@ export const api = {
     request<SmsSendResponse>('POST', '/auth/sms/send', { phone }, false, true),
   smsLogin: (phone: string, code: string) =>
     request<LoginResponse>('POST', '/auth/sms/login', { phone, code }, false, true),
+  postForm: <T>(path: string, form: FormData): Promise<T> =>
+    authorizedRequest(
+      path,
+      { method: 'POST', body: form },
+      (response) => response.json() as Promise<T>,
+    ),
+  postAudio: (path: string, body: unknown): Promise<Blob> =>
+    authorizedRequest(
+      path,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      (response) => response.blob(),
+    ),
 }

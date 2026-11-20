@@ -1,0 +1,708 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import {
+  ArrowRight, CheckCircle2, ChevronDown, ChevronUp, LoaderCircle, Mic,
+  Play, RotateCcw, Square, Volume2,
+} from 'lucide-react'
+import { ApiError, api } from '../lib/api'
+import { useApi } from '../hooks/useApi'
+import { useSpeakingRecorder, type SpeakingRecording } from '../hooks/useSpeakingRecorder'
+import type {
+  SpeakingAttemptResult, SpeakingDimensionScores, SpeakingFeedback,
+  SpeakingSceneList, SpeakingSceneSummary, SpeakingSession, SpeakingSummary,
+} from '../types/api'
+import { EmptyState, ErrorState, LoadingDots } from '../components/States'
+import PageHeader from '../components/PageHeader'
+import PracticeTabs from '../components/PracticeTabs'
+import Navbar from '../components/Navbar'
+import './Speaking.css'
+
+const DIMENSIONS: { key: keyof SpeakingDimensionScores; label: string; max: number }[] = [
+  { key: 'semantic_accuracy', label: '语义准确', max: 30 },
+  { key: 'grammar', label: '语法', max: 25 },
+  { key: 'expression_flow', label: '表达流畅度（文字）', max: 20 },
+  { key: 'naturalness', label: '自然地道', max: 15 },
+  { key: 'context_fit', label: '场景得体', max: 10 },
+]
+
+function difficultyLabel(value: string) {
+  if (value === 'basic') return '基础'
+  if (value === 'intermediate') return '进阶'
+  return value
+}
+
+function errorMessage(caught: unknown, fallback: string) {
+  return caught instanceof ApiError ? caught.message : fallback
+}
+
+function scoreTone(score: number) {
+  if (score >= 90) return 'excellent'
+  if (score >= 75) return 'good'
+  if (score >= 60) return 'improving'
+  return 'retry'
+}
+
+function ScoreDimensions({ scores }: { scores: SpeakingDimensionScores }) {
+  return (
+    <dl className="speaking-dimensions">
+      {DIMENSIONS.map(({ key, label, max }) => (
+        <div className="speaking-dimension" key={key}>
+          <dt>{label}</dt>
+          <dd>{scores[key]}<span>/{max}</span></dd>
+          <div className="speaking-dimension__track" aria-hidden="true">
+            <i style={{ width: `${Math.min(100, (scores[key] / max) * 100)}%` }} />
+          </div>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Diagnoses({ feedback }: { feedback: SpeakingFeedback }) {
+  const [expanded, setExpanded] = useState<number | null>(0)
+  if (feedback.diagnoses.length === 0) {
+    return <p className="speaking-feedback__clear">这句没有需要修改的主要问题。</p>
+  }
+  return (
+    <div className="speaking-diagnoses">
+      {feedback.diagnoses.map((diagnosis, index) => {
+        const open = expanded === index
+        return (
+          <article className="speaking-diagnosis" key={`${diagnosis.original}-${index}`}>
+            <button
+              type="button"
+              className="speaking-diagnosis__head"
+              aria-expanded={open}
+              onClick={() => setExpanded((current) => current === index ? null : index)}
+            >
+              <span className="speaking-diagnosis__index">{String(index + 1).padStart(2, '0')}</span>
+              <span className="speaking-diagnosis__main">
+                <span className="speaking-diagnosis__original" lang="en">{diagnosis.original}</span>
+                <span className="speaking-diagnosis__problem">{diagnosis.problem_zh}</span>
+              </span>
+              {open ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
+            </button>
+            {open && diagnosis.contrast && (
+              <div className="speaking-contrast">
+                <div className="speaking-contrast__pair">
+                  <span><small>你的选择</small><b lang="en">{diagnosis.contrast.user_option}</b></span>
+                  <span><small>更合适</small><b lang="en">{diagnosis.contrast.correct_option}</b></span>
+                </div>
+                <p>{diagnosis.contrast.difference_zh}</p>
+                <div className="speaking-contrast__examples">
+                  <p><span>正确例句</span><b lang="en">{diagnosis.contrast.correct_example}</b></p>
+                  <p><span>你的用法可用时</span><b lang="en">{diagnosis.contrast.user_example}</b></p>
+                </div>
+              </div>
+            )}
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+function PlaybackButton({
+  label,
+  playing,
+  onClick,
+}: {
+  label: string
+  playing: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className={`speaking-play${playing ? ' is-playing' : ''}`}
+      aria-label={`播放${label}`}
+      title={`播放${label}`}
+      onClick={onClick}
+    >
+      {playing ? <LoaderCircle size={17} className="speaking-spin" /> : <Play size={17} />}
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function FeedbackPanel({
+  attempt,
+  playingKey,
+  onPlay,
+}: {
+  attempt: SpeakingAttemptResult
+  playingKey: string | null
+  onPlay: (variant: 'corrected' | 'natural' | 'alternative', index?: number) => void
+}) {
+  const feedback = attempt.feedback
+  return (
+    <section className="speaking-feedback" aria-label="本句评价">
+      <header className="speaking-feedback__score">
+        <div className={`speaking-score speaking-score--${scoreTone(feedback.score)}`}>
+          <strong>{feedback.score}</strong><span>/100</span>
+        </div>
+        <div className="speaking-feedback__summary">
+          <span className="speaking-feedback__eyebrow">本句反馈</span>
+          <p>{feedback.overall_comment_zh}</p>
+        </div>
+      </header>
+
+      <div className="speaking-transcript">
+        <span>你的表达</span>
+        <p lang="en">{attempt.transcript}</p>
+      </div>
+
+      <ScoreDimensions scores={feedback.dimension_scores} />
+
+      <div className="speaking-copy-block speaking-copy-block--primary">
+        <div className="speaking-copy-block__head">
+          <span>最小修改</span>
+          <PlaybackButton
+            label="最小修改"
+            playing={playingKey === 'corrected'}
+            onClick={() => onPlay('corrected')}
+          />
+        </div>
+        <p lang="en">{feedback.corrected_translation}</p>
+      </div>
+
+      <div className="speaking-copy-block">
+        <div className="speaking-copy-block__head">
+          <span>最自然表达</span>
+          <PlaybackButton
+            label="最自然表达"
+            playing={playingKey === 'natural'}
+            onClick={() => onPlay('natural')}
+          />
+        </div>
+        <p lang="en">{feedback.most_natural_version}</p>
+      </div>
+
+      {feedback.alternative_versions.map((version, index) => (
+        <div className="speaking-copy-block" key={version}>
+          <div className="speaking-copy-block__head">
+            <span>替代表达 {index + 1}</span>
+            <PlaybackButton
+              label={`替代表达 ${index + 1}`}
+              playing={playingKey === `alternative-${index}`}
+              onClick={() => onPlay('alternative', index)}
+            />
+          </div>
+          <p lang="en">{version}</p>
+        </div>
+      ))}
+
+      <div className="speaking-feedback__section">
+        <h3>关键问题</h3>
+        <Diagnoses feedback={feedback} />
+      </div>
+
+      <div className="speaking-retry-focus">
+        <span>下一遍只注意</span>
+        <p>{feedback.retry_focus}</p>
+      </div>
+
+      <footer className="speaking-model">
+        <Volume2 size={14} aria-hidden />
+        <span>评价模型：{attempt.evaluator.is_deepseek ? 'DeepSeek' : attempt.evaluator.model || '未记录'}</span>
+      </footer>
+    </section>
+  )
+}
+
+function SummaryPanel({
+  summary,
+  sceneTitle,
+  summaryStatus,
+  model,
+  retrying,
+  onRetry,
+  onPractice,
+}: {
+  summary: SpeakingSummary
+  sceneTitle: string
+  summaryStatus: 'pending' | 'ready' | 'failed' | null
+  model?: string | null
+  retrying: boolean
+  onRetry: () => void
+  onPractice: () => void
+}) {
+  return (
+    <main className="speaking-summary">
+      <header className="speaking-summary__hero">
+        <div>
+          <span className="speaking-kicker">场景完成</span>
+          <h1>{sceneTitle}</h1>
+          <p>{summary.strengths[0]}</p>
+        </div>
+        <div className={`speaking-summary__score speaking-score--${scoreTone(summary.score)}`}>
+          <strong>{summary.score}</strong><span>场景均分</span>
+        </div>
+      </header>
+
+      <section className="speaking-summary__band" aria-labelledby="speaking-dimensions-title">
+        <div className="speaking-section-heading">
+          <h2 id="speaking-dimensions-title">十句整体表现</h2>
+          <span>按每句最佳成绩计算</span>
+        </div>
+        <ScoreDimensions scores={summary.dimension_scores} />
+      </section>
+
+      <div className="speaking-summary__columns">
+        <section>
+          <div className="speaking-section-heading"><h2>做得好的地方</h2></div>
+          <ul className="speaking-summary__list speaking-summary__list--good">
+            {summary.strengths.map((item) => (
+              <li key={item}><CheckCircle2 size={17} aria-hidden />{item}</li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <div className="speaking-section-heading"><h2>重复出现的问题</h2></div>
+          {summary.recurring_problems.length ? (
+            <ul className="speaking-summary__list">
+              {summary.recurring_problems.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+          ) : <p className="speaking-summary__empty">这一轮没有明显的重复问题。</p>}
+        </section>
+      </div>
+
+      <section className="speaking-summary__band">
+        <div className="speaking-section-heading">
+          <h2>建议再练</h2>
+          <span>{summary.recap_prompts.length} 句</span>
+        </div>
+        <ol className="speaking-recap">
+          {summary.recap_prompts.map((prompt) => (
+            <li key={prompt.sequence}>
+              <span>{String(prompt.sequence).padStart(2, '0')}</span>
+              <p>{prompt.chinese_text}</p>
+              <b>{prompt.score} 分</b>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {summaryStatus === 'failed' && (
+        <div className="speaking-summary__retry" role="status">
+          <span>复盘讲解暂未生成，分数和重练建议仍然有效。</span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={onRetry} disabled={retrying}>
+            {retrying ? <LoaderCircle size={15} className="speaking-spin" /> : <RotateCcw size={15} />}
+            {retrying ? '生成中' : '重试讲解'}
+          </button>
+        </div>
+      )}
+
+      <footer className="speaking-summary__actions">
+        <button type="button" className="btn btn-primary" onClick={onPractice}>
+          <RotateCcw size={17} aria-hidden />再练一轮
+          <ArrowRight size={17} aria-hidden />
+        </button>
+        <span>评价模型：{summaryStatus === 'ready' && model ? (model.toLowerCase().includes('deepseek') ? 'DeepSeek' : model) : '未记录'}</span>
+      </footer>
+    </main>
+  )
+}
+
+export function SpeakingSessionPage() {
+  const { sessionId = '' } = useParams()
+  const navigate = useNavigate()
+  const sessionState = useApi<SpeakingSession>(
+    () => api.get<SpeakingSession>(`/speaking/sessions/${sessionId}`),
+    [sessionId],
+  )
+  const [session, setSession] = useState<SpeakingSession | null>(null)
+  const [attempt, setAttempt] = useState<SpeakingAttemptResult | null>(null)
+  const [pendingRecording, setPendingRecording] = useState<SpeakingRecording | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [advancing, setAdvancing] = useState(false)
+  const [retryingSummary, setRetryingSummary] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [playingKey, setPlayingKey] = useState<string | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const objectUrlRef = useRef<string | null>(null)
+
+  const stopPlayback = useCallback(() => {
+    audioRef.current?.pause()
+    if (audioRef.current) audioRef.current.currentTime = 0
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+    objectUrlRef.current = null
+    setPlayingKey(null)
+  }, [])
+
+  const submitRecording = useCallback(async (recording: NonNullable<typeof pendingRecording>) => {
+    if (!session?.prompt || submitting) return
+    setPendingRecording(recording)
+    setSubmitting(true)
+    setError(null)
+    setNotice(null)
+    const form = new FormData()
+    form.append('prompt_id', String(session.prompt.prompt_id))
+    form.append('client_attempt_id', recording.clientAttemptId)
+    form.append('duration_ms', String(recording.durationMs))
+    const extension = recording.mimeType.includes('mp4') ? 'm4a'
+      : recording.mimeType.includes('ogg') ? 'ogg'
+        : recording.mimeType.includes('mpeg') ? 'mp3' : 'webm'
+    form.append('audio', recording.blob, `speech.${extension}`)
+    try {
+      const result = await api.postForm<SpeakingAttemptResult>(
+        `/speaking/sessions/${session.session_id}/attempts`,
+        form,
+      )
+      setAttempt(result)
+      setPendingRecording(null)
+    } catch (caught) {
+      setError(errorMessage(caught, '评价生成失败，请重试'))
+    } finally {
+      setSubmitting(false)
+    }
+  }, [session, submitting])
+
+  const recorder = useSpeakingRecorder({
+    onComplete: (recording) => { void submitRecording(recording) },
+  })
+
+  useEffect(() => {
+    if (!sessionState.data) return
+    // The authenticated fetch owns the initial session snapshot.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSession(sessionState.data)
+    // oxlint-disable-next-line react/set-state-in-effect
+    setAttempt(sessionState.data.attempt)
+  }, [sessionState.data])
+
+  useEffect(() => () => {
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+  }, [])
+
+  const beginRecording = async () => {
+    stopPlayback()
+    setError(null)
+    setNotice(null)
+    setAttempt(null)
+    await recorder.start()
+  }
+
+  const reRecord = () => {
+    stopPlayback()
+    recorder.cancel()
+    setAttempt(null)
+    setPendingRecording(null)
+    setError(null)
+    setNotice(null)
+  }
+
+  const next = async () => {
+    if (!session || !attempt || advancing) return
+    stopPlayback()
+    setAdvancing(true)
+    setError(null)
+    try {
+      const nextSession = await api.post<SpeakingSession>(`/speaking/sessions/${session.session_id}/advance`)
+      setSession(nextSession)
+      setAttempt(nextSession.attempt)
+      setPendingRecording(null)
+      setNotice(null)
+    } catch (caught) {
+      setError(errorMessage(caught, '暂时无法进入下一句，请重试'))
+    } finally {
+      setAdvancing(false)
+    }
+  }
+
+  const play = async (variant: 'corrected' | 'natural' | 'alternative', alternativeIndex?: number) => {
+    if (!attempt) return
+    const key = variant === 'alternative' ? `alternative-${alternativeIndex ?? 0}` : variant
+    stopPlayback()
+    setPlayingKey(key)
+    setNotice(null)
+    try {
+      const blob = await api.postAudio(`/speaking/attempts/${attempt.attempt_id}/playback`, {
+        variant,
+        ...(variant === 'alternative' ? { alternative_index: alternativeIndex ?? 0 } : {}),
+      })
+      const url = URL.createObjectURL(blob)
+      objectUrlRef.current = url
+      const audio = audioRef.current
+      if (!audio) throw new Error('audio element unavailable')
+      audio.src = url
+      await audio.play()
+    } catch (caught) {
+      stopPlayback()
+      setNotice(errorMessage(caught, '示范音暂时无法播放，请重试'))
+    }
+  }
+
+  const retrySummary = async () => {
+    if (!session || retryingSummary) return
+    setRetryingSummary(true)
+    setError(null)
+    try {
+      const updated = await api.post<SpeakingSession>(`/speaking/sessions/${session.session_id}/summary/retry`)
+      setSession(updated)
+    } catch (caught) {
+      setError(errorMessage(caught, '复盘讲解生成失败，请重试'))
+    } finally {
+      setRetryingSummary(false)
+    }
+  }
+
+  const practiceAgain = async () => {
+    if (!session) return
+    setError(null)
+    try {
+      const nextSession = await api.post<SpeakingSession>('/speaking/sessions', {
+        scene_id: session.scene.scene_id,
+      })
+      navigate(`/practice/speaking/${nextSession.session_id}`)
+    } catch (caught) {
+      setError(errorMessage(caught, '暂时无法开始新一轮，请重试'))
+    }
+  }
+
+  if (sessionState.loading && !session) return <div className="page speaking-page"><LoadingDots /></div>
+  if (sessionState.error && sessionState.error !== '__AUTH__' && !session) {
+    return (
+      <div className="page speaking-page">
+        <Navbar title="口语翻译" onBack={() => navigate('/practice/speaking')} />
+        <ErrorState message={sessionState.error} onRetry={sessionState.refresh} />
+      </div>
+    )
+  }
+  if (!session) return null
+
+  if (session.status === 'completed' && session.summary) {
+    return (
+      <div className="page speaking-page speaking-page--summary">
+        <Navbar title="场景复盘" onBack={() => navigate('/practice/speaking')} />
+        {error && <p className="speaking-alert" role="alert">{error}</p>}
+        <SummaryPanel
+          summary={session.summary}
+          sceneTitle={session.scene.title}
+          summaryStatus={session.summary_status}
+          model={session.summary_model}
+          retrying={retryingSummary}
+          onRetry={() => void retrySummary()}
+          onPractice={() => void practiceAgain()}
+        />
+      </div>
+    )
+  }
+
+  const prompt = session.prompt
+  if (!prompt) return null
+  const isRecording = recorder.state === 'recording'
+  const isRequesting = recorder.state === 'requesting'
+  const progress = Math.max(0, Math.min(100, (session.current_sequence / session.total_sequences) * 100))
+  const visibleError = error || recorder.error
+
+  return (
+    <div className="page speaking-page speaking-page--session">
+      <Navbar title={session.scene.title} onBack={() => navigate('/practice/speaking')} />
+      <header className="speaking-progress">
+        <div>
+          <span>第 {session.current_sequence} 句</span>
+          <span>共 {session.total_sequences} 句</span>
+        </div>
+        <div className="speaking-progress__track" role="progressbar" aria-label="练习进度" aria-valuemin={1} aria-valuemax={10} aria-valuenow={session.current_sequence}>
+          <i style={{ width: `${progress}%` }} />
+        </div>
+      </header>
+
+      <div className="speaking-workbench">
+        <section className="speaking-prompt" aria-label="本句中文">
+          <div className="speaking-prompt__meta">
+            <span>{session.scene.setting}</span>
+            <span>{session.scene.register}</span>
+          </div>
+          <p className="speaking-prompt__roles">
+            <span>你：{session.scene.user_role}</span>
+            <span>对方：{session.scene.counterpart_role}</span>
+          </p>
+          <blockquote>{prompt.chinese_text}</blockquote>
+          <div className="speaking-prompt__intent">
+            <span>这一句要完成</span>
+            <p>{prompt.communicative_intent}</p>
+          </div>
+
+          <div className={`speaking-recorder is-${recorder.state}`}>
+            <button
+              type="button"
+              className="speaking-recorder__button"
+              aria-label={isRecording ? '停止录音' : isRequesting ? '正在请求麦克风' : '开始录音'}
+              title={isRecording ? '停止录音' : '开始录音'}
+              disabled={submitting || advancing || isRequesting}
+              onClick={() => {
+                if (isRecording) recorder.stop()
+                else void beginRecording()
+              }}
+            >
+              {isRequesting || submitting ? (
+                <LoaderCircle size={34} className="speaking-spin" aria-hidden />
+              ) : isRecording ? (
+                <Square size={28} fill="currentColor" aria-hidden />
+              ) : (
+                <Mic size={34} aria-hidden />
+              )}
+            </button>
+            <div className="speaking-recorder__status" role="status">
+              {submitting ? (
+                <><strong>正在转写并评价</strong><span>通常几秒内完成</span></>
+              ) : isRequesting ? (
+                <><strong>正在打开麦克风</strong><span>请在浏览器提示中允许访问</span></>
+              ) : isRecording ? (
+                <><strong>{Math.floor(recorder.elapsedMs / 1000)}.{Math.floor(recorder.elapsedMs % 1000 / 100)} 秒</strong><span>最长 30 秒，点击方框结束</span></>
+              ) : (
+                <><strong>录下这句英文</strong><span>点击麦克风开始</span></>
+              )}
+            </div>
+          </div>
+
+          {visibleError && (
+            <div className="speaking-alert" role="alert">
+              <span>{visibleError}</span>
+              {pendingRecording && (
+                <button type="button" onClick={() => void submitRecording(pendingRecording)} disabled={submitting}>
+                  <RotateCcw size={15} />重试评价
+                </button>
+              )}
+            </div>
+          )}
+          {notice && <p className="speaking-notice" role="status">{notice}</p>}
+        </section>
+
+        <section className="speaking-result" aria-live="polite">
+          {attempt ? (
+            <FeedbackPanel attempt={attempt} playingKey={playingKey} onPlay={(variant, index) => void play(variant, index)} />
+          ) : submitting ? (
+            <div className="speaking-result__loading">
+              <LoaderCircle size={28} className="speaking-spin" aria-hidden />
+              <h2>正在听写你的表达</h2>
+              <p>转写完成后会立即给出分数和逐项讲解。</p>
+            </div>
+          ) : (
+            <div className="speaking-result__empty">
+              <span>EN</span>
+              <h2>说出英文翻译</h2>
+              <p>停止录音后，这里会显示转写、得分和更自然的说法。</p>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <footer className="speaking-actions">
+        <button type="button" className="btn btn-outline" onClick={reRecord} disabled={submitting || isRecording || !attempt}>
+          <RotateCcw size={16} aria-hidden />重录当前句
+        </button>
+        <button type="button" className="btn btn-primary" onClick={() => void next()} disabled={!attempt || submitting || advancing}>
+          {advancing ? <LoaderCircle size={17} className="speaking-spin" /> : null}
+          {session.current_sequence === 10 ? '查看复盘' : '下一句'}
+          {!advancing && <ArrowRight size={17} aria-hidden />}
+        </button>
+      </footer>
+
+      <audio
+        ref={audioRef}
+        onEnded={() => {
+          setPlayingKey(null)
+          if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+          objectUrlRef.current = null
+        }}
+        onError={() => {
+          stopPlayback()
+          setNotice('示范音播放失败，请重试')
+        }}
+      />
+    </div>
+  )
+}
+
+function SceneRow({
+  scene,
+  starting,
+  onStart,
+}: {
+  scene: SpeakingSceneSummary
+  starting: boolean
+  onStart: () => void
+}) {
+  return (
+    <li className="speaking-scene-row">
+      <div className="speaking-scene-row__index">01</div>
+      <div className="speaking-scene-row__main">
+        <div className="speaking-scene-row__title">
+          <h2>{scene.title}</h2>
+          <span>{difficultyLabel(scene.difficulty)}</span>
+        </div>
+        <p>{scene.description}</p>
+        <div className="speaking-scene-row__meta">
+          <span>{scene.setting}</span>
+          <span>{scene.prompt_count} 句</span>
+        </div>
+      </div>
+      <button type="button" className="speaking-scene-row__start" onClick={onStart} disabled={starting}>
+        {starting ? <LoaderCircle size={18} className="speaking-spin" /> : <ArrowRight size={19} />}
+        <span>{starting ? '正在准备' : '开始'}</span>
+      </button>
+    </li>
+  )
+}
+
+export default function Speaking() {
+  const navigate = useNavigate()
+  const scenes = useApi<SpeakingSceneList>(() => api.get<SpeakingSceneList>('/speaking/scenes'), [])
+  const [startingId, setStartingId] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const start = async (scene: SpeakingSceneSummary) => {
+    if (startingId !== null) return
+    setStartingId(scene.id)
+    setError(null)
+    try {
+      const session = await api.post<SpeakingSession>('/speaking/sessions', { scene_id: scene.id })
+      navigate(`/practice/speaking/${session.session_id}`)
+    } catch (caught) {
+      setError(errorMessage(caught, '暂时无法开始练习，请重试'))
+    } finally {
+      setStartingId(null)
+    }
+  }
+
+  return (
+    <div className="page speaking-page speaking-hub">
+      <PageHeader title="练习" subtitle="把中文放进真实场景，再用英文说回来。" />
+      <PracticeTabs />
+      <header className="speaking-hub__intro">
+        <div>
+          <span className="speaking-kicker">SCENARIO TRANSLATION</span>
+          <h2>情景翻译</h2>
+          <p>每句录完立即反馈，一轮 10 句。评价只基于转写文字。</p>
+        </div>
+        <div className="speaking-hub__stat"><strong>10</strong><span>句 / 场景</span></div>
+      </header>
+
+      {scenes.loading && <LoadingDots />}
+      {scenes.error && scenes.error !== '__AUTH__' && (
+        <ErrorState message={scenes.error} onRetry={scenes.refresh} />
+      )}
+      {error && <p className="speaking-alert" role="alert">{error}</p>}
+      {scenes.data && scenes.data.scenes.length === 0 && (
+        <EmptyState title="场景正在准备中" desc="稍后再来看看。" />
+      )}
+      {scenes.data && scenes.data.scenes.length > 0 && (
+        <ul className="speaking-scenes">
+          {scenes.data.scenes.map((scene) => (
+            <SceneRow
+              key={scene.id}
+              scene={scene}
+              starting={startingId === scene.id}
+              onStart={() => void start(scene)}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+

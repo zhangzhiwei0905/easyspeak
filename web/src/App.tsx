@@ -25,6 +25,7 @@ import { ConversationHistory, ConversationHistoryDetail } from './pages/Conversa
 import Recharge from './pages/Recharge'
 import { stopAudio } from './lib/audio'
 import AppStatus from './components/AppStatus'
+import Speaking, { SpeakingSessionPage } from './pages/Speaking'
 
 function TabLayout() {
   return (
@@ -94,6 +95,8 @@ function Shell() {
         {__CONVERSATION_ENABLED__ && <Route path="/conversation/history" element={<ConversationHistory />} />}
         {__CONVERSATION_ENABLED__ && <Route path="/conversation/history/:sessionId" element={<ConversationHistoryDetail />} />}
         {__CONVERSATION_ENABLED__ && <Route path="/recharge" element={<Recharge />} />}
+        {__SPEAKING_ENABLED__ && <Route path="/practice/speaking" element={<Speaking />} />}
+        {__SPEAKING_ENABLED__ && <Route path="/practice/speaking/:sessionId" element={<SpeakingSessionPage />} />}
       </Route>
       <Route path="/quiz-play" element={<QuizPlay />} />
       <Route path="/quiz-result" element={<QuizResult />} />

@@ -15,6 +15,7 @@ export default defineConfig({
   define: {
     __MOBILE_BUILD__: JSON.stringify(mobile),
     __CONVERSATION_ENABLED__: JSON.stringify(process.env.EASYSPEAK_CONVERSATION !== '0'),
+    __SPEAKING_ENABLED__: JSON.stringify(process.env.EASYSPEAK_SPEAKING === '1'),
     // 构建时间戳：设置页展示，用户可自行核对线上版本
     __APP_BUILD__: JSON.stringify(new Date().toISOString().replace('T', ' ').slice(0, 16)),
   },
@@ -66,6 +67,11 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/conversation/'),
+            handler: 'NetworkOnly',
+            options: { fetchOptions: { cache: 'no-store' } },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/speaking/'),
             handler: 'NetworkOnly',
             options: { fetchOptions: { cache: 'no-store' } },
           },

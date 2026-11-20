@@ -8,3 +8,6 @@ declare const __APP_BUILD__: string
 
 /** Disable for frontend-only releases against a backend without voice support. */
 declare const __CONVERSATION_ENABLED__: boolean
+
+/** Scenario-translation practice; backend readiness is checked independently. */
+declare const __SPEAKING_ENABLED__: boolean

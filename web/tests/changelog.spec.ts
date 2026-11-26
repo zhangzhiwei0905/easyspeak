@@ -5,7 +5,7 @@ import { mockApp } from './fixtures'
 test('current release notes describe the daily learning check-in reward', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
   expect(LATEST_CHANGELOG.version).toBe('0.21.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-26 12:19:50')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-26 15:31:57')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of ['完成当天全部短语和单词', '5、6、7、8、9、10、15 分钟', '第 8 天重新从 5 分钟开始', '断一天从第 1 天重算', '没有手动签到或补签', '历史内容不补发', '周一至周日的打卡条', '本周已领分钟数和今日待领奖励', '与 7 天奖励轮次分开呈现', '本轮进度、已到账奖励和下一档预告']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)

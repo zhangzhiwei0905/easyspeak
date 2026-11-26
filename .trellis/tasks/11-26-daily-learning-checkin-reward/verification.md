@@ -37,15 +37,22 @@
 
 ## Release state
 
-- `APP_VERSION` and the newest changelog entry are `0.21.0` (MINOR, new user
-  capability). The changelog timestamp is the preparation time, not a claimed
-  deployment time; replace it with the real activation moment when releasing.
-- No deployment, Git commit/push, paid voice call or production database write
-  was performed.
+- `0.21.0` shipped the original daily check-in reward as a MINOR release.
+- `0.21.1` shipped the segmented Home progress bar and the previously missing
+  check-in styles as a PATCH release. Work commit `9a4f82e`, release metadata
+  commit `0df9c65`, release id `20261126-163041`.
+- Public and server-local health return `0.21.1`; API activation was
+  `2026-11-26T08:34:01.014881923Z`, Web activation was
+  `2026-11-26 16:35:10.962742590` Asia/Shanghai. See
+  `docs/deployments/2026-11-26-weekly-checkin-progress.md`.
+- The release used a config-only backend patch so live `learn.py` repairs were
+  preserved. No paid voice call or synthetic production completion report was
+  performed.
+- Commits remain local; no Git push was performed.
 
 ## Deliberately not performed
 
-- No release wrapper was created or run for this feature.
+- No full-backend `deploy.sh` release was used for the UI fix.
 - No PostgreSQL concurrency proof was run beyond the existing isolated-test
   precondition; SQLite tests cover sequential/API behavior, while production
   PostgreSQL remains the final concurrency authority.

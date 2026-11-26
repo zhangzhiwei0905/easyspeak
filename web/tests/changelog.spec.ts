@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the daily learning check-in reward', () => {
+test('current release notes describe the segmented weekly check-in progress', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.21.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-26 15:31:57')
+  expect(LATEST_CHANGELOG.version).toBe('0.21.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-26 16:30:41')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['完成当天全部短语和单词', '5、6、7、8、9、10、15 分钟', '第 8 天重新从 5 分钟开始', '断一天从第 1 天重算', '没有手动签到或补签', '历史内容不补发', '周一至周日的打卡条', '本周已领分钟数和今日待领奖励', '与 7 天奖励轮次分开呈现', '本轮进度、已到账奖励和下一档预告']) {
+  for (const change of ['首页「本周打卡」样式缺失', '7 段进度条', '已完成、今天、漏打和未来日期', '星期标签与进度条对齐', '本周已领分钟数', '今日待领或已到账奖励', '7 天轮次提示']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.21.0 release notes retain daily learning check-in rewards', () => {
+  const checkInRelease = APP_CHANGELOG.find((entry) => entry.version === '0.21.0')
+  expect(checkInRelease?.date).toBe('2026-11-26 15:31:57')
+  for (const change of ['完成当天全部短语和单词', '5、6、7、8、9、10、15 分钟', '第 8 天重新从 5 分钟开始', '断一天从第 1 天重算', '没有手动签到或补签', '历史内容不补发', '周一至周日的打卡条', '本周已领分钟数和今日待领奖励', '与 7 天奖励轮次分开呈现', '本轮进度、已到账奖励和下一档预告']) {
+    expect(checkInRelease?.summary).toContain(change)
   }
 })
 

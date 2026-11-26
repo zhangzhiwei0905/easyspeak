@@ -74,6 +74,12 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   compatibility and invalid-state rejection. Use this narrow patch when the
   working tree contains unrelated learning changes; never upload the whole
   backend through `deploy.sh` for that state.
+- Web-progress release: `deploy/release_web_progress.py` reuses the guarded
+  feedback flow with exactly `app/config.py`, so a static Home fix can bump the
+  product version without replacing live backend modules that contain
+  uncommitted hotfixes. It reuses the check-in smoke and inherits the idle,
+  wrong-version and rollback guards. Never widen it to the 12-file check-in
+  scope when live `learn.py` differs from the repository snapshot.
 - Conversation-provider-choice release: `deploy/release_conversation_provider_choice.py`
   uses the guarded feedback flow and its exact `PATCH_FILES` allowlist. The
   network-disabled SQLite smoke covers provider policy, both new transcript

@@ -1,4 +1,6 @@
-import type { AchievementFeedback, LearnItem, LearnSessionResponse, MemorySubmission } from '../types/api'
+import type {
+  AchievementFeedback, CheckInFeedback, LearnItem, LearnSessionResponse, MemorySubmission,
+} from '../types/api'
 import { activityStorageKey } from './activityStorage'
 import { mergeAchievementFeedback, readAchievementFeedback } from './achievementFeedback'
 
@@ -50,6 +52,7 @@ export interface SavedLearningResult {
   progressSaved: boolean
   reportSaved: boolean
   dailyCompleted?: boolean
+  checkIn?: CheckInFeedback | null
   achievementFeedback?: AchievementFeedback
   masteryResults: Record<number, number>
   attemptState: Record<number, Attempt>
@@ -190,6 +193,9 @@ export async function submitLearningResult(
     const dailyCompleted = typeof response === 'object' && response !== null
       ? (response as { daily_completed?: unknown }).daily_completed : undefined
     result.dailyCompleted = typeof dailyCompleted === 'boolean' ? dailyCompleted : undefined
+    const checkIn = typeof response === 'object' && response !== null
+      ? (response as { check_in?: unknown }).check_in : undefined
+    result.checkIn = checkIn && typeof checkIn === 'object' ? checkIn as CheckInFeedback : null
     result.reportSaved = true
     if (persist(result) === false) throw new Error('无法保存报告确认，请重试')
   }

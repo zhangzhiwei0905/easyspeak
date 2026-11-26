@@ -43,3 +43,27 @@ def course_learning_progress(db: Session, openid: str, content: DailyContent) ->
         "word_completed": word_completed,
         "daily_completed": bool(required) and all(required),
     }
+
+
+def today_learning_completed(db: Session, openid: str, local_date=None) -> bool:
+    """True only when every item in the released lesson for ``local_date`` is learned.
+
+    Callers pass the business date they already captured for the report, so a
+    report crossing the 09:00 Shanghai gate cannot inconsistently check two
+    different lessons. Without a date, the current release day is used.
+    """
+    from app.utils.publication import PUBLIC_STATUSES, visible_before
+    local_date = local_date or visible_before()
+    content = (
+        db.query(DailyContent)
+        .filter(DailyContent.date == local_date, DailyContent.status.in_(PUBLIC_STATUSES))
+        .first()
+    )
+    if content is None:
+        return False
+    progress = course_learning_progress(db, openid, content)
+    required = [progress[key] for key, total in (
+        ("phrase_completed", progress["phrases_total"]),
+        ("word_completed", progress["words_total"]),
+    ) if total]
+    return bool(required) and all(required)

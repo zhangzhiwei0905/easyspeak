@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarDays, ChevronRight, Flame, LibraryBig, Mic, RefreshCw, Settings, Target } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronRight, CircleCheck, Flame, LibraryBig, Mic, RefreshCw, Settings, Target } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import { formatQuotaClock } from '../lib/quota'
-import type { Achievement, ProgressSummary, QuotaMe } from '../types/api'
+import { formatQuotaClock, minutesText } from '../lib/quota'
+import type { Achievement, CheckInStatus, ProgressSummary, QuotaMe } from '../types/api'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import PageHeader from '../components/PageHeader'
 import { AchievementVisual } from '../components/Achievements'
@@ -22,6 +22,7 @@ export default function Profile() {
   const navigate = useNavigate()
   const summary = useApi<ProgressSummary>(() => api.get('/review/progress/summary'), [])
   const achievements = useApi<{ achievements: Achievement[] }>(() => api.get('/user/achievements'), [])
+  const checkin = useApi<CheckInStatus>(() => api.get('/checkin/me'), [])
   // 对话入口的剩余额度副文案：静默获取，失败不显示该段、不报错
   const [quotaText, setQuotaText] = useState<string | null>(null)
   useEffect(() => {
@@ -44,7 +45,7 @@ export default function Profile() {
   const unlockedCount = list.filter((item) => item.unlocked).length
   const todayActive = hasSummary && !!(activity?.learn_sessions || activity?.review_items || activity?.quiz_answers)
   const mastered = hasSummary ? data.memory?.mastered ?? ((data.mastered_phrases ?? 0) + (data.mastered_words ?? 0)) : 0
-  const refreshing = summary.loading || achievements.loading
+  const refreshing = summary.loading || achievements.loading || checkin.loading
 
   // 优先露出已获得的终极成就；其余保持成就墙顺序：已解锁在前，未解锁按进度排
   const ordered = orderAchievements(list)
@@ -68,6 +69,7 @@ export default function Profile() {
           <button className="icon-button" aria-label="刷新学习数据" title="刷新学习数据" disabled={refreshing} onClick={() => {
             summary.refresh()
             achievements.refresh()
+            checkin.refresh()
           }}><RefreshCw size={19} aria-hidden /></button>
           <button className="icon-button" aria-label="打开设置" title="设置" onClick={() => navigate('/settings')}>
             <Settings size={20} aria-hidden />
@@ -123,6 +125,37 @@ export default function Profile() {
         </span>
         <ArrowRight size={18} aria-hidden />
       </button>}
+
+      {checkin.data && (
+        <section className="profile-checkin" aria-label="学习签到">
+          <div className="profile-checkin__head">
+            <span className="profile-checkin__title">学习签到</span>
+            <span className="profile-checkin__state">
+              {checkin.data.checked_in
+                ? `今天 +${minutesText(checkin.data.reward_seconds)} 分钟已到账`
+                : `完成今日学习可领 ${minutesText(checkin.data.reward_seconds)} 分钟`}
+            </span>
+          </div>
+          <ol className="profile-checkin__days">
+            {checkin.data.days.map((day) => (
+              <li
+                key={day.day}
+                className={`profile-checkin__day${day.checked ? ' is-checked' : ''}${day.today ? ' is-today' : ''}`}
+              >
+                <span className="profile-checkin__day-index">第 {day.day} 天</span>
+                {day.checked
+                  ? <CircleCheck size={18} aria-label="已完成" />
+                  : <span className="profile-checkin__day-amount">+{minutesText(day.reward_seconds)}</span>}
+              </li>
+            ))}
+          </ol>
+          <p className="profile-checkin__foot">
+            {checkin.data.checked_in
+              ? `本轮第 ${checkin.data.streak_day} 天，明天完成学习再领 +${minutesText(checkin.data.next_reward_seconds)} 分钟；断一天从第 1 天重新开始`
+              : `第 ${checkin.data.streak_day} 天，完成当天短语和单词后自动到账；断一天从第 1 天重新开始`}
+          </p>
+        </section>
+      )}
 
       <section className="profile-wall" aria-label="成就墙">
         <button className="profile-wall__entry" type="button" onClick={() => navigate('/achievement-wall')}>

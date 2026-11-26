@@ -20,7 +20,7 @@ from app.models.phrase import Phrase
 from app.models.word import Word
 from app.models.daily import DailyContent
 from app.models.memory import MemoryActivityReceipt, MemoryState
-from app.utils.publication import public_filters, public_item
+from app.utils.publication import public_filters, public_item, visible_before
 from app.models.learn_session import LearnSession
 from app.schemas.learn import (
     LearnSessionRequest,
@@ -48,7 +48,10 @@ from app.utils.memory_activity import (
     enforce_learn_activity_window, issue_activity, legacy_outcomes, policy_mode, public_typed_item,
 )
 from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, _shanghai_date, update_legacy_study_day
-from app.utils.learning_progress import course_learning_progress, has_formal_progress
+from app.utils.learning_progress import (
+    course_learning_progress, has_formal_progress, today_learning_completed,
+)
+from app.utils.checkin import checkin_feedback, grant_learning_checkin
 from app.utils.memory import memory_projection
 
 router = APIRouter()
@@ -840,6 +843,7 @@ async def submit_learn_report(
         raise HTTPException(status_code=422, detail="没有对应类型的可学习内容")
 
     now = datetime.now(timezone.utc)
+    local_date = visible_before(now)
     if request.memory is None and content.date != _shanghai_date(now):
         raise ValueError("课程已超过学习时间，不能新建学习成果")
     event = AchievementEvent.begin(user, db, now)
@@ -866,10 +870,12 @@ async def submit_learn_report(
                 else _require_report_progress(db, user, content, request))
     if not claimed:
         feedback = event.finish(db, applied=False)
+        checkin = checkin_feedback(db, user, local_date)
         db.commit()
         return LearnReportResponse(study_streak=user.study_streak or 0,
             total_study_days=user.total_study_days or 0, memory_results=decisions,
-            daily_completed=learning["daily_completed"], achievement_feedback=feedback)
+            daily_completed=learning["daily_completed"], achievement_feedback=feedback,
+            check_in=checkin)
     update_legacy_study_day(user, now)
 
     import json as _json
@@ -887,6 +893,10 @@ async def submit_learn_report(
     db.add(session_record)
 
     feedback = event.finish(db, applied=True)
+    checkin = None
+    if today_learning_completed(db, user.openid, local_date):
+        grant_learning_checkin(db, user, local_date)
+        checkin = checkin_feedback(db, user, local_date)
     db.commit()
 
     return LearnReportResponse(
@@ -895,6 +905,7 @@ async def submit_learn_report(
         message="学习记录已保存",
         memory_results=decisions,
         daily_completed=learning["daily_completed"],
+        check_in=checkin,
         capability_refresh=request.memory is None and mode != "disabled",
         achievement_feedback=feedback,
     )

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import type { TodayResponse } from '../types/api'
+import type { CheckInStatus, TodayResponse } from '../types/api'
 import { formatDateCn, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
+import { minutesText } from '../lib/quota'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
@@ -12,6 +13,7 @@ import WordRow from '../components/WordRow'
 import { resolveLearnEntry } from '../lib/learningPersistence'
 import ThemeCover from '../components/ThemeCover'
 import DailyReleaseNotice from '../components/DailyReleaseNotice'
+import WeeklyCheckIn from '../components/WeeklyCheckIn'
 
 export default function Home() {
   const navigate = useNavigate()
@@ -26,6 +28,7 @@ export default function Home() {
         : api.get<TodayResponse>(`/daily/date/${date}`),
     [date],
   )
+  const checkin = useApi<CheckInStatus>(() => api.get('/checkin/me'), [])
 
   const shiftDate = (delta: number) => {
     const d = parseDate(date)
@@ -82,6 +85,9 @@ export default function Home() {
   // 今日打卡完成：主区换成完成卡，不再展示数字进度
   const todayDone = isTodayView && !hasActiveSession
     && (allLearned || (progressTotal > 0 && completed >= progressTotal))
+  // 签到按上海 09:00 业务日计算；周条以 checkin.today 为今天，
+  // 首页日期仍按自然日切到新一天，但周条内部不能标错格。
+  const checkinStatus = isTodayView ? checkin.data : null
 
   return (
     <div className="page home-page">
@@ -113,6 +119,8 @@ export default function Home() {
         <span>{isTodayView ? '今日学习' : '历史内容'}</span>
         <span className="mono">{date}</span>
       </div>
+
+      {checkinStatus && <WeeklyCheckIn status={checkinStatus} />}
 
       {loading && <LoadingDots />}
 
@@ -157,9 +165,23 @@ export default function Home() {
                   <div className="daily-done__copy rise" style={{ animationDelay: '0.12s' }}>
                     <div className="daily-done__title">今日打卡完成</div>
                     <div className="daily-done__sub">
-                      {data?.tomorrow?.theme_zh ? `保持节奏，明天「${data.tomorrow.theme_zh}」见` : '保持节奏，明天继续'}
+                      {checkinStatus?.checked_in && checkinStatus.reward_seconds > 0
+                        ? `签到奖励 +${minutesText(checkinStatus.reward_seconds)} 分钟已到账`
+                        : data?.tomorrow?.theme_zh ? `保持节奏，明天「${data.tomorrow.theme_zh}」见` : '保持节奏，明天继续'}
                     </div>
                   </div>
+                </div>
+              )}
+              {todayDone && checkinStatus?.checked_in && (
+                <div className="daily-reward">
+                  <Clock size={15} aria-hidden />
+                  <span>本轮第 {checkinStatus.streak_day}/{checkinStatus.reward_days} 天</span>
+                  <span className="daily-reward__next">明天 +{minutesText(checkinStatus.next_reward_seconds)} 分钟</span>
+                  {__CONVERSATION_ENABLED__ && (
+                    <button className="daily-reward__link" type="button" onClick={() => navigate('/conversation')}>
+                      去对话<ArrowRight size={13} aria-hidden />
+                    </button>
+                  )}
                 </div>
               )}
               {isTodayView && !todayDone && (

@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from typing import Literal, Optional, Union
 from datetime import datetime
 from app.schemas.achievement import AchievementFeedback
+from app.schemas.checkin import CheckInFeedback
 
 
 class LearnQuizOption(BaseModel):
@@ -121,3 +122,4 @@ class LearnReportResponse(BaseModel):
     daily_completed: bool = False
     message: str = "学习记录已保存"
     achievement_feedback: AchievementFeedback = Field(default_factory=AchievementFeedback)
+    check_in: Optional[CheckInFeedback] = None

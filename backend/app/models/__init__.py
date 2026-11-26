@@ -12,6 +12,7 @@ from app.models.favorite import Favorite
 from app.models.app_setting import AppSetting
 from app.models.content_revision import ContentRevision, GenerationJob
 from app.models.quota import UserQuota, QuotaTransaction, ConversationSession, RedeemCode
+from app.models.checkin import LearningCheckIn
 from app.models.user_exception import UserExceptionLog
 from app.models.memory import (
     MemoryState, MemoryAssessment, MemoryEvent, MemoryActivityReceipt,

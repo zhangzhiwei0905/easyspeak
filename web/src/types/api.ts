@@ -295,7 +295,40 @@ export interface LearnReportResponse {
   study_streak: number
   total_study_days: number
   daily_completed?: boolean
+  check_in?: CheckInFeedback | null
   message: string
+}
+
+export interface CheckInFeedback {
+  checked_in: boolean
+  streak_day: number
+  reward_seconds: number
+  next_reward_seconds: number
+  reward_days: number
+}
+
+export interface CheckInDay {
+  day: number
+  reward_seconds: number
+  checked: boolean
+  today: boolean
+}
+
+export interface CheckedInDay {
+  date: string
+  streak_day: number
+  reward_seconds: number
+}
+
+export interface CheckInStatus {
+  today: string
+  checked_in: boolean
+  streak_day: number
+  reward_seconds: number
+  days: CheckInDay[]
+  next_reward_seconds: number
+  reward_days: number
+  checked_in_days: CheckedInDay[]
 }
 
 /* ===== Review ===== */
@@ -439,7 +472,7 @@ export interface DictLookup {
 
 /* ===== 对话额度（quota） ===== */
 
-export type QuotaTransactionKind = 'grant' | 'consume' | 'redeem' | 'adjust'
+export type QuotaTransactionKind = 'grant' | 'consume' | 'redeem' | 'check_in' | 'adjust'
 
 export interface QuotaTransaction {
   id: number
@@ -455,6 +488,7 @@ export interface QuotaMe {
   gifted_seconds: number
   consumed_seconds: number
   gift_minutes: number
+  active_session_id?: string | null
   transactions: QuotaTransaction[]
 }
 

@@ -19,6 +19,96 @@ test('learning save retries only the unacknowledged endpoint', async () => {
   expect(pending.reportSaved).toBe(true)
 })
 
+test('profile shows the 7-day learning check-in ladder and today reward', async ({ page }) => {
+  await mockApp(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/profile')
+  const panel = page.getByRole('region', { name: '学习签到' })
+  await expect(panel).toBeVisible()
+  await expect(panel).toContainText('完成今日学习可领 5 分钟')
+  await expect(panel.locator('.profile-checkin__day')).toHaveCount(7)
+  await expect(panel.locator('.profile-checkin__day.is-today')).toHaveCount(1)
+  await expect(panel).toContainText('第 1 天，完成当天短语和单词后自动到账')
+})
+
+test('home completion shows the check-in reward receipt exactly once', async ({ page }) => {
+  await mockApp(page, { todayDone: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.getByText('今日打卡完成')).toBeVisible()
+  await expect(page.getByText('签到奖励 +6 分钟已到账')).toBeVisible()
+  const receipt = page.locator('.daily-reward')
+  await expect(receipt).toContainText('本轮第 2/7 天')
+  await expect(receipt).toContainText('明天 +7 分钟')
+})
+
+test('home weekly check-in shows this week, today reward and the 7-day cycle separately', async ({ page }) => {
+  await mockApp(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const week = page.getByRole('region', { name: '本周学习打卡' })
+  await expect(week).toBeVisible()
+  await expect(week).toContainText('本周打卡')
+  await expect(week).toContainText('已打卡 0/7')
+  await expect(week).toContainText('本周已领 0 分钟')
+  await expect(week).toContainText('今日奖励 +5 分钟')
+  await expect(week).toContainText('今日完成后 · 明日 +6 分钟')
+  await expect(week).toContainText('本轮 7 天中的第 1 天')
+  await expect(week.locator('.home-weekly__day')).toHaveCount(7)
+  await expect(week.locator('.home-weekly__day.is-today')).toHaveCount(1)
+  await expect(week.locator('.home-weekly__day.is-done')).toHaveCount(0)
+  await expect(week.locator('.home-weekly__day').first()).toContainText('周一')
+  await expect(week.locator('.home-weekly__day').last()).toContainText('周日')
+})
+
+test('home weekly check-in reports the completed week and keeps the calendar week distinct', async ({ page }) => {
+  await mockApp(page, { todayDone: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const week = page.getByRole('region', { name: '本周学习打卡' })
+  await expect(week).toContainText('已打卡 2/7')
+  await expect(week).toContainText('本周已领 11 分钟')
+  await expect(week).toContainText('已到账 +6 分钟')
+  await expect(week).toContainText('本轮 7 天中的第 2 天')
+  await expect(week).toContainText('明日 +7 分钟')
+  await expect(week.locator('.home-weekly__day.is-done')).toHaveCount(2)
+  await expect(week.locator('.home-weekly__day.is-today.is-done')).toHaveCount(1)
+  await expect(page.locator('.daily-reward')).toContainText('本轮第 2/7 天')
+  await expect(page.locator('.daily-reward')).toContainText('明天 +7 分钟')
+})
+
+test('home hides the weekly check-in when browsing a historical date', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '前一天' }).click()
+  await expect(page.getByRole('region', { name: '本周学习打卡' })).toHaveCount(0)
+})
+
+test('home weekly check-in stays anchored to the 09:00 business day', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-26T00:30:00Z') })
+  await page.clock.pauseAt(new Date('2026-11-26T00:30:00Z'))
+  await mockApp(page)
+  await page.route('**/api/v1/daily/today', (route) => route.fulfill({
+    json: {
+      content, progress: { phrases_total: 8, phrases_learned: 4, words_total: 16, words_learned: 8 },
+      review: { due_count: 0 }, tomorrow: null, availability: 'available', release_at: null,
+    },
+  }))
+  await page.route('**/api/v1/checkin/me', (route) => route.fulfill({
+    json: {
+      today: '2026-11-25', checked_in: false, streak_day: 1, reward_seconds: 300,
+      days: [], next_reward_seconds: 360, reward_days: 7,
+      checked_in_days: [],
+    },
+  }))
+  await page.goto('/')
+  await expect(page.getByLabel('当前日期')).toContainText('11月26日')
+  const week = page.getByRole('region', { name: '本周学习打卡' })
+  await expect(week).toBeVisible()
+  await expect(week.locator('.home-weekly__day.is-today')).toHaveCount(1)
+  await expect(week.locator('.home-weekly__day.is-today')).toContainText('周三')
+})
+
 for (const width of [360, 390, 768, 1024, 1440, 1920]) {
   test(`responsive shell and pages at ${width}px`, async ({ page }) => {
     await mockApp(page)
@@ -143,6 +233,10 @@ test('word learning resumes and failed reports survive reload without resaving p
   expect(calls.filter((call) => call.path === '/learn/progress')).toHaveLength(1)
   expect(calls.filter((call) => call.path === '/learn/report')).toHaveLength(2)
   await expect(page.getByRole('button', { name: '去复习', exact: true })).toBeEnabled()
+  const receipt = page.getByRole('region', { name: '学习签到奖励' })
+  await expect(receipt).toBeVisible()
+  await expect(receipt).toContainText('签到奖励 +6 分钟')
+  await expect(receipt).toContainText('本轮第 2/7 天，明天 +7 分钟')
 })
 
 test('review saves once after failure without double-counting and hides navigation', async ({ page }) => {
@@ -450,7 +544,7 @@ test('home shows a clean check-in complete state instead of learned counts', asy
   await mockApp(page, { todayDone: true })
   await page.goto('/')
   await expect(page.getByText('今日打卡完成')).toBeVisible()
-  await expect(page.getByText('保持节奏，明天「城市漫步」见')).toBeVisible()
+  await expect(page.getByText('签到奖励 +6 分钟已到账')).toBeVisible()
   // 数字进度与统计行都不再出现
   await expect(page.locator('.mobile-lesson-progress')).toHaveCount(0)
   await expect(page.locator('.push-card__stats')).toHaveCount(0)

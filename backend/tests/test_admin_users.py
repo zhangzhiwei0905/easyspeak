@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 
 import app.models  # noqa: F401
 from app.database import Base, get_db
+from app.models.checkin import LearningCheckIn
 from app.models.favorite import Favorite
 from app.models.learn_session import LearnSession
 from app.models.quota import (
@@ -124,11 +125,22 @@ class AdminUsersTest(unittest.TestCase):
 
     def test_delete_user_purges_owned_data_and_keeps_redeem_audit(self):
         db = self.SessionLocal()
+        checkin_transaction = QuotaTransaction(
+            openid="sms:18162628678", kind="check_in", amount_seconds=300,
+            balance_after=1800, note="学习签到 第 1 天",
+        )
+        db.add(checkin_transaction)
+        db.flush()
         db.add_all([
             Favorite(openid="sms:18162628678"),
             QuotaTransaction(
                 openid="sms:18162628678", kind="grant", amount_seconds=1500,
                 balance_after=1500, note="test",
+            ),
+            LearningCheckIn(
+                openid="sms:18162628678", local_date=date(2026, 11, 3),
+                streak_day=1, reward_seconds=300,
+                quota_transaction_id=checkin_transaction.id,
             ),
             ConversationSession(
                 openid="sms:18162628678", session_id="settled-session",
@@ -171,7 +183,8 @@ class AdminUsersTest(unittest.TestCase):
         self.assertIsNone(db.query(User).filter_by(openid="sms:18162628678").first())
         for model in (
             UserProgress, UserAchievement, QuizRecord, LearnSession, ReviewLog, Favorite,
-            UserQuota, QuotaTransaction, ConversationSession, ConversationStartAttempt,
+            UserQuota, QuotaTransaction, LearningCheckIn, ConversationSession,
+            ConversationStartAttempt,
         ):
             self.assertEqual(
                 db.query(model).filter(model.openid == "sms:18162628678").count(),

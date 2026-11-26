@@ -1,4 +1,7 @@
 import type { Page } from '@playwright/test'
+import { todayStr } from '../src/lib/format'
+
+const TODAY = todayStr()
 
 export const phrases = [
   ['For here or to go?', '堂食还是带走？'],
@@ -56,6 +59,26 @@ export const quotaMe = {
     { id: 1, kind: 'grant', amount_seconds: 900, balance_after: 900, note: '内测赠送', created_at: '2026-11-01T00:00:00' },
   ],
 }
+
+/** GET /checkin/me: 7-day ladder with today's reward still available. */
+export const checkinMe = {
+  today: TODAY, checked_in: false, streak_day: 1, reward_seconds: 300,
+  days: [300, 360, 420, 480, 540, 600, 900].map((reward, index) => ({
+    day: index + 1, reward_seconds: reward, checked: false, today: index === 0,
+  })),
+  next_reward_seconds: 360, reward_days: 7, checked_in_days: [],
+}
+
+function dateBefore(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - days)
+  return date.toISOString().slice(0, 10)
+}
+
+const checkedInThisWeek = [
+  { date: dateBefore(TODAY, 1), streak_day: 1, reward_seconds: 300 },
+  { date: TODAY, streak_day: 2, reward_seconds: 360 },
+]
 
 export async function mockApp(page: Page, options: { auth?: boolean; failReport?: boolean; failReview?: boolean; emptyQuiz?: boolean; historicalLearn?: boolean; phraseStage4?: boolean; wordStage4?: boolean; todayDone?: boolean; alreadyCompleted?: boolean; beforeRelease?: boolean } = {}) {
   const calls: { path: string; body: unknown }[] = []
@@ -180,7 +203,9 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/learn/progress') return json({ ok: true })
     if (path === '/learn/report') {
       if (reportFailures-- > 0) return json({ detail: '暂时无法保存报告' }, 503)
-      return json({ study_streak: 7, total_study_days: 24, daily_completed: true, message: '已保存' })
+      return json({ study_streak: 7, total_study_days: 24, daily_completed: true, message: '已保存',
+        check_in: { checked_in: true, streak_day: 2, reward_seconds: 360,
+          next_reward_seconds: 420, reward_days: 7 } })
     }
     if (path === '/review/overview') return json({
       due_count: 12, today_review_count: 12,
@@ -206,6 +231,12 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       { id: 'week', name: '持续一周', icon: '7', desc: '', category_zh: '坚持', unlocked: true, progress: 7, target: 7, suffix: '天' },
       { id: 'words', name: '百词积累', icon: '100', desc: '', category_zh: '积累', unlocked: false, progress: 40, target: 100, suffix: '词' },
     ] })
+    if (path === '/checkin/me') return json(options.todayDone
+      ? { ...checkinMe, checked_in: true, streak_day: 2, reward_seconds: 360,
+          next_reward_seconds: 420,
+          days: checkinMe.days.map((day) => ({ ...day, checked: day.day <= 2, today: false })),
+          checked_in_days: checkedInThisWeek }
+      : checkinMe)
     if (path === '/quiz/stats') return json({ total_answered: 128, total_correct: 105, accuracy: 82, streak_days: 7, weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [] })
     if (path === '/quiz/generate') return json(options.emptyQuiz ? [] : [choice, reorder])
     if (path === '/quiz/submit') return json({ total: body.answers.length, correct: body.answers.length, accuracy: 100, details: [] })

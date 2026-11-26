@@ -71,8 +71,12 @@ def _quota_insert_stmt(db: Session, openid: str, gift_seconds: int):
     return dialect_insert(UserQuota).values(**values).on_conflict_do_nothing(index_elements=["openid"])
 
 
-def ensure_quota(db: Session, openid: str) -> UserQuota:
-    """懒初始化额度账户：首次触达发放赠送额度并写 grant 流水，重复触达幂等。"""
+def ensure_quota(db: Session, openid: str, *, commit: bool = True) -> UserQuota:
+    """懒初始化额度账户：首次触达发放赠送额度并写 grant 流水，重复触达幂等。
+
+    ``commit=False`` lets a larger transaction (learning reward) include the
+    lazy grant without committing before its own writes are complete.
+    """
     quota = db.query(UserQuota).filter(UserQuota.openid == openid).first()
     if quota:
         return quota
@@ -92,7 +96,10 @@ def ensure_quota(db: Session, openid: str) -> UserQuota:
             openid=openid, kind="grant", amount_seconds=gift_seconds,
             balance_after=gift_seconds, note=f"内测赠送 {gift_minutes} 分钟",
         ))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
     quota = db.query(UserQuota).filter(UserQuota.openid == openid).first()
     if quota is None:  # 理论上不可达：插入与冲突双方都保证行存在

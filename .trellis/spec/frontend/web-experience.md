@@ -145,6 +145,36 @@ learning persistence, development proxies or PWA behavior.
   existing `total_study_days` (learning/review dates, not quiz-only activity),
   without a new API or duplicate subtitle number. Preserve exact large counts
   with shrinkable cells/wrapping, including explicit zero and loading/error states.
+- Learning check-in is part of the existing learning flow, not a standalone
+  route or manual action. Profile shows the current 7-day ladder from
+  `GET /checkin/me`: today outlined, completed days mint, remaining days with
+  their minute reward; copy states that a missed day restarts at day 1. The
+  ladder is a 7-column compact grid at 360/390px and must not overflow.
+- Home shows a separate `本周打卡` strip immediately below `home-kicker`,
+  before the lesson card. It is the calendar week from Monday through Sunday
+  (derived from the server's `checkin.today`, using UTC date arithmetic), while
+  the 7-day reward ladder remains an independent cycle. Show checked days,
+  today pending/confirmed, `本周已领 N 分钟`, and today's available or credited
+  minutes; do not imply that a calendar-week mark is reward-cycle progress or
+  reuse the active-learning streak. The strip appears on today's Home view
+  once `/checkin/me` succeeds; status cells are anchored to `checkin.today`, so
+  before the 09:00 Shanghai business-day boundary it can still show the
+  still-open lesson while the Home datebar has moved to the next calendar day.
+  Never align the strip to the datebar's date instead. Hide it on historical
+  dates only; a business-day mismatch keeps it visible. If `/checkin/me` fails,
+  omit it silently. It has no manual check-in button or extra route, stays 7
+  cells on one row at 360px, and keeps the mint/outline/hint states distinct
+  without themed red for missed days.
+- The completion receipt appears only when the report was saved AND
+  `dailyCompleted === true` AND the server's `check_in.checked_in` is true.
+  LearnSession renders `签到奖励 +N 分钟`, the cycle position and tomorrow's
+  reward alongside the existing completion mark; Home shows the same confirmed
+  amount and a `去对话` link when conversation is enabled. Never show a reward
+  from a local draft, a pending save or an absent/false legacy field.
+- The receipt and ladder reuse the existing playful-geometric tokens, hard
+  outline and mint/success colors. Do not add a second celebration, quota
+  history card or manual `签到` button. A failed/unknown check-in status leaves
+  the normal completion copy intact.
 - Profile exposes a compact entry to `/achievement-wall`, with six preview
   badges using shared `AchievementVisual`. Prioritize an API-unlocked `ultimate`
   in those six slots, with copy `每一份坚持，都汇成了你的光。`; older catalogs keep
@@ -243,6 +273,10 @@ learning persistence, development proxies or PWA behavior.
 - Home labels an incomplete today with real progress `继续学习`; zero progress
   remains `开始学习`. Pending saves, resumable drafts, review and repractice keep
   their more specific labels and priorities.
+- Home's check-in reward row belongs to the today-only completed state. Do not
+  show it on historical dates, while a draft/pending save exists, or before
+  the server confirms `checked_in`. The Profile ladder may load independently
+  and silently degrade if that endpoint fails, without blocking the main stats.
 - Exposure immediately prefetches the current and next example audio plus the
   next target, at the existing two-request concurrency with URL deduplication.
   A successful prefetch consumes the response body before its done mark; failed

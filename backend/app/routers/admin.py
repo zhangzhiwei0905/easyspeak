@@ -1336,6 +1336,7 @@ async def delete_user(
     from app.models.quota import (
         ConversationSession, ConversationStartAttempt, QuotaTransaction, UserQuota,
     )
+    from app.models.checkin import LearningCheckIn
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
     from app.models.user import User, UserAchievement, UserProgress
@@ -1384,6 +1385,7 @@ async def delete_user(
         for model in (
             ConversationStartAttempt,
             ConversationSession,
+            LearningCheckIn,
             QuotaTransaction,
             UserQuota,
             Favorite,

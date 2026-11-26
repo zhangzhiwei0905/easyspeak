@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Check, Flame } from 'lucide-react'
+import { ArrowRight, Check, Clock, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts, getAudioState, cleanTtsText } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, durationText, todayCN } from '../lib/format'
+import { minutesText } from '../lib/quota'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
@@ -93,6 +94,7 @@ export default function LearnSession() {
 
   const items = useMemo(() => session?.items ?? [], [session])
   const completionFeedback = pendingSave.current?.achievementFeedback
+  const completionCheckIn = pendingSave.current?.checkIn
   const dailyCompleted = saved && pendingSave.current?.dailyCompleted === true
   const singleTypeCompleted = saved && pendingSave.current?.dailyCompleted === false
   const currentTypeLabel = learnType === 'phrase' ? '短语' : '单词'
@@ -835,7 +837,13 @@ export default function LearnSession() {
               <div
                 className={`slots${recallItem.stage4_quiz?.type === 'letter_select' ? ' slots--letters' : ''}`}
                 style={recallItem.stage4_quiz?.type === 'letter_select'
-                  ? { display: 'grid', gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }
+                  ? {
+                      display: 'grid',
+                      // 长单词不换行：每格最多和候选块一样大（44px），空间不足时等比缩小；
+                      // 配合 CSS 的 aspect-ratio:1 保持正方形，字号缩小而不是把格子压成细长矩形。
+                      gridTemplateColumns: `repeat(${slots.length}, minmax(0, 44px))`,
+                      justifyContent: 'center',
+                    }
                   : undefined}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -940,6 +948,20 @@ export default function LearnSession() {
             ))}
           </div>
           {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
+          {saved && dailyCompleted && completionCheckIn?.checked_in && (
+            <section className="learning-checkin-receipt" aria-label="学习签到奖励">
+              <span className="learning-checkin-receipt__icon"><Clock size={20} aria-hidden /></span>
+              <div className="learning-checkin-receipt__copy">
+                <strong>签到奖励 +{minutesText(completionCheckIn.reward_seconds)} 分钟</strong>
+                <span>本轮第 {completionCheckIn.streak_day}/{completionCheckIn.reward_days} 天，明天 +{minutesText(completionCheckIn.next_reward_seconds)} 分钟</span>
+              </div>
+              {__CONVERSATION_ENABLED__ && (
+                <button className="learning-checkin-receipt__action" type="button" onClick={() => navigate('/conversation')}>
+                  去对话<ArrowRight size={14} aria-hidden />
+                </button>
+              )}
+            </section>
+          )}
           {singleTypeCompleted ? (
             <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`)}>
               继续{nextTypeLabel}打卡 <span aria-hidden>→</span>

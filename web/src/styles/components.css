@@ -907,6 +907,35 @@
   margin-top: 3px;
   line-height: 1.5;
 }
+.daily-reward {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--color-border-strong);
+  border-radius: var(--r-md);
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+}
+.daily-reward > svg {
+  flex: none;
+  color: var(--color-primary);
+}
+.daily-reward__next {
+  color: var(--color-text-primary);
+}
+.daily-reward__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  margin-left: auto;
+  color: var(--color-primary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
 .word-lookup {
   display: inline;
   appearance: none;

@@ -141,6 +141,87 @@
   color: var(--color-primary);
 }
 
+/* 学习签到：7 天阶梯 */
+.profile-checkin {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 2px solid var(--color-outline);
+  border-radius: var(--r-card);
+  background: var(--color-surface);
+  box-shadow: 3px 3px 0 var(--color-shadow);
+}
+.profile-checkin__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.profile-checkin__title {
+  font-size: 18px;
+  font-weight: 650;
+}
+.profile-checkin__state {
+  color: var(--color-text-secondary);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+.profile-checkin__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.profile-checkin__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px 2px;
+  border: 1.5px dashed var(--color-border-strong);
+  border-radius: var(--r-md);
+  color: var(--color-text-secondary);
+  background: var(--color-card);
+  text-align: center;
+}
+.profile-checkin__day-index {
+  font-size: 10.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.profile-checkin__day-amount {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.profile-checkin__day.is-checked {
+  border-style: solid;
+  border-color: var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+.profile-checkin__day.is-today {
+  border-style: solid;
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  color: var(--color-primary);
+}
+.profile-checkin__day.is-today.is-checked {
+  border-color: var(--color-success);
+  box-shadow: none;
+}
+.profile-checkin__foot {
+  margin: 0;
+  color: var(--color-text-hint);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
 /* 成就墙入口 */
 .profile-wall__entry {
   display: flex;

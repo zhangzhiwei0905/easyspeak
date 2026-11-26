@@ -187,7 +187,7 @@ def create_app() -> FastAPI:
     # Register routers
     from app.routers import (
         daily, auth, review, quiz, admin, learn, user, tts, favorites,
-        dictionary, sms_auth, conversation, quota, user_exceptions,
+        dictionary, sms_auth, conversation, quota, checkin, user_exceptions,
         speaking, admin_speaking,
     )
     from app.utils.publication import prepare_public_content
@@ -209,6 +209,7 @@ def create_app() -> FastAPI:
     app.include_router(dictionary.router, prefix="/api/v1/dict", tags=["dict"])
     app.include_router(conversation.router, prefix="/api/v1/conversation", tags=["conversation"])
     app.include_router(quota.router, prefix="/api/v1/quota", tags=["quota"])
+    app.include_router(checkin.router, prefix="/api/v1/checkin", tags=["checkin"])
     app.include_router(user_exceptions.router, prefix="/api/v1/user-exceptions", tags=["user-exceptions"])
     app.include_router(speaking.router, prefix="/api/v1/speaking", tags=["speaking"])
 

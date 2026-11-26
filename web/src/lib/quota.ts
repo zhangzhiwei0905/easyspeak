@@ -35,6 +35,7 @@ export const QUOTA_KIND_LABELS: Record<string, string> = {
   grant: '内测赠送',
   consume: '对话消耗',
   redeem: '兑换码充值',
+  check_in: '学习签到',
   adjust: '对账修正',
 }
 

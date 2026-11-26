@@ -49,3 +49,15 @@
 - No PostgreSQL concurrency proof was run beyond the existing isolated-test
   precondition; SQLite tests cover sequential/API behavior, while production
   PostgreSQL remains the final concurrency authority.
+
+## Home progress-bar refinement (2026-11-26)
+
+- Replaced the seven text tiles with one 7-segment horizontal progress bar:
+  completed days are mint with a check, today has a primary outline/dot, missed
+  days use a neutral dash and future days stay faded. Weekday labels remain
+  aligned beneath the bar, and the bar exposes `role="progressbar"` with the
+  checked count.
+- `npm run lint`, `npm run build`, the focused `experience.spec.ts` check-in
+  tests and all ten `checkin-visual.spec.ts` captures pass. Screenshots confirm
+  360/390px light/dark, the completed/missed/upcoming Thursday scene and the
+  desktop 1440px layout without horizontal overflow.

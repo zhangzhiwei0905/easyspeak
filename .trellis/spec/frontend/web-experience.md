@@ -153,18 +153,22 @@ learning persistence, development proxies or PWA behavior.
 - Home shows a separate `本周打卡` strip immediately below `home-kicker`,
   before the lesson card. It is the calendar week from Monday through Sunday
   (derived from the server's `checkin.today`, using UTC date arithmetic), while
-  the 7-day reward ladder remains an independent cycle. Show checked days,
-  today pending/confirmed, `本周已领 N 分钟`, and today's available or credited
-  minutes; do not imply that a calendar-week mark is reward-cycle progress or
-  reuse the active-learning streak. The strip appears on today's Home view
-  once `/checkin/me` succeeds; status cells are anchored to `checkin.today`, so
-  before the 09:00 Shanghai business-day boundary it can still show the
-  still-open lesson while the Home datebar has moved to the next calendar day.
-  Never align the strip to the datebar's date instead. Hide it on historical
-  dates only; a business-day mismatch keeps it visible. If `/checkin/me` fails,
-  omit it silently. It has no manual check-in button or extra route, stays 7
-  cells on one row at 360px, and keeps the mint/outline/hint states distinct
-  without themed red for missed days.
+  the 7-day reward ladder remains an independent cycle. Render the week as one
+  segmented horizontal progress bar, not seven text tiles: completed days are
+  mint with a check, today has a primary outline/dot, missed days use a neutral
+  dash, and future days stay faded. Keep the seven weekday labels aligned
+  beneath the bar and expose the checked count through `role="progressbar"`.
+  Show `本周已领 N 分钟` and today's available or credited minutes; do not imply
+  that a calendar-week mark is reward-cycle progress or reuse the active-learning
+  streak. The strip appears on today's Home view once `/checkin/me` succeeds;
+  status cells are anchored to `checkin.today`, so before the 09:00 Shanghai
+  business-day boundary it can still show the still-open lesson while the Home
+  datebar has moved to the next calendar day. Never align the strip to the
+  datebar's date instead. Hide it on historical dates only; a business-day
+  mismatch keeps it visible. If `/checkin/me` fails, omit it silently. It has no
+  manual check-in button or extra route, stays seven segments on one row at
+  360px, and keeps the mint/outline/hint states distinct without themed red for
+  missed days.
 - The completion receipt appears only when the report was saved AND
   `dailyCompleted === true` AND the server's `check_in.checked_in` is true.
   LearnSession renders `签到奖励 +N 分钟`, the cycle position and tomorrow's

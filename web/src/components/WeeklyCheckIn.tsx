@@ -41,28 +41,57 @@ export default function WeeklyCheckIn({ status }: { status: CheckInStatus }) {
         </span>
       </div>
 
-      <ol className="home-weekly__days" aria-label="周一至周日打卡情况">
-        {week.days.map((day) => {
-          const classes = ['home-weekly__day']
-          if (day.checked) classes.push('is-done')
-          if (day.isToday) classes.push('is-today')
-          if (!day.checked && day.isPast) classes.push('is-missed')
-          if (!day.isToday && !day.isPast) classes.push('is-upcoming')
-          return (
-            <li
-              key={day.date}
-              className={classes.join(' ')}
-              aria-label={dayLabel(day, status)}
-              aria-current={day.isToday ? 'date' : undefined}
-            >
-              <span className="home-weekly__weekday" aria-hidden>{day.weekday}</span>
-              {day.checked
-                ? <CircleCheck className="home-weekly__check" size={15} strokeWidth={2.4} aria-hidden />
-                : <span className="home-weekly__mark" aria-hidden />}
-            </li>
-          )
-        })}
-      </ol>
+      <div className="home-weekly__progress">
+        <div
+          className="home-weekly__bar"
+          role="progressbar"
+          aria-label="本周打卡进度"
+          aria-valuemin={0}
+          aria-valuemax={week.days.length}
+          aria-valuenow={week.checkedCount}
+          aria-valuetext={`本周已打卡 ${week.checkedCount}/${week.days.length} 天`}
+        >
+          {week.days.map((day) => {
+            const classes = ['home-weekly__segment']
+            if (day.checked) classes.push('is-done')
+            if (day.isToday) classes.push('is-today')
+            if (!day.checked && day.isPast) classes.push('is-missed')
+            if (!day.isToday && !day.isPast) classes.push('is-upcoming')
+            return (
+              <span key={day.date} className={classes.join(' ')} aria-hidden>
+                {day.checked
+                  ? <CircleCheck size={13} strokeWidth={2.8} />
+                  : day.isToday
+                    ? <span className="home-weekly__today-dot" />
+                    : day.isPast
+                      ? <span className="home-weekly__miss-dash" />
+                      : null}
+              </span>
+            )
+          })}
+        </div>
+
+        <ol className="home-weekly__days" aria-label="周一至周日打卡情况">
+          {week.days.map((day) => {
+            const classes = ['home-weekly__day']
+            if (day.checked) classes.push('is-done')
+            if (day.isToday) classes.push('is-today')
+            if (!day.checked && day.isPast) classes.push('is-missed')
+            if (!day.isToday && !day.isPast) classes.push('is-upcoming')
+            return (
+              <li
+                key={day.date}
+                className={classes.join(' ')}
+                aria-label={dayLabel(day, status)}
+                aria-current={day.isToday ? 'date' : undefined}
+                title={dayLabel(day, status)}
+              >
+                <span className="home-weekly__weekday" aria-hidden>{day.weekday}</span>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
 
       <p className="home-weekly__foot">
         <span>

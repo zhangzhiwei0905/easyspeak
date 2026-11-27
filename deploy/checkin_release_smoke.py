@@ -17,7 +17,7 @@ socket.socket.connect = no_network
 socket.socket.connect_ex = no_network
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -36,10 +36,24 @@ from app.models.user import User, UserProgress
 from app.models.word import Word
 from app.routers import checkin, learn
 from app.routers.auth import get_current_user
+from app.utils import publication
 from app.utils.checkin import CHECKIN_REWARDS_SECONDS, grant_learning_checkin
 
 DAY = date(2026, 11, 26)
 OWNER = "checkin-smoke"
+
+
+class _FixedDateTime(datetime):
+    """Pin smoke clock to 12:00 Asia/Shanghai on DAY so smoke works on any date/hour."""
+
+    @classmethod
+    def now(cls, tz=None):
+        fixed = datetime(2026, 11, 26, 4, 0, tzinfo=timezone.utc)
+        return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+
+learn.datetime = _FixedDateTime
+publication.datetime = _FixedDateTime
 
 engine = create_engine(
     "sqlite://",

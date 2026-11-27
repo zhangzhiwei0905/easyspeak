@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the compact weekly check-in visual polish', () => {
+test('current release notes describe dynamic non-duplicate sub-theme generation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.21.2')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-27 08:53:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.21.3')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-27 09:38:30')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['精简底部重复文案', '连接轨与 7 个圆形状态节点', '已打卡、今天、漏打和未来日期', '平板端改为单行横向卡片', '桌面端融入右侧栏顶部', '签到奖励与 7 天轮次规则保持不变']) {
+  for (const change of ['小主题去重机制', '10 个固定大类轮转', '自拟全新细分场景', '硬校验防重名', '细分重命名']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.21.2 release notes retain compact weekly check-in visual polish', () => {
+  const compactRelease = APP_CHANGELOG.find((entry) => entry.version === '0.21.2')
+  expect(compactRelease?.date).toBe('2026-11-27 08:53:00')
+  for (const change of ['精简底部重复文案', '连接轨与 7 个圆形状态节点', '已打卡、今天、漏打和未来日期', '平板端改为单行横向卡片', '桌面端融入右侧栏顶部', '签到奖励与 7 天轮次规则保持不变']) {
+    expect(compactRelease?.summary).toContain(change)
   }
 })
 

@@ -1,20 +1,30 @@
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { History, LogOut, Smartphone, Trash2 } from 'lucide-react'
+import {
+  ChevronRight, History, Loader2, LogOut, MessageSquarePlus, Smartphone, Trash2, X,
+} from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
-import { useState } from 'react'
-import { useEffect } from 'react'
-import { API_BASE, storage } from '../lib/api'
+import { api, storage } from '../lib/api'
 import { logout } from '../lib/auth'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
 import { LATEST_CHANGELOG } from '../lib/changelog'
+import { formatDateTime } from '../lib/format'
+import { minutesText } from '../lib/quota'
+import type { FeedbackStatus, UserFeedbackItem, UserFeedbackListResponse } from '../types/api'
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
 ]
+
+const FEEDBACK_STATUS_LABELS: Record<FeedbackStatus, string> = {
+  pending: '待处理',
+  accepted: '已采纳',
+  rejected: '未采纳',
+}
 
 function maskPhone(phone: string) {
   return phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone
@@ -25,19 +35,53 @@ export default function Settings() {
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [theme, setTheme] = useState<ThemePreference>(() => getThemePreference())
-  const [backendVersion, setBackendVersion] = useState<string | null>(null)
 
-  // 公开端点，明拉 fetch 避免触发 401 拦截器；失败只隐藏后端版本，不影响页面
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [feedbackText, setFeedbackText] = useState('')
+  const [submittingFeedback, setSubmittingFeedback] = useState(false)
+  const [loadingFeedback, setLoadingFeedback] = useState(false)
+  const [feedbackList, setFeedbackList] = useState<UserFeedbackItem[]>([])
+  const [rewardMinutes, setRewardMinutes] = useState(10)
+
+  const loadMyFeedback = async () => {
+    setLoadingFeedback(true)
+    try {
+      const res = await api.get<UserFeedbackListResponse>('/feedback/mine')
+      setFeedbackList(res.items)
+      if (res.reward_minutes > 0) setRewardMinutes(res.reward_minutes)
+    } catch {
+      // 加载记录失败不阻塞表单提交
+    } finally {
+      setLoadingFeedback(false)
+    }
+  }
+
   useEffect(() => {
-    let cancelled = false
-    fetch(`${API_BASE}/health`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { version?: string } | null) => {
-        if (!cancelled && data?.version) setBackendVersion(data.version)
-      })
-      .catch(() => { /* 后端不可达时页脚不显示后端版本 */ })
-    return () => { cancelled = true }
-  }, [])
+    if (feedbackOpen) void loadMyFeedback()
+  }, [feedbackOpen])
+
+  const submitFeedback = async () => {
+    const trimmed = feedbackText.trim()
+    if (trimmed.length < 5) {
+      toast('请至少输入 5 个字的反馈内容')
+      return
+    }
+    if (trimmed.length > 1000) {
+      toast('反馈内容不能超过 1000 字')
+      return
+    }
+    setSubmittingFeedback(true)
+    try {
+      const created = await api.post<UserFeedbackItem>('/feedback', { content: trimmed })
+      setFeedbackText('')
+      setFeedbackList((prev) => [created, ...prev])
+      toast('反馈已提交，感谢你的建议')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '提交失败，请重试')
+    } finally {
+      setSubmittingFeedback(false)
+    }
+  }
 
   const clearCache = async () => {
     try {
@@ -87,12 +131,21 @@ export default function Settings() {
         </div>
       </div>
 
-      <button className="setting-row" onClick={() => setConfirmClear(true)}>
+      <button type="button" className="setting-row" onClick={() => setFeedbackOpen(true)}>
+        <MessageSquarePlus size={16} color="var(--color-text-secondary)" />
+        <span className="grow">意见反馈</span>
+        <span className="hint" style={{ fontSize: 13, fontWeight: 400 }}>
+          采纳送 {rewardMinutes} 分钟对话
+        </span>
+        <ChevronRight size={15} color="var(--color-text-hint)" />
+      </button>
+
+      <button type="button" className="setting-row" onClick={() => setConfirmClear(true)}>
         <Trash2 size={16} color="var(--color-text-secondary)" />
         <span className="grow">清理缓存</span>
       </button>
 
-      <button className="setting-row" onClick={() => setConfirmLogout(true)}>
+      <button type="button" className="setting-row" onClick={() => setConfirmLogout(true)}>
         <LogOut size={16} color="var(--color-error)" />
         <span className="grow" style={{ color: 'var(--color-error)' }}>退出登录</span>
       </button>
@@ -104,11 +157,90 @@ export default function Settings() {
       </div>
 
       <div className="version-info" style={{ marginTop: 'auto' }}>
-        <b>EasySpeak</b> · Web · 构建 {__APP_BUILD__}
-        {backendVersion && <> · 后端 v{backendVersion}</>}
+        <b>EasySpeak</b>
         <br />
         Made for English Learners
       </div>
+
+      {feedbackOpen && (
+        <div
+          className="sheet-mask"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFeedbackOpen(false)
+          }}
+        >
+          <div className="sheet feedback-sheet" role="dialog" aria-modal="true" aria-label="意见反馈">
+            <div className="feedback-sheet__head">
+              <div>
+                <h2>意见反馈</h2>
+                <p>欢迎提出使用问题或功能建议，采纳后将赠送 {rewardMinutes} 分钟 AI 对话时长。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="关闭"
+                onClick={() => setFeedbackOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="feedback-sheet__form">
+              <textarea
+                className="feedback-sheet__textarea"
+                rows={4}
+                maxLength={1000}
+                placeholder="请描述你遇到的问题或改进建议（至少 5 个字）..."
+                value={feedbackText}
+                onChange={(e) => setFeedbackText(e.target.value)}
+              />
+              <div className="feedback-sheet__actions">
+                <span className="feedback-sheet__count">{feedbackText.trim().length}/1000</span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={submittingFeedback || feedbackText.trim().length < 5}
+                  onClick={() => void submitFeedback()}
+                >
+                  {submittingFeedback ? <Loader2 size={14} className="spin" /> : '提交反馈'}
+                </button>
+              </div>
+            </div>
+
+            <div className="feedback-sheet__history">
+              <div className="feedback-sheet__history-title">我的反馈记录</div>
+              {loadingFeedback && feedbackList.length === 0 && (
+                <p className="feedback-sheet__empty">加载中...</p>
+              )}
+              {!loadingFeedback && feedbackList.length === 0 && (
+                <p className="feedback-sheet__empty">还没有提交过反馈</p>
+              )}
+              {feedbackList.length > 0 && (
+                <ul className="feedback-sheet__list">
+                  {feedbackList.map((item) => (
+                    <li key={item.id} className="feedback-sheet__item">
+                      <div className="feedback-sheet__item-head">
+                        <span className={`feedback-status is-${item.status}`}>
+                          {FEEDBACK_STATUS_LABELS[item.status]}
+                          {item.status === 'accepted' && item.reward_seconds > 0
+                            ? ` · +${minutesText(item.reward_seconds)} 分钟`
+                            : ''}
+                        </span>
+                        <span className="feedback-sheet__time">{formatDateTime(item.created_at)}</span>
+                      </div>
+                      <p className="feedback-sheet__content">{item.content}</p>
+                      {item.admin_note && (
+                        <p className="feedback-sheet__reply">回复：{item.admin_note}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmLogout && (
         <Confirm

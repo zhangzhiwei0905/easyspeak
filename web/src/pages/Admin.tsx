@@ -11,6 +11,7 @@ import ConversationSettingsPanel from '../components/ConversationSettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
 import AdminUserExceptions from '../components/AdminUserExceptions'
+import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
@@ -57,7 +58,7 @@ export default function Admin() {
   const [checking, setChecking] = useState(false)
   const [tab, setTab] = useState<'content' | 'users' | 'settings'>('content')
   const [contentTab, setContentTab] = useState<'workspace' | 'speaking' | 'covers'>('workspace')
-  const [userTab, setUserTab] = useState<'records' | 'exceptions' | 'redeem'>('records')
+  const [userTab, setUserTab] = useState<'records' | 'feedback' | 'exceptions' | 'redeem'>('records')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const applyKey = async () => {
@@ -206,6 +207,14 @@ export default function Admin() {
             </button>
             <button
               role="tab"
+              aria-selected={userTab === 'feedback'}
+              className={`admin-tab${userTab === 'feedback' ? ' is-active' : ''}`}
+              onClick={() => setUserTab('feedback')}
+            >
+              用户反馈
+            </button>
+            <button
+              role="tab"
               aria-selected={userTab === 'exceptions'}
               className={`admin-tab${userTab === 'exceptions' ? ' is-active' : ''}`}
               onClick={() => setUserTab('exceptions')}
@@ -222,6 +231,7 @@ export default function Admin() {
             </button>
           </div>
           {userTab === 'records' && <UsersPanel />}
+          {userTab === 'feedback' && <AdminFeedbackPanel />}
           {userTab === 'exceptions' && <AdminUserExceptions />}
           {userTab === 'redeem' && <RedeemCodesPanel />}
         </>

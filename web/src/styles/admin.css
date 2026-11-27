@@ -1554,3 +1554,112 @@
     text-align: left;
   }
 }
+
+/* ===== 后台用户反馈管理 ===== */
+.admin-feedback {
+  display: grid;
+  gap: 16px;
+}
+.admin-feedback__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.admin-feedback__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-feedback__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-amber);
+  color: #253044;
+  font-size: 11px;
+  font-weight: 700;
+}
+.admin-feedback__empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 14px;
+}
+.admin-feedback__list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-feedback__card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.admin-feedback__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.admin-feedback__user {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+}
+.admin-feedback__id {
+  color: var(--color-text-hint);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.admin-feedback__time {
+  margin-left: auto;
+  color: var(--color-text-hint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.admin-feedback__body {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+.admin-feedback__review {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--color-border);
+}
+.admin-feedback__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.admin-feedback__reviewed {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+.admin-feedback__pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}

@@ -768,3 +768,22 @@ export interface SpeakingSceneList {
 export interface SpeakingCategoryList {
   categories: SpeakingCategorySummary[]
 }
+
+/* ===== Feedback ===== */
+
+export type FeedbackStatus = 'pending' | 'accepted' | 'rejected'
+
+export interface UserFeedbackItem {
+  id: number
+  content: string
+  status: FeedbackStatus
+  reward_seconds: number
+  admin_note: string | null
+  created_at: string | null
+  reviewed_at: string | null
+}
+
+export interface UserFeedbackListResponse {
+  items: UserFeedbackItem[]
+  reward_minutes: number
+}

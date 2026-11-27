@@ -199,7 +199,9 @@ for (const width of [390, 1440]) {
     await expect(page.locator('.changelog-current-version')).toHaveText(`v${LATEST_CHANGELOG.version}`)
     await expect(page.locator('.changelog-item')).toHaveCount(0)
     await expect(page.getByText('更新日志', { exact: true })).toHaveCount(0)
-    await expect(page.locator('.version-info')).toContainText(`后端 v${LATEST_CHANGELOG.version}`)
+    await expect(page.locator('.version-info')).toContainText('EasySpeak')
+    await expect(page.locator('.version-info')).toContainText('Made for English Learners')
+    await expect(page.locator('.version-info')).not.toContainText('构建')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   })
 }

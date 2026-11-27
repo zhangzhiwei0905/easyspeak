@@ -36,6 +36,7 @@ export const QUOTA_KIND_LABELS: Record<string, string> = {
   consume: '对话消耗',
   redeem: '兑换码充值',
   check_in: '学习签到',
+  feedback: '反馈采纳奖励',
   adjust: '对账修正',
 }
 

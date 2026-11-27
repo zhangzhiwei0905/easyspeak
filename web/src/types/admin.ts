@@ -508,3 +508,40 @@ export interface RedeemCodeListResponse {
   items: RedeemCodeItem[]
   total: number
 }
+
+/* ===== User Feedback ===== */
+
+export type AdminFeedbackStatus = 'pending' | 'accepted' | 'rejected'
+
+export interface AdminFeedbackItem {
+  id: number
+  openid: string
+  account_type: string
+  account_label: string
+  phone: string | null
+  content: string
+  status: AdminFeedbackStatus
+  reward_seconds: number
+  admin_note: string | null
+  created_at: string | null
+  reviewed_at: string | null
+}
+
+export interface AdminFeedbackListResponse {
+  items: AdminFeedbackItem[]
+  total: number
+  pending_count: number
+  page: number
+  page_size: number
+  reward_minutes: number
+}
+
+export interface AdminFeedbackAcceptResponse {
+  item: AdminFeedbackItem
+  added_seconds: number
+  balance_seconds: number
+}
+
+export interface AdminFeedbackRejectResponse {
+  item: AdminFeedbackItem
+}

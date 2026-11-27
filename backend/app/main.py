@@ -187,7 +187,7 @@ def create_app() -> FastAPI:
     # Register routers
     from app.routers import (
         daily, auth, review, quiz, admin, learn, user, tts, favorites,
-        dictionary, sms_auth, conversation, quota, checkin, user_exceptions,
+        dictionary, sms_auth, conversation, quota, checkin, feedback, user_exceptions,
         speaking, admin_speaking,
     )
     from app.utils.publication import prepare_public_content
@@ -203,6 +203,7 @@ def create_app() -> FastAPI:
     app.include_router(memory_activity.router, prefix="/api/v1/memory", tags=["memory"], dependencies=public_dependencies)
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
     app.include_router(admin_speaking.router, prefix="/api/v1/admin", tags=["admin-speaking"])
+    app.include_router(feedback.admin_router, prefix="/api/v1/admin", tags=["admin-feedback"])
     app.include_router(user.router, prefix="/api/v1/user", tags=["user"])
     app.include_router(tts.router, prefix="/api/v1/tts", tags=["tts"])
     app.include_router(favorites.router, prefix="/api/v1/favorites", tags=["favorites"], dependencies=public_dependencies)
@@ -210,6 +211,7 @@ def create_app() -> FastAPI:
     app.include_router(conversation.router, prefix="/api/v1/conversation", tags=["conversation"])
     app.include_router(quota.router, prefix="/api/v1/quota", tags=["quota"])
     app.include_router(checkin.router, prefix="/api/v1/checkin", tags=["checkin"])
+    app.include_router(feedback.router, prefix="/api/v1/feedback", tags=["feedback"])
     app.include_router(user_exceptions.router, prefix="/api/v1/user-exceptions", tags=["user-exceptions"])
     app.include_router(speaking.router, prefix="/api/v1/speaking", tags=["speaking"])
 

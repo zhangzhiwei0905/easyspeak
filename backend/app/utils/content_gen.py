@@ -120,7 +120,10 @@ def _clean_examples(raw) -> list[dict]:
 
 
 def normalize_day(day: dict) -> dict:
-    """轻度清洗：剥掉 phrase 误加的句末标点；examples / context_meanings 形状归一。"""
+    """轻度清洗：剥掉 phrase 误加的句末标点；theme 去首尾空白；examples / context_meanings 形状归一。"""
+    for key in ("theme_zh", "theme_en"):
+        if isinstance(day.get(key), str):
+            day[key] = day[key].strip()
     if not isinstance(day.get("phrases"), list):
         day["phrases"] = []
     if not isinstance(day.get("words"), list):
@@ -176,30 +179,143 @@ def validate_day(day: dict) -> None:
                 raise ValueError(f"words[{i}] 缺少 {f}")
 
 
-def build_prompt(db: Session, target: date, exclude_phrases: Optional[set[str]] = None) -> tuple[str, dict]:
-    """组装当天提示词；DB 有自定义模板则优先。exclude_phrases 注入往期禁用表防跨天重复。"""
+DYNAMIC_THEME_PLACEHOLDERS = ("自拟", "全新细分", "custom new sub-topic", "new sub-topic")
+
+
+def _existing_themes(db: Session, target: date) -> tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]:
+    """收集除目标日外所有已发布与待发布/已审批草稿的小主题，用于提示词去重与硬校验。"""
+    if db is None:
+        return {}, set(), set()
+    from app.models.content_revision import ContentRevision
+    from app.models.daily import DailyContent
+
+    by_category: dict[str, list[tuple[str, str]]] = {}
+    seen_pairs: dict[str, set[tuple[str, str]]] = {}
+    all_zh: set[str] = set()
+    all_en: set[str] = set()
+
+    def record(cat: Optional[str], zh: Optional[str], en: Optional[str]) -> None:
+        zh_clean = (zh or "").strip()
+        en_clean = (en or "").strip()
+        if zh_clean:
+            all_zh.add(normalize_text(zh_clean))
+        if en_clean:
+            all_en.add(normalize_text(en_clean))
+        if cat and zh_clean:
+            key = (normalize_text(zh_clean), normalize_text(en_clean))
+            bucket = seen_pairs.setdefault(cat, set())
+            if key not in bucket:
+                bucket.add(key)
+                by_category.setdefault(cat, []).append((zh_clean, en_clean))
+
+    for cat, zh, en in (
+        db.query(DailyContent.category, DailyContent.theme_zh, DailyContent.theme_en)
+        .filter(DailyContent.date != target)
+        .order_by(DailyContent.date.asc())
+        .all()
+    ):
+        record(cat, zh, en)
+
+    for (raw_payload,) in (
+        db.query(ContentRevision.payload_json)
+        .filter(
+            ContentRevision.target_date != target,
+            ContentRevision.status.in_(("pending", "approved", "released")),
+        )
+        .order_by(ContentRevision.target_date.asc())
+        .all()
+    ):
+        if not raw_payload:
+            continue
+        try:
+            payload = json.loads(raw_payload)
+        except ValueError:
+            continue
+        record(payload.get("category"), payload.get("theme_zh"), payload.get("theme_en"))
+
+    return by_category, all_zh, all_en
+
+
+def _validate_dynamic_theme(
+    day: dict,
+    meta: dict,
+    existing_zh: set[str],
+    existing_en: set[str],
+) -> tuple[str, str]:
+    theme_zh = str(day.get("theme_zh") or "").strip()
+    theme_en = str(day.get("theme_en") or "").strip()
+    if not (2 <= len(theme_zh) <= 30):
+        raise ValueError(f"theme_zh「{theme_zh}」长度须在 2-30 字之间")
+    if not (2 <= len(theme_en) <= 80):
+        raise ValueError(f"theme_en「{theme_en}」长度须在 2-80 字符之间")
+    lowered = f"{theme_zh} {theme_en}".lower()
+    if any(token in lowered for token in DYNAMIC_THEME_PLACEHOLDERS):
+        raise ValueError(f"小主题不能使用占位提示词：「{theme_zh}」")
+    broad = {normalize_text(meta["big"]), normalize_text(meta["category_zh"])}
+    if normalize_text(theme_zh) in broad:
+        raise ValueError(f"小主题「{theme_zh}」不能直接照搬大主题名称，请拟定具体细分场景")
+    if normalize_text(theme_zh) in existing_zh or normalize_text(theme_en) in existing_en:
+        raise ValueError(
+            f"小主题与往期重复：「{theme_zh}」（{theme_en}），请换一个全新的细分场景"
+        )
+    return theme_zh, theme_en
+
+
+def build_prompt(
+    db: Session,
+    target: date,
+    exclude_phrases: Optional[set[str]] = None,
+    existing_themes: Optional[tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]] = None,
+) -> tuple[str, dict]:
+    """组装当天提示词；DB 有自定义模板则优先。第 2 轮起动态生成不重复小主题。"""
     idx = (target - EPOCH).days + 1
     if idx < 1:
         raise ProviderError(f"{target} 早于内容库起点 {EPOCH}，无对应主题")
     loop, (big, sub_zh, sub_en, cat, cat_zh) = rotation_for(idx)
-    variation = (
-        f"这是该小主题的第 {loop + 1} 次循环，请全部换用新的表达和词条，避免与往期重复。"
-        if loop else ""
-    )
+    by_category, all_zh, _ = existing_themes if existing_themes is not None else _existing_themes(db, target)
+    dynamic_theme = loop >= 1 or normalize_text(sub_zh) in all_zh
+
+    if dynamic_theme:
+        prompt_sub_zh = f"请在大主题「{big}」下自拟一个全新细分场景（2-8字）"
+        prompt_sub_en = "Custom New Sub-topic (2-5 English words)"
+        variation = (
+            f"这是「{big}」大类的第 {loop + 1} 轮内容：请不要沿用往期小主题，"
+            f"必须在大主题「{big}」下自拟一个全新的、具体且有画面感的细分场景作为小主题"
+            f"（例如换一个具体子场景或切入角度，中文标题 2-8 字、自然简洁，英文标题 2-5 词），"
+            f"将新拟小主题写入 JSON 的 theme_zh 和 theme_en 字段，"
+            f"全部短语、单词、导语与例句都紧密围绕这个新小主题展开。"
+        )
+    else:
+        prompt_sub_zh, prompt_sub_en = sub_zh, sub_en
+        variation = ""
+
     template = (get_setting(db, PROMPT_KEY) or "").strip() or DEFAULT_DAILY_PROMPT
     prompt = fill_prompt(template, {
-        "{big}": big, "{sub_zh}": sub_zh, "{sub_en}": sub_en,
+        "{big}": big, "{sub_zh}": prompt_sub_zh, "{sub_en}": prompt_sub_en,
         "{date_str}": target.isoformat(), "{cat}": cat, "{cat_zh}": cat_zh,
         "{variation}": variation,
         "{min_words}": PHRASE_MIN_WORDS, "{max_words}": PHRASE_MAX_WORDS,
         "{phrase_count}": DAILY_PHRASE_COUNT, "{word_count}": DAILY_WORD_COUNT,
     })
+    if dynamic_theme:
+        cat_themes = by_category.get(cat) or []
+        if cat_themes:
+            listed_themes = "；".join(
+                f"{zh}（{en}）" if en else zh for zh, en in cat_themes
+            )
+            prompt += (
+                f"\n\n「{big}」大类下已用过的小主题（严禁重名或换汤不换药，请选一个全新的具体子场景）：\n"
+                f"{listed_themes}"
+            )
     if exclude_phrases:
         # 逐日独立生成时模型看不到往期，必须显式给出禁用表（影视名句尤其爱重复）
         listed = "；".join(sorted(exclude_phrases))
         prompt += f"\n\n以下表达已在往期内容里用过，本批次严禁再用（含原句与明显变体）：\n{listed}"
-    meta = {"day_index": idx, "loop": loop, "big": big, "sub_zh": sub_zh,
-            "sub_en": sub_en, "category": cat, "category_zh": cat_zh}
+    meta = {
+        "day_index": idx, "loop": loop, "big": big, "sub_zh": sub_zh,
+        "sub_en": sub_en, "category": cat, "category_zh": cat_zh,
+        "dynamic_theme": dynamic_theme,
+    }
     return prompt, meta
 
 
@@ -275,10 +391,17 @@ async def generate_day_content(
     attempts: int = 2,
     on_progress: Optional[Callable[[int], None]] = None,
 ) -> dict:
-    """生成一天的内容（含重试）。提示词带近期禁用表、校验对全量做，防跨天重复。"""
+    """生成一天的内容（含重试）。提示词带近期短语与已有小主题禁用表，校验对全量做。"""
     cfg = resolve_provider(db)
     existing = _all_phrase_set(db, target)
-    prompt, meta = build_prompt(db, target, exclude_phrases=set(_recent_phrase_list(db, target)))
+    existing_themes = _existing_themes(db, target)
+    _, existing_theme_zh, existing_theme_en = existing_themes
+    prompt, meta = build_prompt(
+        db,
+        target,
+        exclude_phrases=set(_recent_phrase_list(db, target)),
+        existing_themes=existing_themes,
+    )
 
     messages: list[dict] = [{"role": "user", "content": prompt}]
     last_error = "未知错误"
@@ -306,6 +429,12 @@ async def generate_day_content(
         day = normalize_day(day)
         try:
             validate_day(day)
+            if meta["dynamic_theme"]:
+                theme_zh, theme_en = _validate_dynamic_theme(
+                    day, meta, existing_theme_zh, existing_theme_en,
+                )
+            else:
+                theme_zh, theme_en = meta["sub_zh"], meta["sub_en"]
             duplicated = sorted({
                 p["phrase"] for p in day["phrases"]
                 if normalize_text(p["phrase"]) in existing
@@ -321,7 +450,7 @@ async def generate_day_content(
             ]
             continue
         day["date"] = target.isoformat()
-        day["theme_zh"], day["theme_en"] = meta["sub_zh"], meta["sub_en"]
+        day["theme_zh"], day["theme_en"] = theme_zh, theme_en
         day["category"], day["category_zh"] = meta["category"], meta["category_zh"]
         return day
     raise ProviderError(f"生成不合规（已重试 {attempts} 次）：{last_error}")

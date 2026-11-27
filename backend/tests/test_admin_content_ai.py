@@ -835,6 +835,79 @@ class DuplicateExclusionTest(unittest.IsolatedAsyncioTestCase):
             day = await generate_day_content(None, target)
         self.assertEqual(day["phrases"][0]["phrase"], "recent old phrase")
 
+    async def test_second_loop_generates_and_preserves_non_duplicate_subtheme(self):
+        """第 2 轮起注入同大类已用小主题、拒绝重名并保留 AI 新拟的小主题名。"""
+        from app.models.content_revision import ContentRevision
+        from app.utils.content_gen import build_prompt, generate_day_content
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        Base.metadata.create_all(bind=engine)
+        db = Session()
+        try:
+            db.add(DailyContent(
+                date=date(2026, 10, 28),
+                theme_zh="机场值机",
+                theme_en="Airport Check-in",
+                category="travel",
+                category_zh="旅行出行",
+                status="published",
+            ))
+            db.add(ContentRevision(
+                id="rev-travel-draft",
+                target_date=date(2026, 12, 7),
+                base_hash="hash-1",
+                status="pending",
+                payload_json=json.dumps({
+                    "category": "travel",
+                    "theme_zh": "机场问路",
+                    "theme_en": "Airport Directions",
+                }, ensure_ascii=False),
+            ))
+            db.commit()
+
+            # 第 1 轮未冲突：保留静态轮转名
+            first_prompt, first_meta = build_prompt(db, date(2026, 11, 7))
+            self.assertFalse(first_meta["dynamic_theme"])
+            self.assertIn("酒店入住", first_prompt)
+
+            # 第 2 轮旅行大类：启用动态小主题并带入已发布 + 待审核同大类禁用列表
+            target = date(2026, 11, 27)
+            second_prompt, second_meta = build_prompt(db, target)
+            self.assertTrue(second_meta["dynamic_theme"])
+            self.assertIn("机场值机（Airport Check-in）", second_prompt)
+            self.assertIn("机场问路（Airport Directions）", second_prompt)
+
+            dup_payload = make_day_payload(target, phrase_text="drop your bag")
+            dup_payload["theme_zh"] = "机场值机"
+            dup_payload["theme_en"] = "Airport Check-in"
+
+            fresh_payload = make_day_payload(target, phrase_text="ask for upgrade")
+            fresh_payload["theme_zh"] = "行李托运与升舱"
+            fresh_payload["theme_en"] = "Baggage Drop & Upgrades"
+
+            cfg = type("Cfg", (), {"base_url": "x", "api_key": "k", "model": "m", "temperature": 0.8})()
+            with patch("app.utils.content_gen.resolve_provider", return_value=cfg), \
+                 patch("app.utils.content_gen.get_setting", return_value=None), \
+                 patch(
+                     "app.utils.content_gen._chat",
+                     new=AsyncMock(side_effect=[
+                         json.dumps(dup_payload, ensure_ascii=False),
+                         json.dumps(fresh_payload, ensure_ascii=False),
+                     ]),
+                 ) as mocked:
+                day = await generate_day_content(db, target)
+
+            self.assertEqual(mocked.await_count, 2)
+            retry_msg = mocked.await_args_list[-1].args[1][-1]["content"]
+            self.assertIn("小主题与往期重复", retry_msg)
+            self.assertEqual(day["theme_zh"], "行李托运与升舱")
+            self.assertEqual(day["theme_en"], "Baggage Drop & Upgrades")
+            self.assertEqual(day["category"], "travel")
+            self.assertEqual(day["category_zh"], "旅行出行")
+        finally:
+            db.close()
+
 
 class ExamplesCleanTest(unittest.TestCase):
     def test_normalize_day_fixes_examples_shapes(self):

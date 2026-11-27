@@ -128,14 +128,15 @@ class AutofillTest(unittest.TestCase):
 
     def test_fill_pass_generates_all_missing_days(self):
         target = date.today() + timedelta(days=1)
-        # 每天生成唯一短语（真实模型不会多天全同；相同会被新的跨天去重拒绝）
+        # 每天生成唯一短语与小主题（真实模型不会多天全同；相同会被跨天去重拒绝）
         counter = {"n": 0}
 
         async def unique_chat(cfg, messages, on_progress=None):
             counter["n"] += 1
-            return json.dumps(
-                make_day_payload(target, phrase_text=f"make your point {counter['n']}"),
-                ensure_ascii=False)
+            payload = make_day_payload(target, phrase_text=f"make your point {counter['n']}")
+            payload["theme_zh"] = f"细分场景{counter['n']}"
+            payload["theme_en"] = f"Custom Scenario {counter['n']}"
+            return json.dumps(payload, ensure_ascii=False)
 
         with patch("app.utils.content_gen._chat", new=unique_chat), patch.object(
             autofill.gen_jobs, "start_revision_image_job_safely", return_value=None,

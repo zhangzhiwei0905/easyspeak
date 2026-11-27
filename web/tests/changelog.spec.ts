@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe dynamic non-duplicate sub-theme generation', () => {
+test('current release notes describe user feedback reward and simplified settings footer', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.21.3')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-27 09:38:30')
+  expect(LATEST_CHANGELOG.version).toBe('0.22.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-27 11:32:30')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['小主题去重机制', '10 个固定大类轮转', '自拟全新细分场景', '硬校验防重名', '细分重命名']) {
+  for (const change of ['意见反馈', '用户管理 → 用户反馈', '增加 10 分钟 AI 语音对话时长', '精简设置页底部页脚', '不再展示构建时间']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.21.3 release notes retain dynamic non-duplicate sub-theme generation', () => {
+  const dynamicRelease = APP_CHANGELOG.find((entry) => entry.version === '0.21.3')
+  expect(dynamicRelease?.date).toBe('2026-11-27 09:38:30')
+  for (const change of ['小主题去重机制', '10 个固定大类轮转', '自拟全新细分场景', '硬校验防重名', '细分重命名']) {
+    expect(dynamicRelease?.summary).toContain(change)
   }
 })
 

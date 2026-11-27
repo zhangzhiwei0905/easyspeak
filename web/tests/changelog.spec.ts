@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe the segmented weekly check-in progress', () => {
+test('current release notes describe the compact weekly check-in visual polish', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.21.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-26 16:30:41')
+  expect(LATEST_CHANGELOG.version).toBe('0.21.2')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-27 08:53:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['首页「本周打卡」样式缺失', '7 段进度条', '已完成、今天、漏打和未来日期', '星期标签与进度条对齐', '本周已领分钟数', '今日待领或已到账奖励', '7 天轮次提示']) {
+  for (const change of ['精简底部重复文案', '连接轨与 7 个圆形状态节点', '已打卡、今天、漏打和未来日期', '平板端改为单行横向卡片', '桌面端融入右侧栏顶部', '签到奖励与 7 天轮次规则保持不变']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.21.1 release notes retain segmented weekly check-in progress', () => {
+  const segmentedRelease = APP_CHANGELOG.find((entry) => entry.version === '0.21.1')
+  expect(segmentedRelease?.date).toBe('2026-11-26 16:30:41')
+  for (const change of ['首页「本周打卡」样式缺失', '7 段进度条', '已完成、今天、漏打和未来日期', '星期标签与进度条对齐', '本周已领分钟数', '今日待领或已到账奖励', '7 天轮次提示']) {
+    expect(segmentedRelease?.summary).toContain(change)
   }
 })
 

@@ -88,6 +88,11 @@ export default function Home() {
   // 签到按上海 09:00 业务日计算；周条以 checkin.today 为今天，
   // 首页日期仍按自然日切到新一天，但周条内部不能标错格。
   const checkinStatus = isTodayView ? checkin.data : null
+  const hasProgressPanel = !!(isTodayView && p && (p.phrases_total > 0 || p.words_total > 0))
+  const hasReviewPanel = !!(isTodayView && data && data.review.due_count > 0)
+  const hasTomorrowPanel = !!(isTodayView && data?.tomorrow)
+  const hasRailPanels = hasProgressPanel || hasReviewPanel || hasTomorrowPanel
+  const hasRail = !!(checkinStatus || hasRailPanels)
 
   return (
     <div className="page home-page">
@@ -120,11 +125,15 @@ export default function Home() {
         <span className="mono">{date}</span>
       </div>
 
-      {checkinStatus && <WeeklyCheckIn status={checkinStatus} />}
-
       {loading && <LoadingDots />}
 
       {error && error !== '__AUTH__' && <ErrorState message={error} onRetry={refresh} />}
+
+      {!loading && !error && !content && checkinStatus && (
+        <div className="home-weekly-standalone">
+          <WeeklyCheckIn status={checkinStatus} />
+        </div>
+      )}
 
       {!loading && !error && locked && (
         <DailyReleaseNotice releaseAt={data?.release_at} />
@@ -256,66 +265,73 @@ export default function Home() {
             </section>
           </div>
 
-          <aside className="home-rail">
-            {isTodayView && p && (p.phrases_total > 0 || p.words_total > 0) && (
-              <section className="rail-panel progress-panel">
-                <div className="rail-panel__head">
-                  <div>
-                    <div className="eyebrow">YOUR PROGRESS</div>
-                    <h2>今天的节奏</h2>
-                  </div>
-                  {entry?.phraseDone && entry.wordDone && <CircleCheck size={19} color="var(--color-primary)" />}
-                </div>
-                <div className="progress-summary">
-                  <span className="progress-summary__value">{progressTotal ? Math.min(100, Math.round(completed / progressTotal * 100)) : 0}%</span>
-                  <span className="hint">今日完成</span>
-                </div>
-                {!todayDone && (
-                  <>
-                    <div className="rail-progress-row">
-                      <span>短语</span>
-                      <div className="track grow"><div className="fill" style={{ width: `${phraseProgress}%` }} /></div>
-                      <b>{p.phrases_learned}/{p.phrases_total}</b>
-                    </div>
-                    <div className="rail-progress-row">
-                      <span>单词</span>
-                      <div className="track grow"><div className="fill" style={{ width: `${wordProgress}%` }} /></div>
-                      <b>{p.words_learned}/{p.words_total}</b>
-                    </div>
-                  </>
-                )}
-              </section>
-            )}
+          {hasRail && (
+            <aside className="home-rail">
+              {checkinStatus && <WeeklyCheckIn status={checkinStatus} />}
+              {hasRailPanels && (
+                <div className={`home-rail__panels${hasReviewPanel ? ' has-review' : ''}`}>
+                  {hasProgressPanel && p && (
+                    <section className="rail-panel progress-panel">
+                      <div className="rail-panel__head">
+                        <div>
+                          <div className="eyebrow">YOUR PROGRESS</div>
+                          <h2>今天的节奏</h2>
+                        </div>
+                        {entry?.phraseDone && entry.wordDone && <CircleCheck size={19} color="var(--color-primary)" />}
+                      </div>
+                      <div className="progress-summary">
+                        <span className="progress-summary__value">{progressTotal ? Math.min(100, Math.round(completed / progressTotal * 100)) : 0}%</span>
+                        <span className="hint">今日完成</span>
+                      </div>
+                      {!todayDone && (
+                        <>
+                          <div className="rail-progress-row">
+                            <span>短语</span>
+                            <div className="track grow"><div className="fill" style={{ width: `${phraseProgress}%` }} /></div>
+                            <b>{p.phrases_learned}/{p.phrases_total}</b>
+                          </div>
+                          <div className="rail-progress-row">
+                            <span>单词</span>
+                            <div className="track grow"><div className="fill" style={{ width: `${wordProgress}%` }} /></div>
+                            <b>{p.words_learned}/{p.words_total}</b>
+                          </div>
+                        </>
+                      )}
+                    </section>
+                  )}
 
-            {isTodayView && data && data.review.due_count > 0 && (
-              <section className="review-cta rail-panel">
-                <div className="review-cta__eyebrow">SPACED REVIEW</div>
-                <div className="row" style={{ gap: 8 }}>
-                  <span className="review-cta__title">今天复习一下</span>
-                  <span className="badge-num">{data.review.due_count}</span>
-                </div>
-                <div className="review-cta__desc">
-                  有 {data.review.due_count} 个内容到了复习时间，趁热巩固。
-                </div>
-                <button className="review-cta__go" onClick={() => navigate('/practice/review')}>
-                  开始复习 <ArrowRight size={14} />
-                </button>
-              </section>
-            )}
+                  {hasReviewPanel && data && (
+                    <section className="review-cta rail-panel">
+                      <div className="review-cta__eyebrow">SPACED REVIEW</div>
+                      <div className="row" style={{ gap: 8 }}>
+                        <span className="review-cta__title">今天复习一下</span>
+                        <span className="badge-num">{data.review.due_count}</span>
+                      </div>
+                      <div className="review-cta__desc">
+                        有 {data.review.due_count} 个内容到了复习时间，趁热巩固。
+                      </div>
+                      <button className="review-cta__go" onClick={() => navigate('/practice/review')}>
+                        开始复习 <ArrowRight size={14} />
+                      </button>
+                    </section>
+                  )}
 
-            {isTodayView && data?.tomorrow && (
-              <section className="tomorrow-strip rail-panel anim-in">
-                <span className="tomorrow-strip__label">明日主题</span>
-                <div className="grow">
-                  <div className="tomorrow-strip__title">
-                    {data.tomorrow.theme_zh}
-                    <span>{data.tomorrow.theme_en}</span>
-                  </div>
-                  <div className="tomorrow-strip__sub">明天推送 · {data.tomorrow.category_zh || '日常'}</div>
+                  {hasTomorrowPanel && data?.tomorrow && (
+                    <section className="tomorrow-strip rail-panel anim-in">
+                      <span className="tomorrow-strip__label">明日主题</span>
+                      <div className="grow">
+                        <div className="tomorrow-strip__title">
+                          {data.tomorrow.theme_zh}
+                          <span>{data.tomorrow.theme_en}</span>
+                        </div>
+                        <div className="tomorrow-strip__sub">明天推送 · {data.tomorrow.category_zh || '日常'}</div>
+                      </div>
+                    </section>
+                  )}
                 </div>
-              </section>
-            )}
-          </aside>
+              )}
+            </aside>
+          )}
         </div>
       )}
     </div>

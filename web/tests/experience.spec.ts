@@ -42,20 +42,17 @@ test('home completion shows the check-in reward receipt exactly once', async ({ 
   await expect(receipt).toContainText('明天 +7 分钟')
 })
 
-test('home weekly check-in shows this week, today reward and the 7-day cycle separately', async ({ page }) => {
+test('home weekly check-in shows this week progress and today reward compactly', async ({ page }) => {
   await mockApp(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   const week = page.getByRole('region', { name: '本周学习打卡' })
   await expect(week).toBeVisible()
   await expect(week).toContainText('本周打卡')
-  await expect(week).toContainText('已打卡 0/7')
-  await expect(week).toContainText('本周已领 0 分钟')
-  await expect(week).toContainText('今日奖励 +5 分钟')
-  await expect(week).toContainText('今日完成后 · 明日 +6 分钟')
-  await expect(week).toContainText('本轮 7 天中的第 1 天')
+  await expect(week).toContainText('0/7')
+  await expect(week).toContainText('今日 +5 分钟')
   await expect(week.getByRole('progressbar', { name: '本周打卡进度' })).toHaveAttribute('aria-valuenow', '0')
-  await expect(week.locator('.home-weekly__segment')).toHaveCount(7)
+  await expect(week.locator('.home-weekly__node')).toHaveCount(7)
   await expect(week.locator('.home-weekly__day')).toHaveCount(7)
   await expect(week.locator('.home-weekly__day.is-today')).toHaveCount(1)
   await expect(week.locator('.home-weekly__day.is-done')).toHaveCount(0)
@@ -68,13 +65,10 @@ test('home weekly check-in reports the completed week and keeps the calendar wee
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   const week = page.getByRole('region', { name: '本周学习打卡' })
-  await expect(week).toContainText('已打卡 2/7')
+  await expect(week).toContainText('2/7')
   await expect(week).toContainText('本周已领 11 分钟')
   await expect(week).toContainText('已到账 +6 分钟')
-  await expect(week).toContainText('本轮 7 天中的第 2 天')
-  await expect(week).toContainText('明日 +7 分钟')
   await expect(week.getByRole('progressbar', { name: '本周打卡进度' })).toHaveAttribute('aria-valuenow', '2')
-  await expect(week.locator('.home-weekly__segment.is-done')).toHaveCount(2)
   await expect(week.locator('.home-weekly__day.is-done')).toHaveCount(2)
   await expect(week.locator('.home-weekly__day.is-today.is-done')).toHaveCount(1)
   await expect(page.locator('.daily-reward')).toContainText('本轮第 2/7 天')
@@ -869,6 +863,8 @@ for (const width of [360, 390]) {
         rows: new Set(slots.map((slot) => Math.round(slot.top))).size,
         outside: slots.filter((slot) => slot.left < container.left || slot.right > container.right + 1).length,
         textOutside: [...el.querySelectorAll('.slot')].filter((slot) => slot.scrollWidth > slot.clientWidth + 1).length,
+        // 字母格保持正方形（高度随宽度等比缩小），不退化成细长矩形
+        nonSquare: slots.filter((r) => Math.abs(r.width - r.height) > 1).length,
         pageWidth: document.documentElement.scrollWidth,
         viewportWidth: innerWidth,
         display: style.display,
@@ -880,6 +876,7 @@ for (const width of [360, 390]) {
     expect(layout.rows).toBe(1)
     expect(layout.outside).toBe(0)
     expect(layout.textOutside).toBe(0)
+    expect(layout.nonSquare).toBe(0)
     expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth + 1)
   })
 }

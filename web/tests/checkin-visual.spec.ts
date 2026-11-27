@@ -43,12 +43,10 @@ test('home weekly check-in distinguishes completed, today and missed days', asyn
   await page.goto('/')
   const week = page.getByRole('region', { name: '本周学习打卡' })
   await expect(week.getByRole('progressbar', { name: '本周打卡进度' })).toHaveAttribute('aria-valuenow', '2')
-  await expect(week.locator('.home-weekly__segment.is-done')).toHaveCount(2)
-  await expect(week.locator('.home-weekly__segment.is-missed')).toHaveCount(2)
-  await expect(week.locator('.home-weekly__segment.is-upcoming')).toHaveCount(3)
   await expect(week.locator('.home-weekly__day.is-done')).toHaveCount(2)
   await expect(week.locator('.home-weekly__day.is-missed')).toHaveCount(2)
   await expect(week.locator('.home-weekly__day.is-upcoming')).toHaveCount(3)
+  await expect(week.locator('.home-weekly__day .home-weekly__node')).toHaveCount(7)
   await expect(week.locator('.home-weekly__day[aria-current="date"]')).toHaveCount(1)
   await page.screenshot({ path: path.join(shots, 'home-weekly-complete-light-390.png'), fullPage: true, animations: 'disabled' })
 })
@@ -63,7 +61,7 @@ test('completed day renders its confirmed receipt at 390px dark', async ({ page 
   await page.screenshot({ path: path.join(shots, 'home-complete-dark-390.png'), fullPage: true, animations: 'disabled' })
 })
 
-for (const width of [360, 390]) {
+for (const width of [360, 390, 768, 1440]) {
   for (const theme of ['light', 'dark']) {
     test(`home weekly check-in ${theme} at ${width}px`, async ({ page }) => {
       await page.clock.install({ time: new Date('2026-11-26T05:00:00Z') })
@@ -83,14 +81,14 @@ for (const width of [360, 390]) {
         },
       }))
       await page.addInitScript((value) => localStorage.setItem('easyspeak_theme', value), theme)
-      await page.setViewportSize({ width, height: 844 })
+      await page.setViewportSize({ width, height: width < 768 ? 844 : 960 })
       await page.goto('/')
       const week = page.getByRole('region', { name: '本周学习打卡' })
       await expect(week).toBeVisible()
       await expect(week.locator('.home-weekly__day')).toHaveCount(7)
-      await expect(week.locator('.home-weekly__segment')).toHaveCount(7)
+      await expect(week.locator('.home-weekly__node')).toHaveCount(7)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy()
-      await page.screenshot({ path: path.join(shots, `home-weekly-${theme}-${width}.png`), fullPage: true, animations: 'disabled' })
+      await page.screenshot({ path: path.join(shots, `home-weekly-${theme}-${width}.png`), fullPage: width < 768, animations: 'disabled' })
     })
   }
 }

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     ALIYUN_PNS_SIGN_NAME: str = ""
     OTP_DEV_ALLOW: bool = False
     OTP_MASTER_CODE: str = ""
+    # 审核专用测试账号：固定手机号 + 固定 6 位验证码（仅放行该单号，不解锁其他用户）
+    REVIEW_TEST_PHONE: str = ""
+    REVIEW_TEST_CODE: str = ""
 
     # JWT
     JWT_SECRET_KEY: str = "change-me-in-production"

@@ -5,6 +5,7 @@
 """
 import logging
 import re
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -43,6 +44,12 @@ def _sms_openid(phone: str) -> str:
     return f"sms:{phone}"
 
 
+def _is_review_test_phone(phone: str) -> bool:
+    test_phone = settings.REVIEW_TEST_PHONE.strip()
+    test_code = settings.REVIEW_TEST_CODE.strip()
+    return bool(test_phone and test_code and phone == test_phone)
+
+
 @router.post("/sms/send", response_model=SmsSendResponse)
 async def sms_send(request: Request, body: SmsSendRequest, db: Session = Depends(get_db)):
     """发送短信验证码。响应带 registered：老用户直接发码，新号发码即预备注册。"""
@@ -57,6 +64,8 @@ async def sms_send(request: Request, body: SmsSendRequest, db: Session = Depends
         raise HTTPException(status_code=429, detail="今天这个手机号收的验证码有点多了，明天再试")
 
     known = db.query(User).filter(User.openid == _sms_openid(phone)).first()
+    if _is_review_test_phone(phone):
+        return SmsSendResponse(ok=True, registered=known is not None)
     sent = await aliyun_sms.send_otp_sms(phone)
     if not sent.get("ok"):
         error = sent.get("error", "发送失败")
@@ -80,21 +89,28 @@ async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depen
     if not PHONE_RE.match(phone):
         raise HTTPException(status_code=400, detail="手机号格式不对")
 
+    # 审核专用测试账号：固定手机号 + 固定验证码，仅放行该单号
+    review_hit = (
+        _is_review_test_phone(phone)
+        and secrets.compare_digest(code, settings.REVIEW_TEST_CODE.strip())
+    )
     # 万能验证码（OTP_MASTER_CODE）：只放行已注册账号，不触发注册；
     # 每次使用记日志，环境变量一删就彻底关闭
     master = settings.OTP_MASTER_CODE.strip()
-    master_hit = bool(master and code == master)
-    passed = master_hit or await aliyun_sms.verify_otp_sms(phone, code)
+    master_hit = bool(master and secrets.compare_digest(code, master))
+    passed = review_hit or master_hit or await aliyun_sms.verify_otp_sms(phone, code)
     if not passed:
         raise HTTPException(status_code=401, detail="验证码不对或已过期")
-    if master_hit:
+    if review_hit:
+        logger.warning("[otp] 审核测试账号登录：%s", phone[:3] + "****" + phone[-4:])
+    elif master_hit:
         logger.warning("[otp] 万能验证码登录：%s", phone[:3] + "****" + phone[-4:])
 
     openid = _sms_openid(phone)
     user = db.query(User).filter(User.openid == openid).first()
     is_new = user is None
     if is_new:
-        if master_hit:
+        if master_hit and not review_hit:
             raise HTTPException(
                 status_code=403,
                 detail="万能验证码只能登录已注册的账号，这个手机号还没注册",

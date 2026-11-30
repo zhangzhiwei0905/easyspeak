@@ -64,6 +64,8 @@ class SmsAuthApiTest(unittest.TestCase):
             "key_secret": sms_auth.settings.ALIYUN_PNS_KEY_SECRET,
             "sign_name": sms_auth.settings.ALIYUN_PNS_SIGN_NAME,
             "master": sms_auth.settings.OTP_MASTER_CODE,
+            "review_phone": sms_auth.settings.REVIEW_TEST_PHONE,
+            "review_code": sms_auth.settings.REVIEW_TEST_CODE,
             "debug": sms_auth.settings.DEBUG,
             "dev_allow": sms_auth.settings.OTP_DEV_ALLOW,
         }
@@ -71,6 +73,8 @@ class SmsAuthApiTest(unittest.TestCase):
         sms_auth.settings.ALIYUN_PNS_KEY_SECRET = ""
         sms_auth.settings.ALIYUN_PNS_SIGN_NAME = ""
         sms_auth.settings.OTP_MASTER_CODE = ""
+        sms_auth.settings.REVIEW_TEST_PHONE = ""
+        sms_auth.settings.REVIEW_TEST_CODE = ""
         sms_auth.settings.DEBUG = True
         sms_auth.settings.OTP_DEV_ALLOW = False
         aliyun_sms._local_otp.clear()
@@ -82,6 +86,8 @@ class SmsAuthApiTest(unittest.TestCase):
         s.ALIYUN_PNS_KEY_SECRET = self._orig["key_secret"]
         s.ALIYUN_PNS_SIGN_NAME = self._orig["sign_name"]
         s.OTP_MASTER_CODE = self._orig["master"]
+        s.REVIEW_TEST_PHONE = self._orig["review_phone"]
+        s.REVIEW_TEST_CODE = self._orig["review_code"]
         s.DEBUG = self._orig["debug"]
         s.OTP_DEV_ALLOW = self._orig["dev_allow"]
         self.db.close()
@@ -158,6 +164,38 @@ class SmsAuthApiTest(unittest.TestCase):
         resp = self._login(code="888888")
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.json()["is_new_user"])
+
+    def test_review_test_account_scoped_to_single_phone(self):
+        review_phone = "13900002026"
+        review_code = "849261"
+        self.db.query(User).filter(User.openid == f"sms:{review_phone}").delete()
+        self.db.commit()
+
+        sms_auth.settings.REVIEW_TEST_PHONE = review_phone
+        sms_auth.settings.REVIEW_TEST_CODE = review_code
+
+        # 点击获取验证码对审核测试号直接放行且不泄漏 dev_code
+        send_resp = self._send(phone=review_phone)
+        self.assertEqual(send_resp.status_code, 200)
+        self.assertTrue(send_resp.json()["ok"])
+        self.assertIsNone(send_resp.json()["dev_code"])
+
+        # 正确固定码可重复登录
+        login_resp = self._login(phone=review_phone, code=review_code)
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertEqual(login_resp.json()["openid"], f"sms:{review_phone}")
+        again = self._login(phone=review_phone, code=review_code)
+        self.assertEqual(again.status_code, 200)
+        self.assertFalse(again.json()["is_new_user"])
+
+        # 错误验证码仍拒绝
+        bad_code = self._login(phone=review_phone, code="000000")
+        self.assertEqual(bad_code.status_code, 401)
+
+        # 绝不能用审核固定码登录其他已注册用户
+        self._login(phone=PHONE)
+        other_user = self._login(phone=PHONE, code=review_code)
+        self.assertEqual(other_user.status_code, 401)
 
     def test_ip_send_rate_limit(self):
         ratelimit._buckets.clear()

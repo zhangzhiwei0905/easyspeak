@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe dedicated single-phone review login support', () => {
+test('current release notes describe two-step SMS login with +86 prefix and 6-box OTP page', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.22.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-30 17:54:30')
+  expect(LATEST_CHANGELOG.version).toBe('0.22.2')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-30 19:45:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['单号绑定', '专用测试手机号', '固定 6 位验证码', '跳过真实短信通道', '不影响其他注册用户']) {
+  for (const change of ['+86', '6 格验证码输入页', '逐位跳格', '重新发送', '返回修改手机号']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.22.1 release notes retain dedicated single-phone review login support', () => {
+  const reviewRelease = APP_CHANGELOG.find((entry) => entry.version === '0.22.1')
+  expect(reviewRelease?.date).toBe('2026-11-30 17:54:30')
+  for (const change of ['单号绑定', '专用测试手机号', '固定 6 位验证码', '跳过真实短信通道', '不影响其他注册用户']) {
+    expect(reviewRelease?.summary).toContain(change)
   }
 })
 

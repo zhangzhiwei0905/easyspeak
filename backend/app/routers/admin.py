@@ -797,6 +797,56 @@ def _try_prewarm_published(db: Session, revision_id: str, date_str=None) -> None
     gen_jobs.start_distractor_prewarm_job(content.id, date_str or str(revision.target_date))
 
 
+class BatchRevisionReviewRequest(BaseModel):
+    ids: list[str] = Field(..., min_length=1, max_length=100)
+    action: Literal["publish", "reject"]
+    reason: str = Field("", max_length=1000)
+
+
+@router.post("/content/revisions/batch-review")
+async def batch_review_content_revisions(
+    payload: BatchRevisionReviewRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    reason = payload.reason.strip()
+    if payload.action == "reject" and not reason:
+        raise HTTPException(422, "请填写驳回原因")
+    seen: set[str] = set()
+    unique_ids: list[str] = []
+    for item_id in payload.ids:
+        clean = item_id.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            unique_ids.append(clean)
+    if not unique_ids:
+        raise HTTPException(422, "请选择至少一条草稿")
+
+    updated: list[dict] = []
+    failed: list[dict] = []
+    for revision_id in unique_ids:
+        try:
+            result = review_revision(db, revision_id, payload.action, reason)
+            if payload.action == "publish":
+                _try_prewarm_published(db, revision_id, result.get("date"))
+            updated.append(result)
+        except HTTPException as exc:
+            db.rollback()
+            failed.append({
+                "id": revision_id,
+                "status_code": exc.status_code,
+                "detail": str(exc.detail),
+            })
+
+    return {
+        "action": payload.action,
+        "updated_count": len(updated),
+        "updated": updated,
+        "failed_count": len(failed),
+        "failed": failed,
+    }
+
+
 @router.post("/content/revisions/{revision_id}/publish")
 async def publish_content_revision(
     revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),

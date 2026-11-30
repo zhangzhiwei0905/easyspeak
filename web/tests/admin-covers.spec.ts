@@ -49,8 +49,7 @@ test('admin covers tab renders loading categories and previews images without na
   })
 
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '内容管理' }).click()
-  await page.getByRole('tab', { name: '封面素材' }).click()
+  await page.getByRole('tab', { name: '大类封面' }).click()
 
   const cards = page.locator('.admin-cover-card')
   await expect(cards).toHaveCount(3)
@@ -59,6 +58,7 @@ test('admin covers tab renders loading categories and previews images without na
   await expect(cards.nth(1)).toContainText('加载中')
   await expect(cards.nth(2).locator('.admin-cover-card__media.is-empty')).toContainText('未生成')
 
+  await page.getByText('每日专属封面（2 天）').click()
   const rows = page.locator('.admin-cover-row')
   await expect(rows).toHaveCount(2)
   const firstCover = rows.first().getByRole('button', { name: '查看餐厅用餐封面大图' })
@@ -108,8 +108,7 @@ test('admin covers tab can apply category defaults in bulk', async ({ page }) =>
   })
 
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '内容管理' }).click()
-  await page.getByRole('tab', { name: '封面素材' }).click()
+  await page.getByRole('tab', { name: '大类封面' }).click()
   await page.getByRole('button', { name: /为无封面的已发布内容套用默认图/ }).click()
   await expect.poll(() => bulkCalls).toBe(1)
 })

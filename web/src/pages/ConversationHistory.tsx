@@ -5,7 +5,7 @@ import PageHeader from '../components/PageHeader'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import { api, getAuthSessionRevision } from '../lib/api'
 import { onGateChange } from '../lib/auth'
-import { conversationHistoryView, conversationProviderNames } from '../lib/conversationProviders'
+import { conversationHistoryView } from '../lib/conversationProviders'
 import { formatQuotaClock } from '../lib/quota'
 import type { ConversationHistoryDetail as HistoryDetail, ConversationHistoryPage, ConversationHistorySummary } from '../types/api'
 import './ConversationHistory.css'
@@ -20,13 +20,6 @@ function sessionTime(value: string | null) {
 const transcriptStatus: Record<ConversationHistorySummary['transcript_status'], string> = {
   pending: '文字同步中', ready: '查看复盘', partial: '部分文字可用',
   failed: '文字同步失败', unavailable: '无可用文字',
-}
-
-function ModelAttribution({ item }: { item: ConversationHistorySummary }) {
-  if (!item.model_ids) return null
-  return <span className="conversation-history-model">{item.model_ids.length
-    ? `${item.model_ids.join('、')}${item.model_attribution_complete ? '' : '（部分回合未记录）'}`
-    : '模型未记录'}</span>
 }
 
 function showDuration(duration: number | null) {
@@ -78,7 +71,7 @@ function HistoryList() {
   }, [load])
 
   return <div className="page conversation-history-page">
-    <PageHeader title="对话复盘" subtitle="回顾与不同语音供应商的对话" action={
+    <PageHeader title="对话复盘" subtitle="回顾你的英语口语对话原文" action={
       <button className="icon-button" type="button" aria-label="返回口语对话" title="返回" onClick={() => navigate('/conversation')}>
         <ArrowLeft size={19} aria-hidden />
       </button>
@@ -91,9 +84,8 @@ function HistoryList() {
               <span>{sessionTime(item.started_at)}</span>
               <span><Clock3 size={14} aria-hidden />{showDuration(item.duration_seconds)}</span>
             </div>
-            <ModelAttribution item={item} />
             <div className="conversation-history-row__footer">
-              <span>{conversationProviderNames[item.provider]} · {item.message_count} 条</span>
+              <span>{item.message_count} 条对话</span>
               <span>{transcriptStatus[item.transcript_status]}<ChevronRight size={15} aria-hidden /></span>
             </div>
           </Link>)}
@@ -148,7 +140,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
     return () => { requests.current++ }
   }, [load])
   const remove = async () => {
-    if (!window.confirm('仅删除 EasySpeak 中的复盘文字，不影响额度记录，也不会删除供应商端记录。确定删除吗？')) return
+    if (!window.confirm('仅删除 EasySpeak 中的复盘文字，不影响额度记录。确定删除吗？')) return
     const revision = getAuthSessionRevision()
     const id = request.current
     const current = () => id === request.current && revision === getAuthSessionRevision()
@@ -171,7 +163,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
       </button>
     } />
     {loading ? <LoadingDots /> : error && !data ? <ErrorState message={error} onRetry={() => void load()} /> : data && <>
-      <div className="conversation-history-detail__meta"><span>{conversationProviderNames[data.provider]}</span><span>{data.message_count} 条原文</span><ModelAttribution item={data} /></div>
+      <div className="conversation-history-detail__meta"><span>{data.message_count} 条原文</span></div>
       {data.messages.length > 0 && data.transcript_status !== 'ready' && <p role="status">{transcriptStatus[data.transcript_status]}</p>}
       <section className="conversation-history-messages" aria-label="对话原文">
         {data.messages.length ? data.messages.map((message, index) => <div key={message.sequence ?? index} className={`conversation-history-message conversation-history-message--${message.role}`}>
@@ -183,7 +175,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
       <button className="btn btn-outline conversation-history-delete" type="button" disabled={deleting} onClick={() => void remove()}>
         <Trash2 size={17} aria-hidden />{deleting ? '正在删除…' : '删除这条复盘记录'}
       </button>
-      <p className="conversation-history-privacy">仅删除 EasySpeak 中的复盘文字，不影响额度流水，也不会删除供应商端记录。</p>
+      <p className="conversation-history-privacy">仅删除 EasySpeak 中的复盘文字，不影响额度流水。</p>
     </>}
   </div>
 }

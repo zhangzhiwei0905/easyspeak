@@ -69,15 +69,14 @@ def save_provider_policy(db, provider: ConversationProvider, enabled: Optional[l
         for candidate in enabled:
             if candidate not in current["enabled_providers"] and not current["providers"][candidate]["ready"]:
                 raise ValueError("该语音供应商尚未配置完成")
-    elif current["explicit_policy"]:
-        enabled = current["enabled_providers"]
-    if enabled is not None and provider not in enabled:
-        raise ValueError("默认语音供应商必须已启用")
+        if provider not in enabled:
+            raise ValueError("默认语音供应商必须已启用")
+    else:
+        enabled = [provider]
     if not current["providers"][provider]["ready"]:
         raise ValueError("该语音供应商尚未配置完成")
     set_setting(db, PROVIDER_KEY, provider)
-    if enabled is not None:
-        set_setting(db, ENABLED_KEY, json.dumps(enabled))
+    set_setting(db, ENABLED_KEY, json.dumps(enabled))
     db.commit()
     return provider_config(db)
 

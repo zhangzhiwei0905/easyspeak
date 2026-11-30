@@ -25,7 +25,7 @@ test('Qwen page waits for readiness, keeps capture during barge-in, discards sta
   expect(initial.url).not.toContain('ticket')
   await page.evaluate(() => Reflect.get(window, 'audioTest').socket.event({ type: 'ready' }))
   await expect(page.getByRole('status')).toHaveText('请说话')
-  await expect(page.getByText('本次：Qwen')).toBeVisible()
+  await expect(page.getByText('本次：Qwen')).toHaveCount(0)
   await page.evaluate(() => {
     const state = Reflect.get(window, 'audioTest')
     state.socket.event({ type: 'transcript', role: 'user', item_id: 'u1', text: 'Hi' })
@@ -380,12 +380,13 @@ test('admin independent voice selector shows readiness, authenticates save and p
     } } })
   })
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '系统设置' }).click()
-  await expect(page.getByRole('region', { name: '语音对话供应商' })).toBeVisible()
-  await page.getByLabel('语音供应商', { exact: true }).selectOption('qwen')
-  await page.getByRole('button', { name: '保存语音供应商' }).click()
-  await expect(page.getByRole('status')).toContainText('仅影响新对话')
-  expect(saves).toEqual([{ provider: 'qwen' }])
+  await page.getByRole('tab', { name: '语音对话' }).click()
+  const panel = page.getByRole('region', { name: '语音对话供应商' })
+  await expect(panel).toBeVisible()
+  await panel.getByRole('radio', { name: /Qwen/ }).click()
+  await panel.getByRole('button', { name: '切换为 Qwen' }).click()
+  await expect(panel.getByRole('status')).toContainText('仅影响新发起的对话')
+  expect(saves).toEqual([{ provider: 'qwen', enabled_providers: ['qwen'] }])
 })
 
 for (const mode of ['interrupted', 'completed', 'ended', 'failure'] as const) {

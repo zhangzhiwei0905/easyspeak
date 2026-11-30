@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, AlertCircle, ArrowLeft, ChevronDown, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
+import { AlertCircle, ArrowLeft, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
 import { onGateChange } from '../lib/auth'
-import { conversationProviderNames, readConversationProviders } from '../lib/conversationProviders'
+import { readConversationProviders } from '../lib/conversationProviders'
 import {
   LOW_QUOTA_SECONDS, MAX_SESSION_SECONDS, MIN_START_SECONDS,
   formatQuotaClock, resolveSessionLimit,
 } from '../lib/quota'
-import type { ConversationProviderChoices, ConversationProviderId, SessionBootstrap, SessionControl, SessionTerminationTarget, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
+import type { ConversationProviderChoices, SessionBootstrap, SessionControl, SessionTerminationTarget, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
 import './Conversation.css'
 
 type TranscriptLine = {
@@ -62,10 +62,7 @@ function ConversationSession() {
   const [quotaExhausted, setQuotaExhausted] = useState(false)
   const [summary, setSummary] = useState<{ consumed: number; balance: number } | null>(null)
   const [settlementNotice, setSettlementNotice] = useState<string | null>(null)
-  const [provider, setProvider] = useState<ConversationProviderId | null>(null)
   const [choices, setChoices] = useState<ConversationProviderChoices | null>(null)
-  const [nextProvider, setNextProvider] = useState<ConversationProviderId | null>(null)
-  const [requiresProviderChoice, setRequiresProviderChoice] = useState(false)
   const [choicesStatus, setChoicesStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const choicesRequest = useRef(0)
   const startAttempt = useRef(0)
@@ -138,7 +135,6 @@ function ConversationSession() {
       setDiscoveryFailed(false)
       if (active.session_id && (active.application_state === 'active' || active.application_state === 'expired')) {
         setTarget({ session_id: active.session_id })
-        setProvider(active.provider)
         setControlNotice('账户有尚未结束的对话，请先结束旧对话，再明确开始新对话。')
       }
     } catch {
@@ -164,7 +160,6 @@ function ConversationSession() {
       const data = await readConversationProviders()
       if (!isAccountCurrent() || request !== choicesRequest.current) return
       setChoices(data)
-      setNextProvider((current) => current && data?.providers.includes(current) ? current : null)
       setChoicesStatus('ready')
     } catch {
       if (isAccountCurrent() && request === choicesRequest.current) setChoicesStatus('failed')
@@ -315,19 +310,13 @@ function ConversationSession() {
       setTarget(null)
       setDiscoveryFailed(false)
       setDiscovering(false)
-      setControlNotice(result.provider === 'elevenlabs'
-        ? '账户对话已结束，可明确开始新对话。其他设备的 ElevenLabs 连接及供应商停止计费尚未确认。'
-        : result.provider === 'fish_audio'
-          ? result.transport_state === 'unconfirmed'
-            ? '账户对话已结束；Fish Audio 远端关闭与结算尚待确认。'
-            : '账户对话已结束；如有英文记录，同步后可在对话历史查看。'
-          : result.transport_state === 'unconfirmed'
-          ? '账户对话已结束，可明确开始新对话；Qwen 传输关闭尚待确认，结算独立进行。'
-          : '账户对话已结束，可明确开始新对话；结算独立进行。')
+      setControlNotice(result.transport_state === 'unconfirmed'
+        ? '账户对话已结束，可明确开始新对话；远端连接与结算将在后台确认。'
+        : '账户对话已结束，可明确开始新对话；如有英文记录，同步后可在对话复盘查看。')
       reportSessionEnd(false)
     } catch {
       if (isAccountCurrent() && epoch === stopEpoch.current) {
-        setControlNotice('本机媒体已停止，但账户结束尚未确认。请重试结束；不要假定供应商已停止计费。')
+        setControlNotice('本机媒体已停止，但账户结束尚未确认，请重试结束。')
       }
     } finally {
       if (epoch === stopEpoch.current) {
@@ -343,9 +332,8 @@ function ConversationSession() {
     if (conversation.status === 'error') endSession()
   }, [conversation.status, endSession])
   const selectionLocked = isActive || starting || hasTarget || stopping || discovering || discoveryFailed
-  const defaultOffered = !!choices?.providers.includes(choices.default_provider)
-  const canUseDefault = !requiresProviderChoice && (!choices || defaultOffered)
-  const canStart = !selectionLocked && choicesStatus === 'ready' && (canUseDefault || nextProvider !== null)
+  const serviceAvailable = !choices || choices.providers.length > 0
+  const canStart = !selectionLocked && choicesStatus === 'ready' && serviceAvailable
   useEffect(() => {
     const sid = conversationIdRef.current
     if (!sid || !isActive) return
@@ -445,9 +433,7 @@ function ConversationSession() {
           if (result.application_state !== 'revoked' && result.application_state !== 'ended') throw new Error('Exit stop not acknowledged')
           setTarget(null)
           setStopping(false)
-          setControlNotice(result.provider === 'elevenlabs'
-            ? '账户对话已结束；其他设备的 ElevenLabs 连接及供应商停止计费尚未确认。'
-            : '账户对话已结束；传输关闭与结算独立确认。')
+          setControlNotice('账户对话已结束；远端连接与结算将在后台确认。')
         }).catch(() => {
           if (isAccountCurrent() && epoch === stopEpoch.current) setControlNotice('本机媒体已停止，但账户结束尚未确认，请重试结束。')
         })
@@ -472,7 +458,6 @@ function ConversationSession() {
   const startConversation = async () => {
     if (!canStart || insufficient || targetRef.current || pendingStart.current) return
     phaseFocus.current = 'transcript'
-    const requestedProvider = choices ? nextProvider : null
     const attempt = ++startAttempt.current
     const attemptId = crypto.randomUUID()
     stopEpoch.current++
@@ -488,27 +473,18 @@ function ConversationSession() {
     setError(null)
     setSummary(null)
     setSettlementNotice(null)
-    setProvider(null)
     setTranscript([])
     setElapsedSeconds(0)
     elapsedRef.current = 0
     try {
       const response = await api.post<SessionBootstrap>('/conversation/sessions', {
-        start_attempt_id: attemptId, ...(requestedProvider ? { provider: requestedProvider } : {}),
+        start_attempt_id: attemptId,
       })
       if (!isAccountCurrent() || attempt !== startAttempt.current) return
       setTarget({ session_id: response.session_id })
-      if (requestedProvider && response.provider !== requestedProvider) {
-        setProvider(null)
-        setError('服务返回的语音供应商与选择不一致，未连接。请检查后重新开始。')
-        void endConversation()
-        return
-      }
       conversationIdRef.current = response.session_id
       connectedRef.current = false
       endStateRef.current = 'active'
-      setProvider(response.provider)
-      setRequiresProviderChoice(false)
       setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
       conversation.startSession(response)
     } catch (caught) {
@@ -523,12 +499,6 @@ function ConversationSession() {
           setQuota((current) => (current ? { ...current, balance_seconds: detail.balance_seconds } : current))
         }
         setError(caught.message)
-      } else if (caught instanceof ApiError && caught.status === 409 && caught.message === 'provider_unavailable') {
-        setTarget(null)
-        setNextProvider(null)
-        setRequiresProviderChoice(true)
-        setError('所选语音供应商已不可用，请更新选择后重新开始。')
-        void loadChoices()
       } else if (caught instanceof ApiError && caught.status === 409) {
         setTarget(null)
         setDiscovering(true)
@@ -538,7 +508,7 @@ function ConversationSession() {
         // These explicit bootstrap rejections did not leave a live admission.
         // Network/5xx uncertainty (notably 500) retains the actionable attempt target.
         if ([403, 422, 429, 502, 503].includes(caught.status)) setTarget(null)
-        if (caught.status === 503 && choices && !requestedProvider) void loadChoices()
+        if (caught.status === 503 && choices) void loadChoices()
         setError(caught.message)
       } else {
         setError('无法开始实时对话，请重试')
@@ -571,7 +541,6 @@ function ConversationSession() {
       {showTranscript ? (
         <section className="conversation-status" aria-label="实时对话">
           <span className={`conversation-status__badge${showCallActions ? ' is-live' : ''}`} aria-hidden>{statusLabel}</span>
-          {provider && <span className="conversation-status__provider">本次：{conversationProviderNames[provider]}</span>}
           {(showCallActions || (showReview && elapsedSeconds > 0)) && (
             <span className="conversation-status__timer" aria-label={`已对话 ${formatQuotaClock(elapsedSeconds)}`}>
               <Clock size={14} aria-hidden />
@@ -680,34 +649,14 @@ function ConversationSession() {
             </div>
           </section>
 
-          {!selectionLocked && choices && choices.providers.length > 0 && <div className="conversation-provider-choice">
-            <label htmlFor="conversation-next-provider">下次对话供应商</label>
-            <div className="conversation-provider-choice__field">
-              <Activity size={18} aria-hidden />
-              <select id="conversation-next-provider" value={nextProvider ?? ''} disabled={selectionLocked || choicesStatus !== 'ready'}
-                onChange={(event) => {
-                  const choice = choices.providers.find((item) => item === event.target.value)
-                  if ((choice || (event.target.value === '' && canUseDefault)) && !targetRef.current && !pendingStart.current) {
-                    setNextProvider(choice ?? null)
-                    setError(null)
-                  }
-                }}>
-                <option value="" disabled={!canUseDefault}>
-                  {canUseDefault ? `使用默认供应商 · ${conversationProviderNames[choices.default_provider]}` : '请选择语音供应商'}
-                </option>
-                {choices.providers.map((choice) => <option key={choice} value={choice}>{conversationProviderNames[choice]}</option>)}
-              </select>
-              <ChevronDown size={18} aria-hidden />
-            </div>
-          </div>}
-          {choicesStatus === 'ready' && choices?.providers.length === 0 && (
+          {choicesStatus === 'ready' && !serviceAvailable && (
             <div className="conversation-provider-choice">
-              <p className="conversation-notice">目前没有可用的语音供应商。</p>
-              <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>重新检查语音供应商</button>
+              <p className="conversation-notice">AI 语音对话服务暂不可用，请稍后再试。</p>
+              <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>重新检查服务状态</button>
             </div>
           )}
-          {choicesStatus === 'loading' && <p className="conversation-notice" aria-live="polite">正在读取语音供应商…</p>}
-          {choicesStatus === 'failed' && <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>语音供应商加载失败，重试</button>}
+          {choicesStatus === 'loading' && <p className="conversation-notice" aria-live="polite">正在检查实时对话服务…</p>}
+          {choicesStatus === 'failed' && <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>服务状态检查失败，重试</button>}
 
           <div className="conversation-launch">
             <button className="btn btn-primary conversation-start" type="button" onClick={startConversation} disabled={!canStart || insufficient}>
@@ -715,7 +664,7 @@ function ConversationSession() {
             </button>
             <details className="conversation-note">
               <summary>需授权麦克风 · EasySpeak 不保存录音</summary>
-              <p>EasySpeak 会保存可获取的对话原文供复盘，不保存录音；文字可能不完整或不可用。供应商可能保留记录，删除本地复盘不会删除供应商记录。请勿分享敏感信息。</p>
+              <p>EasySpeak 会保存可获取的对话原文供复盘，不保存录音；文字可能不完整或不可用。请勿分享敏感信息。</p>
             </details>
           </div>
         </section>

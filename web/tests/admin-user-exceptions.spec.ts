@@ -104,8 +104,7 @@ test('admin user exceptions default to seven-day system events, filter, paginate
   const requested = await mockExceptions(page)
 
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '用户异常' }).click()
+  await page.getByRole('tab', { name: '异常监控' }).click()
   await expect(page.locator('.admin-exception-health')).toContainText('异常采集正常')
   await expect(page.locator('.admin-exception-row')).toHaveCount(2)
   await expect(page.locator('.admin-exception-row').first()).toContainText('18162628678')
@@ -152,8 +151,7 @@ for (const width of [390, 1440]) {
     await mockExceptions(page, true)
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/admin')
-    await page.getByRole('tab', { name: '用户管理' }).click()
-    await page.getByRole('tab', { name: '用户异常' }).click()
+    await page.getByRole('tab', { name: '异常监控' }).click()
 
     await expect(page.locator('.admin-exception-health')).toContainText('异常采集已降级')
     await expect(page.locator('.admin-exception-row').first()).toContainText('Qwen 上游拒绝初始化')
@@ -178,8 +176,7 @@ test('health failure does not block the exception list', async ({ page }) => {
   }))
 
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '用户异常' }).click()
+  await page.getByRole('tab', { name: '异常监控' }).click()
   await expect(page.locator('.admin-exception-health')).toContainText('健康状态暂不可用')
   await expect(page.locator('.admin-exception-row')).toHaveCount(1)
 })

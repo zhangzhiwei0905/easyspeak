@@ -125,7 +125,11 @@ def revision_out(
     result = {
         "id": revision.id, "date": str(revision.target_date), "status": revision.status,
         "theme_zh": payload.get("theme_zh", ""),
+        "theme_en": payload.get("theme_en", ""),
         "category": category,
+        "category_zh": payload.get("category_zh", ""),
+        "phrase_count": len(payload.get("phrases") or []),
+        "word_count": len(payload.get("words") or []),
         "created_at": utc_iso(revision.created_at), "reviewed_at": utc_iso(revision.reviewed_at),
         "released_at": utc_iso(revision.released_at),
         "release_at": utc_iso(release_time(revision.target_date)),

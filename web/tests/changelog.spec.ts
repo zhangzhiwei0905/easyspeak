@@ -265,8 +265,7 @@ test('administrator system settings show the complete release history', async ({
   }))
 
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '系统设置' }).click()
-  await expect(page.getByText('更新日志', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: '版本日志' }).click()
   await expect(page.locator('.changelog-item')).toHaveCount(APP_CHANGELOG.length)
   const latest = page.locator('.changelog-item').first()
   await expect(latest.locator('.changelog-item__ver')).toHaveText(`v${LATEST_CHANGELOG.version}`)

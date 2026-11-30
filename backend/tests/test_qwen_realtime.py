@@ -253,38 +253,34 @@ class QwenRealtimeTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/admin/conversation/config", headers={"X-API-Key": "invalid"}).status_code, 403)
         self.assertEqual(self.client.put("/api/v1/admin/conversation/config", json={"provider": "qwen"}, headers={"X-API-Key": "invalid"}).status_code, 403)
 
-    def test_provider_policy_offers_only_ready_enabled_and_rejects_stale_admission(self):
+    def test_provider_policy_enforces_admin_active_provider_only(self):
         providers_path = "/api/v1/conversation/providers"
         config_path = "/api/v1/admin/conversation/config"
         sessions_path = "/api/v1/conversation/sessions"
         offered = self.client.get(providers_path)
         self.assertIn("no-store", offered.headers["cache-control"])
-        self.assertEqual(offered.json(), {"default_provider": "qwen", "providers": ["qwen"], "history_view": "unified"})
+        self.assertEqual(offered.json(), {
+            "available": True, "default_provider": "qwen", "providers": ["qwen"], "history_view": "unified",
+        })
         invalid = self.client.put(config_path, json={"provider": "qwen", "enabled_providers": ["qwen", "fish_audio"]})
         self.assertEqual(invalid.status_code, 422)
         self.assertEqual(self.client.get(config_path).json()["enabled_providers"], ["qwen"])
         self.assertEqual(self.client.put(config_path, json={
-            "provider": "qwen", "enabled_providers": ["qwen", "elevenlabs"],
+            "provider": "elevenlabs", "enabled_providers": ["elevenlabs"],
         }).status_code, 200)
-        self.assertEqual(self.client.put(config_path, json={"provider": "elevenlabs"}).status_code, 200)
         self.assertEqual(self.client.put(config_path, json={"provider": "elevenlabs", "enabled_providers": ["qwen"]}).status_code, 422)
-        self.assertEqual(set(self.client.get(providers_path).json()["providers"]), {"elevenlabs", "qwen"})
+        self.assertEqual(self.client.get(providers_path).json()["providers"], ["elevenlabs"])
         with patch.object(conversation, "_request_conversation_token", AsyncMock(return_value={
             "token": "fake-test-token", "conversation_id": "bound-eleven-id",
         })) as upstream:
-            self.settings.QWEN_REALTIME_API_KEY = ""
-            stale = self.client.post(sessions_path, json={"provider": "qwen"})
-            self.assertEqual(stale.status_code, 409)
-            self.assertEqual(stale.json()["detail"], "provider_unavailable")
-            upstream.assert_not_called()
-            with self.Session() as db:
-                self.assertEqual(db.query(ConversationSession).count(), 0)
-            self.settings.QWEN_REALTIME_API_KEY = "qwen-secret"
-            self.assertEqual(self.client.post(sessions_path, json={"provider": "qwen"}).json()["provider"], "qwen")
-            self.app.dependency_overrides[get_current_user] = lambda: User(openid="other")
-            self.assertEqual(self.client.post(sessions_path).json()["provider"], "elevenlabs")
+            # Client-supplied provider override is ignored; admin's active provider (elevenlabs) is enforced.
+            res = self.client.post(sessions_path, json={"provider": "qwen"})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["provider"], "elevenlabs")
             upstream.assert_awaited_once()
-        self.assertEqual(self.client.put(config_path, json={"provider": "qwen", "enabled_providers": ["qwen"]}).status_code, 200)
+        self.assertEqual(self.client.put(config_path, json={"provider": "qwen"}).status_code, 200)
+        self.assertEqual(self.client.get(config_path).json()["enabled_providers"], ["qwen"])
+        self.assertEqual(self.client.get(providers_path).json()["providers"], ["qwen"])
         with patch.object(conversation, "_request_conversation_token", AsyncMock()) as upstream:
             self.assertEqual(self.client.get("/api/v1/conversation/token").status_code, 503)
             upstream.assert_not_called()

@@ -201,12 +201,12 @@ test('navigation clears a selected day before switching admin sections', async (
   await expect(page.locator('.admin-day__theme')).toHaveText('课程 20')
 
   await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '内容管理' }).click()
+  await page.getByRole('tab', { name: '每日课程' }).click()
   await expect(page.locator('.admin-day__theme')).toHaveCount(0)
   await expect(page.locator('.admin-library')).toBeVisible()
 
   await page.getByRole('button', { name: '管理 课程 20', exact: true }).click()
-  await page.getByRole('tab', { name: '封面素材' }).click()
+  await page.getByRole('tab', { name: '大类封面' }).click()
   await expect(page.locator('.admin-day__theme')).toHaveCount(0)
 })
 

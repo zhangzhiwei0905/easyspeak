@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { mockApp } from './fixtures'
 
-/** 后台「用户记录」：注册用户 + 使用情况聚合表。 */
+/** 后台「用户管理」「语音对话」「课程批量审核」核心交互测试。 */
 
 const usersPayload = {
   total: 2,
@@ -9,7 +9,7 @@ const usersPayload = {
     {
       user_id: 'sms:18162628678', openid: 'sms:181****8678', phone: '18162628678',
       account_type: 'sms', account_label: 'sms:181****8678', balance_seconds: 1234,
-      nickname: '', created_at: '2026-11-02T10:00:00',
+      nickname: 'Alice', created_at: '2026-11-02T10:00:00',
       study_streak: 3, total_study_days: 5, last_study_date: '2026-11-03',
       learned_items: 10, avg_mastery: 4, learn_sessions: 1, learn_seconds: 551,
       last_learn_at: '2026-11-03T06:38:01', quiz_answers: 8, last_quiz_at: null,
@@ -27,7 +27,7 @@ const usersPayload = {
   ],
 }
 
-test('admin conversation policy saves enabled providers and a ready enabled default together', async ({ page }) => {
+test('admin voice panel switches active provider with single-select cards and disables unready providers', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
   let policy = { provider: 'elevenlabs', enabled_providers: ['elevenlabs'] }
@@ -38,45 +38,82 @@ test('admin conversation policy saves enabled providers and a ready enabled defa
       saved.push(policy)
     }
     return route.fulfill({ json: { ...policy, source: 'database', providers: {
-      elevenlabs: { ready: true }, qwen: { ready: true }, fish_audio: { ready: false },
+      elevenlabs: { ready: true, model: 'agent-1' },
+      qwen: { ready: true, model: 'qwen3.8-omni-flash-realtime', region: 'cn-beijing' },
+      fish_audio: { ready: false, model: 'live3' },
     } } })
   })
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '系统设置' }).click()
+  await page.getByRole('tab', { name: '语音对话' }).click()
   const panel = page.getByRole('region', { name: '语音对话供应商' })
-  const provider = panel.getByRole('combobox', { name: '默认语音供应商' })
-  const save = panel.getByRole('button', { name: '保存语音供应商' })
-  await expect(panel.getByRole('checkbox', { name: '启用 Fish Audio' })).toBeDisabled()
-  await panel.getByRole('checkbox', { name: '启用 Qwen' }).check()
-  await save.click()
-  await expect(panel.getByRole('status')).toContainText('已保存')
-  expect(saved).toEqual([{ provider: 'elevenlabs', enabled_providers: ['elevenlabs', 'qwen'] }])
-  await panel.getByRole('checkbox', { name: '启用 ElevenLabs' }).uncheck()
-  await expect(save).toBeDisabled()
-  await provider.selectOption('qwen')
-  await save.click()
-  await expect(provider).toHaveValue('qwen')
-  expect(saved).toEqual([
-    { provider: 'elevenlabs', enabled_providers: ['elevenlabs', 'qwen'] },
-    { provider: 'qwen', enabled_providers: ['qwen'] },
-  ])
+  await expect(panel.getByRole('radio', { name: /ElevenLabs/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(panel.getByRole('radio', { name: /Fish Audio/ })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: '当前已生效' })).toBeDisabled()
+
+  await panel.getByRole('radio', { name: /Qwen/ }).click()
+  const switchBtn = panel.getByRole('button', { name: '切换为 Qwen' })
+  await expect(switchBtn).toBeEnabled()
+  await switchBtn.click()
+  await expect(panel.getByRole('status')).toContainText('已切换为 Qwen')
+  expect(saved).toEqual([{ provider: 'qwen', enabled_providers: ['qwen'] }])
 })
 
-test('admin users tab lists registered users with usage stats', async ({ page }) => {
+test('admin content review supports batch approve and batch reject', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  let items = [
+    {
+      id: 'rev-1', date: '2026-12-01', status: 'pending', theme_zh: '机场安检', theme_en: 'Airport Security',
+      category: 'travel', category_zh: '旅行出行', phrase_count: 4, word_count: 6,
+      created_at: '2026-11-30T10:00:00Z', reviewed_at: null, released_at: null,
+      release_at: '2026-12-01T01:00:00Z', rejection_reason: null, content_id: null,
+    },
+    {
+      id: 'rev-2', date: '2026-12-02', status: 'pending', theme_zh: '咖啡点单', theme_en: 'Ordering Coffee',
+      category: 'life', category_zh: '生活场景', phrase_count: 3, word_count: 5,
+      created_at: '2026-11-30T10:05:00Z', reviewed_at: null, released_at: null,
+      release_at: '2026-12-02T01:00:00Z', rejection_reason: null, content_id: null,
+    },
+  ]
+  const batchCalls: Array<{ ids: string[]; action: string; reason?: string }> = []
+  await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } }))
+  await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => (
+    route.fulfill({ json: { items, total: items.length, page: 1 } })
+  ))
+  await page.route('**/api/v1/admin/content/revisions/batch-review', (route) => {
+    const body = route.request().postDataJSON()
+    batchCalls.push(body)
+    items = items.filter((item) => !body.ids.includes(item.id))
+    return route.fulfill({
+      json: { action: body.action, updated_count: body.ids.length, updated: [], failed_count: 0, failed: [] },
+    })
+  })
+
+  await page.goto('/admin')
+  await expect(page.getByText('4 短语 · 6 单词')).toBeVisible()
+  await page.getByLabel('全选本页待审核').check()
+  await expect(page.getByText('已选 2 / 2 篇')).toBeVisible()
+  await page.getByRole('button', { name: '批量通过并发布' }).click()
+  await expect.poll(() => batchCalls.length).toBe(1)
+  expect(batchCalls[0]).toEqual({ ids: ['rev-1', 'rev-2'], action: 'publish' })
+  await expect(page.getByText('暂无审核记录')).toBeVisible()
+})
+
+test('admin sidebar lists grouped sections and users tab supports search and detail drawer', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
   await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: usersPayload }))
 
   await page.goto('/admin')
-  await expect(page.locator('.admin-tabs--primary').getByRole('tab')).toHaveText([
-    '内容管理',
-    '用户管理',
-    '系统设置',
+  await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
+    '每日课程', '口语题库', '大类封面',
+    '用户管理', '用户反馈', '兑换码', '异常监控',
+    '语音对话', 'AI 模型与提示词', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '用户记录' }).click()
 
-  await expect(page.getByText('共 2 位')).toBeVisible()
+  await expect(page.getByText('共 2 位注册用户')).toBeVisible()
   const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(2)
 
@@ -86,13 +123,21 @@ test('admin users tab lists registered users with usage stats', async ({ page })
   await expect(active).toContainText('20 分 34 秒')
   await expect(active).toContainText('2026-11-02 18:00:00')
   await expect(active).toContainText('2026-11-03')
-  await expect(active).toContainText('9 分 11 秒')
 
-  // 未使用的账号占位显示 —，不显示 0 值堆积
-  const idle = rows.nth(1)
-  await expect(idle).toContainText('web_owner')
-  await expect(idle.locator('td').nth(2)).toHaveText('0 分 0 秒')
-  await expect(idle.locator('td').nth(5)).toHaveText('—')
+  // 点击详情弹窗查看全部学习指标
+  await active.getByRole('button', { name: /查看用户 18162628678 详情/ }).click()
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await expect(detailDialog).toBeVisible()
+  await expect(detailDialog).toContainText('9 分 11 秒')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+  await expect(detailDialog).toHaveCount(0)
+
+  // 搜索过滤
+  await page.getByRole('textbox', { name: '搜索用户' }).fill('web_owner')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('web_owner')
+  await expect(rows.first().locator('td').nth(1)).toHaveText('0 分 0 秒')
+  await expect(rows.first().locator('td').nth(3)).toContainText('—')
 })
 
 test('admin users tab handles empty list', async ({ page }) => {
@@ -102,7 +147,6 @@ test('admin users tab handles empty list', async ({ page }) => {
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '用户记录' }).click()
   await expect(page.getByText('还没有注册用户')).toBeVisible()
 })
 
@@ -130,7 +174,6 @@ test('admin can cancel or permanently delete a test user', async ({ page }) => {
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '用户记录' }).click()
   const rows = page.locator('.admin-users__table tbody tr')
   await rows.first().getByRole('button', { name: /删除用户/ }).click()
   await expect(page.getByRole('dialog')).toContainText('18162628678')
@@ -162,7 +205,6 @@ test('admin user deletion surfaces an active conversation conflict', async ({ pa
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
-  await page.getByRole('tab', { name: '用户记录' }).click()
   await page.locator('.admin-users__table tbody tr').first().getByRole('button', { name: /删除用户/ }).click()
   await page.getByRole('button', { name: '永久删除' }).click()
 

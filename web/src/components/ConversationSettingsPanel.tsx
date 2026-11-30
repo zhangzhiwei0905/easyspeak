@@ -1,65 +1,134 @@
 import { useState } from 'react'
+import { Check, CheckCircle2, Circle, Loader2, Radio, RefreshCw } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { LoadingDots, ErrorState } from './States'
 import { conversationProviderNames as names } from '../lib/conversationProviders'
 import type { ConversationConfig, ConversationProviderId } from '../types/api'
 
+const PROVIDER_DESC: Record<ConversationProviderId, string> = {
+  elevenlabs: 'WebRTC 实时低延迟通话，自然英语女声/男声表现稳定。',
+  qwen: '阿里云百炼全双工实时中继，国内网络连通性好。',
+  fish_audio: 'Fish Audio Agents 实时语音通话，支持多种自然音色。',
+}
+
 export default function ConversationSettingsPanel() {
   const { data: config, loading, error, refresh } = useAdminApi<ConversationConfig>(
     () => adminApi.get('/admin/conversation/config'), [],
   )
   const [selected, setSelected] = useState<ConversationProviderId | null>(null)
-  const [enabledDraft, setEnabledDraft] = useState<ConversationProviderId[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState('')
-  if (loading) return <LoadingDots />
+  const [feedbackKind, setFeedbackKind] = useState<'ok' | 'err'>('ok')
+
+  if (loading && !config) return <LoadingDots />
   if (error || !config) return <ErrorState message={error || '语音配置不可用'} onRetry={refresh} />
-  const provider = selected ?? config.provider
-  const enabled = enabledDraft ?? config.enabled_providers
+
+  const activeProvider = config.provider
+  const chosenProvider = selected ?? activeProvider
   const providerIds = Object.keys(names) as ConversationProviderId[]
+  const chosenReady = Boolean(config.providers[chosenProvider]?.ready)
+  const dirty = chosenProvider !== activeProvider
+
   const save = async () => {
+    if (!chosenReady || saving) return
     setSaving(true)
     setFeedback('')
     try {
-      await adminApi.put('/admin/conversation/config', { provider, ...(enabled ? { enabled_providers: enabled } : {}) })
+      await adminApi.put('/admin/conversation/config', {
+        provider: chosenProvider,
+        enabled_providers: [chosenProvider],
+      })
       setSelected(null)
-      setEnabledDraft(null)
-      setFeedback('语音供应商已保存，仅影响新对话')
+      setFeedbackKind('ok')
+      setFeedback(`已切换为 ${names[chosenProvider]}，仅影响新发起的对话`)
       refresh()
-    } catch (error) {
-      setFeedback(error instanceof Error ? error.message : '保存失败')
-    } finally { setSaving(false) }
+    } catch (err) {
+      setFeedbackKind('err')
+      setFeedback(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSaving(false)
+    }
   }
-  return <section className="admin-card" aria-label="语音对话供应商">
-    <h3>语音对话供应商</h3>
-    <p>当前：{names[config.provider]} · {config.source === 'database' ? '数据库配置' : '默认配置'}</p>
-    <p>仅影响新对话，正在进行的对话不会切换。不修改文本或图像模型。就绪仅表示本地配置完整，保存不会发起付费测试。</p>
-    <label>{enabled ? '默认语音供应商' : '语音供应商'} <select aria-label={enabled ? '默认语音供应商' : '语音供应商'} value={provider} disabled={saving} onChange={(event) => {
-      setSelected(event.target.value as ConversationProviderId)
-      setFeedback('')
-    }}>
-      {providerIds.map((name) => <option value={name} key={name}
-        disabled={!!enabled && (!enabled.includes(name) || !config.providers[name]?.ready)}>{names[name]}</option>)}
-    </select></label>
-    {enabled && <p>只有已启用且配置就绪的供应商会提供给用户选择。</p>}
-    <ul>{providerIds.map((name) => {
-      const info = config.providers[name]
-      return <li key={name}>
-        {enabled ? <label><input type="checkbox" checked={enabled.includes(name)}
-          disabled={saving || (!info?.ready && !enabled.includes(name))}
-          onChange={(event) => {
-            setEnabledDraft(event.target.checked ? [...enabled, name] : enabled.filter((item) => item !== name))
-            setFeedback('')
-          }} />启用 {names[name]}</label> : names[name]}：{info?.ready ? '配置就绪' : '未配置'}
-        {info?.model && ` · ${info.model}`}
-        {info?.region && ` · ${info.region}`}
-      </li>
-    })}</ul>
-    {enabled && !enabled.includes(provider) && <p>请选择一项已启用且配置就绪的默认供应商。</p>}
-    <button className="btn btn-primary" type="button" disabled={saving || !config.providers[provider]?.ready || (!!enabled && !enabled.includes(provider))} onClick={() => void save()}>
-      {saving ? '保存中…' : '保存语音供应商'}
-    </button>
-    {feedback && <p role="status">{feedback}</p>}
-  </section>
+
+  return (
+    <section className="admin-panel admin-voice" aria-label="语音对话供应商">
+      <div className="admin-panel__head">
+        <div>
+          <h2 className="admin-panel__title">语音对话服务</h2>
+          <p className="admin-panel__sub">
+            由管理员统一指定当前生效的语音供应商，用户端不展示也不允许切换。更改仅作用于新对话，进行中的通话不受影响。
+          </p>
+        </div>
+        <button type="button" className="icon-button" aria-label="刷新语音配置" title="刷新" onClick={refresh}>
+          <RefreshCw size={16} />
+        </button>
+      </div>
+
+      <div className="admin-voice__current">
+        <Radio size={15} aria-hidden />
+        <span>当前生效：<strong>{names[activeProvider]}</strong></span>
+        <span className="admin-pill is-neutral">{config.source === 'database' ? '后台已保存' : '默认配置'}</span>
+      </div>
+
+      <div className="admin-provider-grid" role="radiogroup" aria-label="选择语音供应商">
+        {providerIds.map((id) => {
+          const info = config.providers[id]
+          const ready = Boolean(info?.ready)
+          const isCurrent = id === activeProvider
+          const isSelected = id === chosenProvider
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              disabled={saving || !ready}
+              className={`admin-provider-card${isSelected ? ' is-selected' : ''}${!ready ? ' is-unready' : ''}`}
+              onClick={() => {
+                setSelected(id)
+                setFeedback('')
+              }}
+            >
+              <div className="admin-provider-card__top">
+                <span className="admin-provider-card__name">
+                  {isSelected ? <CheckCircle2 size={17} aria-hidden /> : <Circle size={17} aria-hidden />}
+                  <strong>{names[id]}</strong>
+                </span>
+                <span className={`admin-pill ${isCurrent ? 'is-published' : ready ? 'is-neutral' : 'is-warn'}`}>
+                  {isCurrent ? '当前生效' : ready ? '配置就绪' : '未配置'}
+                </span>
+              </div>
+              <p className="admin-provider-card__desc">{PROVIDER_DESC[id]}</p>
+              <div className="admin-provider-card__meta">
+                <span>模型：{info?.model || '未设置'}</span>
+                {info?.region && <span>区域：{info.region}</span>}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="admin-voice__footer">
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={saving || !chosenReady || !dirty}
+          onClick={() => void save()}
+        >
+          {saving ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+          {saving ? '保存中…' : dirty ? `切换为 ${names[chosenProvider]}` : '当前已生效'}
+        </button>
+        <span className="hint" style={{ fontSize: 12 }}>
+          就绪仅表示环境变量完整，保存不会发起付费测试。
+        </span>
+      </div>
+
+      {feedback && (
+        <div className={`admin-test-result ${feedbackKind === 'ok' ? 'is-ok' : 'is-bad'}`} role="status">
+          {feedback}
+        </div>
+      )}
+    </section>
+  )
 }

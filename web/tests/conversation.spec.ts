@@ -96,52 +96,37 @@ test('real SDK page shows missing configuration and retries authenticated token 
   await expect(page).toHaveURL('/')
 })
 
-test('provider choice requires explicit start, recovers from stale policy, and locks the next selection until stop', async ({ page }) => {
+test('voice provider is hidden from users and session start always uses admin active provider', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
-  let discoveries = 0
-  const starts: string[] = []
-  await page.route('**/api/v1/conversation/providers', (route) => {
-    discoveries++
-    return route.fulfill({ json: discoveries === 1
-      ? { default_provider: 'qwen', providers: ['qwen', 'elevenlabs'], history_view: 'unified' }
-      : { default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified' } })
-  })
+  const payloads: Record<string, unknown>[] = []
+  await page.route('**/api/v1/conversation/providers', (route) => (
+    route.fulfill({ json: { available: true, default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified' } })
+  ))
   await page.route('**/api/v1/conversation/sessions', (route) => {
-    const { provider } = route.request().postDataJSON()
-    starts.push(provider)
-    if (provider === 'qwen') return route.fulfill({ status: 409, json: { detail: 'provider_unavailable' } })
+    payloads.push(route.request().postDataJSON())
     return route.fulfill({ json: { version: 1, session_id: 'choice-call', provider: 'elevenlabs',
       connection: { type: 'elevenlabs_webrtc', token: 'test-choice', conversation_id: 'choice-call' },
       balance_seconds: 900, session_limit_seconds: 600 } })
   })
   await page.goto('/conversation')
-  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
+  await expect(page.getByRole('combobox', { name: /供应商/ })).toHaveCount(0)
+  await expect(page.getByText(/ElevenLabs|Qwen|Fish Audio|供应商/)).toHaveCount(0)
   const start = page.getByRole('button', { name: '开始对话' })
-  await expect(picker).toHaveValue('')
-  await picker.selectOption('qwen')
-  expect(starts).toEqual([])
+  await expect(start).toBeEnabled()
   await start.click()
-  await expect(page.getByRole('alert')).toContainText('所选语音供应商已不可用')
-  await expect(picker).toBeEnabled()
-  await expect(picker).toHaveValue('')
-  await expect(start).toBeDisabled()
-  expect(starts).toEqual(['qwen'])
-  await picker.selectOption('elevenlabs')
-  expect(starts).toEqual(['qwen'])
-  await start.click()
-  await expect(page.getByText('本次：ElevenLabs')).toBeVisible()
-  await expect(picker).toHaveCount(0)
-  expect(starts).toEqual(['qwen', 'elevenlabs'])
+  await expect(page.getByText(/ElevenLabs|Qwen|Fish Audio|供应商/)).toHaveCount(0)
+  expect(payloads).toHaveLength(1)
+  expect(payloads[0]).not.toHaveProperty('provider')
   await expect.poll(async () => (await voiceState(page)).starts.length).toBe(1)
   await page.getByRole('button', { name: '结束对话', exact: true }).click()
-  await expect(picker).toBeEnabled()
+  await expect(start).toBeEnabled()
 })
 
 test('setup stays locked until account discovery and stopping a discovered call are confirmed', async ({ page }) => {
   const calls = await mockApp(page)
   await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({ json: {
-    default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified',
+    available: true, default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified',
   } }))
   let discovered!: () => void
   const pending = new Promise<void>((resolve) => { discovered = resolve })
@@ -151,55 +136,45 @@ test('setup stays locked until account discovery and stopping a discovered call 
       application_state: 'expired', transport_state: 'unconfirmed', settlement_state: 'pending' } })
   })
   await page.goto('/conversation')
-  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
   const start = page.getByRole('button', { name: '开始对话' })
   await expect(page.getByText('正在检查账户对话…')).toBeVisible()
-  await expect(picker).toHaveCount(0)
   await expect(start).toBeDisabled()
   discovered()
   await expect(page.getByRole('status')).toHaveText('账户有未结束的对话')
-  await expect(picker).toHaveCount(0)
   await expect(start).toHaveCount(0)
   await page.getByRole('button', { name: '结束账户当前对话' }).click()
-  await expect(picker).toBeEnabled()
   await expect(start).toBeEnabled()
   expect(calls.find(({ path }) => path === '/conversation/sessions/terminate')?.body).toEqual({ session_id: 'old-call' })
   expect(calls.some(({ path }) => path === '/conversation/sessions')).toBe(false)
 })
 
-test('short setup allows a provider refresh without offering an unavailable Start', async ({ page }) => {
+test('short setup allows a service refresh without offering an unavailable Start', async ({ page }) => {
   const calls = await mockApp(page)
   await page.setViewportSize({ width: 360, height: 300 })
   let refreshes = 0
   await page.route('**/api/v1/conversation/providers', (route) => {
     if (++refreshes === 1) return route.fulfill({ status: 503, json: { detail: 'unavailable' } })
-    return route.fulfill({ json: { default_provider: 'elevenlabs',
+    return route.fulfill({ json: { available: refreshes !== 2, default_provider: 'elevenlabs',
       providers: refreshes === 2 ? [] : ['fish_audio'], history_view: 'unified' } })
   })
   await page.goto('/conversation')
-  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
   const start = page.getByRole('button', { name: '开始对话', exact: true })
-  const retry = page.getByRole('button', { name: '语音供应商加载失败，重试' })
+  const retry = page.getByRole('button', { name: '服务状态检查失败，重试' })
   await expect(start).toBeDisabled()
-  await expect(picker).toHaveCount(0)
   await retry.click()
-  await expect(page.getByText('目前没有可用的语音供应商。')).toBeVisible()
+  await expect(page.getByText('AI 语音对话服务暂不可用，请稍后再试。')).toBeVisible()
   await expect(start).toBeDisabled()
-  await expect(picker).toHaveCount(0)
-  await page.getByRole('button', { name: '重新检查语音供应商' }).click()
-  await expect(picker.locator('option:disabled')).toHaveText('请选择语音供应商')
-  await expect(start).toBeDisabled()
-  await picker.selectOption('fish_audio')
+  await page.getByRole('button', { name: '重新检查服务状态' }).click()
   await expect(start).toBeEnabled()
   expect(calls.some(({ path }) => path === '/conversation/sessions')).toBe(false)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
 })
 
-test('default Start does not pin the provider shown at discovery', async ({ page }) => {
+test('default Start does not send provider or expose provider labels', async ({ page }) => {
   await mockApp(page)
   await mockConversationSdk(page)
   await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({ json: {
-    default_provider: 'qwen', providers: ['qwen', 'elevenlabs'], history_view: 'unified',
+    available: true, default_provider: 'qwen', providers: ['qwen'], history_view: 'unified',
   } }))
   await page.route('**/api/v1/conversation/sessions', (route) => {
     expect(route.request().postDataJSON()).not.toHaveProperty('provider')
@@ -208,14 +183,13 @@ test('default Start does not pin the provider shown at discovery', async ({ page
       balance_seconds: 900, session_limit_seconds: 600 } })
   })
   await page.goto('/conversation')
-  const picker = page.getByRole('combobox', { name: '下次对话供应商' })
-  await expect(picker.locator('option:checked')).toHaveText('使用默认供应商 · Qwen')
+  await expect(page.getByRole('combobox')).toHaveCount(0)
   await page.getByRole('button', { name: '开始对话' }).click()
-  await expect(page.getByText('本次：ElevenLabs')).toBeVisible()
+  await expect(page.getByText(/ElevenLabs|Qwen|Fish Audio/)).toHaveCount(0)
   await expect.poll(async () => (await voiceState(page)).starts.length).toBe(1)
 })
 
-test('unified history shows metadata and speech separately and deletes only the local copy', async ({ page }) => {
+test('unified history hides provider and model names and deletes only the local copy', async ({ page }) => {
   await mockApp(page)
   const qwen = { session_id: 'qwen-history', provider: 'qwen', started_at: '2026-11-18T01:00:00Z',
     ended_at: '2026-11-18T01:01:00Z', duration_seconds: 60, transcript_status: 'partial',
@@ -224,7 +198,7 @@ test('unified history shows metadata and speech separately and deletes only the 
     duration_seconds: null, transcript_status: 'unavailable', message_count: 0, model_ids: [], model_attribution_complete: false }
   let deleted = false
   await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({
-    json: { default_provider: 'fish_audio', providers: ['fish_audio'], history_view: 'unified' },
+    json: { available: true, default_provider: 'fish_audio', providers: ['fish_audio'], history_view: 'unified' },
   }))
   await page.route('**/api/v1/conversation/history**', (route) => {
     const url = new URL(route.request().url())
@@ -240,21 +214,22 @@ test('unified history shows metadata and speech separately and deletes only the 
     return route.fulfill({ json: { items, total: items.length, page: 1, size: 20, pages: 1 } })
   })
   await page.goto('/conversation/history')
-  await expect(page.getByText('recorded-qwen-model')).toBeVisible()
-  await expect(page.getByText('模型未记录')).toBeVisible()
+  await expect(page.getByText('recorded-qwen-model')).toHaveCount(0)
+  await expect(page.getByText(/Qwen|ElevenLabs|Fish Audio|供应商|模型未记录/)).toHaveCount(0)
   await expect(page.getByText('时长未记录')).toBeVisible()
   await expect(page.getByText('你好，世界')).toHaveCount(0)
-  await page.getByRole('link', { name: /Qwen/ }).click()
+  await page.getByRole('link', { name: /2 条对话/ }).click()
   await expect(page.getByText('你好，世界')).toBeVisible()
   await expect(page.getByText('Good morning!（已打断）')).toBeVisible()
+  await expect(page.getByText('recorded-qwen-model')).toHaveCount(0)
+  await expect(page.getByText(/Qwen|ElevenLabs|Fish Audio|供应商/)).toHaveCount(0)
   page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('不会删除供应商端记录')
+    expect(dialog.message()).toContain('仅删除 EasySpeak 中的复盘文字')
     await dialog.accept()
   })
   await page.getByRole('button', { name: /删除/ }).click()
   await expect(page).toHaveURL('/conversation/history')
-  await expect(page.getByText('模型未记录')).toBeVisible()
-  await expect(page.getByText('recorded-qwen-model')).toHaveCount(0)
+  await expect(page.getByText('2 条对话')).toHaveCount(0)
   expect(deleted).toBe(true)
 })
 
@@ -630,7 +605,6 @@ for (const viewport of [
     })
     await page.goto('/conversation')
     await expect(page.locator('html')).toHaveAttribute('data-theme', viewport.theme)
-    const picker = page.getByRole('combobox', { name: '下次对话供应商' })
     const start = page.getByRole('button', { name: '开始对话' })
     const transcript = page.getByRole('region', { name: '对话记录' })
     const aboveNavigation = async (selector: string) => page.locator(selector).evaluate((el) => {
@@ -639,14 +613,15 @@ for (const viewport of [
     })
     await expect(start).toBeEnabled()
     await expect(transcript).toHaveCount(0)
-    for (const selector of ['.conversation-quota', '.conversation-provider-choice', '.conversation-start']) {
+    await expect(page.getByRole('combobox')).toHaveCount(0)
+    for (const selector of ['.conversation-quota', '.conversation-start']) {
       expect(await aboveNavigation(selector)).toBe(true)
     }
     await page.screenshot({ path: `test-results/conversation-${viewport.theme}-setup.png`, animations: 'disabled' })
     const privacy = page.locator('.conversation-note summary')
     await privacy.focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByText(/供应商可能保留记录/)).toBeVisible()
+    await expect(page.getByText(/请勿分享敏感信息/)).toBeVisible()
     await page.keyboard.press('Enter')
     await start.focus()
     await page.keyboard.press('Enter')
@@ -654,7 +629,6 @@ for (const viewport of [
     await expect(transcript).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: '取消连接' })).toBeFocused()
-    await expect(picker).toHaveCount(0)
     await expect(start).toHaveCount(0)
     connect()
     const mute = page.getByRole('button', { name: '静音', exact: true })
@@ -662,7 +636,6 @@ for (const viewport of [
     await expect(end).toBeFocused()
     await expect(mute).toBeInViewport({ ratio: 1 })
     await expect(end).toBeInViewport({ ratio: 1 })
-    await expect(picker).toHaveCount(0)
     const muteBox = (await mute.boundingBox())!
     const endBox = (await end.boundingBox())!
     expect(muteBox.y).toBe(endBox.y)
@@ -688,13 +661,11 @@ for (const viewport of [
     await expect.poll(() => stopAttempts).toBe(1)
     await page.keyboard.press('Enter')
     await expect(page.getByRole('status')).toHaveText('正在确认结束')
-    await expect(picker).toHaveCount(0)
     await expect(start).toHaveCount(0)
     expect(admissions).toHaveLength(1)
     acknowledge()
     await expect(page.getByText(/本机媒体已停止，但账户结束尚未确认/)).toBeInViewport()
     await expect(page.getByRole('status')).toHaveText('账户结束尚未确认')
-    await expect(picker).toHaveCount(0)
     await expect(start).toHaveCount(0)
     expect(admissions).toHaveLength(1)
     expect(stopAttempts).toBe(1)
@@ -709,7 +680,6 @@ for (const viewport of [
     await expect(page.getByRole('button', { name: '设置新对话' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('region', { name: '开始前设置' })).toBeFocused()
-    await expect(picker).toBeEnabled()
     await expect(start).toBeEnabled()
     settle()
     await expect(page.getByText('本次消耗 1:05，剩余额度 11:25')).toBeVisible()

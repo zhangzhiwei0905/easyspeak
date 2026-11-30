@@ -1,6 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X, ZoomIn } from 'lucide-react'
+import {
+  AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Copy, Eye, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
+  Pencil, Plus, Radio, RefreshCw, Search, Sliders, Ticket, Trash2, Upload, Users, X, ZoomIn,
+} from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
 import { LoadingDots, ErrorState } from '../components/States'
@@ -51,14 +55,55 @@ function qtypeLabel(t: string) {
   return QTYPE_LABELS[t] ?? t
 }
 
+type AdminSection =
+  | 'courses'
+  | 'speaking'
+  | 'covers'
+  | 'users'
+  | 'feedback'
+  | 'redeem'
+  | 'exceptions'
+  | 'voice'
+  | 'ai'
+  | 'changelog'
+
+const NAV_GROUPS: Array<{
+  title: string
+  items: Array<{ id: AdminSection; label: string; icon: typeof BookOpen }>
+}> = [
+  {
+    title: '内容运营',
+    items: [
+      { id: 'courses', label: '每日课程', icon: BookOpen },
+      { id: 'speaking', label: '口语题库', icon: Mic },
+      { id: 'covers', label: '大类封面', icon: ImageIcon },
+    ],
+  },
+  {
+    title: '用户与服务',
+    items: [
+      { id: 'users', label: '用户管理', icon: Users },
+      { id: 'feedback', label: '用户反馈', icon: MessageSquare },
+      { id: 'redeem', label: '兑换码', icon: Ticket },
+      { id: 'exceptions', label: '异常监控', icon: AlertTriangle },
+    ],
+  },
+  {
+    title: '系统配置',
+    items: [
+      { id: 'voice', label: '语音对话', icon: Radio },
+      { id: 'ai', label: 'AI 模型与提示词', icon: Sliders },
+      { id: 'changelog', label: '版本日志', icon: FileClock },
+    ],
+  },
+]
+
 export default function Admin() {
   const navigate = useNavigate()
   const [hasKey, setHasKey] = useState(() => Boolean(adminStorage.get()))
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
-  const [tab, setTab] = useState<'content' | 'users' | 'settings'>('content')
-  const [contentTab, setContentTab] = useState<'workspace' | 'speaking' | 'covers'>('workspace')
-  const [userTab, setUserTab] = useState<'records' | 'feedback' | 'exceptions' | 'redeem'>('records')
+  const [section, setSection] = useState<AdminSection>('courses')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const applyKey = async () => {
@@ -80,9 +125,9 @@ export default function Admin() {
     return (
       <div className="page page-full">
         <Navbar title="管理后台" onBack={() => navigate('/settings')} />
-        <div className="card card--md admin-keygate">
+        <div className="admin-panel admin-keygate">
           <div className="admin-keygate__title">输入管理密钥</div>
-          <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
             即后端 .env 里的 ADMIN_API_KEY，用于访问管理后台接口。
           </div>
           <input
@@ -101,148 +146,92 @@ export default function Admin() {
     )
   }
 
-  return (
-    <div className="page page-full admin">
-      <Navbar
-        title="管理后台"
-        onBack={() => (selectedDate ? setSelectedDate(null) : navigate('/settings'))}
-      />
-      <div className="admin-tabs admin-tabs--primary" role="tablist" aria-label="管理后台">
-        <button
-          role="tab"
-          aria-selected={tab === 'content'}
-          className={`admin-tab${tab === 'content' ? ' is-active' : ''}`}
-          onClick={() => {
-            setTab('content')
-            setSelectedDate(null)
-          }}
-        >
-          内容管理
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'users'}
-          className={`admin-tab${tab === 'users' ? ' is-active' : ''}`}
-          onClick={() => {
-            setTab('users')
-            setSelectedDate(null)
-          }}
-        >
-          用户管理
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'settings'}
-          className={`admin-tab${tab === 'settings' ? ' is-active' : ''}`}
-          onClick={() => {
-            setTab('settings')
-            setSelectedDate(null)
-          }}
-        >
-          系统设置
-        </button>
-        <button
-          className="text-action hint"
-          style={{ marginLeft: 'auto', fontSize: 12 }}
-          onClick={() => { adminStorage.clear(); setHasKey(false) }}
-        >
-          退出管理
-        </button>
-      </div>
+  const pickSection = (next: AdminSection) => {
+    setSection(next)
+    setSelectedDate(null)
+  }
 
-      {tab === 'content' && (
-        <>
-          <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="内容管理">
+  return (
+    <div className="page page-full admin admin--redesign">
+      <div className="admin-shell">
+        <aside className="admin-sidebar" aria-label="管理后台导航">
+          <div className="admin-sidebar__brand">
+            <img src="/icons/app-20261106-192.png" width="32" height="32" alt="" />
+            <div>
+              <strong>EasySpeak</strong>
+              <span>管理控制台</span>
+            </div>
             <button
-              role="tab"
-              aria-selected={contentTab === 'workspace'}
-              className={`admin-tab${contentTab === 'workspace' ? ' is-active' : ''}`}
-              onClick={() => {
-                setContentTab('workspace')
-                setSelectedDate(null)
-              }}
+              type="button"
+              className="icon-button admin-sidebar__back"
+              aria-label="返回应用"
+              title="返回应用"
+              onClick={() => navigate('/settings')}
             >
-              内容工作台
-            </button>
-            <button
-              role="tab"
-              aria-selected={contentTab === 'speaking'}
-              className={`admin-tab${contentTab === 'speaking' ? ' is-active' : ''}`}
-              onClick={() => {
-                setContentTab('speaking')
-                setSelectedDate(null)
-              }}
-            >
-              口语题库
-            </button>
-            <button
-              role="tab"
-              aria-selected={contentTab === 'covers'}
-              className={`admin-tab${contentTab === 'covers' ? ' is-active' : ''}`}
-              onClick={() => {
-                setContentTab('covers')
-                setSelectedDate(null)
-              }}
-            >
-              封面素材
+              <ArrowLeft size={16} />
             </button>
           </div>
-          {contentTab === 'workspace' && (selectedDate
+
+          <nav className="admin-sidebar__nav" role="tablist" aria-label="管理后台">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.title} className="admin-nav-group">
+                <div className="admin-nav-group__title">{group.title}</div>
+                <div className="admin-nav-group__items">
+                  {group.items.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={section === id}
+                      className={`admin-nav-item${section === id ? ' is-active' : ''}`}
+                      onClick={() => pickSection(id)}
+                    >
+                      <Icon size={16} aria-hidden />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          <div className="admin-sidebar__foot">
+            <button
+              type="button"
+              className="admin-nav-item admin-nav-item--logout"
+              onClick={() => { adminStorage.clear(); setHasKey(false) }}
+            >
+              <LogOut size={15} aria-hidden />
+              <span>退出管理</span>
+            </button>
+          </div>
+        </aside>
+
+        <main className="admin-main">
+          {section === 'courses' && (selectedDate
             ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
             : <AdminContentWorkspace onPick={setSelectedDate} />)}
-          {contentTab === 'speaking' && <AdminSpeakingWorkspace />}
-          {contentTab === 'covers' && <AdminCoversPanel />}
-        </>
-      )}
-      {tab === 'users' && (
-        <>
-          <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="用户管理">
-            <button
-              role="tab"
-              aria-selected={userTab === 'records'}
-              className={`admin-tab${userTab === 'records' ? ' is-active' : ''}`}
-              onClick={() => setUserTab('records')}
-            >
-              用户记录
-            </button>
-            <button
-              role="tab"
-              aria-selected={userTab === 'feedback'}
-              className={`admin-tab${userTab === 'feedback' ? ' is-active' : ''}`}
-              onClick={() => setUserTab('feedback')}
-            >
-              用户反馈
-            </button>
-            <button
-              role="tab"
-              aria-selected={userTab === 'exceptions'}
-              className={`admin-tab${userTab === 'exceptions' ? ' is-active' : ''}`}
-              onClick={() => setUserTab('exceptions')}
-            >
-              用户异常
-            </button>
-            <button
-              role="tab"
-              aria-selected={userTab === 'redeem'}
-              className={`admin-tab${userTab === 'redeem' ? ' is-active' : ''}`}
-              onClick={() => setUserTab('redeem')}
-            >
-              兑换码
-            </button>
-          </div>
-          {userTab === 'records' && <UsersPanel />}
-          {userTab === 'feedback' && <AdminFeedbackPanel />}
-          {userTab === 'exceptions' && <AdminUserExceptions />}
-          {userTab === 'redeem' && <RedeemCodesPanel />}
-        </>
-      )}
-      {tab === 'settings' && (
-        <>
-          <ConversationSettingsPanel />
-          <AISettingsPanel />
-          <ChangelogList />
-        </>
-      )}
+          {section === 'speaking' && <AdminSpeakingWorkspace />}
+          {section === 'covers' && <AdminCoversPanel />}
+          {section === 'users' && <UsersPanel />}
+          {section === 'feedback' && <AdminFeedbackPanel />}
+          {section === 'redeem' && <RedeemCodesPanel />}
+          {section === 'exceptions' && <AdminUserExceptions />}
+          {section === 'voice' && <ConversationSettingsPanel />}
+          {section === 'ai' && <AISettingsPanel />}
+          {section === 'changelog' && (
+            <section className="admin-panel" aria-label="版本日志">
+              <div className="admin-panel__head">
+                <div>
+                  <h2 className="admin-panel__title">版本日志</h2>
+                  <p className="admin-panel__sub">查看 EasySpeak 全部历史版本发布记录</p>
+                </div>
+              </div>
+              <ChangelogList />
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   )
 }
@@ -508,75 +497,85 @@ function AdminCoversPanel() {
         })}
       </div>
 
-      <div className="admin-covers__title" style={{ marginTop: 28 }}>每日封面</div>
-      <div className="admin-covers__days">
-        {data.days.map((day) => {
-          const failedUrl = dayImageFailures[day.date]
-          const src = failedUrl === day.effective_url ? null : apiUrl(day.effective_url)
-          return (
-            <div key={day.date} className="admin-cover-row">
-              {src ? (
-                <button
-                  type="button"
-                  className="admin-cover-row__media"
-                  aria-label={`查看${day.theme_zh}封面大图`}
-                  title={`查看${day.theme_zh}封面大图`}
-                  onClick={() => openPreview(src, `${day.theme_zh} 封面`, `${day.theme_zh} · ${day.date}`)}
-                >
-                  <img
-                    src={src}
-                    alt={`${day.theme_zh} 封面`}
-                    loading="lazy"
-                    onError={() => setDayImageFailures((states) => ({
-                      ...states,
-                      [day.date]: day.effective_url ?? '',
-                    }))}
-                  />
-                </button>
-              ) : (
-                <div className="admin-cover-row__media is-empty">无图</div>
-              )}
-              <div className="admin-cover-row__info">
-                <div className="admin-cover-row__theme">{day.theme_zh}</div>
-                <div className="hint" style={{ fontSize: 12 }}>
-                  {day.date} · {day.category_zh}
-                  <span className="src-badge" style={{ marginLeft: 6 }}>
-                    {day.has_cover ? '专属封面' : '大类默认'}
-                  </span>
-                  {day.publication_state && (
-                    <span className={`admin-status is-${day.publication_state}`} style={{ marginLeft: 6 }}>
-                      {PUBLICATION_LABELS[day.publication_state]}
+      <details className="admin-collapse" style={{ marginTop: 24 }}>
+        <summary className="admin-collapse__summary">
+          <div>
+            <strong>每日专属封面（{data.days.length} 天）</strong>
+            <span className="hint" style={{ fontSize: 12, marginLeft: 8 }}>
+              日常推荐在「每日课程」审核或单日编辑中直接查看与替换
+            </span>
+          </div>
+          <ChevronDown size={16} className="admin-collapse__chevron" aria-hidden />
+        </summary>
+        <div className="admin-covers__days" style={{ marginTop: 14 }}>
+          {data.days.map((day) => {
+            const failedUrl = dayImageFailures[day.date]
+            const src = failedUrl === day.effective_url ? null : apiUrl(day.effective_url)
+            return (
+              <div key={day.date} className="admin-cover-row">
+                {src ? (
+                  <button
+                    type="button"
+                    className="admin-cover-row__media"
+                    aria-label={`查看${day.theme_zh}封面大图`}
+                    title={`查看${day.theme_zh}封面大图`}
+                    onClick={() => openPreview(src, `${day.theme_zh} 封面`, `${day.theme_zh} · ${day.date}`)}
+                  >
+                    <img
+                      src={src}
+                      alt={`${day.theme_zh} 封面`}
+                      loading="lazy"
+                      onError={() => setDayImageFailures((states) => ({
+                        ...states,
+                        [day.date]: day.effective_url ?? '',
+                      }))}
+                    />
+                  </button>
+                ) : (
+                  <div className="admin-cover-row__media is-empty">无图</div>
+                )}
+                <div className="admin-cover-row__info">
+                  <div className="admin-cover-row__theme">{day.theme_zh}</div>
+                  <div className="hint" style={{ fontSize: 12 }}>
+                    {day.date} · {day.category_zh}
+                    <span className="src-badge" style={{ marginLeft: 6 }}>
+                      {day.has_cover ? '专属封面' : '大类默认'}
                     </span>
+                    {day.publication_state && (
+                      <span className={`admin-status is-${day.publication_state}`} style={{ marginLeft: 6 }}>
+                        {PUBLICATION_LABELS[day.publication_state]}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="admin-cover-row__actions">
+                  <button className="text-action" disabled={busy === `day:${day.date}`}
+                    onClick={() => void regenerateDay(day)}>
+                    {busy === `day:${day.date}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+                    重新生成
+                  </button>
+                  {!day.has_cover && (
+                    <button className="text-action" disabled={busy === `day:${day.date}`} onClick={() => void applyDay(day)}>
+                      <Check size={13} />套用大类默认
+                    </button>
                   )}
+                  <label className="text-action" style={{ cursor: 'pointer' }}>
+                    <Upload size={13} />上传替换
+                    <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
+                      disabled={busy === `day:${day.date}`}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        if (file) void uploadDay(day, file)
+                      }} />
+                  </label>
                 </div>
               </div>
-              <div className="admin-cover-row__actions">
-                <button className="text-action" disabled={busy === `day:${day.date}`}
-                  onClick={() => void regenerateDay(day)}>
-                  {busy === `day:${day.date}` ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-                  重新生成
-                </button>
-                {!day.has_cover && (
-                  <button className="text-action" disabled={busy === `day:${day.date}`} onClick={() => void applyDay(day)}>
-                    <Check size={13} />套用大类默认
-                  </button>
-                )}
-                <label className="text-action" style={{ cursor: 'pointer' }}>
-                  <Upload size={13} />上传替换
-                  <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }}
-                    disabled={busy === `day:${day.date}`}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      e.target.value = ''
-                      if (file) void uploadDay(day, file)
-                    }} />
-                </label>
-              </div>
-            </div>
-          )
-        })}
-        {!data.days.length && <div className="card card--md muted" style={{ fontSize: 13 }}>暂无每日内容。</div>}
-      </div>
+            )
+          })}
+          {!data.days.length && <div className="admin-empty">暂无每日内容。</div>}
+        </div>
+      </details>
       {preview && <CoverPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   )
@@ -1528,104 +1527,121 @@ function AISettingsPanel() {
 
   return (
     <div className="admin-settings">
-      <div className="card card--md admin-form">
-        <div className="admin-form__head"><span>模型接入（OpenAI 兼容 /chat/completions）</span></div>
-        <Field label="Base URL（中转站地址，如 https://relay.example.com/v1）" value={baseUrl} onChange={(v) => setDraft({ ...draft, base_url: v })} />
-        <Field label="模型名（如 glm-4.7、gpt-4o-mini、deepseek-v4-flash）" value={model} onChange={(v) => setDraft({ ...draft, model: v })} />
-        <Field
-          label={`API Key${cfg.api_key_set ? `（已保存 ${cfg.api_key_preview}，来源：${sourceLabel[cfg.sources.api_key] ?? cfg.sources.api_key}；留空保持不变）` : '（未设置）'}`}
-          value={apiKey}
-          onChange={(v) => setDraft({ ...draft, api_key: v })}
-          type="password"
-          placeholder={cfg.api_key_set ? '••••••••' : 'sk-...'}
-        />
-        <Field label={`温度（当前 ${cfg.temperature}）`} value={temperature} onChange={(v) => setDraft({ ...draft, temperature: v })} />
-        <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-outline" disabled={testing} onClick={() => void test()}>
-            {testing ? <Loader2 size={14} className="spin" /> : '⚡'}测试连接
-          </button>
-          <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
-            {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}保存配置
-          </button>
+      <div className="admin-panel__head">
+        <div>
+          <h2 className="admin-panel__title">AI 模型与提示词</h2>
+          <p className="admin-panel__sub">配置每日课程生成、干扰项预热与主题配图所使用的模型接口</p>
         </div>
-        {testResult && (
-          <div className={`admin-test-result${testResult.ok ? ' is-ok' : ' is-bad'}`}>
-            {testResult.ok
-              ? `✓ 连接成功 · ${testResult.model} · ${testResult.latency_ms}ms · 回复「${testResult.reply}」`
-              : `✗ ${testResult.error}`}
-          </div>
-        )}
+        <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+          {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}保存全部配置
+        </button>
       </div>
 
-      <div className="card card--md admin-form">
-        <div className="admin-form__head">
-          <span>图像生成（OpenAI 兼容 /images/generations）</span>
-          <label className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={imgEnabled}
-              onChange={(e) => setDraft({ ...draft, image_enabled: e.target.checked })}
-            />
-            启用主题配图生成
-          </label>
-        </div>
-        <Field
-          label={`Base URL${cfg.image.sources.base_url === 'inherit' ? `（留空继承文本模型：${cfg.image.base_url}）` : `（来源：${sourceLabel[cfg.image.sources.base_url] ?? cfg.image.sources.base_url}）`}`}
-          value={imgBaseUrl}
-          onChange={(v) => setDraft({ ...draft, image_base_url: v })}
-        />
-        <Field label="模型名（如 wan2.7-image-pro、cogview-4）" value={imgModel} onChange={(v) => setDraft({ ...draft, image_model: v })} />
-        <Field
-          label={`API Key${cfg.image.api_key_set ? `（已保存 ${cfg.image.api_key_preview}，来源：${sourceLabel[cfg.image.sources.api_key] ?? cfg.image.sources.api_key}；留空保持不变）` : '（留空继承文本模型的 Key）'}`}
-          value={imgApiKey}
-          onChange={(v) => setDraft({ ...draft, image_api_key: v })}
-          type="password"
-          placeholder={cfg.image.api_key_set ? '••••••••' : '继承文本模型'}
-        />
-        <Field label={`尺寸（当前 ${cfg.image.size || '模型默认'}；宽幅封面可填 1792x1024，留空用默认）`} value={imgSize} onChange={(v) => setDraft({ ...draft, image_size: v })} />
-        <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-outline" disabled={imgTesting} onClick={() => void testImage()}>
-            {imgTesting ? <Loader2 size={14} className="spin" /> : '🎨'}测试生图（真实生成一张，产生少量费用）
-          </button>
-          <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
-            {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}保存配置
-          </button>
-        </div>
-        {imgTestResult && (
-          <div className={`admin-test-result${imgTestResult.ok ? ' is-ok' : ' is-bad'}`}>
-            {imgTestResult.ok
-              ? `✓ 生成成功 · ${imgTestResult.model} · ${imgTestResult.latency_ms}ms · ${imgTestResult.reply}`
-              : `✗ ${imgTestResult.error}`}
+      <div className="admin-ai-grid">
+        <div className="admin-panel admin-form">
+          <div className="admin-form__head"><span>文本模型（OpenAI 兼容）</span></div>
+          <Field label="Base URL（中转站地址，如 https://relay.example.com/v1）" value={baseUrl} onChange={(v) => setDraft({ ...draft, base_url: v })} />
+          <Field label="模型名（如 glm-4.7、gpt-4o-mini、deepseek-v4-flash）" value={model} onChange={(v) => setDraft({ ...draft, model: v })} />
+          <Field
+            label={`API Key${cfg.api_key_set ? `（已保存 ${cfg.api_key_preview}，来源：${sourceLabel[cfg.sources.api_key] ?? cfg.sources.api_key}；留空保持不变）` : '（未设置）'}`}
+            value={apiKey}
+            onChange={(v) => setDraft({ ...draft, api_key: v })}
+            type="password"
+            placeholder={cfg.api_key_set ? '••••••••' : 'sk-...'}
+          />
+          <Field label={`温度（当前 ${cfg.temperature}）`} value={temperature} onChange={(v) => setDraft({ ...draft, temperature: v })} />
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn btn-outline btn-sm" disabled={testing} onClick={() => void test()}>
+              {testing ? <Loader2 size={14} className="spin" /> : '⚡'}测试连接
+            </button>
           </div>
-        )}
+          {testResult && (
+            <div className={`admin-test-result${testResult.ok ? ' is-ok' : ' is-bad'}`}>
+              {testResult.ok
+                ? `✓ 连接成功 · ${testResult.model} · ${testResult.latency_ms}ms · 回复「${testResult.reply}」`
+                : `✗ ${testResult.error}`}
+            </div>
+          )}
+        </div>
+
+        <div className="admin-panel admin-form">
+          <div className="admin-form__head">
+            <span>图像模型（主题封面）</span>
+            <label className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer', fontWeight: 500 }}>
+              <input
+                type="checkbox"
+                checked={imgEnabled}
+                onChange={(e) => setDraft({ ...draft, image_enabled: e.target.checked })}
+              />
+              启用主题配图生成
+            </label>
+          </div>
+          <Field
+            label={`Base URL${cfg.image.sources.base_url === 'inherit' ? `（留空继承文本模型：${cfg.image.base_url}）` : `（来源：${sourceLabel[cfg.image.sources.base_url] ?? cfg.image.sources.base_url}）`}`}
+            value={imgBaseUrl}
+            onChange={(v) => setDraft({ ...draft, image_base_url: v })}
+          />
+          <Field label="模型名（如 wan2.7-image-pro、cogview-4）" value={imgModel} onChange={(v) => setDraft({ ...draft, image_model: v })} />
+          <Field
+            label={`API Key${cfg.image.api_key_set ? `（已保存 ${cfg.image.api_key_preview}，来源：${sourceLabel[cfg.image.sources.api_key] ?? cfg.image.sources.api_key}；留空保持不变）` : '（留空继承文本模型的 Key）'}`}
+            value={imgApiKey}
+            onChange={(v) => setDraft({ ...draft, image_api_key: v })}
+            type="password"
+            placeholder={cfg.image.api_key_set ? '••••••••' : '继承文本模型'}
+          />
+          <Field label={`尺寸（当前 ${cfg.image.size || '模型默认'}；宽幅封面可填 1792x1024）`} value={imgSize} onChange={(v) => setDraft({ ...draft, image_size: v })} />
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn btn-outline btn-sm" disabled={imgTesting} onClick={() => void testImage()}>
+              {imgTesting ? <Loader2 size={14} className="spin" /> : '🎨'}测试生图（产生少量费用）
+            </button>
+          </div>
+          {imgTestResult && (
+            <div className={`admin-test-result${imgTestResult.ok ? ' is-ok' : ' is-bad'}`}>
+              {imgTestResult.ok
+                ? `✓ 生成成功 · ${imgTestResult.model} · ${imgTestResult.latency_ms}ms · ${imgTestResult.reply}`
+                : `✗ ${imgTestResult.error}`}
+            </div>
+          )}
+        </div>
       </div>
 
       {cfg.prompts.map((p) => (
-        <div key={p.key} className="card card--md admin-form">
-          <div className="admin-form__head">
-            <span>{p.key === 'prompt.daily_content' ? '每日内容生成提示词' : '干扰项生成提示词'}</span>
-            {!p.is_default && (
-              <button
-                className="text-action"
-                style={{ fontSize: 12 }}
-                onClick={() => setDraft({ ...draft, prompts: { ...draft.prompts, [p.key]: p.default } })}
-              >
-                恢复默认
-              </button>
-            )}
-          </div>
-          {p.key === 'prompt.daily_content' && (
-            <div className="hint" style={{ fontSize: 12, marginBottom: 6 }}>
-              可用占位符：{'{sub_zh}'} {'{sub_en}'} {'{big}'} {'{date_str}'} {'{cat}'} {'{cat_zh}'} {'{variation}'} {'{min_words}'} {'{max_words}'}
+        <details key={p.key} className="admin-collapse">
+          <summary className="admin-collapse__summary">
+            <div className="row" style={{ gap: 8 }}>
+              <strong>{p.key === 'prompt.daily_content' ? '每日内容生成提示词' : '干扰项生成提示词'}</strong>
+              <span className={`admin-pill ${p.is_default ? 'is-neutral' : 'is-pending'}`}>
+                {p.is_default ? '内置默认' : '已自定义'}
+              </span>
             </div>
-          )}
-          <textarea
-            className="admin-textarea"
-            rows={14}
-            value={promptValue(p.key)}
-            onChange={(e) => setDraft({ ...draft, prompts: { ...draft.prompts, [p.key]: e.target.value } })}
-          />
-        </div>
+            <ChevronDown size={16} className="admin-collapse__chevron" aria-hidden />
+          </summary>
+          <div className="admin-form" style={{ marginTop: 12 }}>
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              {p.key === 'prompt.daily_content' ? (
+                <div className="hint" style={{ fontSize: 12 }}>
+                  可用占位符：{'{sub_zh}'} {'{sub_en}'} {'{big}'} {'{date_str}'} {'{cat}'} {'{cat_zh}'} {'{variation}'} {'{min_words}'} {'{max_words}'}
+                </div>
+              ) : <span />}
+              {!p.is_default && (
+                <button
+                  type="button"
+                  className="text-action"
+                  style={{ fontSize: 12 }}
+                  onClick={() => setDraft({ ...draft, prompts: { ...draft.prompts, [p.key]: p.default } })}
+                >
+                  恢复默认
+                </button>
+              )}
+            </div>
+            <textarea
+              className="admin-textarea"
+              rows={12}
+              value={promptValue(p.key)}
+              onChange={(e) => setDraft({ ...draft, prompts: { ...draft.prompts, [p.key]: e.target.value } })}
+            />
+          </div>
+        </details>
       ))}
     </div>
   )
@@ -1637,10 +1653,93 @@ function fmtDateTime(value?: string | null) {
   return formatDateTime(value)
 }
 
+function accountTypeLabel(type: AdminUser['account_type']) {
+  return type === 'sms' ? '短信账号'
+    : type === 'web' ? '网页账号'
+      : type === 'wechat' ? '微信账号' : '其他账号'
+}
+
+function UserDetailDialog({ user, onClose, onRequestDelete }: {
+  user: AdminUser
+  onClose: () => void
+  onRequestDelete: (user: AdminUser) => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    return () => { if (dialog.open) dialog.close() }
+  }, [user.user_id])
+
+  const stats: Array<[string, string | number]> = [
+    ['AI 语音余额', durationText(user.balance_seconds)],
+    ['连续打卡', `${user.study_streak} 天`],
+    ['累计学习天数', `${user.total_study_days} 天`],
+    ['最近学习日', user.last_study_date ?? '—'],
+    ['已学条目', user.learned_items],
+    ['平均记忆等级', user.avg_mastery ?? '—'],
+    ['学习次数', user.learn_sessions],
+    ['学习时长', durationText(user.learn_seconds)],
+    ['最近学习', fmtDateTime(user.last_learn_at)],
+    ['测验答题', user.quiz_answers],
+    ['复习次数', user.review_count],
+    ['已获成就', user.achievements],
+  ]
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="admin-review-dialog admin-user-dialog"
+      aria-label="用户详情"
+      onCancel={onClose}
+      onClose={(event) => { if (!event.currentTarget.open) onClose() }}
+      onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close() }}
+    >
+      <div className="admin-section-head">
+        <div>
+          <h2>{user.phone ?? user.account_label}</h2>
+          <p className="hint" style={{ fontSize: 12 }}>
+            {accountTypeLabel(user.account_type)} · {user.openid}{user.nickname ? ` · ${user.nickname}` : ''}
+          </p>
+        </div>
+        <button type="button" className="icon-button" aria-label="关闭用户详情" onClick={onClose}>
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="admin-user-kpi-grid">
+        {stats.map(([label, value]) => (
+          <div key={label} className="admin-user-kpi">
+            <span>{label}</span>
+            <strong>{value}</strong>
+          </div>
+        ))}
+      </div>
+
+      <div className="admin-user-dialog__foot">
+        <span className="hint" style={{ fontSize: 12 }}>注册时间：{fmtDateTime(user.created_at)}</span>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm is-danger"
+          onClick={() => {
+            onClose()
+            onRequestDelete(user)
+          }}
+        >
+          <Trash2 size={14} />删除用户
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
 function UsersPanel() {
   const { data, loading, error, refresh } = useAdminApi<AdminUserListResponse>(
     () => adminApi.get('/admin/users'), [],
   )
+  const [query, setQuery] = useState('')
+  const [inspecting, setInspecting] = useState<AdminUser | null>(null)
   const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
@@ -1661,75 +1760,111 @@ function UsersPanel() {
     }
   }
 
-  if (loading) return <LoadingDots />
+  if (loading && !data) return <LoadingDots />
   if (error) return <ErrorState message={error} onRetry={refresh} />
   if (!data) return null
 
+  const normalized = query.trim().toLowerCase()
+  const filtered = normalized
+    ? data.items.filter((u) => (
+      (u.phone ?? '').toLowerCase().includes(normalized)
+      || u.account_label.toLowerCase().includes(normalized)
+      || u.openid.toLowerCase().includes(normalized)
+      || (u.nickname ?? '').toLowerCase().includes(normalized)
+    ))
+    : data.items
+
   return (
-    <div className="card card--md admin-users">
-      <div className="admin-users__head">
-        <div className="admin-users__title">注册用户</div>
-        <div className="hint">共 {data.total} 位</div>
+    <section className="admin-panel admin-users" aria-label="注册用户">
+      <div className="admin-panel__head">
+        <div>
+          <h2 className="admin-panel__title">用户管理</h2>
+          <p className="admin-panel__sub">
+            共 {data.total} 位注册用户{normalized ? ` · 当前匹配 ${filtered.length} 位` : ''}，点击「详情」可查看完整学习与测验数据
+          </p>
+        </div>
+        <button type="button" className="icon-button" aria-label="刷新用户列表" title="刷新" onClick={refresh}>
+          <RefreshCw size={16} />
+        </button>
       </div>
-      {data.items.length === 0 ? (
-        <div className="hint" style={{ padding: '12px 0' }}>还没有注册用户</div>
+
+      <div className="admin-users__toolbar">
+        <div className="admin-library__search">
+          <Search size={16} aria-hidden />
+          <input
+            aria-label="搜索用户"
+            placeholder="搜索手机号、账号或昵称"
+            value={query}
+            maxLength={80}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button type="button" className="icon-button" aria-label="清空用户搜索" onClick={() => setQuery('')}>
+              <X size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="admin-empty">{normalized ? '没有匹配的用户' : '还没有注册用户'}</div>
       ) : (
         <div className="admin-users__scroll">
           <table className="admin-users__table">
             <thead>
               <tr>
                 <th>手机号 / 账号</th>
-                <th>注册时间</th>
                 <th>AI 语音余额</th>
-                <th title="连续打卡：截至最近学习日连续学习的天数">连续打卡</th>
-                <th>累计天数</th>
-                <th>最近学习日</th>
-                <th title="记忆计划启用时仅统计公开可见课程中的记忆条目">已学条目</th>
-                <th title="记忆计划启用时为 0–4 阶均值，不代表已掌握数量；停用时沿用旧版掌握度">平均记忆等级</th>
-                <th>学习次数</th>
-                <th>学习时长</th>
-                <th>最近学习</th>
-                <th>测验答题</th>
-                <th>复习次数</th>
-                <th>成就</th>
+                <th>学习进度</th>
+                <th>最近活跃</th>
+                <th>注册时间</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {data.items.map((u: AdminUser) => (
+              {filtered.map((u: AdminUser) => (
                 <tr key={u.user_id}>
                   <td title={u.nickname || undefined}>
                     <div className="admin-users__identity">{u.phone ?? u.account_label}</div>
                     <div className="admin-users__account-meta">
-                      {u.account_type === 'sms' ? '短信账号'
-                        : u.account_type === 'web' ? '网页账号'
-                          : u.account_type === 'wechat' ? '微信账号' : '其他账号'}
+                      {accountTypeLabel(u.account_type)}
                       {u.phone ? ` · ${u.openid}` : ''}
                       {u.nickname ? ` · ${u.nickname}` : ''}
                     </div>
                   </td>
-                  <td>{fmtDateTime(u.created_at)}</td>
-                  <td>{durationText(u.balance_seconds)}</td>
-                  <td><b>{u.study_streak}</b> 天</td>
-                  <td>{u.total_study_days} 天</td>
-                  <td>{u.last_study_date ?? '—'}</td>
-                  <td>{u.learned_items}</td>
-                  <td>{u.avg_mastery ?? '—'}</td>
-                  <td>{u.learn_sessions}</td>
-                  <td>{durationText(u.learn_seconds)}</td>
-                  <td>{fmtDateTime(u.last_learn_at)}</td>
-                  <td>{u.quiz_answers}</td>
-                  <td>{u.review_count}</td>
-                  <td>{u.achievements}</td>
+                  <td className="mono">{durationText(u.balance_seconds)}</td>
                   <td>
-                    <button
-                      type="button"
-                      className="text-action admin-users__delete"
-                      aria-label={`删除用户 ${u.phone ?? u.account_label}`}
-                      onClick={() => setPendingDelete(u)}
-                    >
-                      <Trash2 size={14} />删除
-                    </button>
+                    <div className="admin-users__progress">
+                      <b>连续 {u.study_streak} 天</b> · 累计 {u.total_study_days} 天
+                    </div>
+                    <div className="admin-users__account-meta">
+                      已学 {u.learned_items} 项 · 测验 {u.quiz_answers} · 成就 {u.achievements}
+                    </div>
+                  </td>
+                  <td>
+                    <div>{u.last_study_date ?? '—'}</div>
+                    <div className="admin-users__account-meta">{fmtDateTime(u.last_learn_at)}</div>
+                  </td>
+                  <td>{fmtDateTime(u.created_at)}</td>
+                  <td>
+                    <div className="row" style={{ gap: 10 }}>
+                      <button
+                        type="button"
+                        className="text-action"
+                        aria-label={`查看用户 ${u.phone ?? u.account_label} 详情`}
+                        onClick={() => setInspecting(u)}
+                      >
+                        <Eye size={14} />详情
+                      </button>
+                      <button
+                        type="button"
+                        className="text-action admin-users__delete"
+                        aria-label={`删除用户 ${u.phone ?? u.account_label}`}
+                        onClick={() => setPendingDelete(u)}
+                      >
+                        <Trash2 size={14} />删除
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1737,6 +1872,15 @@ function UsersPanel() {
           </table>
         </div>
       )}
+
+      {inspecting && (
+        <UserDetailDialog
+          user={inspecting}
+          onClose={() => setInspecting(null)}
+          onRequestDelete={(target) => setPendingDelete(target)}
+        />
+      )}
+
       {pendingDelete && (
         <Confirm
           title="永久删除这个用户？"
@@ -1753,7 +1897,7 @@ function UsersPanel() {
           }}
         />
       )}
-    </div>
+    </section>
   )
 }
 
@@ -1763,6 +1907,7 @@ const REDEEM_PAGE_SIZE = 20
 
 function RedeemCodesPanel() {
   const [page, setPage] = useState(1)
+  const [filter, setFilter] = useState<'all' | 'unused' | 'used'>('all')
   const { data, loading, error, refresh } = useAdminApi<RedeemCodeListResponse>(
     () => adminApi.get(`/admin/redeem-codes?page=${page}&size=${REDEEM_PAGE_SIZE}`), [page],
   )
@@ -1836,10 +1981,16 @@ function RedeemCodesPanel() {
   const total = data?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / REDEEM_PAGE_SIZE))
   const items: RedeemCodeItem[] = data?.items ?? []
+  const visibleItems = filter === 'all'
+    ? items
+    : items.filter((item) => {
+      const used = Boolean(item.used_by || item.used_at)
+      return filter === 'used' ? used : !used
+    })
 
   return (
     <div className="admin-redeem">
-      <div className="card card--md admin-form">
+      <div className="admin-panel admin-form">
         <div className="admin-form__head"><span>生成兑换码</span></div>
         <div className="admin-redeem__form">
           <Field label="数量（1-200）" value={count} onChange={setCount} type="number" />
@@ -1878,10 +2029,26 @@ function RedeemCodesPanel() {
         </div>
       )}
 
-      <div className="card card--md">
-        <div className="admin-form__head"><span>兑换码记录</span></div>
-        {loading ? <LoadingDots /> : error ? <ErrorState message={error} onRetry={refresh} /> : items.length === 0 ? (
-          <div className="hint" style={{ padding: '12px 0' }}>还没有生成过兑换码</div>
+      <div className="admin-panel">
+        <div className="admin-form__head" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+          <span>兑换码记录</span>
+          <div className="admin-segment admin-segment--compact" role="tablist" aria-label="兑换码状态筛选">
+            {([['all', '全部'], ['unused', '未使用'], ['used', '已使用']] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={filter === value}
+                className={`admin-segment__btn${filter === value ? ' is-active' : ''}`}
+                onClick={() => setFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {loading ? <LoadingDots /> : error ? <ErrorState message={error} onRetry={refresh} /> : visibleItems.length === 0 ? (
+          <div className="admin-empty">{items.length === 0 ? '还没有生成过兑换码' : '当前筛选下无兑换码'}</div>
         ) : (
           <>
             <div className="admin-users__scroll">
@@ -1898,7 +2065,7 @@ function RedeemCodesPanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item) => (
+                  {visibleItems.map((item) => (
                     <tr key={item.delete_ref}>
                       <td className="mono">{item.code_masked}</td>
                       <td>{item.minutes}</td>

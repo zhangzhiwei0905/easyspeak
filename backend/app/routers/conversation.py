@@ -221,8 +221,14 @@ def list_conversation_providers(response: Response, _: User = Depends(get_curren
     from app.utils.conversation_sessions import NO_STORE
     response.headers.update(NO_STORE)
     config = provider_config(db)
-    return {"default_provider": config["provider"], "providers": offered_providers(config),
-            "history_view": "unified"}
+    active = config["provider"]
+    ready = bool(config["providers"].get(active, {}).get("ready"))
+    return {
+        "available": ready,
+        "default_provider": active,
+        "providers": [active] if ready else [],
+        "history_view": "unified",
+    }
 
 
 class SessionTerminateRequest(BaseModel):
@@ -275,12 +281,9 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
     from app.utils.conversation_sessions import admit_session, NO_STORE
     response.headers.update(NO_STORE)
     start_attempt_id = str(payload.start_attempt_id) if payload and payload.start_attempt_id else None
-    explicit_provider = payload.provider if payload else None
     config = provider_config(db)
-    provider = explicit_provider or config["provider"]
-    if provider not in offered_providers(config):
-        if explicit_provider:
-            raise HTTPException(409, "provider_unavailable", headers=NO_STORE)
+    provider = config["provider"]
+    if not config["providers"].get(provider, {}).get("ready"):
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if provider == "elevenlabs":
         token, session = await _issue_elevenlabs_token(response, user, db, start_attempt_id)

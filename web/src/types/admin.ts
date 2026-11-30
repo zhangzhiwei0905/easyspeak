@@ -371,6 +371,10 @@ export interface ContentRevision {
   rejection_reason: string | null
   content_id: number | null
   theme_zh?: string
+  theme_en?: string
+  category_zh?: string
+  phrase_count?: number
+  word_count?: number
   generation_time_source?: 'generation_job' | 'legacy_content' | 'unknown'
   generation_started_at?: string | null
   generation_finished_at?: string | null
@@ -389,6 +393,18 @@ export interface ContentRevision {
   cover_image_url?: string | null
   effective_cover_url?: string | null
   content?: Omit<DraftDay, 'model'>
+}
+
+export interface BatchRevisionReviewResponse {
+  action: 'publish' | 'reject'
+  updated_count: number
+  updated: ContentRevision[]
+  failed_count: number
+  failed: Array<{
+    id: string
+    status_code: number
+    detail: string
+  }>
 }
 
 /** 用户记录：注册用户 + 使用情况聚合（完整手机号仅管理员可见） */

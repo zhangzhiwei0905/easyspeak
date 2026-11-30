@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe user feedback reward and simplified settings footer', () => {
+test('current release notes describe dedicated single-phone review login support', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.22.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-27 11:32:30')
+  expect(LATEST_CHANGELOG.version).toBe('0.22.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-11-30 17:54:30')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['意见反馈', '用户管理 → 用户反馈', '增加 10 分钟 AI 语音对话时长', '精简设置页底部页脚', '不再展示构建时间']) {
+  for (const change of ['单号绑定', '专用测试手机号', '固定 6 位验证码', '跳过真实短信通道', '不影响其他注册用户']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.22.0 release notes retain user feedback reward and simplified settings footer', () => {
+  const feedbackRelease = APP_CHANGELOG.find((entry) => entry.version === '0.22.0')
+  expect(feedbackRelease?.date).toBe('2026-11-27 11:32:30')
+  for (const change of ['意见反馈', '用户管理 → 用户反馈', '增加 10 分钟 AI 语音对话时长', '精简设置页底部页脚', '不再展示构建时间']) {
+    expect(feedbackRelease?.summary).toContain(change)
   }
 })
 

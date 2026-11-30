@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.22.1',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-11-30 17:54:30',
+    summary: '支持为应用商店审核配置单号绑定的专用测试手机号与固定 6 位验证码：仅对该测试号放行并跳过真实短信通道，绝不影响其他注册用户的登录校验与安全性。',
+  },
+  {
     version: '0.22.0',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-11-27 11:32:30',

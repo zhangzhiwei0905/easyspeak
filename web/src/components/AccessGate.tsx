@@ -1,21 +1,47 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react'
 import { closeGate, loginWithPhone, onGateChange, sendSmsCode } from '../lib/auth'
 import { getAuthSessionRevision, storage } from '../lib/api'
 
 const PHONE_RE = /^1[3-9]\d{9}$/
+const OTP_LENGTH = 6
+const EMPTY_DIGITS: string[] = Array.from({ length: OTP_LENGTH }, () => '')
+
+function normalizeChinaPhone(raw: string): string {
+  let digits = raw.replace(/\D/g, '')
+  if (digits.startsWith('00861') && digits.length >= 15) {
+    digits = digits.slice(4)
+  } else if (digits.startsWith('861') && digits.length >= 13) {
+    digits = digits.slice(2)
+  }
+  return digits.slice(0, 11)
+}
+
+function formatPhoneDisplay(phone: string): string {
+  if (phone.length !== 11) return phone
+  return `${phone.slice(0, 3)} ${phone.slice(3, 7)} ${phone.slice(7)}`
+}
 
 export default function AccessGate() {
-  const [phone, setPhone] = useState(() => storage.getPhone() || '')
-  const [smsCode, setSmsCode] = useState('')
+  const [step, setStep] = useState<'phone' | 'verify'>('phone')
+  const [phone, setPhone] = useState(() => normalizeChinaPhone(storage.getPhone() || ''))
+  const [sentPhone, setSentPhone] = useState('')
+  const [digits, setDigits] = useState<string[]>(() => [...EMPTY_DIGITS])
   const [err, setErr] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const [countdown, setCountdown] = useState(0)
   const [success, setSuccess] = useState(false)
+
   const successTimer = useRef(0)
   const successRevision = useRef<number | null>(null)
+  const submittingRef = useRef(false)
+  const phoneInputRef = useRef<HTMLInputElement | null>(null)
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([])
+
+  const smsCode = digits.join('')
+  const phoneValid = PHONE_RE.test(phone)
 
   useEffect(() => {
     if (countdown <= 0) return
@@ -23,29 +49,15 @@ export default function AccessGate() {
     return () => window.clearTimeout(timer)
   }, [countdown])
 
-  const sendSms = async () => {
-    if (!PHONE_RE.test(phone) || sending || countdown > 0) return
-    setSending(true)
-    setErr(null)
-    setHint(null)
-    try {
-      const res = await sendSmsCode(phone)
-      setCountdown(60)
-      if (res.dev_code) setHint(`开发模式验证码：${res.dev_code}（生产环境不会显示）`)
-      else setHint(res.registered ? '验证码已发送，请查收短信' : '验证码已发送，验证后自动注册')
-    } catch (ex) {
-      setErr(ex instanceof Error && ex.message ? ex.message : '发送失败，请重试')
-    } finally {
-      setSending(false)
-    }
-  }
-
   useEffect(() => {
     const unsubscribe = onGateChange(() => {
       if (successRevision.current !== null && successRevision.current !== getAuthSessionRevision()) {
         window.clearTimeout(successTimer.current)
         successRevision.current = null
         setSuccess(false)
+        setStep('phone')
+        setDigits([...EMPTY_DIGITS])
+        setErr(null)
       }
     })
     return () => {
@@ -54,13 +66,70 @@ export default function AccessGate() {
     }
   }, [])
 
-  const submitPhone = async (e: FormEvent) => {
+  useEffect(() => {
+    if (success) return
+    if (step === 'verify') {
+      const targetIdx = Math.max(0, digits.findIndex((d) => !d))
+      otpRefs.current[targetIdx]?.focus()
+    } else {
+      phoneInputRef.current?.focus()
+    }
+    // Only shift focus when transitioning between steps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, success])
+
+  const requestSms = async (targetPhone: string) => {
+    if (!PHONE_RE.test(targetPhone) || sending) return
+    setSending(true)
+    setErr(null)
+    setHint(null)
+    try {
+      const res = await sendSmsCode(targetPhone)
+      setSentPhone(targetPhone)
+      setCountdown(60)
+      setDigits([...EMPTY_DIGITS])
+      if (res.dev_code) setHint(`开发模式验证码：${res.dev_code}（生产环境不会显示）`)
+      else setHint(res.registered ? '验证码已发送，请查收短信' : '验证码已发送，验证后自动注册')
+      setStep('verify')
+      window.requestAnimationFrame(() => otpRefs.current[0]?.focus())
+    } catch (ex) {
+      setErr(ex instanceof Error && ex.message ? ex.message : '发送失败，请重试')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handlePhoneSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!PHONE_RE.test(phone) || !smsCode.trim() || busy) return
+    if (!phoneValid || sending) return
+    // 若同一手机号仍在倒计时内，直接返回验证码页继续输入，避免重复触发限流
+    if (phone === sentPhone && countdown > 0) {
+      setErr(null)
+      setStep('verify')
+      return
+    }
+    await requestSms(phone)
+  }
+
+  const handleResend = async () => {
+    if (!phoneValid || sending || countdown > 0) return
+    await requestSms(phone)
+  }
+
+  const handleBackToPhone = () => {
+    if (busy) return
+    setErr(null)
+    setStep('phone')
+  }
+
+  const verifyCode = async (code: string) => {
+    const clean = code.replace(/\D/g, '')
+    if (!PHONE_RE.test(phone) || clean.length !== OTP_LENGTH || submittingRef.current) return
+    submittingRef.current = true
     setBusy(true)
     setErr(null)
     try {
-      await loginWithPhone(phone, smsCode.trim(), { closeGate: false })
+      await loginWithPhone(phone, clean, { closeGate: false })
       // 展示登录成功动画后再进入应用
       setSuccess(true)
       const revision = getAuthSessionRevision()
@@ -69,17 +138,91 @@ export default function AccessGate() {
     } catch (ex) {
       setErr(ex instanceof Error && ex.message ? ex.message : '登录失败，请重试')
     } finally {
+      submittingRef.current = false
       setBusy(false)
     }
   }
 
-  return (
-    <div className="gate">
-      <img className="gate__logo gate__logo--art" src="/icons/app-20261106-192.png" width="72" height="72" alt="" />
-      <div className="gate__title">EasySpeak</div>
-      <div className="gate__desc">手机验证码登录，开始今天的口语练习</div>
+  const handleVerifySubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    await verifyCode(smsCode)
+  }
 
-      {success ? (
+  const applyDigits = (startIdx: number, raw: string) => {
+    const clean = raw.replace(/\D/g, '')
+    setErr(null)
+    if (!clean) {
+      setDigits((prev) => {
+        const next = [...prev]
+        next[startIdx] = ''
+        return next
+      })
+      return
+    }
+
+    const next = [...digits]
+    let focusIdx = startIdx
+
+    if (clean.length >= OTP_LENGTH) {
+      for (let i = 0; i < OTP_LENGTH; i++) next[i] = clean[i]
+      focusIdx = OTP_LENGTH - 1
+    } else {
+      let cursor = startIdx
+      for (const ch of clean) {
+        if (cursor >= OTP_LENGTH) break
+        next[cursor] = ch
+        cursor += 1
+      }
+      focusIdx = Math.min(cursor, OTP_LENGTH - 1)
+    }
+
+    setDigits(next)
+    otpRefs.current[focusIdx]?.focus()
+
+    const joined = next.join('')
+    if (joined.length === OTP_LENGTH) {
+      void verifyCode(joined)
+    }
+  }
+
+  const handleOtpKeyDown = (idx: number, e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      e.preventDefault()
+      setErr(null)
+      if (digits[idx]) {
+        const next = [...digits]
+        next[idx] = ''
+        setDigits(next)
+      } else if (idx > 0) {
+        const next = [...digits]
+        next[idx - 1] = ''
+        setDigits(next)
+        otpRefs.current[idx - 1]?.focus()
+      }
+      return
+    }
+    if (e.key === 'ArrowLeft' && idx > 0) {
+      e.preventDefault()
+      otpRefs.current[idx - 1]?.focus()
+      return
+    }
+    if (e.key === 'ArrowRight' && idx < OTP_LENGTH - 1) {
+      e.preventDefault()
+      otpRefs.current[idx + 1]?.focus()
+    }
+  }
+
+  const handleOtpPaste = (idx: number, e: ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault()
+    const pasted = e.clipboardData.getData('text')
+    if (pasted) applyDigits(idx, pasted)
+  }
+
+  if (success) {
+    return (
+      <div className="gate">
+        <img className="gate__logo gate__logo--art" src="/icons/app-20261106-192.png" width="72" height="72" alt="" />
+        <div className="gate__title">EasySpeak</div>
         <div className="gate-success pop-in" role="status">
           <svg className="gate-success__icon" viewBox="0 0 52 52" width="64" height="64" aria-hidden="true">
             <circle className="gate-success__circle" cx="26" cy="26" r="23" />
@@ -88,52 +231,135 @@ export default function AccessGate() {
           <div className="gate-success__title">登录成功</div>
           <div className="gate-success__desc">正在进入 EasySpeak…</div>
         </div>
-      ) : (
-      <form className="gate__form" onSubmit={submitPhone}>
-        <input
-          className="gate__input"
-          type="tel"
-          inputMode="numeric"
-          maxLength={11}
-          autoComplete="tel"
-          placeholder="手机号"
-          aria-label="手机号"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-          autoFocus
-        />
-        <div className="gate__row">
-          <input
-            className="gate__input"
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            autoComplete="one-time-code"
-            placeholder="短信验证码"
-            aria-label="短信验证码"
-            value={smsCode}
-            onChange={(e) => setSmsCode(e.target.value.replace(/\D/g, ''))}
-          />
-          <button
-            className="gate__code-btn"
-            type="button"
-            disabled={!PHONE_RE.test(phone) || sending || countdown > 0}
-            onClick={sendSms}
-          >
-            {sending ? '发送中…' : countdown > 0 ? `${countdown}s` : '获取验证码'}
-          </button>
+      </div>
+    )
+  }
+
+  if (step === 'verify') {
+    return (
+      <div className="gate gate--verify anim-in">
+        <div className="gate-verify">
+          <div className="gate-verify__top">
+            <button
+              className="gate-back"
+              type="button"
+              onClick={handleBackToPhone}
+              disabled={busy}
+              aria-label="返回修改手机号"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+              <span>返回</span>
+            </button>
+          </div>
+
+          <div className="gate-verify__head">
+            <h1 className="gate__title gate-verify__title">输入验证码</h1>
+            <p className="gate__desc gate-verify__desc">
+              已发送 6 位验证码至
+              <span className="gate-verify__phone">+86 {formatPhoneDisplay(phone)}</span>
+            </p>
+          </div>
+
+          <form className="gate__form gate-verify__form" onSubmit={handleVerifySubmit}>
+            <div className="gate-otp" role="group" aria-label="短信验证码">
+              {digits.map((digit, idx) => (
+                <input
+                  key={idx}
+                  ref={(el) => { otpRefs.current[idx] = el }}
+                  className={`gate-otp__cell${digit ? ' is-filled' : ''}${err ? ' is-error' : ''}`}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                  maxLength={OTP_LENGTH}
+                  aria-label={`第 ${idx + 1} 位验证码`}
+                  value={digit}
+                  disabled={busy}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => applyDigits(idx, e.target.value)}
+                  onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                  onPaste={(e) => handleOtpPaste(idx, e)}
+                />
+              ))}
+            </div>
+
+            {hint && <div className="gate__hint" role="status">{hint}</div>}
+            {err && <div className="gate__err" role="alert">{err}</div>}
+
+            <button
+              className="btn btn-primary btn-block btn-lg"
+              type="submit"
+              disabled={smsCode.length !== OTP_LENGTH || busy}
+            >
+              {busy ? '登录中…' : '登录 / 注册'}
+            </button>
+
+            <div className="gate-verify__actions">
+              <button
+                className="gate-verify__resend"
+                type="button"
+                disabled={sending || countdown > 0 || busy}
+                onClick={handleResend}
+              >
+                {sending ? '发送中…' : countdown > 0 ? `重新发送 (${countdown}s)` : '重新发送验证码'}
+              </button>
+              <button
+                className="gate-verify__edit"
+                type="button"
+                disabled={busy}
+                onClick={handleBackToPhone}
+              >
+                修改手机号
+              </button>
+            </div>
+          </form>
         </div>
-        {hint && <div className="gate__hint" role="status">{hint}</div>}
+      </div>
+    )
+  }
+
+  return (
+    <div className="gate">
+      <img className="gate__logo gate__logo--art" src="/icons/app-20261106-192.png" width="72" height="72" alt="" />
+      <div className="gate__title">EasySpeak</div>
+      <div className="gate__desc">手机验证码登录，开始今天的口语练习</div>
+
+      <form className="gate__form" onSubmit={handlePhoneSubmit}>
+        <div className="gate-phone">
+          <span
+            className="gate-phone__code"
+            title="目前仅支持中国大陆手机号 (+86)"
+          >
+            +86
+          </span>
+          <input
+            ref={phoneInputRef}
+            className="gate__input gate-phone__input"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel-national"
+            placeholder="请输入手机号"
+            aria-label="手机号"
+            value={phone}
+            onChange={(e) => {
+              setErr(null)
+              setPhone(normalizeChinaPhone(e.target.value))
+            }}
+            autoFocus
+          />
+        </div>
+        <div className="gate-phone__note">目前仅支持中国大陆 (+86) 手机号</div>
         {err && <div className="gate__err" role="alert">{err}</div>}
         <button
           className="btn btn-primary btn-block btn-lg"
           type="submit"
-          disabled={!PHONE_RE.test(phone) || !smsCode.trim() || busy}
+          disabled={!phoneValid || sending}
         >
-          {busy ? '登录中…' : '登录 / 注册'}
+          {sending ? '发送中…' : '获取验证码'}
         </button>
       </form>
-      )}
     </div>
   )
 }

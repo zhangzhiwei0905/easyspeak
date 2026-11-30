@@ -344,16 +344,56 @@ test('failed quiz generation retries without reloading the page', async ({ page 
 test('phone SMS login sends a code, registers and enters the app', async ({ page }) => {
   const calls = await mockApp(page, { auth: false })
   await page.goto('/')
+  await expect(page.getByText('+86', { exact: true })).toBeVisible()
   await page.getByLabel('手机号').fill('13800001234')
   await page.getByRole('button', { name: '获取验证码' }).click()
+  await expect(page.getByRole('heading', { name: '输入验证码', exact: true })).toBeVisible()
+  await expect(page.getByText('+86 138 0000 1234')).toBeVisible()
   await expect(page.getByText('验证码已发送，验证后自动注册')).toBeVisible()
-  // 倒计时期间按钮不可再点
-  await expect(page.getByRole('button', { name: '60s' })).toBeDisabled()
-  await page.getByLabel('短信验证码').fill('123456')
-  await page.getByRole('button', { name: '登录 / 注册' }).click()
+  await expect(page.locator('.gate-otp__cell')).toHaveCount(6)
+  // 倒计时期间重发按钮不可再点
+  await expect(page.getByRole('button', { name: /重新发送 \(60s\)/ })).toBeDisabled()
+
+  // 支持返回修改手机号并重新发送
+  await page.getByRole('button', { name: '返回修改手机号' }).click()
+  await expect(page.getByLabel('手机号')).toHaveValue('13800001234')
+  await page.getByLabel('手机号').fill('+86 139 0000 5678')
+  await expect(page.getByLabel('手机号')).toHaveValue('13900005678')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  await expect(page.getByText('+86 139 0000 5678')).toBeVisible()
+
+  // 逐位输入 + 退格修改 + 填满 6 位自动登录
+  await page.getByLabel('第 1 位验证码').fill('1')
+  await expect(page.getByLabel('第 2 位验证码')).toBeFocused()
+  await page.keyboard.type('2349')
+  await expect(page.getByLabel('第 6 位验证码')).toBeFocused()
+  await page.keyboard.press('Backspace')
+  await expect(page.getByLabel('第 5 位验证码')).toHaveValue('')
+  await page.keyboard.type('56')
   await expect(page.getByRole('heading', { name: '今日学习', exact: true })).toBeVisible()
   expect(calls.some((c) => c.path === '/auth/sms/send' && c.body?.phone === '13800001234')).toBeTruthy()
-  expect(calls.some((c) => c.path === '/auth/sms/login' && c.body?.code === '123456')).toBeTruthy()
+  expect(calls.some((c) => c.path === '/auth/sms/send' && c.body?.phone === '13900005678')).toBeTruthy()
+  expect(calls.some((c) => c.path === '/auth/sms/login' && c.body?.phone === '13900005678' && c.body?.code === '123456')).toBeTruthy()
+})
+
+test('OTP verify page supports resending code after countdown expires', async ({ page }) => {
+  await page.clock.install()
+  const calls = await mockApp(page, { auth: false })
+  await page.goto('/')
+  await page.getByLabel('手机号').fill('13800001234')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  await expect(page.getByRole('heading', { name: '输入验证码', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /重新发送 \(60s\)/ })).toBeDisabled()
+
+  for (let i = 0; i < 60; i++) {
+    await page.clock.runFor(1000)
+  }
+
+  const resendBtn = page.getByRole('button', { name: '重新发送验证码', exact: true })
+  await expect(resendBtn).toBeEnabled()
+  await resendBtn.click()
+  await expect(page.getByRole('button', { name: /重新发送 \(60s\)/ })).toBeDisabled()
+  expect(calls.filter((c) => c.path === '/auth/sms/send' && c.body?.phone === '13800001234')).toHaveLength(2)
 })
 
 test('login, offline status, text zoom and keyboard focus', async ({ page }) => {
@@ -363,8 +403,7 @@ test('login, offline status, text zoom and keyboard focus', async ({ page }) => 
   await expect(page.getByRole('button', { name: '使用访问码登录' })).toHaveCount(0)
   await page.getByLabel('手机号').fill('13800001234')
   await page.getByRole('button', { name: '获取验证码' }).click()
-  await page.getByLabel('短信验证码').fill('123456')
-  await page.getByRole('button', { name: '登录 / 注册' }).click()
+  await page.getByLabel('第 1 位验证码').fill('123456')
   await expect(page.getByRole('heading', { name: '今日学习', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.locator('meta[name="viewport"]').getAttribute('content')).not.toContain('user-scalable=no')

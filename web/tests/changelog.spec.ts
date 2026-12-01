@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe admin console redesign, batch review, and hidden voice provider', () => {
+test('current release notes describe admin new-user count badge and highlight', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.23.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-11-30 21:00:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.23.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-01 09:40:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['左侧分组导航', '批量通过/驳回', '用户管理支持搜索与详情抽屉', '语音对话供应商与底层模型名对普通用户彻底隐藏', '单选卡片切换']) {
+  for (const change of ['新注册用户数量提醒', '新增用户角标', '只看新注册', '今日累计新增人数', '已读水位']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.23.0 release notes retain admin console redesign, batch review, and hidden voice provider', () => {
+  const adminRelease = APP_CHANGELOG.find((entry) => entry.version === '0.23.0')
+  expect(adminRelease?.date).toBe('2026-11-30 21:00:00')
+  for (const change of ['左侧分组导航', '批量通过/驳回', '用户管理支持搜索与详情抽屉', '语音对话供应商与底层模型名对普通用户彻底隐藏', '单选卡片切换']) {
+    expect(adminRelease?.summary).toContain(change)
   }
 })
 

@@ -157,8 +157,19 @@ class AdminUserOut(BaseModel):
     last_quiz_at: Optional[str] = None
     review_count: int = 0
     achievements: int = 0
+    is_new: bool = False
 
 
 class AdminUserList(BaseModel):
     total: int
+    new_count: int = 0
+    today_count: int = 0
+    last_seen_at: Optional[str] = None
     items: list[AdminUserOut] = []
+
+
+class AdminUsersNewSummary(BaseModel):
+    total: int
+    new_count: int
+    today_count: int
+    last_seen_at: Optional[str] = None

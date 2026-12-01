@@ -2438,3 +2438,51 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ===== 侧栏新增用户徽标 & 新用户高亮 ===== */
+
+.admin-nav-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--color-success);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.admin-new-users-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--tint-success);
+  border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
+  color: var(--color-success);
+  font-size: 13px;
+}
+
+.admin-users__identity-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-users__table tbody tr.is-new-user {
+  background: color-mix(in srgb, var(--tint-success) 55%, transparent);
+}
+
+html[data-theme='dark'] .admin-nav-badge {
+  color: #0f291c;
+}

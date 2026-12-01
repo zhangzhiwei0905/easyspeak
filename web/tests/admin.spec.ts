@@ -211,3 +211,46 @@ test('admin user deletion surfaces an active conversation conflict', async ({ pa
   await expect(page.getByText('该用户有进行中的 AI 对话，请先结束对话后再删除')).toBeVisible()
   await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(2)
 })
+
+test('admin sidebar shows new user count badge and clears it after viewing Users tab', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  let markedSeen = 0
+  await page.route('**/api/v1/admin/users/new-summary', (route) => route.fulfill({
+    json: { total: 2, new_count: markedSeen ? 0 : 1, today_count: 1, last_seen_at: '2026-11-01T00:00:00+00:00' },
+  }))
+  await page.route('**/api/v1/admin/users/mark-seen', (route) => {
+    markedSeen += 1
+    return route.fulfill({ json: { last_seen_at: '2026-12-01T01:20:00+00:00', new_count: 0 } })
+  })
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: {
+      total: 2,
+      new_count: 1,
+      today_count: 1,
+      last_seen_at: '2026-11-01T00:00:00+00:00',
+      items: [
+        { ...usersPayload.items[0], is_new: true },
+        { ...usersPayload.items[1], is_new: false },
+      ],
+    },
+  }))
+
+  await page.goto('/admin')
+  const usersTab = page.locator('.admin-sidebar__nav').getByRole('tab', { name: /用户管理/ })
+  await expect(usersTab.locator('.admin-nav-badge')).toHaveText('+1')
+
+  await usersTab.click()
+  await expect(page.getByText('自上次查看以来新增 1 位注册用户')).toBeVisible()
+  await expect(page.locator('.admin-users__table tbody tr.is-new-user')).toHaveCount(1)
+  await expect(page.locator('.admin-users__table tbody tr.is-new-user')).toContainText('新注册')
+  await expect.poll(() => markedSeen).toBe(1)
+  await expect(usersTab.locator('.admin-nav-badge')).toHaveCount(0)
+
+  // 可一键筛选只看新注册用户
+  await page.getByRole('button', { name: '只看新注册 (1)' }).click()
+  await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(1)
+  await expect(page.locator('.admin-users__table tbody tr').first()).toContainText('18162628678')
+  await page.getByRole('button', { name: '查看全部用户' }).click()
+  await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(2)
+})

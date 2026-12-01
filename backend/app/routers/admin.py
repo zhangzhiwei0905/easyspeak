@@ -25,7 +25,7 @@ from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
     AutofillUpdate, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
-    WordCreate, WordUpdate, AdminUserList, AdminUserOut,
+    WordCreate, WordUpdate, AdminUserList, AdminUserOut, AdminUsersNewSummary,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
@@ -1286,6 +1286,87 @@ async def get_user_exception(
 
 # ==================== 用户记录 ====================
 
+USERS_LAST_SEEN_KEY = "admin.users.last_seen_at"
+
+
+def _users_seen_cutoff(db: Session) -> tuple[datetime, Optional[str]]:
+    """Return (cutoff_utc, stored_last_seen_iso). Before first visit, defaults to Shanghai today 00:00."""
+    from app.models.app_setting import AppSetting
+    from app.utils.activity import _as_utc_datetime, _shanghai_day_range
+
+    row = db.query(AppSetting).filter(AppSetting.key == USERS_LAST_SEEN_KEY).first()
+    if row and row.value:
+        try:
+            parsed = _as_utc_datetime(datetime.fromisoformat(row.value))
+            return parsed, parsed.isoformat()
+        except ValueError:
+            pass
+    today_start, _ = _shanghai_day_range(shanghai_today())
+    return today_start, None
+
+
+def _count_new_and_today_users(db: Session) -> tuple[int, int, int, Optional[str]]:
+    from app.models.user import User
+    from app.utils.activity import _as_utc_datetime, _shanghai_day_range
+
+    cutoff, stored_iso = _users_seen_cutoff(db)
+    today_start, _ = _shanghai_day_range(shanghai_today())
+    created_rows = db.query(User.created_at).all()
+    total = len(created_rows)
+    new_count = 0
+    today_count = 0
+    for (created_at,) in created_rows:
+        if created_at is None:
+            continue
+        ts = _as_utc_datetime(created_at)
+        if ts > cutoff:
+            new_count += 1
+        if ts >= today_start:
+            today_count += 1
+    return total, new_count, today_count, stored_iso
+
+
+@router.get("/users/new-summary", response_model=AdminUsersNewSummary)
+async def get_users_new_summary(
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """管理员侧栏徽标：统计自上次查看用户管理以来新增的注册用户数。"""
+    response.headers["Cache-Control"] = "no-store"
+    total, new_count, today_count, last_seen_at = _count_new_and_today_users(db)
+    return AdminUsersNewSummary(
+        total=total,
+        new_count=new_count,
+        today_count=today_count,
+        last_seen_at=last_seen_at,
+    )
+
+
+@router.post("/users/mark-seen")
+async def mark_users_seen(
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """管理员进入用户管理页后推进已读水位，清空新增红点。"""
+    from datetime import timezone
+    from app.models.user import User
+    from app.utils.activity import _as_utc_datetime
+
+    response.headers["Cache-Control"] = "no-store"
+    now_utc = datetime.now(timezone.utc)
+    latest_created = db.query(func.max(User.created_at)).scalar()
+    watermark = now_utc
+    if latest_created is not None:
+        latest_utc = _as_utc_datetime(latest_created)
+        if latest_utc > watermark:
+            watermark = latest_utc
+    iso = watermark.isoformat()
+    set_setting(db, USERS_LAST_SEEN_KEY, iso)
+    db.commit()
+    return {"last_seen_at": iso, "new_count": 0}
+
 
 @router.get("/users", response_model=AdminUserList)
 async def list_users(
@@ -1300,7 +1381,10 @@ async def list_users(
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
     from app.models.user import User, UserAchievement, UserProgress
+    from app.utils.activity import _as_utc_datetime, _shanghai_day_range
 
+    cutoff, stored_iso = _users_seen_cutoff(db)
+    today_start, _ = _shanghai_day_range(shanghai_today())
     users = db.query(User).order_by(User.created_at.desc()).all()
     openids = [u.openid for u in users]
 
@@ -1344,8 +1428,16 @@ async def list_users(
         return utc_iso(value)
 
     items = []
+    new_count = 0
+    today_count = 0
     for user in users:
         identity = admin_user_identity(user.openid)
+        created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
+        is_new = bool(created_utc is not None and created_utc > cutoff)
+        if is_new:
+            new_count += 1
+        if created_utc is not None and created_utc >= today_start:
+            today_count += 1
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),
@@ -1370,8 +1462,15 @@ async def list_users(
             last_quiz_at=_iso(quizzes.get(user.openid, (0, None))[1]),
             review_count=reviews.get(user.openid, (0,))[0],
             achievements=achievements.get(user.openid, (0,))[0],
+            is_new=is_new,
         ))
-    return AdminUserList(total=len(items), items=items)
+    return AdminUserList(
+        total=len(items),
+        new_count=new_count,
+        today_count=today_count,
+        last_seen_at=stored_iso,
+        items=items,
+    )
 
 
 @router.delete("/users/{user_id}")

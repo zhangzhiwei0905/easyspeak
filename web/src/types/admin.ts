@@ -431,11 +431,22 @@ export interface AdminUser {
   last_quiz_at?: string | null
   review_count: number
   achievements: number
+  is_new?: boolean
 }
 
 export interface AdminUserListResponse {
   total: number
+  new_count?: number
+  today_count?: number
+  last_seen_at?: string | null
   items: AdminUser[]
+}
+
+export interface AdminUsersNewSummary {
+  total: number
+  new_count: number
+  today_count: number
+  last_seen_at: string | null
 }
 
 /* ===== 用户异常（只读时间线） ===== */

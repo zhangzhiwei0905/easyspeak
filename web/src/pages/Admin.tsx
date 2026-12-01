@@ -21,7 +21,7 @@ import { durationText, formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
-  AdminUser, AdminUserListResponse, CoverCategory, CoverDay, CoversResponse,
+  AdminUser, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
   RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
@@ -105,6 +105,31 @@ export default function Admin() {
   const [checking, setChecking] = useState(false)
   const [section, setSection] = useState<AdminSection>('courses')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [newUsersCount, setNewUsersCount] = useState(0)
+
+  useEffect(() => {
+    if (!hasKey) {
+      setNewUsersCount(0)
+      return
+    }
+    let cancelled = false
+    const loadSummary = async () => {
+      try {
+        const res = await adminApi.get<AdminUsersNewSummary>('/admin/users/new-summary')
+        if (!cancelled) setNewUsersCount(Math.max(0, res.new_count ?? 0))
+      } catch {
+        /* 统计接口不可用时静默忽略，不阻塞后台主界面 */
+      }
+    }
+    void loadSummary()
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadSummary()
+    }, 60000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [hasKey])
 
   const applyKey = async () => {
     setChecking(true)
@@ -188,6 +213,15 @@ export default function Admin() {
                     >
                       <Icon size={16} aria-hidden />
                       <span>{label}</span>
+                      {id === 'users' && newUsersCount > 0 && (
+                        <span
+                          className="admin-nav-badge"
+                          title={`自上次查看以来新增 ${newUsersCount} 位注册用户`}
+                          aria-label={`新增 ${newUsersCount} 位用户`}
+                        >
+                          +{newUsersCount}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -213,7 +247,7 @@ export default function Admin() {
             : <AdminContentWorkspace onPick={setSelectedDate} />)}
           {section === 'speaking' && <AdminSpeakingWorkspace />}
           {section === 'covers' && <AdminCoversPanel />}
-          {section === 'users' && <UsersPanel />}
+          {section === 'users' && <UsersPanel onUsersSeen={() => setNewUsersCount(0)} />}
           {section === 'feedback' && <AdminFeedbackPanel />}
           {section === 'redeem' && <RedeemCodesPanel />}
           {section === 'exceptions' && <AdminUserExceptions />}
@@ -1734,14 +1768,26 @@ function UserDetailDialog({ user, onClose, onRequestDelete }: {
   )
 }
 
-function UsersPanel() {
+function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
   const { data, loading, error, refresh } = useAdminApi<AdminUserListResponse>(
     () => adminApi.get('/admin/users'), [],
   )
   const [query, setQuery] = useState('')
+  const [onlyNew, setOnlyNew] = useState(false)
   const [inspecting, setInspecting] = useState<AdminUser | null>(null)
   const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const markedSeenRef = useRef(false)
+
+  useEffect(() => {
+    if (!data || markedSeenRef.current) return
+    const needsMark = (data.new_count ?? 0) > 0 || data.last_seen_at === null
+    if (!needsMark) return
+    markedSeenRef.current = true
+    void adminApi.post('/admin/users/mark-seen', {})
+      .then(() => { onUsersSeen?.() })
+      .catch(() => { /* 忽略标记失败，避免干扰列表浏览 */ })
+  }, [data, onUsersSeen])
 
   const removeUser = async () => {
     if (!pendingDelete || deletingId) return
@@ -1764,15 +1810,19 @@ function UsersPanel() {
   if (error) return <ErrorState message={error} onRetry={refresh} />
   if (!data) return null
 
+  const newCount = data.new_count ?? 0
+  const todayCount = data.today_count ?? 0
   const normalized = query.trim().toLowerCase()
-  const filtered = normalized
-    ? data.items.filter((u) => (
+  const filtered = data.items.filter((u) => {
+    if (onlyNew && !u.is_new) return false
+    if (!normalized) return true
+    return (
       (u.phone ?? '').toLowerCase().includes(normalized)
       || u.account_label.toLowerCase().includes(normalized)
       || u.openid.toLowerCase().includes(normalized)
       || (u.nickname ?? '').toLowerCase().includes(normalized)
-    ))
-    : data.items
+    )
+  })
 
   return (
     <section className="admin-panel admin-users" aria-label="注册用户">
@@ -1780,13 +1830,32 @@ function UsersPanel() {
         <div>
           <h2 className="admin-panel__title">用户管理</h2>
           <p className="admin-panel__sub">
-            共 {data.total} 位注册用户{normalized ? ` · 当前匹配 ${filtered.length} 位` : ''}，点击「详情」可查看完整学习与测验数据
+            共 {data.total} 位注册用户
+            {todayCount > 0 ? ` · 今日新增 ${todayCount} 位` : ''}
+            {normalized || onlyNew ? ` · 当前显示 ${filtered.length} 位` : ''}
+            ，点击「详情」可查看完整学习与测验数据
           </p>
         </div>
         <button type="button" className="icon-button" aria-label="刷新用户列表" title="刷新" onClick={refresh}>
           <RefreshCw size={16} />
         </button>
       </div>
+
+      {newCount > 0 && (
+        <div className="admin-new-users-banner" role="status">
+          <span>
+            自上次查看以来新增 <strong>{newCount}</strong> 位注册用户
+            {todayCount > newCount ? `（今日累计新增 ${todayCount} 位）` : ''}
+          </span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setOnlyNew((value) => !value)}
+          >
+            {onlyNew ? '查看全部用户' : `只看新注册 (${newCount})`}
+          </button>
+        </div>
+      )}
 
       <div className="admin-users__toolbar">
         <div className="admin-library__search">
@@ -1807,7 +1876,7 @@ function UsersPanel() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="admin-empty">{normalized ? '没有匹配的用户' : '还没有注册用户'}</div>
+        <div className="admin-empty">{normalized || onlyNew ? '没有匹配的用户' : '还没有注册用户'}</div>
       ) : (
         <div className="admin-users__scroll">
           <table className="admin-users__table">
@@ -1823,9 +1892,12 @@ function UsersPanel() {
             </thead>
             <tbody>
               {filtered.map((u: AdminUser) => (
-                <tr key={u.user_id}>
+                <tr key={u.user_id} className={u.is_new ? 'is-new-user' : undefined}>
                   <td title={u.nickname || undefined}>
-                    <div className="admin-users__identity">{u.phone ?? u.account_label}</div>
+                    <div className="admin-users__identity-row">
+                      <span className="admin-users__identity">{u.phone ?? u.account_label}</span>
+                      {u.is_new && <span className="admin-pill is-published">新注册</span>}
+                    </div>
                     <div className="admin-users__account-meta">
                       {accountTypeLabel(u.account_type)}
                       {u.phone ? ` · ${u.openid}` : ''}

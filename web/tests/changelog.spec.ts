@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe admin new-user count badge and highlight', () => {
+test('current release notes describe admin direct quota adjustment', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.23.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-01 09:40:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.24.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-02 17:00:34')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['新注册用户数量提醒', '新增用户角标', '只看新注册', '今日累计新增人数', '已读水位']) {
+  for (const change of ['直接调整用户的 AI 对话额度', '增减时长', '直接设定目标余额', '超扣拦截', '管理员调整流水', '新手 15 分钟懒赠送']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.23.1 release notes retain admin new-user count badge and highlight', () => {
+  const newUsersRelease = APP_CHANGELOG.find((entry) => entry.version === '0.23.1')
+  expect(newUsersRelease?.date).toBe('2026-12-01 09:40:00')
+  for (const change of ['新注册用户数量提醒', '新增用户角标', '只看新注册', '今日累计新增人数', '已读水位']) {
+    expect(newUsersRelease?.summary).toContain(change)
   }
 })
 

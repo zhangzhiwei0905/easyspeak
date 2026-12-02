@@ -38,6 +38,7 @@ export const QUOTA_KIND_LABELS: Record<string, string> = {
   check_in: '学习签到',
   feedback: '反馈采纳奖励',
   adjust: '对账修正',
+  admin_adjust: '管理员调整',
 }
 
 export function quotaKindLabel(kind: string): string {

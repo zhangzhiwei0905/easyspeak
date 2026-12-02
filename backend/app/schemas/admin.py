@@ -1,6 +1,6 @@
 """Admin API schemas：AI 配置、内容编辑、干扰项管理。"""
 from datetime import date as date_type
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -158,6 +158,7 @@ class AdminUserOut(BaseModel):
     review_count: int = 0
     achievements: int = 0
     is_new: bool = False
+    quota_initialized: bool = False
 
 
 class AdminUserList(BaseModel):
@@ -173,3 +174,19 @@ class AdminUsersNewSummary(BaseModel):
     new_count: int
     today_count: int
     last_seen_at: Optional[str] = None
+
+
+class AdminQuotaAdjustRequest(BaseModel):
+    """管理员直接调整用户 AI 对话额度（秒级权威单位）。"""
+    mode: Literal["delta", "set"] = "delta"
+    seconds: int = Field(..., ge=-600_000, le=600_000)
+    note: Optional[str] = Field(default=None, max_length=200)
+
+
+class AdminQuotaAdjustResponse(BaseModel):
+    user_id: str
+    previous_balance_seconds: int
+    delta_seconds: int
+    balance_seconds: int
+    gifted_seconds: int
+    transaction_id: int

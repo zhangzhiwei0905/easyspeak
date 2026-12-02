@@ -30,10 +30,15 @@ logging.getLogger("httpx").addFilter(_PrivateConversationDetailFilter())
 CLIENT_DURATION_CLAMP = (0, 660)
 
 GIFT_MINUTES_KEY = "conversation_gift_minutes"
+MAX_ADMIN_ADJUST_SECONDS = 600_000  # 10000 分钟上限
 
 
 class RedeemError(ValueError):
     """兑换失败（信息可直接展示给用户；不区分「不存在」与「已使用」以防探测）。"""
+
+
+class QuotaAdjustError(ValueError):
+    """管理员调额校验失败（直接返回给前端展示）。"""
 
 
 class SessionNotFound(Exception):
@@ -140,6 +145,99 @@ def redeem_code(db: Session, openid: str, raw_code: str) -> tuple[UserQuota, int
     db.commit()
     db.refresh(quota)
     return quota, added
+
+
+def _format_seconds_zh(seconds: int) -> str:
+    minutes, rem = divmod(abs(seconds), 60)
+    if rem == 0:
+        return f"{minutes} 分钟"
+    return f"{minutes} 分 {rem} 秒"
+
+
+def admin_adjust_quota(
+    db: Session,
+    openid: str,
+    *,
+    mode: str,
+    seconds: int,
+    note: Optional[str] = None,
+) -> dict:
+    """管理员直接增减或设置用户 AI 对话额度，并写 admin_adjust 流水。
+
+    对于尚未触发懒赠送的用户，不调用 ensure_quota，避免额外叠加 15 分钟新手赠送；
+    若校验失败，先 rollback 再抛错，防止残留 0 余额行吞掉未来的新手懒赠送。
+    """
+    if mode not in ("delta", "set"):
+        raise QuotaAdjustError("不支持的调整方式")
+    if isinstance(seconds, bool) or not isinstance(seconds, int):
+        raise QuotaAdjustError("调整时长必须是整数秒")
+    if mode == "set" and (seconds < 0 or seconds > MAX_ADMIN_ADJUST_SECONDS):
+        raise QuotaAdjustError("目标余额须在 0 到 10000 分钟之间")
+    if mode == "delta" and (seconds == 0 or abs(seconds) > MAX_ADMIN_ADJUST_SECONDS):
+        raise QuotaAdjustError("调整时长不能为 0，且单次不超过 10000 分钟")
+
+    stmt = _quota_insert_stmt(db, openid, 0)
+    if stmt is not None:
+        db.execute(stmt)
+    elif db.query(UserQuota).filter(UserQuota.openid == openid).first() is None:
+        db.add(UserQuota(
+            openid=openid,
+            balance_seconds=0,
+            gifted_seconds=0,
+            consumed_seconds=0,
+        ))
+    db.flush()
+
+    from app.utils.conversation_sessions import lock_quota
+    quota = lock_quota(db, openid)
+
+    old_balance = quota.balance_seconds
+    new_balance = old_balance + seconds if mode == "delta" else seconds
+    diff = new_balance - old_balance
+
+    if new_balance < 0:
+        db.rollback()
+        raise QuotaAdjustError(
+            f"扣减超出当前余额（当前 {old_balance // 60} 分 {old_balance % 60} 秒）"
+        )
+    if new_balance > MAX_ADMIN_ADJUST_SECONDS:
+        db.rollback()
+        raise QuotaAdjustError("调整后的余额超出允许上限（10000 分钟）")
+    if diff == 0:
+        db.rollback()
+        raise QuotaAdjustError("调整后的余额与当前一致，无需变更")
+
+    quota.balance_seconds = new_balance
+    if diff > 0:
+        quota.gifted_seconds += diff
+
+    cleaned = " ".join((note or "").split())[:200]
+    if cleaned:
+        final_note = cleaned if cleaned.startswith("管理员") else f"管理员调整：{cleaned}"
+    elif mode == "delta":
+        sign = "+" if diff > 0 else "-"
+        final_note = f"管理员调整：{sign}{_format_seconds_zh(abs(diff))}"
+    else:
+        final_note = f"管理员设置余额：{_format_seconds_zh(old_balance)} → {_format_seconds_zh(new_balance)}"
+
+    txn = QuotaTransaction(
+        openid=openid,
+        kind="admin_adjust",
+        amount_seconds=diff,
+        balance_after=new_balance,
+        note=final_note,
+    )
+    db.add(txn)
+    db.flush()
+    db.commit()
+    db.refresh(quota)
+    return {
+        "previous_balance_seconds": old_balance,
+        "delta_seconds": diff,
+        "balance_seconds": quota.balance_seconds,
+        "gifted_seconds": quota.gifted_seconds,
+        "transaction_id": txn.id,
+    }
 
 
 class TranscriptAccessUnavailable(Exception):

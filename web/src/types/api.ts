@@ -472,7 +472,7 @@ export interface DictLookup {
 
 /* ===== 对话额度（quota） ===== */
 
-export type QuotaTransactionKind = 'grant' | 'consume' | 'redeem' | 'check_in' | 'adjust'
+export type QuotaTransactionKind = 'grant' | 'consume' | 'redeem' | 'check_in' | 'feedback' | 'adjust' | 'admin_adjust'
 
 export interface QuotaTransaction {
   id: number

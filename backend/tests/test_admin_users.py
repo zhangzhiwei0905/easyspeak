@@ -97,6 +97,7 @@ class AdminUsersTest(unittest.TestCase):
         self.assertEqual(active["account_type"], "sms")
         self.assertEqual(active["account_label"], "sms:181****8678")
         self.assertEqual(active["balance_seconds"], 1234)
+        self.assertTrue(active["quota_initialized"])
         self.assertEqual(active["study_streak"], 3)
         self.assertEqual(active["total_study_days"], 5)
         self.assertEqual(active["last_study_date"], "2026-11-03")
@@ -114,6 +115,7 @@ class AdminUsersTest(unittest.TestCase):
         self.assertEqual(idle["account_type"], "web")
         self.assertEqual(idle["account_label"], "web_owner")
         self.assertEqual(idle["balance_seconds"], 0)
+        self.assertFalse(idle["quota_initialized"])
         self.assertEqual(idle["study_streak"], 0)
         self.assertEqual(idle["learned_items"], 0)
         self.assertIsNone(idle["avg_mastery"])
@@ -239,6 +241,134 @@ class AdminUsersTest(unittest.TestCase):
         self.assertEqual(missing.status_code, 422)
         unknown = self.client.delete("/api/v1/admin/users/missing", headers=ADMIN_KEY)
         self.assertEqual(unknown.status_code, 404)
+
+    def test_adjust_quota_delta_increase_and_decrease(self):
+        inc = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "delta", "seconds": 900, "note": "内测补偿"},
+        )
+        self.assertEqual(inc.status_code, 200, inc.text)
+        body = inc.json()
+        self.assertEqual(body["user_id"], "sms:18162628678")
+        self.assertEqual(body["previous_balance_seconds"], 1234)
+        self.assertEqual(body["delta_seconds"], 900)
+        self.assertEqual(body["balance_seconds"], 2134)
+        self.assertEqual(body["gifted_seconds"], 2400)
+
+        dec = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "delta", "seconds": -300},
+        )
+        self.assertEqual(dec.status_code, 200, dec.text)
+        dec_body = dec.json()
+        self.assertEqual(dec_body["previous_balance_seconds"], 2134)
+        self.assertEqual(dec_body["delta_seconds"], -300)
+        self.assertEqual(dec_body["balance_seconds"], 1834)
+        self.assertEqual(dec_body["gifted_seconds"], 2400)
+
+        db = self.SessionLocal()
+        quota = db.query(UserQuota).filter_by(openid="sms:18162628678").one()
+        self.assertEqual(quota.balance_seconds, 1834)
+        self.assertEqual(quota.consumed_seconds, 0)
+        txns = (
+            db.query(QuotaTransaction)
+            .filter_by(openid="sms:18162628678", kind="admin_adjust")
+            .order_by(QuotaTransaction.id.asc())
+            .all()
+        )
+        self.assertEqual(len(txns), 2)
+        self.assertEqual(txns[0].amount_seconds, 900)
+        self.assertEqual(txns[0].balance_after, 2134)
+        self.assertEqual(txns[0].note, "管理员调整：内测补偿")
+        self.assertEqual(txns[1].amount_seconds, -300)
+        self.assertEqual(txns[1].balance_after, 1834)
+        self.assertEqual(txns[1].note, "管理员调整：-5 分钟")
+        db.close()
+
+    def test_adjust_quota_set_mode_and_zero(self):
+        set_resp = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "set", "seconds": 1800},
+        )
+        self.assertEqual(set_resp.status_code, 200, set_resp.text)
+        body = set_resp.json()
+        self.assertEqual(body["previous_balance_seconds"], 1234)
+        self.assertEqual(body["delta_seconds"], 566)
+        self.assertEqual(body["balance_seconds"], 1800)
+
+        zero_resp = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "set", "seconds": 0, "note": "清零"},
+        )
+        self.assertEqual(zero_resp.status_code, 200, zero_resp.text)
+        zero_body = zero_resp.json()
+        self.assertEqual(zero_body["delta_seconds"], -1800)
+        self.assertEqual(zero_body["balance_seconds"], 0)
+
+    def test_adjust_quota_uninitialized_user_does_not_double_grant(self):
+        from app.utils.quota import ensure_quota
+
+        resp = self.client.post(
+            "/api/v1/admin/users/web_owner/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "delta", "seconds": 900, "note": "补发新手额度"},
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body["previous_balance_seconds"], 0)
+        self.assertEqual(body["balance_seconds"], 900)
+
+        db = self.SessionLocal()
+        quota = ensure_quota(db, "web_owner")
+        self.assertEqual(quota.balance_seconds, 900)
+        grants = db.query(QuotaTransaction).filter_by(openid="web_owner", kind="grant").count()
+        self.assertEqual(grants, 0)
+        db.close()
+
+    def test_adjust_quota_overdraft_rejected_and_rolls_back_uninitialized_row(self):
+        resp = self.client.post(
+            "/api/v1/admin/users/web_owner/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "delta", "seconds": -60},
+        )
+        self.assertEqual(resp.status_code, 400, resp.text)
+        self.assertIn("扣减超出当前余额", resp.json()["detail"])
+
+        db = self.SessionLocal()
+        self.assertEqual(db.query(UserQuota).filter_by(openid="web_owner").count(), 0)
+        db.close()
+
+    def test_adjust_quota_validation_and_auth(self):
+        no_change = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "set", "seconds": 1234},
+        )
+        self.assertEqual(no_change.status_code, 400)
+
+        unknown = self.client.post(
+            "/api/v1/admin/users/missing/quota",
+            headers=ADMIN_KEY,
+            json={"mode": "delta", "seconds": 300},
+        )
+        self.assertEqual(unknown.status_code, 404)
+
+        missing_key = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            json={"mode": "delta", "seconds": 300},
+        )
+        self.assertEqual(missing_key.status_code, 422)
+
+        wrong_key = self.client.post(
+            "/api/v1/admin/users/sms%3A18162628678/quota",
+            headers={"X-API-Key": "wrong-key"},
+            json={"mode": "delta", "seconds": 300},
+        )
+        self.assertEqual(wrong_key.status_code, 403)
 
 
 if __name__ == "__main__":

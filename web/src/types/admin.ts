@@ -432,6 +432,24 @@ export interface AdminUser {
   review_count: number
   achievements: number
   is_new?: boolean
+  quota_initialized?: boolean
+}
+
+export type AdminQuotaAdjustMode = 'delta' | 'set'
+
+export interface AdminQuotaAdjustRequest {
+  mode: AdminQuotaAdjustMode
+  seconds: number
+  note?: string
+}
+
+export interface AdminQuotaAdjustResponse {
+  user_id: string
+  previous_balance_seconds: number
+  delta_seconds: number
+  balance_seconds: number
+  gifted_seconds: number
+  transaction_id: number
 }
 
 export interface AdminUserListResponse {

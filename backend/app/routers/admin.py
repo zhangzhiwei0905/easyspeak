@@ -26,6 +26,7 @@ from app.schemas.admin import (
     AutofillUpdate, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
     WordCreate, WordUpdate, AdminUserList, AdminUserOut, AdminUsersNewSummary,
+    AdminQuotaAdjustRequest, AdminQuotaAdjustResponse,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
@@ -1463,6 +1464,7 @@ async def list_users(
             review_count=reviews.get(user.openid, (0,))[0],
             achievements=achievements.get(user.openid, (0,))[0],
             is_new=is_new,
+            quota_initialized=(user.openid in quota_balances),
         ))
     return AdminUserList(
         total=len(items),
@@ -1559,6 +1561,42 @@ async def delete_user(
         "deleted_rows": deleted_rows,
         "redeem_links_cleared": redeem_links_cleared,
     }
+
+
+@router.post("/users/{user_id}/quota", response_model=AdminQuotaAdjustResponse)
+async def adjust_user_quota(
+    user_id: str,
+    payload: AdminQuotaAdjustRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """管理员直接增减或设置用户的 AI 对话额度，写 admin_adjust 流水。"""
+    from app.models.user import User
+    from app.utils.quota import QuotaAdjustError, admin_adjust_quota
+
+    user = db.query(User).filter(User.openid == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+
+    try:
+        result = admin_adjust_quota(
+            db,
+            user_id,
+            mode=payload.mode,
+            seconds=payload.seconds,
+            note=payload.note,
+        )
+    except QuotaAdjustError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    logger.info(
+        "[admin] quota adjusted openid=%s mode=%s delta=%s balance=%s",
+        mask_openid(user_id),
+        payload.mode,
+        result["delta_seconds"],
+        result["balance_seconds"],
+    )
+    return AdminQuotaAdjustResponse(user_id=user_id, **result)
 
 
 # ==================== 干扰项缓存管理 ====================

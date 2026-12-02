@@ -254,3 +254,80 @@ test('admin sidebar shows new user count badge and clears it after viewing Users
   await page.getByRole('button', { name: '查看全部用户' }).click()
   await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(2)
 })
+
+test('admin can adjust user conversation quota directly and sees uninitialized notice', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  let items = [
+    { ...usersPayload.items[0], quota_initialized: true },
+    { ...usersPayload.items[1], quota_initialized: false },
+  ]
+  const adjustCalls: Array<{ url: string; body: { mode: string; seconds: number; note?: string } }> = []
+
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: { total: items.length, items },
+  }))
+  await page.route('**/api/v1/admin/users/*/quota', (route) => {
+    const body = route.request().postDataJSON()
+    adjustCalls.push({ url: route.request().url(), body })
+    const targetId = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2, -1)[0])
+    const prev = items.find((u) => u.user_id === targetId)?.balance_seconds ?? 0
+    const nextBalance = body.mode === 'delta' ? prev + body.seconds : body.seconds
+    items = items.map((u) => (
+      u.user_id === targetId
+        ? { ...u, balance_seconds: nextBalance, quota_initialized: true }
+        : u
+    ))
+    return route.fulfill({
+      json: {
+        user_id: targetId,
+        previous_balance_seconds: prev,
+        delta_seconds: nextBalance - prev,
+        balance_seconds: nextBalance,
+        gifted_seconds: 1500,
+        transaction_id: 99,
+      },
+    })
+  })
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+
+  // 未初始化额度账户的用户，点调额时应展示懒赠送说明
+  await page.getByRole('button', { name: '调整用户 web_owner 额度' }).click()
+  const quotaDialog = page.getByRole('dialog', { name: '调整 AI 对话额度' })
+  await expect(quotaDialog).toBeVisible()
+  await expect(quotaDialog.getByRole('note')).toContainText('尚未触发新手 15 分钟懒赠送')
+  await quotaDialog.getByRole('button', { name: '取消' }).click()
+  await expect(quotaDialog).toHaveCount(0)
+
+  // 已初始化用户：增减 / 直接设为 / 超扣校验与提交
+  await page.getByRole('button', { name: '调整用户 18162628678 额度' }).click()
+  await expect(quotaDialog).toBeVisible()
+  await expect(quotaDialog).toContainText('20 分 34 秒')
+
+  await quotaDialog.getByRole('button', { name: '+15 分' }).click()
+  await expect(quotaDialog).toContainText('调整后余额：35 分 34 秒')
+
+  await quotaDialog.getByRole('button', { name: '直接设为' }).click()
+  await quotaDialog.getByLabel('目标分钟数').fill('0')
+  await expect(quotaDialog).toContainText('调整后余额：0 分 0 秒')
+
+  await quotaDialog.getByRole('button', { name: '增减时长' }).click()
+  await quotaDialog.getByLabel(/调整分钟数/).fill('-30')
+  await expect(quotaDialog).toContainText('扣减超出当前余额')
+  await expect(quotaDialog.getByRole('button', { name: '确认调整' })).toBeDisabled()
+
+  await quotaDialog.getByRole('button', { name: '+15 分' }).click()
+  await quotaDialog.getByLabel('备注（选填）').fill('内测补偿')
+  await quotaDialog.getByRole('button', { name: '确认调整' }).click()
+
+  await expect.poll(() => adjustCalls.length).toBe(1)
+  expect(decodeURIComponent(new URL(adjustCalls[0].url).pathname)).toBe('/api/v1/admin/users/sms:18162628678/quota')
+  expect(adjustCalls[0].body).toEqual({ mode: 'delta', seconds: 900, note: '内测补偿' })
+
+  await expect(quotaDialog).toHaveCount(0)
+  await expect(page.getByText('已将 18162628678 余额调整为 35 分 34 秒')).toBeVisible()
+  await expect(page.locator('.admin-users__table tbody tr').first()).toContainText('35 分 34 秒')
+})

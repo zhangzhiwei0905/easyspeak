@@ -833,3 +833,34 @@ export interface UserFeedbackListResponse {
   items: UserFeedbackItem[]
   reward_minutes: number
 }
+
+/* ===== Mobile OTA & Native Releases ===== */
+
+export interface OtaBundleInfo {
+  version: string
+  url: string
+  sha256: string
+  min_native_version: string
+  min_native_build: number
+  notes: string
+  mandatory: boolean
+  published_at?: string | null
+}
+
+export interface NativeReleaseInfo {
+  latest_version: string
+  latest_build: number
+  min_version: string
+  min_build: number
+  url: string
+  sha256?: string | null
+  notes: string
+  force_update: boolean
+}
+
+export interface AppUpdateCheckResponse {
+  action: 'none' | 'ota_update' | 'native_update'
+  mandatory: boolean
+  ota?: OtaBundleInfo | null
+  native?: NativeReleaseInfo | null
+}

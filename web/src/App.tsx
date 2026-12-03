@@ -25,6 +25,7 @@ import Conversation from './pages/Conversation'
 import { ConversationHistory, ConversationHistoryDetail } from './pages/ConversationHistory'
 import Recharge from './pages/Recharge'
 import { stopAudio } from './lib/audio'
+import { initMobileUpdater } from './lib/mobileUpdater'
 import AppStatus from './components/AppStatus'
 import Speaking, { SpeakingSessionPage } from './pages/Speaking'
 
@@ -118,6 +119,10 @@ function Shell() {
 }
 
 export default function App() {
+  useEffect(() => {
+    initMobileUpdater()
+  }, [])
+
   return (
     <BrowserRouter>
       <AppStatus />

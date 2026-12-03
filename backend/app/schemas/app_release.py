@@ -1,0 +1,94 @@
+"""Pydantic schemas for mobile OTA and native release distribution."""
+import re
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _validate_https_url(value: str) -> str:
+    cleaned = (value or "").strip()
+    if not cleaned.startswith("https://"):
+        raise ValueError("下载地址必须以 https:// 开头")
+    return cleaned
+
+
+def _validate_sha256(value: str) -> str:
+    cleaned = (value or "").strip().lower()
+    if not SHA256_RE.fullmatch(cleaned):
+        raise ValueError("sha256 必须是 64 位十六进制字符串")
+    return cleaned
+
+
+class OtaBundleConfig(BaseModel):
+    version: str = Field(..., min_length=1, max_length=32)
+    url: str = Field(..., max_length=500)
+    sha256: str = Field(..., min_length=64, max_length=64)
+    min_native_version: str = Field(default="0.26.0", min_length=1, max_length=32)
+    min_native_build: int = Field(default=1, ge=1)
+    notes: str = Field(default="", max_length=500)
+    mandatory: bool = False
+    published_at: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("version", "min_native_version")
+    @classmethod
+    def _strip_version(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise ValueError("版本号不能为空")
+        return cleaned
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        return _validate_https_url(value)
+
+    @field_validator("sha256")
+    @classmethod
+    def _check_sha256(cls, value: str) -> str:
+        return _validate_sha256(value)
+
+
+class NativePlatformConfig(BaseModel):
+    latest_version: str = Field(..., min_length=1, max_length=32)
+    latest_build: int = Field(..., ge=1)
+    min_version: str = Field(default="0.1.0", min_length=1, max_length=32)
+    min_build: int = Field(default=1, ge=1)
+    url: str = Field(..., max_length=500)
+    sha256: Optional[str] = Field(default=None, max_length=64)
+    notes: str = Field(default="", max_length=500)
+    force_update: bool = False
+
+    @field_validator("latest_version", "min_version")
+    @classmethod
+    def _strip_version(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise ValueError("版本号不能为空")
+        return cleaned
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        return _validate_https_url(value)
+
+    @field_validator("sha256")
+    @classmethod
+    def _check_optional_sha256(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
+        return _validate_sha256(value)
+
+
+class AppReleaseConfig(BaseModel):
+    ota: Optional[OtaBundleConfig] = None
+    android: Optional[NativePlatformConfig] = None
+    ios: Optional[NativePlatformConfig] = None
+
+
+class AppUpdateCheckResponse(BaseModel):
+    action: Literal["none", "ota_update", "native_update"] = "none"
+    mandatory: bool = False
+    ota: Optional[OtaBundleConfig] = None
+    native: Optional[NativePlatformConfig] = None

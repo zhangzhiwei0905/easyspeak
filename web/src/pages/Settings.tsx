@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ChevronRight, History, Loader2, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2, X,
+  ChevronRight, Download, History, Loader2, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2, X,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
@@ -9,6 +9,14 @@ import { toast } from '../lib/toast'
 import { api, storage } from '../lib/api'
 import { logout, onAuthProfileChange, saveDifficultyPreference, type AuthProfile } from '../lib/auth'
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
+import {
+  applyReadyOtaUpdate,
+  checkForMobileUpdate,
+  isNativeMobile,
+  startNativeUpdate,
+  subscribeMobileUpdate,
+  type MobileUpdateState,
+} from '../lib/mobileUpdater'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
 import { LATEST_CHANGELOG } from '../lib/changelog'
 import { formatDateTime } from '../lib/format'
@@ -54,6 +62,7 @@ export default function Settings() {
   const [loadingFeedback, setLoadingFeedback] = useState(false)
   const [feedbackList, setFeedbackList] = useState<UserFeedbackItem[]>([])
   const [rewardMinutes, setRewardMinutes] = useState(10)
+  const [mobileUpdate, setMobileUpdate] = useState<MobileUpdateState | null>(null)
 
   const loadMyFeedback = async () => {
     setLoadingFeedback(true)
@@ -69,6 +78,7 @@ export default function Settings() {
   }
 
   useEffect(() => onAuthProfileChange(setProfile), [])
+  useEffect(() => subscribeMobileUpdate(setMobileUpdate), [])
 
   useEffect(() => {
     if (feedbackOpen) void loadMyFeedback()
@@ -133,6 +143,28 @@ export default function Settings() {
   const emailDisplay = profile?.email ?? (storedEmail ? maskEmail(storedEmail) : null)
   const isEmailAccount = profile?.accountType === 'email' || (!phone && Boolean(emailDisplay))
   const currentTier = profile?.difficultyPreference ?? 'intermediate'
+  const showMobileUpdateRow = isNativeMobile()
+
+  const handleMobileUpdateAction = async () => {
+    if (mobileUpdate?.status === 'ota_ready') {
+      await applyReadyOtaUpdate()
+      return
+    }
+    if (mobileUpdate?.status === 'native_available') {
+      await startNativeUpdate()
+      return
+    }
+    const next = await checkForMobileUpdate({ silent: false, throttled: false })
+    if (next.status === 'up_to_date') {
+      toast('当前已是最新版本')
+    } else if (next.status === 'ota_ready' && next.targetVersion) {
+      toast(`新版本 v${next.targetVersion} 已下载，再点一次即可生效`)
+    } else if (next.status === 'native_available' && next.targetVersion) {
+      toast(`发现新版客户端 v${next.targetVersion}`)
+    } else if (next.status === 'error' && next.error) {
+      toast(next.error)
+    }
+  }
 
   return (
     <div className="page page-full">
@@ -219,6 +251,36 @@ export default function Settings() {
         <span className="grow">当前版本</span>
         <span className="changelog-current-version">v{LATEST_CHANGELOG.version}</span>
       </div>
+
+      {showMobileUpdateRow && (
+        <button
+          type="button"
+          className="setting-row"
+          disabled={mobileUpdate?.status === 'checking' || mobileUpdate?.status === 'downloading'}
+          onClick={() => void handleMobileUpdateAction()}
+        >
+          <Download size={16} color="var(--color-text-secondary)" />
+          <span className="grow">
+            {mobileUpdate?.status === 'ota_ready' && mobileUpdate.targetVersion
+              ? `重启应用以更新到 v${mobileUpdate.targetVersion}`
+              : mobileUpdate?.status === 'native_available' && mobileUpdate.targetVersion
+                ? `更新客户端 v${mobileUpdate.targetVersion}`
+                : mobileUpdate?.status === 'downloading'
+                  ? `下载更新中${mobileUpdate.downloadPercent !== null ? ` ${mobileUpdate.downloadPercent}%` : '...'}`
+                  : '检查更新'}
+          </span>
+          <span className="hint" style={{ fontSize: 12.5, fontWeight: 400 }}>
+            {mobileUpdate?.status === 'checking'
+              ? '检查中…'
+              : mobileUpdate?.bundleVersion
+                ? `热更新 v${mobileUpdate.bundleVersion}`
+                : mobileUpdate?.nativeVersion
+                  ? `原生 v${mobileUpdate.nativeVersion} (${mobileUpdate.nativeBuild ?? ''})`
+                  : ''}
+          </span>
+          <ChevronRight size={15} color="var(--color-text-hint)" />
+        </button>
+      )}
 
       <div className="version-info" style={{ marginTop: 'auto' }}>
         <b>EasySpeak</b>

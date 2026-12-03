@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Self-hosted publisher for EasySpeak Capacitor OTA zips & Android/iOS native metadata.
+
+Usage examples:
+  # Build mobile Web bundle, zip, upload to aliyun ~/apps/easyspeak/downloads/ota/, and register OTA v0.26.1
+  EASYSPEAK_ADMIN_KEY=... python3 deploy/publish_ota.py ota --version 0.26.1 --min-native-build 4 --notes "文案与体验优化"
+
+  # Upload signed Android APK and publish native update metadata
+  EASYSPEAK_ADMIN_KEY=... python3 deploy/publish_ota.py android --apk android/app/build/outputs/apk/release/app-release.apk --version 0.26.0 --build 4
+
+  # Publish TestFlight / App Store iOS native release metadata
+  EASYSPEAK_ADMIN_KEY=... python3 deploy/publish_ota.py ios --version 0.26.0 --build 4 --url https://testflight.apple.com/join/...
+
+  # Inspect current published app-release JSON
+  EASYSPEAK_ADMIN_KEY=... python3 deploy/publish_ota.py status
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import zipfile
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WEB_DIST = REPO_ROOT / "web" / "dist"
+DEFAULT_BASE_URL = "https://easyspeak.amazingzz.xyz"
+DEFAULT_REMOTE_DOWNLOADS = "~/apps/easyspeak/downloads"
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fp:
+        for chunk in iter(lambda: fp.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_https_sha256(url: str, expected_sha256: str) -> None:
+    req = urllib.request.Request(url, method="GET")
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"Public URL returned HTTP {resp.status}: {url}")
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    actual = h.hexdigest()
+    if actual != expected_sha256:
+        raise RuntimeError(f"Public SHA-256 mismatch for {url}: got {actual}, expected {expected_sha256}")
+
+
+def admin_request(method: str, base_url: str, admin_key: str, payload: dict | None = None) -> dict:
+    if not admin_key:
+        raise RuntimeError("Missing admin API key: pass --admin-key or set EASYSPEAK_ADMIN_KEY")
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    headers = {"X-API-Key": admin_key}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        f"{base_url.rstrip('/')}/api/v1/admin/app-release",
+        data=body,
+        headers=headers,
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Admin API {method} failed ({exc.code}): {detail}") from exc
+
+
+def build_ota_zip(version: str, skip_build: bool) -> tuple[Path, str]:
+    if not skip_build:
+        subprocess.run(["npm", "run", "build:mobile"], cwd=REPO_ROOT, check=True)
+    if not (WEB_DIST / "index.html").is_file():
+        raise RuntimeError(f"Missing {WEB_DIST / 'index.html'}; run npm run build:mobile first")
+
+    zip_path = Path(f"/tmp/easyspeak-ota-{version}.zip")
+    if zip_path.exists():
+        zip_path.unlink()
+
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for file_path in sorted(WEB_DIST.rglob("*")):
+            if file_path.is_file():
+                rel = file_path.relative_to(WEB_DIST).as_posix()
+                zf.write(file_path, arcname=rel)
+
+    return zip_path, sha256_file(zip_path)
+
+
+def upload_to_server(local_file: Path, remote_dir: str, remote_name: str, host: str, latest_symlink: str | None = None) -> None:
+    remote_path = f"{remote_dir.rstrip('/')}/{remote_name}"
+    subprocess.run(["ssh", host, f"mkdir -p {remote_dir}"], check=True)
+    subprocess.run(["scp", str(local_file), f"{host}:{remote_path}"], check=True)
+    chmod_cmd = f"chmod 644 {remote_path}"
+    if latest_symlink:
+        chmod_cmd += f" && ln -sfn {remote_name} {remote_dir.rstrip('/')}/{latest_symlink}"
+    subprocess.run(["ssh", host, chmod_cmd], check=True)
+
+
+def add_common_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    parser.add_argument("--admin-key", default=os.environ.get("EASYSPEAK_ADMIN_KEY", ""))
+    parser.add_argument("--host", default="aliyun")
+
+
+def cmd_status(args: argparse.Namespace) -> None:
+    data = admin_request("GET", args.base_url, args.admin_key)
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def cmd_ota(args: argparse.Namespace) -> None:
+    zip_path, checksum = build_ota_zip(args.version, args.skip_build)
+    filename = zip_path.name
+    ota_url = f"{args.base_url.rstrip('/')}/downloads/ota/{filename}"
+
+    upload_to_server(zip_path, f"{DEFAULT_REMOTE_DOWNLOADS}/ota", filename, args.host)
+    verify_https_sha256(ota_url, checksum)
+
+    current = admin_request("GET", args.base_url, args.admin_key)
+    current["ota"] = {
+        "version": args.version,
+        "url": ota_url,
+        "sha256": checksum,
+        "min_native_version": args.min_native_version,
+        "min_native_build": args.min_native_build,
+        "notes": args.notes,
+        "mandatory": bool(args.mandatory),
+        "published_at": None,
+    }
+    updated = admin_request("PUT", args.base_url, args.admin_key, current)
+    print(json.dumps({
+        "published": "ota",
+        "url": ota_url,
+        "sha256": checksum,
+        "size_bytes": zip_path.stat().st_size,
+        "release": updated,
+    }, ensure_ascii=False, indent=2))
+
+
+def cmd_android(args: argparse.Namespace) -> None:
+    apk_src = Path(args.apk).expanduser().resolve()
+    if not apk_src.is_file():
+        raise RuntimeError(f"APK file not found: {apk_src}")
+    checksum = sha256_file(apk_src)
+    remote_name = f"EasySpeak-v{args.version}-release.apk"
+    staged = Path(f"/tmp/{remote_name}")
+    if apk_src != staged:
+        shutil.copy2(apk_src, staged)
+
+    apk_url = f"{args.base_url.rstrip('/')}/downloads/{remote_name}"
+    upload_to_server(staged, DEFAULT_REMOTE_DOWNLOADS, remote_name, args.host, latest_symlink="easyspeak-latest.apk")
+    verify_https_sha256(apk_url, checksum)
+
+    current = admin_request("GET", args.base_url, args.admin_key)
+    current["android"] = {
+        "latest_version": args.version,
+        "latest_build": args.build,
+        "min_version": args.min_version,
+        "min_build": args.min_build,
+        "url": apk_url,
+        "sha256": checksum,
+        "notes": args.notes,
+        "force_update": bool(args.force),
+    }
+    updated = admin_request("PUT", args.base_url, args.admin_key, current)
+    print(json.dumps({
+        "published": "android",
+        "url": apk_url,
+        "sha256": checksum,
+        "size_bytes": staged.stat().st_size,
+        "release": updated,
+    }, ensure_ascii=False, indent=2))
+
+
+def cmd_ios(args: argparse.Namespace) -> None:
+    current = admin_request("GET", args.base_url, args.admin_key)
+    current["ios"] = {
+        "latest_version": args.version,
+        "latest_build": args.build,
+        "min_version": args.min_version,
+        "min_build": args.min_build,
+        "url": args.url,
+        "sha256": None,
+        "notes": args.notes,
+        "force_update": bool(args.force),
+    }
+    updated = admin_request("PUT", args.base_url, args.admin_key, current)
+    print(json.dumps({"published": "ios", "release": updated}, ensure_ascii=False, indent=2))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Publish EasySpeak self-hosted OTA & native updates.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_status = sub.add_parser("status", help="Show current published mobile release metadata")
+    add_common_args(p_status)
+
+    p_ota = sub.add_parser("ota", help="Build mobile web bundle zip, upload to server, and publish OTA")
+    p_ota.add_argument("--version", required=True, help="Semver bundle version, e.g. 0.26.1")
+    p_ota.add_argument("--min-native-version", default="0.26.0")
+    p_ota.add_argument("--min-native-build", type=int, default=4)
+    p_ota.add_argument("--notes", default="")
+    p_ota.add_argument("--mandatory", action="store_true")
+    p_ota.add_argument("--skip-build", action="store_true", help="Package existing web/dist without rebuilding")
+    add_common_args(p_ota)
+
+    p_and = sub.add_parser("android", help="Upload signed APK and publish Android release metadata")
+    p_and.add_argument("--apk", required=True, help="Path to signed release APK")
+    p_and.add_argument("--version", required=True, help="Android versionName, e.g. 0.26.0")
+    p_and.add_argument("--build", type=int, required=True, help="Android versionCode, e.g. 4")
+    p_and.add_argument("--min-version", default="0.26.0")
+    p_and.add_argument("--min-build", type=int, default=1)
+    p_and.add_argument("--notes", default="")
+    p_and.add_argument("--force", action="store_true")
+    add_common_args(p_and)
+
+    p_ios = sub.add_parser("ios", help="Publish TestFlight / App Store iOS native release metadata")
+    p_ios.add_argument("--version", required=True, help="iOS MARKETING_VERSION, e.g. 0.26.0")
+    p_ios.add_argument("--build", type=int, required=True, help="iOS CURRENT_PROJECT_VERSION, e.g. 4")
+    p_ios.add_argument("--url", required=True, help="HTTPS TestFlight or App Store URL")
+    p_ios.add_argument("--min-version", default="0.26.0")
+    p_ios.add_argument("--min-build", type=int, default=1)
+    p_ios.add_argument("--notes", default="")
+    p_ios.add_argument("--force", action="store_true")
+    add_common_args(p_ios)
+
+    args = parser.parse_args()
+    if args.command == "status":
+        cmd_status(args)
+    elif args.command == "ota":
+        cmd_ota(args)
+    elif args.command == "android":
+        cmd_android(args)
+    elif args.command == "ios":
+        cmd_ios(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

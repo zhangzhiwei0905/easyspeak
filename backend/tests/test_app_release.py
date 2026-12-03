@@ -1,0 +1,196 @@
+"""Tests for self-hosted mobile OTA & native release update-check endpoints."""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+import app.models  # noqa: F401
+from app.database import Base, get_db
+from app.models.app_setting import AppSetting
+from app.routers import app_release
+from tests.test_admin_content_ai import ADMIN_KEY
+
+VALID_SHA = "a" * 64
+VALID_APK_SHA = "b" * 64
+
+
+class AppReleaseApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(cls.engine)
+        cls.SessionLocal = sessionmaker(bind=cls.engine, expire_on_commit=False)
+
+        app = FastAPI()
+        app.include_router(app_release.router, prefix="/api/v1/app")
+        app.include_router(app_release.admin_router, prefix="/api/v1/admin")
+
+        def override_get_db():
+            db = cls.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        cls.client = TestClient(app)
+
+    def setUp(self):
+        self.db = self.SessionLocal()
+        self.db.query(AppSetting).filter(AppSetting.key == app_release.APP_RELEASE_KEY).delete()
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_empty_config_returns_none_with_no_store_header(self):
+        res = self.client.get(
+            "/api/v1/app/update-check",
+            params={"platform": "ios", "native_version": "0.26.0", "native_build": 4},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get("cache-control"), "no-store")
+        self.assertEqual(res.json()["action"], "none")
+
+    def test_admin_rejects_invalid_url_and_checksum(self):
+        bad_url = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.26.1",
+                    "url": "http://insecure.example.com/ota.zip",
+                    "sha256": VALID_SHA,
+                    "min_native_version": "0.26.0",
+                    "min_native_build": 4,
+                }
+            },
+        )
+        self.assertEqual(bad_url.status_code, 422)
+
+        bad_sha = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.26.1",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/ota.zip",
+                    "sha256": "not-hex",
+                    "min_native_version": "0.26.0",
+                    "min_native_build": 4,
+                }
+            },
+        )
+        self.assertEqual(bad_sha.status_code, 422)
+
+    def test_update_check_ota_vs_native_gating_and_platform_isolation(self):
+        put_res = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.26.2",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.26.2.zip",
+                    "sha256": VALID_SHA.upper(),
+                    "min_native_version": "0.26.0",
+                    "min_native_build": 4,
+                    "notes": "修复若干界面细节",
+                    "mandatory": False,
+                },
+                "android": {
+                    "latest_version": "0.27.0",
+                    "latest_build": 5,
+                    "min_version": "0.25.0",
+                    "min_build": 3,
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/EasySpeak-v0.27.0-release.apk",
+                    "sha256": VALID_APK_SHA,
+                    "notes": "新增原生功能",
+                    "force_update": False,
+                },
+                "ios": {
+                    "latest_version": "0.26.0",
+                    "latest_build": 4,
+                    "min_version": "0.26.0",
+                    "min_build": 4,
+                    "url": "https://testflight.apple.com/join/example",
+                    "notes": "TestFlight 底座",
+                    "force_update": False,
+                },
+            },
+        )
+        self.assertEqual(put_res.status_code, 200, put_res.text)
+        saved = self.client.get("/api/v1/admin/app-release", headers=ADMIN_KEY).json()
+        self.assertEqual(saved["ota"]["sha256"], VALID_SHA)
+        self.assertTrue(saved["ota"]["published_at"])
+
+        # Compatible iOS shell without OTA bundle yet -> delivers OTA 0.26.2
+        ios_ota = self.client.get(
+            "/api/v1/app/update-check",
+            params={"platform": "ios", "native_version": "0.26.0", "native_build": 4},
+        ).json()
+        self.assertEqual(ios_ota["action"], "ota_update")
+        self.assertEqual(ios_ota["ota"]["version"], "0.26.2")
+        self.assertIsNone(ios_ota["native"])
+
+        # iOS already on 0.26.2 -> up to date
+        ios_latest = self.client.get(
+            "/api/v1/app/update-check",
+            params={
+                "platform": "ios",
+                "native_version": "0.26.0",
+                "native_build": 4,
+                "bundle_version": "0.26.2",
+            },
+        ).json()
+        self.assertEqual(ios_latest["action"], "none")
+
+        # Outdated iOS build (build 3 < min_build 4) -> forced native update, never OTA
+        ios_old = self.client.get(
+            "/api/v1/app/update-check",
+            params={"platform": "ios", "native_version": "0.22.1", "native_build": 3},
+        ).json()
+        self.assertEqual(ios_old["action"], "native_update")
+        self.assertTrue(ios_old["mandatory"])
+        self.assertIsNone(ios_old["ota"])
+
+        # Android on compatible native build 4 with OTA 0.26.2 -> OTA first, plus newer native hint
+        and_ota = self.client.get(
+            "/api/v1/app/update-check",
+            params={"platform": "android", "native_version": "0.26.0", "native_build": 4},
+        ).json()
+        self.assertEqual(and_ota["action"], "ota_update")
+        self.assertEqual(and_ota["native"]["latest_build"], 5)
+
+        # Android already on OTA 0.26.2 -> optional native upgrade prompt
+        and_native = self.client.get(
+            "/api/v1/app/update-check",
+            params={
+                "platform": "android",
+                "native_version": "0.26.0",
+                "native_build": 4,
+                "bundle_version": "0.26.2",
+            },
+        ).json()
+        self.assertEqual(and_native["action"], "native_update")
+        self.assertFalse(and_native["mandatory"])
+        self.assertEqual(and_native["native"]["latest_version"], "0.27.0")
+
+
+if __name__ == "__main__":
+    unittest.main()

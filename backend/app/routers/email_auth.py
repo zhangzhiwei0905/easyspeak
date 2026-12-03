@@ -21,7 +21,7 @@ from app.schemas.user import (
     EmailSendResponse,
 )
 from app.utils import email_otp
-from app.utils.difficulty import normalize_difficulty
+from app.utils.difficulty import needs_level_survey, normalize_difficulty
 from app.utils.ratelimit import rate_limited
 from app.utils.user_identity import identity_from_preauth_email, mask_email
 
@@ -112,6 +112,6 @@ async def email_login(request: Request, body: EmailLoginRequest, db: Session = D
         openid=user.openid,
         email=email,
         is_new_user=is_new,
-        needs_onboarding=user.onboarding_completed_at is None,
+        needs_onboarding=needs_level_survey(user),
         difficulty_preference=normalize_difficulty(user.difficulty_preference),
     )

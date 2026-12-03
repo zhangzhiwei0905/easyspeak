@@ -216,8 +216,15 @@ export const api = {
   emailLogin: (email: string, code: string) =>
     request<LoginResponse>('POST', '/auth/email/login', { email, code }, false, true),
   getPreferences: () => request<UserPreferencesResponse>('GET', '/user/preferences'),
-  updatePreferences: (difficulty_preference: DifficultyTier) =>
-    request<UserPreferencesResponse>('PUT', '/user/preferences', { difficulty_preference }),
+  updatePreferences: (
+    difficulty_preference: DifficultyTier,
+    options?: { learningScenarios?: string[]; surveyVersion?: string },
+  ) =>
+    request<UserPreferencesResponse>('PUT', '/user/preferences', {
+      difficulty_preference,
+      ...(options?.learningScenarios !== undefined ? { learning_scenarios: options.learningScenarios } : {}),
+      ...(options?.surveyVersion ? { survey_version: options.surveyVersion } : {}),
+    }),
   skipOnboarding: () =>
     request<UserPreferencesResponse>('POST', '/user/onboarding/skip', {}),
   postForm: <T>(path: string, form: FormData): Promise<T> =>

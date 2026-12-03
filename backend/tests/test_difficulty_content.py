@@ -27,11 +27,13 @@ from app.models.daily import DailyContent
 from app.models.phrase import Phrase
 from app.models.user import User, UserProgress
 from app.models.word import Word
-from app.routers import admin, daily, review, user
+from app.routers import admin, auth, daily, review, user
 from app.routers.auth import create_token
+from app.schemas.daily import ContentImport
 from app.utils import content_gen, image_gen
 from app.utils.learning_progress import today_learning_completed
-from tests.test_admin_content_ai import ADMIN_KEY
+from app.utils.publication import revision_out, stage_content
+from tests.test_admin_content_ai import ADMIN_KEY, make_day_payload
 
 
 class DifficultyContentTest(unittest.TestCase):
@@ -50,6 +52,7 @@ class DifficultyContentTest(unittest.TestCase):
         app.include_router(daily.router, prefix="/api/v1/daily")
         app.include_router(review.router, prefix="/api/v1/review")
         app.include_router(admin.router, prefix="/api/v1/admin")
+        app.include_router(auth.router, prefix="/api/v1/auth")
 
         def override_get_db():
             db = cls.TestingSession()
@@ -182,6 +185,21 @@ class DifficultyContentTest(unittest.TestCase):
         self.db.refresh(beg)
         self.assertEqual(beg.image_path, "shared-cover.png")
 
+        # stage_content automatically inherits sibling cover on the same date & theme
+        payload = make_day_payload(other_day, phrase_text="board the plane")
+        payload.update({
+            "theme_zh": "机场安检",
+            "theme_en": "Airport Security",
+            "category": "travel",
+            "category_zh": "旅行出行",
+            "difficulty": "beginner",
+            "cefr_level": "A1-A2",
+        })
+        staged = stage_content(self.db, ContentImport(**payload))
+        self.assertEqual(staged.image_path, "airport.png")
+        out = revision_out(staged)
+        self.assertEqual(out["cover_status"], "done")
+
     def test_user_preferences_and_onboarding_endpoints(self):
         u, headers = self._create_user("u-onboard", difficulty="intermediate")
         self.assertIsNone(u.onboarding_completed_at)
@@ -217,6 +235,9 @@ class DifficultyContentTest(unittest.TestCase):
         self._seed_day(today, "advanced", cefr="C1-C2")
         # Historical date only has legacy intermediate row
         self._seed_day(yesterday, "intermediate", cefr="B1-B2", theme_zh="历史中级", theme_en="Legacy")
+        # Another historical date only has advanced row (neither beginner nor intermediate)
+        two_days_ago = yesterday - timedelta(days=1)
+        self._seed_day(two_days_ago, "advanced", cefr="C1-C2", theme_zh="仅高级", theme_en="Adv Only")
 
         _, headers = self._create_user("u-beg", difficulty="beginner")
 
@@ -241,16 +262,24 @@ class DifficultyContentTest(unittest.TestCase):
             self.assertEqual(hist_body["fallback_from_difficulty"], "beginner")
             self.assertEqual(hist_body["content"]["theme_zh"], "历史中级")
 
-            # List defaults to beginner + fallback, ?difficulty=all returns all 4, ?difficulty=advanced returns 1
+            # Any-tier fallback when date only has advanced
+            r_adv_only = self.client.get(f"/api/v1/daily/date/{two_days_ago}", headers=headers)
+            self.assertEqual(r_adv_only.status_code, 200, r_adv_only.text)
+            adv_body = r_adv_only.json()
+            self.assertEqual(adv_body["difficulty"], "advanced")
+            self.assertEqual(adv_body["fallback_from_difficulty"], "beginner")
+            self.assertEqual(adv_body["content"]["theme_zh"], "仅高级")
+
+            # List defaults to beginner + intermediate/any fallback, ?difficulty=all returns all 5, ?difficulty=advanced returns 2
             lst_pref = self.client.get("/api/v1/daily/list", headers=headers).json()
-            self.assertEqual(lst_pref["total"], 2)
-            self.assertEqual(sorted(i["difficulty"] for i in lst_pref["items"]), ["beginner", "intermediate"])
+            self.assertEqual(lst_pref["total"], 3)
+            self.assertEqual(sorted(i["difficulty"] for i in lst_pref["items"]), ["advanced", "beginner", "intermediate"])
 
             lst_all = self.client.get("/api/v1/daily/list?difficulty=all", headers=headers).json()
-            self.assertEqual(lst_all["total"], 4)
+            self.assertEqual(lst_all["total"], 5)
 
             lst_adv = self.client.get("/api/v1/daily/list?difficulty=advanced", headers=headers).json()
-            self.assertEqual(lst_adv["total"], 1)
+            self.assertEqual(lst_adv["total"], 2)
             self.assertEqual(lst_adv["items"][0]["cefr_level"], "C1-C2")
 
     def test_learning_completion_and_review_new_count_scoped_by_tier(self):
@@ -302,7 +331,23 @@ class DifficultyContentTest(unittest.TestCase):
             base_hash="ha",
             status="pending",
         ))
+        self.db.add(ContentRevision(
+            id="rev-inter-1",
+            target_date=target + timedelta(days=1),
+            difficulty="intermediate",
+            cefr_level="B1-B2",
+            payload_json='{"theme_zh":"书店选书","theme_en":"Bookstore","category":"daily","category_zh":"日常生活","phrases":[],"words":[]}',
+            base_hash="hi",
+            status="approved",
+        ))
         self.db.commit()
+
+        revs_all = self.client.get("/api/v1/admin/content/revisions", headers=ADMIN_KEY)
+        self.assertEqual(revs_all.status_code, 200)
+        self.assertEqual(
+            [r["difficulty"] for r in revs_all.json()["items"]],
+            ["beginner", "intermediate", "advanced"],
+        )
 
         revs = self.client.get("/api/v1/admin/content/revisions?difficulty=beginner", headers=ADMIN_KEY)
         self.assertEqual(revs.status_code, 200)
@@ -320,6 +365,131 @@ class DifficultyContentTest(unittest.TestCase):
         self.assertEqual(day_json["difficulty"], "beginner")
         self.assertEqual(day_json["cefr_level"], "A1-A2")
         self.assertEqual(sorted(day_json["available_difficulties"]), ["advanced", "beginner"])
+
+    def test_next_day_nine_am_difficulty_switch(self):
+        today = date(2026, 12, 3)
+        tomorrow = today + timedelta(days=1)
+        now_today = datetime(2026, 12, 3, 20, 0, tzinfo=timezone(timedelta(hours=8)))
+        now_tomorrow = datetime(2026, 12, 4, 9, 5, tzinfo=timezone(timedelta(hours=8)))
+
+        for d in (today, tomorrow):
+            self._seed_day(d, "beginner", cefr="A1-A2", theme_zh=f"主题{d}", theme_en=f"Theme {d}")
+            self._seed_day(d, "intermediate", cefr="B1-B2", theme_zh=f"主题{d}", theme_en=f"Theme {d}")
+            self._seed_day(d, "advanced", cefr="C1-C2", theme_zh=f"主题{d}", theme_en=f"Theme {d}")
+
+        u, headers = self._create_user("u-nextday", difficulty="intermediate")
+        u.onboarding_completed_at = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        self.db.commit()
+
+        with patch("app.routers.user.visible_before", return_value=today), patch(
+            "app.routers.daily._now_shanghai", return_value=now_today,
+        ), patch(
+            "app.routers.daily._today_shanghai", return_value=today,
+        ), patch(
+            "app.routers.daily._visible_before_date", return_value=today,
+        ):
+            # Switching after onboarding schedules change for tomorrow (today stays intermediate)
+            res = self.client.put("/api/v1/user/preferences", headers=headers, json={"difficulty_preference": "beginner"}).json()
+            self.assertEqual(res["difficulty_preference"], "beginner")
+            self.assertEqual(res["effective_difficulty_today"], "intermediate")
+            self.assertEqual(res["difficulty_effective_date"], str(tomorrow))
+
+            today_lesson = self.client.get("/api/v1/daily/today", headers=headers).json()
+            self.assertEqual(today_lesson["difficulty"], "intermediate")
+            self.assertEqual(today_lesson["tomorrow"]["difficulty"], "beginner")
+
+            # Changing a second time today updates tomorrow's target while preserving intermediate today
+            res2 = self.client.put("/api/v1/user/preferences", headers=headers, json={"difficulty_preference": "advanced"}).json()
+            self.assertEqual(res2["effective_difficulty_today"], "intermediate")
+            self.assertEqual(res2["difficulty_effective_date"], str(tomorrow))
+            self.assertEqual(self.client.get("/api/v1/daily/today", headers=headers).json()["tomorrow"]["difficulty"], "advanced")
+
+            # Switching back to intermediate today cancels pending next-day switch
+            res_cancel = self.client.put("/api/v1/user/preferences", headers=headers, json={"difficulty_preference": "intermediate"}).json()
+            self.assertIsNone(res_cancel["difficulty_effective_date"])
+
+            # Schedule beginner again for tomorrow and advance clock to tomorrow 09:05
+            self.client.put("/api/v1/user/preferences", headers=headers, json={"difficulty_preference": "beginner"})
+
+        with patch("app.routers.user.visible_before", return_value=tomorrow), patch(
+            "app.routers.daily._now_shanghai", return_value=now_tomorrow,
+        ), patch(
+            "app.routers.daily._today_shanghai", return_value=tomorrow,
+        ), patch(
+            "app.routers.daily._visible_before_date", return_value=tomorrow,
+        ):
+            next_day_lesson = self.client.get("/api/v1/daily/today", headers=headers).json()
+            self.assertEqual(next_day_lesson["difficulty"], "beginner")
+            prefs_tomorrow = self.client.get("/api/v1/user/preferences", headers=headers).json()
+            self.assertIsNone(prefs_tomorrow["difficulty_effective_date"])
+            self.assertEqual(prefs_tomorrow["effective_difficulty_today"], "beginner")
+
+    def test_level_survey_trigger_submission_skip_and_admin_summary(self):
+        today = date(2026, 12, 3)
+        tomorrow = today + timedelta(days=1)
+
+        # User 1: legacy user with onboarding_completed_at already set, but survey_version=None -> needs_onboarding=True
+        u1, h1 = self._create_user("u-survey-1", difficulty="intermediate")
+        u1.onboarding_completed_at = datetime(2026, 11, 20, 0, 0, tzinfo=timezone.utc)
+        # User 2: skips survey
+        u2, h2 = self._create_user("u-survey-2", difficulty="intermediate")
+        # User 3: untouched (pending)
+        self._create_user("u-survey-3", difficulty="intermediate")
+        self.db.commit()
+
+        with patch("app.routers.auth.visible_before", return_value=today), patch(
+            "app.routers.user.visible_before", return_value=today,
+        ):
+            me1 = self.client.get("/api/v1/auth/me", headers=h1).json()
+            self.assertTrue(me1["needs_onboarding"])
+            pref1 = self.client.get("/api/v1/user/preferences", headers=h1).json()
+            self.assertTrue(pref1["needs_onboarding"])
+
+            # Submitting the v1 survey initializes immediately and deduplicates/validates scenarios
+            done1 = self.client.put(
+                "/api/v1/user/preferences",
+                headers=h1,
+                json={
+                    "difficulty_preference": "beginner",
+                    "learning_scenarios": ["daily", "drama", "daily", "bogus"],
+                    "survey_version": "v1",
+                },
+            ).json()
+            self.assertEqual(done1["difficulty_preference"], "beginner")
+            self.assertEqual(done1["effective_difficulty_today"], "beginner")
+            self.assertIsNone(done1["difficulty_effective_date"])
+            self.assertEqual(done1["learning_scenarios"], ["daily", "drama"])
+            self.assertTrue(done1["survey_completed"])
+            self.assertFalse(done1["needs_onboarding"])
+            self.assertFalse(self.client.get("/api/v1/auth/me", headers=h1).json()["needs_onboarding"])
+
+            # Subsequent change via Settings schedules for tomorrow 09:00
+            later1 = self.client.put(
+                "/api/v1/user/preferences",
+                headers=h1,
+                json={"difficulty_preference": "advanced"},
+            ).json()
+            self.assertEqual(later1["effective_difficulty_today"], "beginner")
+            self.assertEqual(later1["difficulty_effective_date"], str(tomorrow))
+
+            # User 2 skips the survey
+            skip2 = self.client.post("/api/v1/user/onboarding/skip", headers=h2).json()
+            self.assertFalse(skip2["needs_onboarding"])
+            self.assertTrue(skip2["survey_completed"])
+
+        # Admin /users aggregates survey_summary
+        users_resp = self.client.get("/api/v1/admin/users", headers=ADMIN_KEY)
+        self.assertEqual(users_resp.status_code, 200, users_resp.text)
+        body = users_resp.json()
+        summary = body["survey_summary"]
+        self.assertEqual(summary["total_users"], 3)
+        self.assertEqual(summary["completed_count"], 1)
+        self.assertEqual(summary["skipped_count"], 1)
+        self.assertEqual(summary["pending_count"], 1)
+        self.assertEqual(summary["difficulty_counts"], {"beginner": 0, "intermediate": 0, "advanced": 1})
+        self.assertEqual(summary["scenario_counts"]["daily"], 1)
+        self.assertEqual(summary["scenario_counts"]["drama"], 1)
+        self.assertEqual(summary["scenario_counts"]["work"], 0)
 
 
 if __name__ == "__main__":

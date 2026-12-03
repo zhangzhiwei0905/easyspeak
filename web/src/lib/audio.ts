@@ -10,7 +10,6 @@
 import { toast } from './toast'
 import { API_BASE } from './api'
 import { reportBrowserException } from './userExceptionReporter'
-import { getAudioSettings, subscribeAudioSettings } from './audioSettings'
 import { isDeviceMuted, isIOSAudioEnv, restoreAmbientAudioSession, subscribeDeviceMute } from './nativeAudio'
 
 export type Accent = 1 | 2
@@ -40,27 +39,19 @@ const SFX_SRC = {
   completion: '/audio/completion-20261110.mp3',
 }
 
-/** 离线响度实测校准系数：correct(-13.6dB/0dB peak)、error(-29.3dB)、completion(-18.0dB) */
+/** 离线响度实测校准（相对 TTS 全音量 1.0，使音效均匀柔和、不压过发音） */
 const SFX_CLIP_GAIN: Record<keyof typeof SFX_SRC, number> = {
-  correct: 0.30,
+  correct: 0.22,
   wrong: 1.0,
-  completion: 0.50,
-}
-
-function clampUnit(value: number): number {
-  return Math.max(0, Math.min(1, value))
+  completion: 0.38,
 }
 
 export function effectiveSfxVolume(name: keyof typeof SFX_SRC): number {
-  const settings = getAudioSettings()
-  if (isDeviceMuted() || !settings.sfxEnabled) return 0
-  return clampUnit(settings.masterVolume * settings.sfxVolume * SFX_CLIP_GAIN[name])
+  return isDeviceMuted() ? 0 : SFX_CLIP_GAIN[name]
 }
 
 export function effectiveTtsVolume(): number {
-  const settings = getAudioSettings()
-  if (isDeviceMuted()) return 0
-  return clampUnit(settings.masterVolume)
+  return isDeviceMuted() ? 0 : 1
 }
 
 function reportPlaybackError(error: unknown, stage: string) {
@@ -336,7 +327,6 @@ function syncActiveVolumes() {
   }
 }
 
-subscribeAudioSettings(syncActiveVolumes)
 subscribeDeviceMute(syncActiveVolumes)
 
 function getTtsEl(): HTMLAudioElement {
@@ -444,26 +434,6 @@ export function playSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal): Promi
       finish()
     })
   })
-}
-
-let previewTimer: number | undefined
-/** 设置页音量滑块松手后试听提示音（绕过 sfxEnabled 禁用仅当 sfxEnabled=true 时或显式试听）。 */
-export function previewSfxVolume() {
-  window.clearTimeout(previewTimer)
-  previewTimer = window.setTimeout(() => {
-    const settings = getAudioSettings()
-    if (isDeviceMuted() || !settings.sfxEnabled) return
-    const vol = clampUnit(settings.masterVolume * settings.sfxVolume * SFX_CLIP_GAIN.correct)
-    if (vol <= 0) return
-    if (isIOSAudioEnv()) {
-      unlockIOSAudioContext()
-      void playIOSSfx('correct', undefined, vol)
-      return
-    }
-    const a = new Audio(SFX_SRC.correct)
-    a.volume = vol
-    a.play().catch(() => {})
-  }, 80)
 }
 
 interface CuedTts {

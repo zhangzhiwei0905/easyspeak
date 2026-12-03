@@ -492,6 +492,9 @@ export interface AuthMeResponse {
   difficulty_preference?: DifficultyTier
   cefr_level?: string
   needs_onboarding?: boolean
+  difficulty_effective_date?: string | null
+  effective_difficulty_today?: DifficultyTier | null
+  learning_scenarios?: string[]
 }
 
 export interface UserPreferencesResponse {
@@ -499,6 +502,11 @@ export interface UserPreferencesResponse {
   cefr_level: string
   onboarding_completed: boolean
   needs_onboarding: boolean
+  difficulty_effective_date?: string | null
+  effective_difficulty_today?: DifficultyTier | null
+  learning_scenarios?: string[]
+  survey_completed?: boolean
+  survey_version?: string | null
 }
 
 export interface DictLookup {

@@ -164,6 +164,22 @@ class AdminUserOut(BaseModel):
     achievements: int = 0
     is_new: bool = False
     quota_initialized: bool = False
+    learning_scenarios: list[str] = Field(default_factory=list)
+    survey_completed: bool = False
+    survey_skipped: bool = False
+
+
+class AdminSurveySummary(BaseModel):
+    total_users: int = 0
+    completed_count: int = 0
+    skipped_count: int = 0
+    pending_count: int = 0
+    difficulty_counts: dict[str, int] = Field(
+        default_factory=lambda: {"beginner": 0, "intermediate": 0, "advanced": 0}
+    )
+    scenario_counts: dict[str, int] = Field(
+        default_factory=lambda: {"daily": 0, "work": 0, "drama": 0, "study": 0, "habit": 0}
+    )
 
 
 class AdminUserList(BaseModel):
@@ -171,6 +187,7 @@ class AdminUserList(BaseModel):
     new_count: int = 0
     today_count: int = 0
     last_seen_at: Optional[str] = None
+    survey_summary: Optional[AdminSurveySummary] = None
     items: list[AdminUserOut] = []
 
 

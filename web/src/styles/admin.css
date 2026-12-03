@@ -2651,3 +2651,121 @@ html[data-theme='dark'] .admin-nav-badge {
   font-size: 11px;
   opacity: 0.78;
 }
+
+/* ===== 问卷与难度分布汇总 ===== */
+.admin-survey-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.admin-survey-summary__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.admin-survey-summary__head h3 {
+  margin: 0 0 2px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.admin-survey-summary__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .admin-survey-summary__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.admin-survey-summary__card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-survey-summary__card h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.admin-survey-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.admin-survey-bar__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-primary);
+  margin-bottom: 4px;
+}
+
+.admin-survey-bar__track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.admin-survey-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.admin-survey-bar__fill.is-beginner {
+  background: var(--color-success);
+}
+
+.admin-survey-bar__fill.is-intermediate {
+  background: var(--color-primary);
+}
+
+.admin-survey-bar__fill.is-advanced {
+  background: var(--color-warning);
+}
+
+.admin-survey-scenarios {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-survey-scenario-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.admin-survey-scenario-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}

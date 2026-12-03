@@ -109,8 +109,15 @@ def content_hash(db: Session, target, difficulty: str = "intermediate") -> str:
 
 def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRevision:
     # Generated status fields never grant publication rights.
+    from app.utils.image_gen import _find_sibling_daily_image
+
     diff = normalize_difficulty(getattr(data, "difficulty", None))
     cefr = (getattr(data, "cefr_level", None) or "").strip() or cefr_for_difficulty(diff)
+    sibling_image = _find_sibling_daily_image(
+        db,
+        data.date,
+        (data.theme_zh.strip(), data.theme_en.strip(), data.category),
+    )
     payload = data.model_copy(update={
         "status": "published",
         "difficulty": diff,
@@ -124,6 +131,7 @@ def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRe
         payload_json=payload.model_dump_json(),
         base_hash=base_hash if base_hash is not None else content_hash(db, data.date, diff),
         status="pending",
+        image_path=sibling_image,
     )
     db.add(revision)
     db.commit()
@@ -162,7 +170,11 @@ def revision_out(
         "generation_model": job.get("model") if job else None,
         "generation_kind": job.get("kind") if job else None,
         "generation_status": job.get("status") if job else None,
-        "cover_status": cover_job.get("status") if cover_job else "not_generated",
+        "cover_status": (
+            cover_job.get("status")
+            if cover_job
+            else "done" if revision.image_path else "not_generated"
+        ),
         "cover_started_at": cover_job.get("started_at") if cover_job else None,
         "cover_finished_at": cover_job.get("finished_at") if cover_job else None,
         "cover_duration_ms": cover_job.get("duration_ms") if cover_job else None,

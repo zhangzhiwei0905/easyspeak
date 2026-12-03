@@ -12,7 +12,7 @@ from fastapi import Response, APIRouter, Depends, File, HTTPException, Header, Q
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, cast, func, or_, String
+from sqlalchemy import and_, case, cast, func, or_, String
 from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.distractor_cache import DistractorCache
@@ -25,7 +25,7 @@ from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
     AutofillUpdate, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
-    WordCreate, WordUpdate, AdminUserList, AdminUserOut, AdminUsersNewSummary,
+    WordCreate, WordUpdate, AdminSurveySummary, AdminUserList, AdminUserOut, AdminUsersNewSummary,
     AdminQuotaAdjustRequest, AdminQuotaAdjustResponse,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
@@ -59,7 +59,14 @@ from app.schemas.user_exceptions import (
 from app.utils.user_exception_events import sanitize_metadata
 from app.utils.user_exceptions import get_collector_health, retention_cutoff
 from app.utils.user_identity import admin_user_identity
-from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
+from app.utils.difficulty import (
+    CURRENT_SURVEY_VERSION,
+    DIFFICULTIES,
+    LEARNING_SCENARIOS,
+    cefr_for_difficulty,
+    normalize_difficulty,
+    parse_learning_scenarios,
+)
 
 router = APIRouter()
 settings = get_settings()
@@ -794,8 +801,17 @@ async def list_content_revisions(
     total = query.count()
     pages = max(1, (total + limit - 1) // limit)
     page = min(page, pages)
+    tier_order = case(
+        (ContentRevision.difficulty == "beginner", 0),
+        (ContentRevision.difficulty == "intermediate", 1),
+        (ContentRevision.difficulty == "advanced", 2),
+        else_=3,
+    )
     rows = query.order_by(
-        ContentRevision.target_date.asc(), ContentRevision.created_at.asc(), ContentRevision.id.asc(),
+        ContentRevision.target_date.asc(),
+        tier_order.asc(),
+        ContentRevision.created_at.asc(),
+        ContentRevision.id.asc(),
     ).offset((page - 1) * limit).limit(limit).all()
     return {"items": revision_outputs(db, rows), "total": total, "page": page}
 
@@ -1515,6 +1531,11 @@ async def list_users(
     items = []
     new_count = 0
     today_count = 0
+    completed_count = 0
+    skipped_count = 0
+    pending_count = 0
+    difficulty_counts = {tier: 0 for tier in DIFFICULTIES}
+    scenario_counts = {key: 0 for key in LEARNING_SCENARIOS}
     for user in users:
         identity = admin_user_identity(user.openid, email=user.email)
         created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
@@ -1523,6 +1544,20 @@ async def list_users(
             new_count += 1
         if created_utc is not None and created_utc >= today_start:
             today_count += 1
+        scenarios = parse_learning_scenarios(user.learning_scenarios)
+        has_survey = (user.survey_version == CURRENT_SURVEY_VERSION)
+        survey_skipped = bool(has_survey and user.survey_skipped)
+        survey_completed = bool(has_survey and not survey_skipped)
+        if survey_completed:
+            completed_count += 1
+            difficulty_counts[normalize_difficulty(user.difficulty_preference)] += 1
+            for sc in scenarios:
+                if sc in scenario_counts:
+                    scenario_counts[sc] += 1
+        elif survey_skipped:
+            skipped_count += 1
+        else:
+            pending_count += 1
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),
@@ -1551,12 +1586,23 @@ async def list_users(
             achievements=achievements.get(user.openid, (0,))[0],
             is_new=is_new,
             quota_initialized=(user.openid in quota_balances),
+            learning_scenarios=scenarios,
+            survey_completed=survey_completed,
+            survey_skipped=survey_skipped,
         ))
     return AdminUserList(
         total=len(items),
         new_count=new_count,
         today_count=today_count,
         last_seen_at=stored_iso,
+        survey_summary=AdminSurveySummary(
+            total_users=len(items),
+            completed_count=completed_count,
+            skipped_count=skipped_count,
+            pending_count=pending_count,
+            difficulty_counts=difficulty_counts,
+            scenario_counts=scenario_counts,
+        ),
         items=items,
     )
 

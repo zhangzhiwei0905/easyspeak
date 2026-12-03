@@ -386,38 +386,44 @@ export default function ContentReviewQueue() {
       {items.length > 0 && (
         <div className="admin-review-list">
           {(() => {
+            const totalByDate = new Map<string, number>()
             const pendingByDate = new Map<string, string[]>()
             for (const item of items) {
+              totalByDate.set(item.date, (totalByDate.get(item.date) ?? 0) + 1)
               if (item.status === 'pending') {
                 const group = pendingByDate.get(item.date)
                 if (group) group.push(item.id)
                 else pendingByDate.set(item.date, [item.id])
               }
             }
-            const shownDateBars = new Set<string>()
+            let lastDate: string | null = null
             return items.map((item) => {
               const isPending = item.status === 'pending'
               const isChecked = selectedIds.includes(item.id)
               const cStatus = coverStatus(item)
               const diffMeta = difficultyMeta(item.difficulty, item.cefr_level)
+              const dateTotal = totalByDate.get(item.date) ?? 1
               const datePendingIds = pendingByDate.get(item.date) ?? []
-              const showDateBar = isPending && datePendingIds.length >= 2 && !shownDateBars.has(item.date)
-              if (showDateBar) shownDateBars.add(item.date)
+              const showDateHeader = item.date !== lastDate
+              lastDate = item.date
               return (
                 <Fragment key={item.id}>
-                  {showDateBar && (
+                  {showDateHeader && (
                     <div className="admin-review-date-bar">
                       <span>
-                        <strong className="mono">{item.date}</strong> · 同日 {datePendingIds.length} 档待审核
+                        <strong className="mono">{item.date}</strong> · 共 {dateTotal} 档
+                        {datePendingIds.length > 0 ? `（${datePendingIds.length} 档待审核）` : ''}
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={Boolean(batchBusy || quickBusyId)}
-                        onClick={() => void batchPublishDate(item.date, datePendingIds)}
-                      >
-                        <Check size={14} />该日全部通过
-                      </button>
+                      {datePendingIds.length >= 2 && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={Boolean(batchBusy || quickBusyId)}
+                          onClick={() => void batchPublishDate(item.date, datePendingIds)}
+                        >
+                          <Check size={14} />该日全部通过
+                        </button>
+                      )}
                     </div>
                   )}
                   <article className={`admin-review__row${isChecked ? ' is-selected' : ''}`}>

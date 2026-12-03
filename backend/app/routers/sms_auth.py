@@ -20,7 +20,7 @@ from app.schemas.user import (
     SmsSendResponse,
 )
 from app.utils import aliyun_sms
-from app.utils.difficulty import normalize_difficulty
+from app.utils.difficulty import needs_level_survey, normalize_difficulty
 from app.utils.ratelimit import rate_limited
 from app.utils.user_identity import identity_from_preauth_phone
 
@@ -127,6 +127,6 @@ async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depen
         openid=openid,
         phone=phone,
         is_new_user=is_new,
-        needs_onboarding=user.onboarding_completed_at is None,
+        needs_onboarding=needs_level_survey(user),
         difficulty_preference=normalize_difficulty(user.difficulty_preference),
     )

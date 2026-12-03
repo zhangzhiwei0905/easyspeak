@@ -68,7 +68,8 @@ DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的英
      反例（禁止）：Here's where I stand. / Let me finish that thought. / Can I add something?
    - phrase 不得与本条例句重复或高度相似：完整句子属于 examples，每条例句需自然地包含该短语；
    - 禁止 "I'm ok" 这类无信息量的过简表达——要短小精悍、有画面感和使用价值，而不是长句。
-   - 其中 3-4 条可以是知名影视剧中的标志性短语表达，source 字段写 "《剧名》·角色名"；
+   - 其中 2-3 条可以是知名影视剧中的标志性短语表达，但必须紧密贴合本日小主题与真实使用场景，
+     严禁为凑影视出处强行塞入与主题无关的通用名言或鸡汤句；source 字段写 "《剧名》·角色名"，
      不确定出处的一律用 "场景编写"，严禁编造。其余 source 写 "场景编写"。
    - 每条含：phrase(英文短表达), meaning(中文), explanation(用法/语境深度解析, 中文, 不超过60字),
      examples(1条英中对照), source。

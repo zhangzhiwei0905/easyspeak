@@ -1,6 +1,6 @@
 """User achievements API with permanent historical backfill."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -11,19 +11,37 @@ from app.routers.auth import get_current_user
 from app.schemas.user import UserPreferencesResponse, UserPreferencesUpdate
 from app.utils.achievements import collect_achievements, lock_achievement_user
 from app.utils.activity import activity_snapshot
-from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
+from app.utils.difficulty import (
+    CURRENT_SURVEY_VERSION,
+    cefr_for_difficulty,
+    effective_difficulty_for_date,
+    needs_level_survey,
+    normalize_difficulty,
+    parse_learning_scenarios,
+    serialize_learning_scenarios,
+)
+from app.utils.publication import visible_before
 
 router = APIRouter()
 
 
 def _preferences_response(user: User) -> UserPreferencesResponse:
     pref = normalize_difficulty(user.difficulty_preference)
-    completed = user.onboarding_completed_at is not None
+    needs = needs_level_survey(user)
+    today_biz = visible_before()
+    eff_today = effective_difficulty_for_date(user, today_biz)
+    eff_date = user.difficulty_effective_date
+    pending_date = eff_date if (eff_date is not None and eff_date > today_biz) else None
     return UserPreferencesResponse(
         difficulty_preference=pref,
         cefr_level=cefr_for_difficulty(pref),
-        onboarding_completed=completed,
-        needs_onboarding=not completed,
+        onboarding_completed=not needs,
+        needs_onboarding=needs,
+        difficulty_effective_date=pending_date,
+        effective_difficulty_today=eff_today,
+        learning_scenarios=parse_learning_scenarios(user.learning_scenarios),
+        survey_completed=not needs,
+        survey_version=user.survey_version,
     )
 
 
@@ -38,10 +56,37 @@ async def update_preferences(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    now = datetime.now(timezone.utc)
     pref = normalize_difficulty(payload.difficulty_preference)
-    user.difficulty_preference = pref
-    if user.onboarding_completed_at is None:
-        user.onboarding_completed_at = datetime.now(timezone.utc)
+    is_first_survey_submit = (
+        payload.survey_version == CURRENT_SURVEY_VERSION
+        and user.survey_version != CURRENT_SURVEY_VERSION
+    )
+    is_initial = (user.onboarding_completed_at is None) or is_first_survey_submit
+    if is_initial:
+        user.difficulty_preference = pref
+        user.previous_difficulty_preference = None
+        user.difficulty_effective_date = None
+        user.onboarding_completed_at = user.onboarding_completed_at or now
+    else:
+        today_biz = visible_before()
+        current_active = effective_difficulty_for_date(user, today_biz)
+        if pref == current_active:
+            user.difficulty_preference = pref
+            user.previous_difficulty_preference = None
+            user.difficulty_effective_date = None
+        else:
+            user.previous_difficulty_preference = current_active
+            user.difficulty_preference = pref
+            user.difficulty_effective_date = today_biz + timedelta(days=1)
+
+    if payload.learning_scenarios is not None:
+        user.learning_scenarios = serialize_learning_scenarios(payload.learning_scenarios)
+    if user.survey_version != CURRENT_SURVEY_VERSION or payload.survey_version == CURRENT_SURVEY_VERSION:
+        user.survey_version = CURRENT_SURVEY_VERSION
+        user.survey_completed_at = now
+        user.survey_skipped = False
+
     db.commit()
     db.refresh(user)
     return _preferences_response(user)
@@ -52,10 +97,14 @@ async def skip_onboarding(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    now = datetime.now(timezone.utc)
     if not user.difficulty_preference:
         user.difficulty_preference = normalize_difficulty(None)
     if user.onboarding_completed_at is None:
-        user.onboarding_completed_at = datetime.now(timezone.utc)
+        user.onboarding_completed_at = now
+    user.survey_version = CURRENT_SURVEY_VERSION
+    user.survey_completed_at = now
+    user.survey_skipped = True
     db.commit()
     db.refresh(user)
     return _preferences_response(user)

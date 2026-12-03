@@ -452,6 +452,18 @@ export interface AdminUser {
   achievements: number
   is_new?: boolean
   quota_initialized?: boolean
+  learning_scenarios?: string[]
+  survey_completed?: boolean
+  survey_skipped?: boolean
+}
+
+export interface AdminSurveySummary {
+  total_users: number
+  completed_count: number
+  skipped_count: number
+  pending_count: number
+  difficulty_counts: Record<string, number>
+  scenario_counts: Record<string, number>
 }
 
 export type AdminQuotaAdjustMode = 'delta' | 'set'
@@ -476,6 +488,7 @@ export interface AdminUserListResponse {
   new_count?: number
   today_count?: number
   last_seen_at?: string | null
+  survey_summary?: AdminSurveySummary | null
   items: AdminUser[]
 }
 

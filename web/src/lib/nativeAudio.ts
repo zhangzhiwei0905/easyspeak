@@ -1,5 +1,4 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import { getAudioSettings } from './audioSettings'
 
 interface MuteStateResult {
   muted: boolean
@@ -48,7 +47,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.g
 }
 
 export function isDeviceMuted(): boolean {
-  return deviceRingerMuted && getAudioSettings().followSystemMute
+  return deviceRingerMuted
 }
 
 export function subscribeDeviceMute(listener: (muted: boolean) => void): () => void {

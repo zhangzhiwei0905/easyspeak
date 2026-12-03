@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock } from 'lucide-react'
 import { api } from '../lib/api'
-import { onAuthProfileChange, saveDifficultyPreference } from '../lib/auth'
-import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
-import { toast } from '../lib/toast'
+import { onAuthProfileChange } from '../lib/auth'
+import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useApi } from '../hooks/useApi'
 import type { CheckInStatus, TodayResponse } from '../types/api'
 import { formatDateCn, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
@@ -22,12 +21,11 @@ export default function Home() {
   const navigate = useNavigate()
   const [date, setDate] = useState(todayStr)
   const [difficultyPref, setDifficultyPref] = useState<DifficultyTier>('intermediate')
-  const [switchingTier, setSwitchingTier] = useState(false)
   const refreshedRelease = useRef<string | null>(null)
   const today = todayStr()
 
   useEffect(() => onAuthProfileChange((p) => {
-    setDifficultyPref(p.difficultyPreference)
+    setDifficultyPref(p.effectiveDifficultyToday ?? p.difficultyPreference)
   }), [])
 
   const { data, loading, error, refresh } = useApi<TodayResponse>(
@@ -37,20 +35,6 @@ export default function Home() {
         : api.get<TodayResponse>(`/daily/date/${date}`),
     [date, difficultyPref],
   )
-
-  const switchTier = async (tier: DifficultyTier) => {
-    if (switchingTier || tier === difficultyPref) return
-    setSwitchingTier(true)
-    try {
-      await saveDifficultyPreference(tier)
-      const meta = difficultyMeta(tier)
-      toast(`已切换到${meta.label}（${meta.cefr}）内容`)
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '切换难度失败，请重试')
-    } finally {
-      setSwitchingTier(false)
-    }
-  }
   const checkin = useApi<CheckInStatus>(() => api.get('/checkin/me'), [])
 
   const shiftDate = (delta: number) => {
@@ -176,30 +160,14 @@ export default function Home() {
               <ThemeCover className="theme-cover" theme={content.theme_zh} category={content.category} imageUrl={content.image_url} />
               <div className="push-card__tier-bar">
                 <div className="push-card__eyebrow">DAILY THEME · {content.category_zh || '日常表达'}</div>
-                <div className="push-card__tier-actions">
-                  {(() => {
-                    const meta = difficultyMeta(content.difficulty ?? data?.difficulty, content.cefr_level ?? data?.cefr_level)
-                    return <span className={meta.pillClass}>{meta.badgeText}</span>
-                  })()}
-                  <div className="push-card__tier-switch" role="group" aria-label="切换推送难度">
-                    {DIFFICULTY_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.tier}
-                        type="button"
-                        disabled={switchingTier}
-                        aria-pressed={difficultyPref === opt.tier}
-                        className={`push-card__tier-btn${difficultyPref === opt.tier ? ' is-active' : ''}`}
-                        onClick={() => void switchTier(opt.tier)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {(() => {
+                  const meta = difficultyMeta(content.difficulty ?? data?.difficulty, content.cefr_level ?? data?.cefr_level)
+                  return <span className={meta.pillClass}>{meta.badgeText}</span>
+                })()}
               </div>
               {data?.fallback_from_difficulty && (
                 <div className="push-card__fallback" role="note">
-                  历史课程暂无{difficultyMeta(data.fallback_from_difficulty).label}版本，已为你展示中级（B1–B2）内容
+                  当日暂无{difficultyMeta(data.fallback_from_difficulty).label}版本，已为你展示{difficultyMeta(content.difficulty ?? data?.difficulty, content.cefr_level ?? data?.cefr_level).badgeText}内容
                 </div>
               )}
               <div className="push-card__zh">{content.theme_zh}</div>

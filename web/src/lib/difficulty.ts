@@ -1,5 +1,31 @@
 export type DifficultyTier = 'beginner' | 'intermediate' | 'advanced'
 
+export const SURVEY_VERSION = 'v1'
+
+export type LearningScenarioId = 'daily' | 'work' | 'drama' | 'study' | 'habit'
+
+export interface LearningScenarioOption {
+  id: LearningScenarioId
+  title: string
+  desc: string
+}
+
+export const LEARNING_SCENARIOS: LearningScenarioOption[] = [
+  { id: 'daily', title: '日常出行与生活沟通', desc: '点餐、问路、看病、闲聊等高频表达' },
+  { id: 'work', title: '职场汇报与会议讨论', desc: '表达观点、委婉协商、同步项目进度' },
+  { id: 'drama', title: '追剧看电影积累地道表达', desc: '听懂母语者真实俚语、情绪与语气词' },
+  { id: 'study', title: '校园 / 海外留学生活', desc: '课堂研讨发言、小组协作与社交破冰' },
+  { id: 'habit', title: '每天 5 分钟保持语感', desc: '碎片时间跟读复习，不想完全生疏' },
+]
+
+const SCENARIO_TITLE_MAP: Record<string, string> = Object.fromEntries(
+  LEARNING_SCENARIOS.map((s) => [s.id, s.title]),
+)
+
+export function scenarioLabel(id: string): string {
+  return SCENARIO_TITLE_MAP[id] ?? id
+}
+
 export interface DifficultyOption {
   tier: DifficultyTier
   label: string

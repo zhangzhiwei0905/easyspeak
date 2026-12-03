@@ -102,7 +102,13 @@ def _ensure_user_email_and_preference_columns():
     additions = [
         ("email", "VARCHAR(255)"),
         ("difficulty_preference", "VARCHAR(20)"),
+        ("previous_difficulty_preference", "VARCHAR(20)"),
+        ("difficulty_effective_date", "DATE"),
         ("onboarding_completed_at", ts_type),
+        ("learning_scenarios", "TEXT"),
+        ("survey_version", "VARCHAR(16)"),
+        ("survey_completed_at", ts_type),
+        ("survey_skipped", "BOOLEAN"),
     ]
     for column, ddl in additions:
         if column in existing:

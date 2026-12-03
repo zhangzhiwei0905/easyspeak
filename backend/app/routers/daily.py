@@ -5,7 +5,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from sqlalchemy import and_, exists, func, or_
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased, joinedload
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -23,7 +23,12 @@ from app.schemas.daily import (
     PaginatedResponse, TodayResponse, TomorrowInfo,
 )
 from app.utils import image_gen, oss
-from app.utils.difficulty import DEFAULT_DIFFICULTY, cefr_for_difficulty, normalize_difficulty
+from app.utils.difficulty import (
+    DEFAULT_DIFFICULTY,
+    cefr_for_difficulty,
+    effective_difficulty_for_date,
+    normalize_difficulty,
+)
 from app.utils.image_gen import IMAGE_NAME
 from app.utils.learning_progress import course_learning_progress
 from app.utils.publication import PUBLIC_STATUSES, public_progress, release_time
@@ -103,33 +108,50 @@ async def get_optional_user(
     return db.query(User).filter(User.openid == openid).first()
 
 
-def _resolve_difficulty(requested: Optional[str], user: Optional[User]) -> str:
+def _resolve_difficulty(requested: Optional[str], user: Optional[User], target_date: Optional[date] = None) -> str:
     if requested is not None and requested.strip() != "":
         try:
             return normalize_difficulty(requested) or DEFAULT_DIFFICULTY
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if user and user.difficulty_preference:
+    if user is not None:
         try:
-            return normalize_difficulty(user.difficulty_preference) or DEFAULT_DIFFICULTY
+            return effective_difficulty_for_date(user, target_date or _visible_before_date())
         except ValueError:
             return DEFAULT_DIFFICULTY
     return DEFAULT_DIFFICULTY
 
 
 def _preferred_with_fallback_filter(preferred: str):
-    """Prefer `preferred` tier per date; fall back to `intermediate` on historical dates lacking it."""
-    if preferred == DEFAULT_DIFFICULTY:
-        return DailyContent.difficulty == DEFAULT_DIFFICULTY
+    """Prefer `preferred` tier per date; fall back to `intermediate`, then any visible tier."""
     sibling = aliased(DailyContent)
     has_preferred = exists().where(
         sibling.date == DailyContent.date,
         sibling.difficulty == preferred,
         sibling.status.in_(PUBLIC_STATUSES),
     )
+    any_fallback = (
+        select(func.min(sibling.id))
+        .where(sibling.date == DailyContent.date, sibling.status.in_(PUBLIC_STATUSES))
+        .correlate(DailyContent)
+        .scalar_subquery()
+    )
+    if preferred == DEFAULT_DIFFICULTY:
+        return or_(
+            DailyContent.difficulty == preferred,
+            and_(~has_preferred, DailyContent.id == any_fallback),
+        )
+
+    sibling_inter = aliased(DailyContent)
+    has_inter = exists().where(
+        sibling_inter.date == DailyContent.date,
+        sibling_inter.difficulty == DEFAULT_DIFFICULTY,
+        sibling_inter.status.in_(PUBLIC_STATUSES),
+    )
     return or_(
         DailyContent.difficulty == preferred,
         and_(DailyContent.difficulty == DEFAULT_DIFFICULTY, ~has_preferred),
+        and_(~has_preferred, ~has_inter, DailyContent.id == any_fallback),
     )
 
 
@@ -140,7 +162,7 @@ def _fetch_date_content(
     *,
     eager: bool = True,
 ) -> tuple[Optional[DailyContent], Optional[str]]:
-    """Fetch visible lesson for target_date in preferred_diff, falling back to intermediate."""
+    """Fetch visible lesson for target_date in preferred_diff, falling back to intermediate or any tier."""
     base = db.query(DailyContent)
     if eager:
         base = base.options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
@@ -155,6 +177,10 @@ def _fetch_date_content(
         if fallback is not None:
             return fallback, preferred_diff
 
+    any_tier = base.order_by(DailyContent.id.asc()).first()
+    if any_tier is not None:
+        return any_tier, preferred_diff
+
     return None, None
 
 
@@ -166,6 +192,7 @@ def _build_today_response(
     *,
     preferred_diff: str = DEFAULT_DIFFICULTY,
     fallback_from_difficulty: Optional[str] = None,
+    user: Optional[User] = None,
 ):
     """Build TodayResponse from a single DailyContent."""
     progress = {}
@@ -200,18 +227,21 @@ def _build_today_response(
         due_count = len({(row.phrase_id, row.word_id) for row in due_rows})
         review = {"due_count": due_count}
 
-    # Fetch tomorrow's theme (prefer user's tier, fall back to intermediate)
+    # Fetch tomorrow's theme (respecting any scheduled next-day difficulty change)
     if db and target_date:
         tomorrow_date = target_date + timedelta(days=1)
+        tomorrow_pref = effective_difficulty_for_date(user, tomorrow_date) if user is not None else preferred_diff
         tomorrow_q = db.query(DailyContent).filter(
             DailyContent.date == tomorrow_date,
             DailyContent.status.in_(PUBLIC_STATUSES),
         )
-        tomorrow_content = tomorrow_q.filter(DailyContent.difficulty == preferred_diff).first()
-        if tomorrow_content is None and preferred_diff != DEFAULT_DIFFICULTY:
+        tomorrow_content = tomorrow_q.filter(DailyContent.difficulty == tomorrow_pref).first()
+        if tomorrow_content is None and tomorrow_pref != DEFAULT_DIFFICULTY:
             tomorrow_content = tomorrow_q.filter(DailyContent.difficulty == DEFAULT_DIFFICULTY).first()
+        if tomorrow_content is None:
+            tomorrow_content = tomorrow_q.order_by(DailyContent.id.asc()).first()
         if tomorrow_content:
-            t_diff = normalize_difficulty(getattr(tomorrow_content, "difficulty", None)) or preferred_diff
+            t_diff = normalize_difficulty(getattr(tomorrow_content, "difficulty", None)) or tomorrow_pref
             tomorrow = TomorrowInfo(
                 theme_zh=tomorrow_content.theme_zh,
                 theme_en=tomorrow_content.theme_en or "",
@@ -249,9 +279,9 @@ async def get_today(
     user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Get today's push content for user's difficulty preference (or explicit query)."""
+    """Get today's push content for user's effective difficulty preference (or explicit query)."""
     target = target_date or _today_shanghai()
-    preferred = _resolve_difficulty(difficulty, user)
+    preferred = _resolve_difficulty(difficulty, user, target_date=target)
     content, fallback_from = _fetch_date_content(db, target, preferred, eager=True)
     return _build_today_response(
         content,
@@ -260,6 +290,7 @@ async def get_today(
         openid=user.openid if user else None,
         preferred_diff=preferred,
         fallback_from_difficulty=fallback_from,
+        user=user,
     )
 
 
@@ -271,7 +302,7 @@ async def get_by_date(
     db: Session = Depends(get_db),
 ):
     """Get content for a specific date."""
-    preferred = _resolve_difficulty(difficulty, user)
+    preferred = _resolve_difficulty(difficulty, user, target_date=target_date)
     content, fallback_from = _fetch_date_content(db, target_date, preferred, eager=True)
     if not content:
         raise HTTPException(status_code=404, detail=f"No content found for {target_date}")
@@ -282,6 +313,7 @@ async def get_by_date(
         openid=user.openid if user else None,
         preferred_diff=preferred,
         fallback_from_difficulty=fallback_from,
+        user=user,
     )
 
 
@@ -303,7 +335,7 @@ async def get_list(
         explicit = _resolve_difficulty(difficulty, user)
         query = query.filter(DailyContent.difficulty == explicit)
     else:
-        preferred = _resolve_difficulty(None, user)
+        preferred = _resolve_difficulty(None, user, target_date=_visible_before_date())
         query = query.filter(_preferred_with_fallback_filter(preferred))
 
     if category:

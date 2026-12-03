@@ -70,6 +70,8 @@ class EmailLoginResponse(BaseModel):
 
 class UserPreferencesUpdate(BaseModel):
     difficulty_preference: Literal["beginner", "intermediate", "advanced"]
+    learning_scenarios: Optional[list[str]] = None
+    survey_version: Optional[str] = Field(default=None, max_length=16)
 
 
 class UserPreferencesResponse(BaseModel):
@@ -77,6 +79,11 @@ class UserPreferencesResponse(BaseModel):
     cefr_level: str
     onboarding_completed: bool
     needs_onboarding: bool
+    difficulty_effective_date: Optional[date] = None
+    effective_difficulty_today: Optional[str] = None
+    learning_scenarios: list[str] = Field(default_factory=list)
+    survey_completed: bool = False
+    survey_version: Optional[str] = None
 
 
 class TodayActivity(BaseModel):

@@ -10,16 +10,22 @@ export interface AuthProfile {
   accountType: string | null
   email: string | null
   difficultyPreference: DifficultyTier
+  effectiveDifficultyToday: DifficultyTier
+  difficultyEffectiveDate: string | null
   cefrLevel: string
   needsOnboarding: boolean
+  learningScenarios: string[]
 }
 
 const DEFAULT_PROFILE: AuthProfile = {
   accountType: null,
   email: null,
   difficultyPreference: 'intermediate',
+  effectiveDifficultyToday: 'intermediate',
+  difficultyEffectiveDate: null,
   cefrLevel: 'B1-B2',
   needsOnboarding: false,
+  learningScenarios: [],
 }
 
 let authProfile: AuthProfile = { ...DEFAULT_PROFILE }
@@ -189,20 +195,30 @@ export async function sendEmailCode(email: string) {
   return api.sendEmailCode(email)
 }
 
-export async function saveDifficultyPreference(tier: DifficultyTier) {
-  const res = await api.updatePreferences(tier)
+export async function saveDifficultyPreference(
+  tier: DifficultyTier,
+  options?: { learningScenarios?: string[]; surveyVersion?: string },
+) {
+  const res = await api.updatePreferences(tier, options)
+  const pref = normalizeDifficultyTier(res.difficulty_preference)
   patchAuthProfile({
-    difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+    difficultyPreference: pref,
+    effectiveDifficultyToday: res.effective_difficulty_today ? normalizeDifficultyTier(res.effective_difficulty_today) : pref,
+    difficultyEffectiveDate: res.difficulty_effective_date ?? null,
     cefrLevel: res.cefr_level,
     needsOnboarding: res.needs_onboarding === true,
+    learningScenarios: res.learning_scenarios ?? authProfile.learningScenarios,
   })
   return res
 }
 
 export async function skipOnboarding() {
   const res = await api.skipOnboarding()
+  const pref = normalizeDifficultyTier(res.difficulty_preference)
   patchAuthProfile({
-    difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+    difficultyPreference: pref,
+    effectiveDifficultyToday: res.effective_difficulty_today ? normalizeDifficultyTier(res.effective_difficulty_today) : pref,
+    difficultyEffectiveDate: null,
     cefrLevel: res.cefr_level,
     needsOnboarding: false,
   })
@@ -246,9 +262,14 @@ export async function ensureAuth(): Promise<boolean> {
           accountType: meData.account_type ?? null,
           email: meData.email ?? storage.getEmail(),
           difficultyPreference: normalizeDifficultyTier(meData.difficulty_preference),
+          effectiveDifficultyToday: meData.effective_difficulty_today
+            ? normalizeDifficultyTier(meData.effective_difficulty_today)
+            : normalizeDifficultyTier(meData.difficulty_preference),
+          difficultyEffectiveDate: meData.difficulty_effective_date ?? null,
           cefrLevel: meData.cefr_level ?? 'B1-B2',
           // Must be explicitly true so legacy fixtures omitting the field do not trigger onboarding.
           needsOnboarding: meData.needs_onboarding === true,
+          learningScenarios: meData.learning_scenarios ?? [],
         })
       }
     }

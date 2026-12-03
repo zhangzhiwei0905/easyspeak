@@ -5,7 +5,14 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.user import WxLoginResponse, WxLoginRequest, WebLoginRequest
 from app.config import get_settings
-from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
+from app.utils.difficulty import (
+    cefr_for_difficulty,
+    effective_difficulty_for_date,
+    needs_level_survey,
+    normalize_difficulty,
+    parse_learning_scenarios,
+)
+from app.utils.publication import visible_before
 from app.utils.user_identity import identity_from_openid, mask_email, mask_openid
 from jose import jwt
 
@@ -56,6 +63,10 @@ async def me(user: User = Depends(get_current_user)):
     """
     snapshot = identity_from_openid(user.openid, email=user.email)
     pref = normalize_difficulty(user.difficulty_preference)
+    today_biz = visible_before()
+    eff_today = effective_difficulty_for_date(user, today_biz)
+    eff_date = user.difficulty_effective_date
+    pending_date = eff_date.isoformat() if (eff_date is not None and eff_date > today_biz) else None
     return {
         "authenticated": True,
         "openid": mask_openid(user.openid),
@@ -63,7 +74,10 @@ async def me(user: User = Depends(get_current_user)):
         "account_type": snapshot.account_type,
         "difficulty_preference": pref,
         "cefr_level": cefr_for_difficulty(pref),
-        "needs_onboarding": user.onboarding_completed_at is None,
+        "needs_onboarding": needs_level_survey(user),
+        "difficulty_effective_date": pending_date,
+        "effective_difficulty_today": eff_today,
+        "learning_scenarios": parse_learning_scenarios(user.learning_scenarios),
     }
 
 

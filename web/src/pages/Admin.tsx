@@ -18,7 +18,7 @@ import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
-import { DIFFICULTY_OPTIONS, difficultyMeta, normalizeDifficultyTier } from '../lib/difficulty'
+import { DIFFICULTY_OPTIONS, LEARNING_SCENARIOS, difficultyMeta, normalizeDifficultyTier, scenarioLabel } from '../lib/difficulty'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type { DifficultyTier } from '../types/api'
 import type {
@@ -1785,8 +1785,19 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
     return () => { if (dialog.open) dialog.close() }
   }, [user.user_id])
 
+  const surveyStatus = user.survey_completed
+    ? '已完成问卷'
+    : user.survey_skipped
+      ? '已跳过问卷'
+      : '待填写问卷'
+  const scenarioText = user.learning_scenarios && user.learning_scenarios.length > 0
+    ? user.learning_scenarios.map(scenarioLabel).join('、')
+    : '—'
+
   const stats: Array<[string, string | number]> = [
     ['推送难度', difficultyMeta(user.difficulty_preference).badgeText],
+    ['问卷状态', surveyStatus],
+    ['学习场景', scenarioText],
     ['AI 语音余额', user.quota_initialized === false
       ? `${durationText(user.balance_seconds)}（未激活）`
       : durationText(user.balance_seconds)],
@@ -2112,6 +2123,15 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
 
   const newCount = data.new_count ?? 0
   const todayCount = data.today_count ?? 0
+  const survey = data.survey_summary
+  const surveyCompleted = survey?.completed_count ?? 0
+  const surveyTotal = survey?.total_users ?? data.total
+  const surveyRate = surveyTotal > 0 ? Math.round((surveyCompleted / surveyTotal) * 100) : 0
+  const topDifficulty = survey && surveyCompleted > 0
+    ? [...DIFFICULTY_OPTIONS].sort(
+        (a, b) => (survey.difficulty_counts[b.tier] ?? 0) - (survey.difficulty_counts[a.tier] ?? 0),
+      )[0]
+    : null
   const normalized = query.trim().toLowerCase()
   const filtered = data.items.filter((u) => {
     if (onlyNew && !u.is_new) return false
@@ -2156,6 +2176,61 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
             {onlyNew ? '查看全部用户' : `只看新注册 (${newCount})`}
           </button>
         </div>
+      )}
+
+      {survey && (
+        <section className="admin-survey-summary" aria-label="问卷与难度分布">
+          <div className="admin-survey-summary__head">
+            <div>
+              <h3>问卷与难度分布</h3>
+              <p className="hint" style={{ fontSize: 12 }}>
+                已回收 {surveyCompleted} / {surveyTotal} 人（完成率 {surveyRate}% · 跳过 {survey.skipped_count} · 待填写 {survey.pending_count}）
+              </p>
+            </div>
+            {topDifficulty && (
+              <span className={`admin-difficulty-pill is-${topDifficulty.tier}`}>
+                最多选择：{topDifficulty.cefr} · {topDifficulty.label}
+              </span>
+            )}
+          </div>
+          <div className="admin-survey-summary__grid">
+            <div className="admin-survey-summary__card">
+              <h4>难度档位分布</h4>
+              <div className="admin-survey-bars">
+                {DIFFICULTY_OPTIONS.map((opt) => {
+                  const count = survey.difficulty_counts[opt.tier] ?? 0
+                  const pct = surveyCompleted > 0 ? Math.round((count / surveyCompleted) * 100) : 0
+                  return (
+                    <div key={opt.tier} className="admin-survey-bar">
+                      <div className="admin-survey-bar__row">
+                        <span>{opt.label} {opt.cefr}</span>
+                        <span className="mono">{count} 人 · {pct}%</span>
+                      </div>
+                      <div className="admin-survey-bar__track">
+                        <div className={`admin-survey-bar__fill is-${opt.tier}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="admin-survey-summary__card">
+              <h4>高频学习场景（多选）</h4>
+              <div className="admin-survey-scenarios">
+                {LEARNING_SCENARIOS.map((scene) => {
+                  const count = survey.scenario_counts[scene.id] ?? 0
+                  const pct = surveyCompleted > 0 ? Math.round((count / surveyCompleted) * 100) : 0
+                  return (
+                    <div key={scene.id} className="admin-survey-scenario-row">
+                      <span>{scene.title}</span>
+                      <span className="mono">{count} 人（{pct}%）</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       <div className="admin-users__toolbar">

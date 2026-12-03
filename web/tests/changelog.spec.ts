@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe admin direct quota adjustment', () => {
+test('current release notes describe audio volume/mute, email OTP, and 3-tier difficulty', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.24.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-02 17:00:34')
+  expect(LATEST_CHANGELOG.version).toBe('0.25.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-03 19:28:15')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['直接调整用户的 AI 对话额度', '增减时长', '直接设定目标余额', '超扣拦截', '管理员调整流水', '新手 15 分钟懒赠送']) {
+  for (const change of ['声音设置', '静音键联动', '邮箱验证码登录/注册', '推送难度', 'A1–A2', 'B1–B2', 'C1–C2', 'CEFR 难度徽标']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.24.0 release notes describe admin direct quota adjustment', () => {
+  const quotaRelease = APP_CHANGELOG.find((entry) => entry.version === '0.24.0')
+  expect(quotaRelease?.date).toBe('2026-12-02 17:00:34')
+  for (const change of ['直接调整用户的 AI 对话额度', '增减时长', '直接设定目标余额', '超扣拦截', '管理员调整流水', '新手 15 分钟懒赠送']) {
+    expect(quotaRelease?.summary).toContain(change)
   }
 })
 

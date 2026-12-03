@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe audio volume/mute, email OTP, and 3-tier difficulty', () => {
+test('current release notes describe 3-step level survey, unified SFX loudness, next-day difficulty schedule, and review date grouping', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.25.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-03 19:28:15')
+  expect(LATEST_CHANGELOG.version).toBe('0.26.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-03 20:24:37')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['声音设置', '静音键联动', '邮箱验证码登录/注册', '推送难度', 'A1–A2', 'B1–B2', 'C1–C2', 'CEFR 难度徽标']) {
+  for (const change of ['三步英语水平与学习场景问卷', '问卷回收率', '默认响度', '次日 09:00', '自动回退', '日期分组', '复用同主题封面']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.25.0 release notes retain audio volume/mute, email OTP, and 3-tier difficulty', () => {
+  const v025 = APP_CHANGELOG.find((entry) => entry.version === '0.25.0')
+  expect(v025?.date).toBe('2026-12-03 19:28:15')
+  for (const change of ['声音设置', '静音键联动', '邮箱验证码登录/注册', '推送难度', 'A1–A2', 'B1–B2', 'C1–C2', 'CEFR 难度徽标']) {
+    expect(v025?.summary).toContain(change)
   }
 })
 

@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.26.1',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-03 21:03:49',
+    summary: '新增移动端自托管热更新（OTA）与双端原生更新底座：接入自托管热更新插件并关闭第三方统计，支持启动/前台自动检查与 SHA-256 校验、后台静默下载并在下次重启或一键点击生效，自带冷启动异常自动回退保护；新增 Android 应用内 APK 下载校验与安装引导、iOS 原生更新跳转以及「设置 → 检查更新」入口；后端新增 /api/v1/app/update-check 与管理员发布配置接口，支持按最低原生版本自动门控。',
+  },
+  {
     version: '0.26.0',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-03 20:24:37',

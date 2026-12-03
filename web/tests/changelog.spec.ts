@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe 3-step level survey, unified SFX loudness, next-day difficulty schedule, and review date grouping', () => {
+test('current release notes describe self-hosted mobile OTA updater and native update check', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.26.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-03 20:24:37')
+  expect(LATEST_CHANGELOG.version).toBe('0.26.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-03 21:03:49')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['三步英语水平与学习场景问卷', '问卷回收率', '默认响度', '次日 09:00', '自动回退', '日期分组', '复用同主题封面']) {
+  for (const change of ['自托管热更新', 'SHA-256 校验', '自动回退', 'Android 应用内 APK', '检查更新', 'update-check']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.26.0 release notes retain 3-step level survey, unified SFX loudness, next-day difficulty schedule, and review date grouping', () => {
+  const v026 = APP_CHANGELOG.find((entry) => entry.version === '0.26.0')
+  expect(v026?.date).toBe('2026-12-03 20:24:37')
+  for (const change of ['三步英语水平与学习场景问卷', '问卷回收率', '默认响度', '次日 09:00', '自动回退', '日期分组', '复用同主题封面']) {
+    expect(v026?.summary).toContain(change)
   }
 })
 

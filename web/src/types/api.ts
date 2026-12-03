@@ -38,6 +38,8 @@ export interface WordOut {
   source?: 'dict' | null
 }
 
+export type DifficultyTier = 'beginner' | 'intermediate' | 'advanced'
+
 export interface DailyContent {
   id: number
   date: string
@@ -47,6 +49,8 @@ export interface DailyContent {
   practice_tips: string | null
   category: string
   category_zh: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   status: string
   image_url?: string | null
   phrases: PhraseOut[]
@@ -60,6 +64,8 @@ export interface DailyListItem {
   theme_en: string
   category: string
   category_zh: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   phrase_count: number
   word_count: number
   image_url?: string | null
@@ -78,9 +84,14 @@ export interface TodayResponse {
     theme_zh: string
     theme_en: string
     category_zh: string | null
+    difficulty?: DifficultyTier
+    cefr_level?: string
   } | null
   availability?: 'available' | 'before_release' | 'unavailable'
   release_at?: string | null
+  difficulty?: DifficultyTier
+  cefr_level?: string
+  fallback_from_difficulty?: DifficultyTier | null
 }
 
 export interface DailyListResponse {
@@ -455,12 +466,39 @@ export interface LoginResponse {
   token: string
   openid: string
   is_new_user: boolean
+  phone?: string
+  email?: string
+  needs_onboarding?: boolean
+  difficulty_preference?: DifficultyTier | null
 }
 
 export interface SmsSendResponse {
   ok: boolean
   registered: boolean
   dev_code?: string
+}
+
+export interface EmailSendResponse {
+  ok: boolean
+  registered: boolean
+  dev_code?: string
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean
+  openid: string
+  email?: string | null
+  account_type?: string
+  difficulty_preference?: DifficultyTier
+  cefr_level?: string
+  needs_onboarding?: boolean
+}
+
+export interface UserPreferencesResponse {
+  difficulty_preference: DifficultyTier
+  cefr_level: string
+  onboarding_completed: boolean
+  needs_onboarding: boolean
 }
 
 export interface DictLookup {

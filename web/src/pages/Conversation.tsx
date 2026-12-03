@@ -3,6 +3,7 @@ import { AlertCircle, ArrowLeft, ChevronRight, Clock, History, Mic, MicOff, Phon
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
+import { restoreAmbientAudioSession } from '../lib/nativeAudio'
 import { onGateChange } from '../lib/auth'
 import { readConversationProviders } from '../lib/conversationProviders'
 import {
@@ -291,6 +292,7 @@ function ConversationSession() {
     closingLocal.current = true
     endSession()
     closingLocal.current = false
+    restoreAmbientAudioSession()
     setStarting(false)
     setStartedAt(null)
     setEnded(true)
@@ -440,6 +442,7 @@ function ConversationSession() {
       }
       reportSessionEnd(true)
       endSession()
+      restoreAmbientAudioSession()
     }
     const onPageHide = () => {
       leave()

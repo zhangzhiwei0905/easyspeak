@@ -1,7 +1,13 @@
 /** HTTP 层：Bearer 注入、401 静默重登重放、错误消息抽取 */
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
-import type { LoginResponse, SmsSendResponse } from '../types/api'
+import type {
+  DifficultyTier,
+  EmailSendResponse,
+  LoginResponse,
+  SmsSendResponse,
+  UserPreferencesResponse,
+} from '../types/api'
 
 /** Web 构建为同源相对路径；Capacitor 构建注入绝对地址（见根 package.json build:mobile） */
 export const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
@@ -29,6 +35,7 @@ export class AuthError extends ApiError {
 const TOKEN_KEY = 'easyspeak_token'
 const CODE_KEY = 'easyspeak_access_code'
 const PHONE_KEY = 'easyspeak_phone'
+const EMAIL_KEY = 'easyspeak_email'
 
 export const storage = {
   getToken: () => localStorage.getItem(TOKEN_KEY),
@@ -53,6 +60,19 @@ export const storage = {
   setPhone: (p: string) => {
     localStorage.setItem(PHONE_KEY, p)
     mirrorNative(PHONE_KEY, p)
+  },
+  clearPhone: () => {
+    localStorage.removeItem(PHONE_KEY)
+    mirrorNative(PHONE_KEY, null)
+  },
+  getEmail: () => localStorage.getItem(EMAIL_KEY),
+  setEmail: (e: string) => {
+    localStorage.setItem(EMAIL_KEY, e)
+    mirrorNative(EMAIL_KEY, e)
+  },
+  clearEmail: () => {
+    localStorage.removeItem(EMAIL_KEY)
+    mirrorNative(EMAIL_KEY, null)
   },
 }
 
@@ -191,6 +211,15 @@ export const api = {
     request<SmsSendResponse>('POST', '/auth/sms/send', { phone }, false, true),
   smsLogin: (phone: string, code: string) =>
     request<LoginResponse>('POST', '/auth/sms/login', { phone, code }, false, true),
+  sendEmailCode: (email: string) =>
+    request<EmailSendResponse>('POST', '/auth/email/send', { email }, false, true),
+  emailLogin: (email: string, code: string) =>
+    request<LoginResponse>('POST', '/auth/email/login', { email, code }, false, true),
+  getPreferences: () => request<UserPreferencesResponse>('GET', '/user/preferences'),
+  updatePreferences: (difficulty_preference: DifficultyTier) =>
+    request<UserPreferencesResponse>('PUT', '/user/preferences', { difficulty_preference }),
+  skipOnboarding: () =>
+    request<UserPreferencesResponse>('POST', '/user/onboarding/skip', {}),
   postForm: <T>(path: string, form: FormData): Promise<T> =>
     authorizedRequest(
       path,

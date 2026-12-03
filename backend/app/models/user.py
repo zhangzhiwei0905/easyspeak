@@ -9,8 +9,11 @@ class User(Base):
     __tablename__ = "users"
 
     openid = Column(String(64), primary_key=True)
+    email = Column(String(255), unique=True, nullable=True, index=True)
     nickname = Column(String(100))
     avatar_url = Column(Text)
+    difficulty_preference = Column(String(20), nullable=True)
+    onboarding_completed_at = Column(DateTime(timezone=True), nullable=True)
     study_streak = Column(Integer, default=0)
     total_study_days = Column(Integer, default=0)
     last_study_date = Column(Date)

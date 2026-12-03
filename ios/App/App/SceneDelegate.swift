@@ -1,5 +1,33 @@
 import UIKit
+import AVFoundation
 import Capacitor
+
+@objc(NativeAudioPlugin)
+public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "NativeAudioPlugin"
+    public let jsName = "NativeAudio"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setAmbientSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getMuteState", returnType: CAPPluginReturnPromise),
+    ]
+
+    @objc func setAmbientSession(_ call: CAPPluginCall) {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, options: [.mixWithOthers])
+        try? session.setActive(true)
+        call.resolve()
+    }
+
+    @objc func getMuteState(_ call: CAPPluginCall) {
+        call.resolve(["muted": false])
+    }
+}
+
+class EasySpeakBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(NativeAudioPlugin())
+    }
+}
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -8,7 +36,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.rootViewController = CAPBridgeViewController()
+        window?.rootViewController = EasySpeakBridgeViewController()
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)

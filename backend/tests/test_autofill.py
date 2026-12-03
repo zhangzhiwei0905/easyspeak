@@ -58,49 +58,87 @@ class AutofillTest(unittest.TestCase):
     def tearDown(self):
         autofill.SessionLocal = self._orig_session_local
 
-    def _seed_existing(self, days_from_now: int):
+    def _seed_existing(self, days_from_now: int, difficulty: str = "intermediate"):
         db = self.SessionLocal()
-        db.add(DailyContent(date=date.today() + timedelta(days=days_from_now), theme_zh="已有",
-                            theme_en="x", category="life", category_zh="x"))
+        db.add(DailyContent(
+            date=autofill.shanghai_today() + timedelta(days=days_from_now),
+            difficulty=difficulty,
+            theme_zh="已有",
+            theme_en="x",
+            category="life",
+            category_zh="x",
+        ))
+        db.commit()
+        db.close()
+
+    def _seed_all_tiers(self, days_from_now: int):
+        today = autofill.shanghai_today()
+        db = self.SessionLocal()
+        for diff in autofill.AUTOFILL_DIFFICULTIES:
+            db.add(DailyContent(
+                date=today + timedelta(days=days_from_now),
+                difficulty=diff,
+                theme_zh="已有",
+                theme_en="x",
+                category="life",
+                category_zh="x",
+            ))
         db.commit()
         db.close()
 
     def test_missing_dates_respects_runway_and_existing(self):
-        self._seed_existing(0)
+        today = autofill.shanghai_today()
+        self._seed_existing(0, "intermediate")
         db = self.SessionLocal()
+        slots_partial = autofill.missing_slots(db)
+        dates_partial = autofill.missing_dates(db)
+        db.close()
+        self.assertIn((today, "beginner"), slots_partial)
+        self.assertIn((today, "advanced"), slots_partial)
+        self.assertIn(today, dates_partial)
+
+        db = self.SessionLocal()
+        for diff in ("beginner", "advanced"):
+            db.add(DailyContent(date=today, difficulty=diff, theme_zh="已有", theme_en="x", category="life", category_zh="x"))
+        db.commit()
         missing = autofill.missing_dates(db)
         db.close()
-        self.assertNotIn(date.today(), missing)
-        self.assertEqual(len(missing), autofill.RUNWAY_DAYS)  # 8 天窗口缺 7 天
+        self.assertNotIn(today, missing)
+        self.assertEqual(len(missing), autofill.RUNWAY_DAYS)
 
     def test_existing_courses_and_revisions_remain_stock_without_rewriting(self):
         today = autofill.shanghai_today()
         db = self.SessionLocal()
-        for offset in range(4):
-            db.add(DailyContent(
-                date=today + timedelta(days=offset),
-                theme_zh="已有课程",
-                theme_en="Existing course",
-                category="life",
-                category_zh="生活",
-                status="hidden",
-            ))
-        for offset in range(4, autofill.RUNWAY_DAYS + 1):
-            db.add(ContentRevision(
-                id=f"existing-{offset}",
-                target_date=today + timedelta(days=offset),
-                payload_json="{}",
-                base_hash="absent",
-                status="pending",
-            ))
+        for offset in range(2):
+            for diff in autofill.AUTOFILL_DIFFICULTIES:
+                db.add(DailyContent(
+                    date=today + timedelta(days=offset),
+                    difficulty=diff,
+                    theme_zh="已有课程",
+                    theme_en="Existing course",
+                    category="life",
+                    category_zh="生活",
+                    status="hidden",
+                ))
+        for offset in range(2, autofill.RUNWAY_DAYS + 1):
+            for diff in autofill.AUTOFILL_DIFFICULTIES:
+                db.add(ContentRevision(
+                    id=f"existing-{offset}-{diff}",
+                    target_date=today + timedelta(days=offset),
+                    difficulty=diff,
+                    payload_json="{}",
+                    base_hash="absent",
+                    status="pending",
+                ))
         db.commit()
 
+        self.assertEqual(autofill.missing_slots(db), [])
         self.assertEqual(autofill.missing_dates(db), [])
-        self.assertEqual(db.query(DailyContent).count(), 4)
-        self.assertEqual(db.query(ContentRevision).count(), 4)
+        self.assertEqual(db.query(DailyContent).count(), 6)
+        self.assertEqual(db.query(ContentRevision).count(), (autofill.RUNWAY_DAYS - 1) * 3)
         self.assertEqual(autofill.trim_beyond_horizon(db), 0)
-        self.assertEqual(db.query(DailyContent).count(), 4)
-        self.assertEqual(db.query(ContentRevision).count(), 4)
+        self.assertEqual(db.query(DailyContent).count(), 6)
+        self.assertEqual(db.query(ContentRevision).count(), (autofill.RUNWAY_DAYS - 1) * 3)
         db.close()
 
     def test_trim_beyond_horizon_keeps_history_and_window(self):
@@ -144,11 +182,12 @@ class AutofillTest(unittest.TestCase):
             result = autofill.run_fill_pass()
 
         window = autofill.RUNWAY_DAYS + 1  # 今天 + 未来 RUNWAY_DAYS 天
-        self.assertEqual(result["filled"], window)
+        expected_slots = window * 3
+        self.assertEqual(result["filled"], expected_slots)
         self.assertEqual(cover_start.call_count, window)
         db = self.SessionLocal()
         self.assertEqual(db.query(DailyContent).count(), 0)
-        self.assertEqual(db.query(ContentRevision).filter_by(status="pending").count(), window)
+        self.assertEqual(db.query(ContentRevision).filter_by(status="pending").count(), expected_slots)
         db.close()
 
         status = autofill.get_status(self.SessionLocal())
@@ -158,23 +197,23 @@ class AutofillTest(unittest.TestCase):
     def test_cover_start_failure_does_not_fail_completed_autofill_content(self):
         target = autofill.shanghai_today()
         payload = make_day_payload(target)
-        with patch.object(autofill, "missing_dates", return_value=[target]), patch.object(
+        slots = [(target, "intermediate"), (target, "beginner"), (target, "advanced")]
+        with patch.object(autofill, "missing_slots", return_value=slots), patch.object(
             autofill, "generate_day_content", new=AsyncMock(return_value=payload),
         ), patch.object(
             autofill.gen_jobs, "start_revision_image_job", side_effect=RuntimeError("scheduler unavailable"),
         ) as cover_start:
             result = autofill.run_fill_pass()
 
-        self.assertEqual(result["filled"], 1)
+        self.assertEqual(result["filled"], 3)
         self.assertEqual(result["failed"], 0)
         cover_start.assert_called_once()
         db = self.SessionLocal()
-        revision = db.query(ContentRevision).one()
-        job = db.query(GenerationJob).one()
-        snapshot = json.loads(job.snapshot_json)
-        self.assertEqual(snapshot["status"], "done")
-        self.assertEqual(snapshot["kind"], "autofill")
-        self.assertEqual(snapshot["revision_id"], revision.id)
+        revisions = db.query(ContentRevision).all()
+        self.assertEqual(len(revisions), 3)
+        jobs = [json.loads(row.snapshot_json) for row in db.query(GenerationJob).all()]
+        self.assertEqual(len(jobs), 3)
+        self.assertTrue(all(j["status"] == "done" and j["kind"] == "autofill" for j in jobs))
         db.close()
 
     def test_autofill_persists_independent_cover_job(self):
@@ -184,26 +223,27 @@ class AutofillTest(unittest.TestCase):
         autofill.gen_jobs.SessionLocal = self.SessionLocal
         self.addCleanup(setattr, autofill.gen_jobs, "SessionLocal", original_jobs_db)
         self.addCleanup(autofill.gen_jobs.reset)
-        with patch.object(autofill, "missing_dates", return_value=[target]), patch.object(
+        slots = [(target, "intermediate"), (target, "beginner"), (target, "advanced")]
+        with patch.object(autofill, "missing_slots", return_value=slots), patch.object(
             autofill, "generate_day_content", new=AsyncMock(return_value=make_day_payload(target)),
         ), patch.object(autofill.gen_jobs, "resolve_image_provider", return_value=enabled), patch.object(
             autofill.gen_jobs, "_spawn",
         ) as spawn:
             result = autofill.run_fill_pass()
 
-        self.assertEqual((result["filled"], result["failed"]), (1, 0))
+        self.assertEqual((result["filled"], result["failed"]), (3, 0))
         spawn.assert_called_once()
         db = self.SessionLocal()
-        revision = db.query(ContentRevision).one()
+        first_rev = db.query(ContentRevision).filter_by(difficulty="intermediate").one()
         jobs = [json.loads(row.snapshot_json) for row in db.query(GenerationJob).all()]
-        content_job = next(job for job in jobs if job["kind"] == "autofill")
+        content_jobs = [job for job in jobs if job["kind"] == "autofill"]
         cover_job = next(job for job in jobs if job["kind"] == "revision_image")
-        self.assertEqual(content_job["status"], "done")
+        self.assertEqual(len(content_jobs), 3)
+        self.assertTrue(all(j["status"] == "done" for j in content_jobs))
         self.assertEqual(cover_job["status"], "running")
-        self.assertEqual(cover_job["revision_id"], revision.id)
+        self.assertEqual(cover_job["revision_id"], first_rev.id)
         self.assertEqual(cover_job["date"], str(target))
         self.assertEqual(cover_job["model"], "image-model")
-        self.assertNotEqual(cover_job["id"], content_job["id"])
         db.close()
 
     def test_fill_pass_without_api_key_stops_early(self):

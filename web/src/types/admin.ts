@@ -1,7 +1,11 @@
 /** 后台管理页数据类型（对应 backend/app/schemas/admin.py） */
 
+import type { DifficultyTier } from './api'
+
 export interface InventoryDay {
   date: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   has_content: boolean
   has_draft?: boolean
   content_id?: number
@@ -29,6 +33,8 @@ export interface AdminLibraryResponse {
   items: {
     id: number
     date: string
+    difficulty?: DifficultyTier
+    cefr_level?: string
     theme_zh: string
     theme_en: string
     category: string
@@ -177,6 +183,9 @@ export interface AdminWord {
 export interface AdminDay {
   id: number
   date: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
+  available_difficulties?: DifficultyTier[]
   theme_zh: string
   theme_en: string
   category: string
@@ -204,6 +213,8 @@ export interface CoverCategory {
 
 export interface CoverDay {
   date: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   theme_zh: string
   theme_en: string
   category: string
@@ -305,6 +316,8 @@ export interface AutofillStatus {
 /** 替换预览：generate/day/{date}/preview 返回的草稿（未落库） */
 export interface DraftDay {
   date: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   theme_zh: string
   theme_en: string
   category: string
@@ -346,6 +359,8 @@ export interface GenJob {
   id: string
   kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image'
   date: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   model: string
   status: 'running' | 'done' | 'failed'
   /** 0-95 由流式输出估算，100 = 完成 */
@@ -363,6 +378,8 @@ export interface GenJob {
 export interface ContentRevision {
   id: string
   date: string
+  difficulty?: DifficultyTier
+  cefr_level?: string
   status: 'pending' | 'approved' | 'released' | 'rejected'
   created_at: string
   reviewed_at: string | null
@@ -408,14 +425,16 @@ export interface BatchRevisionReviewResponse {
 }
 
 /** 用户记录：注册用户 + 使用情况聚合（完整手机号仅管理员可见） */
-export type AdminAccountType = 'sms' | 'web' | 'wechat' | 'other'
+export type AdminAccountType = 'sms' | 'email' | 'web' | 'wechat' | 'other'
 
 export interface AdminUser {
   user_id: string
   openid: string
   phone: string | null
+  email?: string | null
   account_type: AdminAccountType
   account_label: string
+  difficulty_preference?: DifficultyTier | null
   balance_seconds: number
   nickname: string
   created_at?: string | null

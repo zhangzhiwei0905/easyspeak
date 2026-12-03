@@ -1,5 +1,46 @@
-/** 访问码认证：登录门 + 静默重登 */
-import { api, ApiError, AuthError, storage, registerSilentRelogin, registerUnauthorizedHandler, getAuthSessionRevision, advanceAuthSession, beginExplicitLogin, isExplicitLoginPending } from './api'
+/** 认证状态管理：手机/邮箱/访问码登录 + 偏好/引导态 + 静默重登 */
+import {
+  api, ApiError, AuthError, storage, registerSilentRelogin, registerUnauthorizedHandler,
+  getAuthSessionRevision, advanceAuthSession, beginExplicitLogin, isExplicitLoginPending,
+} from './api'
+import type { AuthMeResponse, DifficultyTier } from '../types/api'
+import { normalizeDifficultyTier } from './difficulty'
+
+export interface AuthProfile {
+  accountType: string | null
+  email: string | null
+  difficultyPreference: DifficultyTier
+  cefrLevel: string
+  needsOnboarding: boolean
+}
+
+const DEFAULT_PROFILE: AuthProfile = {
+  accountType: null,
+  email: null,
+  difficultyPreference: 'intermediate',
+  cefrLevel: 'B1-B2',
+  needsOnboarding: false,
+}
+
+let authProfile: AuthProfile = { ...DEFAULT_PROFILE }
+let profileListeners: Array<(profile: AuthProfile) => void> = []
+
+function patchAuthProfile(patch: Partial<AuthProfile>) {
+  authProfile = { ...authProfile, ...patch }
+  profileListeners.forEach((fn) => fn(authProfile))
+}
+
+export function getAuthProfile(): AuthProfile {
+  return authProfile
+}
+
+export function onAuthProfileChange(fn: (profile: AuthProfile) => void) {
+  profileListeners.push(fn)
+  fn(authProfile)
+  return () => {
+    profileListeners = profileListeners.filter((l) => l !== fn)
+  }
+}
 
 let gateListeners: Array<(needed: boolean, authenticated: boolean) => void> = []
 let gateNeeded = true
@@ -63,6 +104,11 @@ export async function loginWithCode(code: string) {
     authenticatedRevision = advanceAuthSession()
     storage.setAccessCode(code)
     storage.setToken(res.token)
+    patchAuthProfile({
+      accountType: 'web',
+      difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+      needsOnboarding: res.needs_onboarding === true,
+    })
     notify(false)
     return res
   } finally {
@@ -82,8 +128,44 @@ export async function loginWithPhone(phone: string, code: string, opts: { closeG
     if (revision !== getAuthSessionRevision()) throw new AuthError()
     authenticatedRevision = advanceAuthSession()
     storage.clearAccessCode()
+    storage.clearEmail()
     storage.setPhone(phone)
     storage.setToken(res.token)
+    patchAuthProfile({
+      accountType: 'sms',
+      email: null,
+      difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+      needsOnboarding: res.needs_onboarding === true,
+    })
+    notify(opts.closeGate === false ? gateNeeded : false)
+    return res
+  } finally {
+    if (revision === getAuthSessionRevision()) {
+      advanceAuthSession()
+      notify(gateNeeded)
+    }
+  }
+}
+
+/** 邮箱验证码登录/注册；closeGate:false 保留成功动画。 */
+export async function loginWithEmail(email: string, code: string, opts: { closeGate?: boolean } = {}) {
+  const revision = beginExplicitLogin()
+  notify(gateNeeded)
+  try {
+    const cleanEmail = email.trim().toLowerCase()
+    const res = await api.emailLogin(cleanEmail, code)
+    if (revision !== getAuthSessionRevision()) throw new AuthError()
+    authenticatedRevision = advanceAuthSession()
+    storage.clearAccessCode()
+    storage.clearPhone()
+    storage.setEmail(cleanEmail)
+    storage.setToken(res.token)
+    patchAuthProfile({
+      accountType: 'email',
+      email: res.email || cleanEmail,
+      difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+      needsOnboarding: res.needs_onboarding === true,
+    })
     notify(opts.closeGate === false ? gateNeeded : false)
     return res
   } finally {
@@ -103,10 +185,36 @@ export async function sendSmsCode(phone: string) {
   return api.sendSmsCode(phone)
 }
 
+export async function sendEmailCode(email: string) {
+  return api.sendEmailCode(email)
+}
+
+export async function saveDifficultyPreference(tier: DifficultyTier) {
+  const res = await api.updatePreferences(tier)
+  patchAuthProfile({
+    difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+    cefrLevel: res.cefr_level,
+    needsOnboarding: res.needs_onboarding === true,
+  })
+  return res
+}
+
+export async function skipOnboarding() {
+  const res = await api.skipOnboarding()
+  patchAuthProfile({
+    difficultyPreference: normalizeDifficultyTier(res.difficulty_preference),
+    cefrLevel: res.cefr_level,
+    needsOnboarding: false,
+  })
+  return res
+}
+
 export function logout() {
   advanceAuthSession()
   storage.clearToken()
   storage.clearAccessCode()
+  storage.clearEmail()
+  patchAuthProfile({ ...DEFAULT_PROFILE })
   notify(true)
 }
 
@@ -114,10 +222,11 @@ export function logout() {
 export async function ensureAuth(): Promise<boolean> {
   const revision = getAuthSessionRevision()
   let authenticated = false
+  let meData: AuthMeResponse | null = null
   try {
     if (isLoggedIn()) {
       try {
-        await api.get('/auth/me')
+        meData = await api.get<AuthMeResponse>('/auth/me')
         authenticated = true
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 401) authenticated = true
@@ -130,11 +239,26 @@ export async function ensureAuth(): Promise<boolean> {
     authenticated = isLoggedIn()
   }
   if (revision === getAuthSessionRevision()) {
-    if (authenticated) authenticatedRevision = revision
+    if (authenticated) {
+      authenticatedRevision = revision
+      if (meData) {
+        patchAuthProfile({
+          accountType: meData.account_type ?? null,
+          email: meData.email ?? storage.getEmail(),
+          difficultyPreference: normalizeDifficultyTier(meData.difficulty_preference),
+          cefrLevel: meData.cefr_level ?? 'B1-B2',
+          // Must be explicitly true so legacy fixtures omitting the field do not trigger onboarding.
+          needsOnboarding: meData.needs_onboarding === true,
+        })
+      }
+    }
     notify(!authenticated)
   }
   return revision === getAuthSessionRevision() ? authenticated : isLoggedIn()
 }
 
 registerSilentRelogin(silentRelogin)
-registerUnauthorizedHandler(() => notify(true))
+registerUnauthorizedHandler(() => {
+  patchAuthProfile({ ...DEFAULT_PROFILE })
+  notify(true)
+})

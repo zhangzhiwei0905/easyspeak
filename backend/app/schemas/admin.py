@@ -73,6 +73,8 @@ class AITestResult(BaseModel):
 class GenerateDayResult(BaseModel):
     status: str
     date: date_type
+    difficulty: str = "intermediate"
+    cefr_level: str = "B1-B2"
     model: str
     content_id: int
     phrases: int
@@ -85,6 +87,7 @@ class DayMetaUpdate(BaseModel):
     introduction: Optional[str] = None
     practice_tips: Optional[str] = None
     status: Optional[str] = None
+    cefr_level: Optional[str] = None
 
 
 class PhraseUpdate(BaseModel):
@@ -140,8 +143,10 @@ class AdminUserOut(BaseModel):
     user_id: str
     openid: str
     phone: Optional[str] = None
+    email: Optional[str] = None
     account_type: str
     account_label: str
+    difficulty_preference: Optional[str] = None
     balance_seconds: int = 0
     nickname: str = ""
     created_at: Optional[str] = None

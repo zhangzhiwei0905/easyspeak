@@ -5,29 +5,37 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from app.utils import image_gen, oss
-from app.utils.image_gen import IMAGE_NAME
-from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
-from datetime import date, datetime, timedelta
+from sqlalchemy import and_, exists, func, or_
+from sqlalchemy.orm import Session, aliased, joinedload
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Optional
 from jose import jwt
+
 from app.categories import CATEGORY_LABELS
 from app.config import get_settings
 from app.database import get_db
-from app.models.daily import DailyContent
 from app.models.content_revision import ContentRevision
+from app.models.daily import DailyContent
 from app.models.user import User
-from app.utils.spaced_repetition import today_review_cutoff
-from datetime import timezone
-from app.utils.publication import PUBLIC_STATUSES, public_progress, release_time
+from app.schemas.daily import (
+    CalendarItem, CalendarResponse, DailyContentListItem, DailyContentOut,
+    PaginatedResponse, TodayResponse, TomorrowInfo,
+)
+from app.utils import image_gen, oss
+from app.utils.difficulty import DEFAULT_DIFFICULTY, cefr_for_difficulty, normalize_difficulty
+from app.utils.image_gen import IMAGE_NAME
 from app.utils.learning_progress import course_learning_progress
-from app.schemas.daily import DailyContentOut, DailyContentListItem, PaginatedResponse, TodayResponse, CalendarResponse, CalendarItem, TomorrowInfo
+from app.utils.publication import PUBLIC_STATUSES, public_progress, release_time
+from app.utils.spaced_repetition import today_review_cutoff
+
 router = APIRouter()
 settings = get_settings()
 
+
 def _build_content_list_item(c):
+    diff = normalize_difficulty(getattr(c, "difficulty", None)) or DEFAULT_DIFFICULTY
+    cefr = getattr(c, "cefr_level", None) or cefr_for_difficulty(diff)
     return DailyContentListItem(
         id=c.id,
         date=c.date,
@@ -35,6 +43,8 @@ def _build_content_list_item(c):
         theme_en=c.theme_en,
         category=c.category,
         category_zh=c.category_zh,
+        difficulty=diff,
+        cefr_level=cefr,
         phrase_count=len(c.phrases),
         word_count=len(c.words),
         image_url=c.image_url,
@@ -93,7 +103,70 @@ async def get_optional_user(
     return db.query(User).filter(User.openid == openid).first()
 
 
-def _build_today_response(content, target_date=None, db=None, openid=None):
+def _resolve_difficulty(requested: Optional[str], user: Optional[User]) -> str:
+    if requested is not None and requested.strip() != "":
+        try:
+            return normalize_difficulty(requested) or DEFAULT_DIFFICULTY
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if user and user.difficulty_preference:
+        try:
+            return normalize_difficulty(user.difficulty_preference) or DEFAULT_DIFFICULTY
+        except ValueError:
+            return DEFAULT_DIFFICULTY
+    return DEFAULT_DIFFICULTY
+
+
+def _preferred_with_fallback_filter(preferred: str):
+    """Prefer `preferred` tier per date; fall back to `intermediate` on historical dates lacking it."""
+    if preferred == DEFAULT_DIFFICULTY:
+        return DailyContent.difficulty == DEFAULT_DIFFICULTY
+    sibling = aliased(DailyContent)
+    has_preferred = exists().where(
+        sibling.date == DailyContent.date,
+        sibling.difficulty == preferred,
+        sibling.status.in_(PUBLIC_STATUSES),
+    )
+    return or_(
+        DailyContent.difficulty == preferred,
+        and_(DailyContent.difficulty == DEFAULT_DIFFICULTY, ~has_preferred),
+    )
+
+
+def _fetch_date_content(
+    db: Session,
+    target_date: date,
+    preferred_diff: str,
+    *,
+    eager: bool = True,
+) -> tuple[Optional[DailyContent], Optional[str]]:
+    """Fetch visible lesson for target_date in preferred_diff, falling back to intermediate."""
+    base = db.query(DailyContent)
+    if eager:
+        base = base.options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
+    base = _visible_content_filter(base).filter(DailyContent.date == target_date)
+
+    content = base.filter(DailyContent.difficulty == preferred_diff).first()
+    if content is not None:
+        return content, None
+
+    if preferred_diff != DEFAULT_DIFFICULTY:
+        fallback = base.filter(DailyContent.difficulty == DEFAULT_DIFFICULTY).first()
+        if fallback is not None:
+            return fallback, preferred_diff
+
+    return None, None
+
+
+def _build_today_response(
+    content,
+    target_date=None,
+    db=None,
+    openid=None,
+    *,
+    preferred_diff: str = DEFAULT_DIFFICULTY,
+    fallback_from_difficulty: Optional[str] = None,
+):
     """Build TodayResponse from a single DailyContent."""
     progress = {}
     review = {}
@@ -118,7 +191,6 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
 
     if openid:
         from app.models.user import UserProgress
-        from sqlalchemy import func
 
         due_rows = db.query(UserProgress.phrase_id, UserProgress.word_id).filter(
             UserProgress.openid == openid,
@@ -128,20 +200,34 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
         due_count = len({(row.phrase_id, row.word_id) for row in due_rows})
         review = {"due_count": due_count}
 
-    # Fetch tomorrow's theme
+    # Fetch tomorrow's theme (prefer user's tier, fall back to intermediate)
     if db and target_date:
         tomorrow_date = target_date + timedelta(days=1)
-        tomorrow_content = (
-            db.query(DailyContent)
-            .filter(DailyContent.date == tomorrow_date, DailyContent.status.in_(PUBLIC_STATUSES))
-            .first()
+        tomorrow_q = db.query(DailyContent).filter(
+            DailyContent.date == tomorrow_date,
+            DailyContent.status.in_(PUBLIC_STATUSES),
         )
+        tomorrow_content = tomorrow_q.filter(DailyContent.difficulty == preferred_diff).first()
+        if tomorrow_content is None and preferred_diff != DEFAULT_DIFFICULTY:
+            tomorrow_content = tomorrow_q.filter(DailyContent.difficulty == DEFAULT_DIFFICULTY).first()
         if tomorrow_content:
+            t_diff = normalize_difficulty(getattr(tomorrow_content, "difficulty", None)) or preferred_diff
             tomorrow = TomorrowInfo(
                 theme_zh=tomorrow_content.theme_zh,
                 theme_en=tomorrow_content.theme_en or "",
                 category_zh=tomorrow_content.category_zh or "",
+                difficulty=t_diff,
+                cefr_level=getattr(tomorrow_content, "cefr_level", None) or cefr_for_difficulty(t_diff),
             )
+
+    actual_diff = (
+        normalize_difficulty(getattr(content, "difficulty", None))
+        if content is not None else preferred_diff
+    ) or preferred_diff
+    actual_cefr = (
+        getattr(content, "cefr_level", None)
+        if content is not None else None
+    ) or cefr_for_difficulty(actual_diff)
 
     return TodayResponse(
         content=content,
@@ -150,38 +236,53 @@ def _build_today_response(content, target_date=None, db=None, openid=None):
         tomorrow=tomorrow,
         availability=availability,
         release_at=release_time(target_date) if target_date else None,
+        difficulty=actual_diff,
+        cefr_level=actual_cefr,
+        fallback_from_difficulty=fallback_from_difficulty,
     )
 
 
 @router.get("/today", response_model=TodayResponse)
 async def get_today(
     target_date: date = Query(None, description="日期，默认今天"),
+    difficulty: Optional[str] = Query(None, description="难度档位：beginner/intermediate/advanced"),
     user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Get today's push content."""
+    """Get today's push content for user's difficulty preference (or explicit query)."""
     target = target_date or _today_shanghai()
-    query = (
-        db.query(DailyContent)
-        .options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
-        .filter(DailyContent.date == target)
+    preferred = _resolve_difficulty(difficulty, user)
+    content, fallback_from = _fetch_date_content(db, target, preferred, eager=True)
+    return _build_today_response(
+        content,
+        target_date=target,
+        db=db,
+        openid=user.openid if user else None,
+        preferred_diff=preferred,
+        fallback_from_difficulty=fallback_from,
     )
-    content = _visible_content_filter(query).first()
-    return _build_today_response(content, target_date=target, db=db, openid=user.openid if user else None)
 
 
 @router.get("/date/{target_date}", response_model=TodayResponse)
-async def get_by_date(target_date: date, db: Session = Depends(get_db)):
+async def get_by_date(
+    target_date: date,
+    difficulty: Optional[str] = Query(None, description="难度档位：beginner/intermediate/advanced"),
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     """Get content for a specific date."""
-    query = (
-        db.query(DailyContent)
-        .options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
-        .filter(DailyContent.date == target_date)
-    )
-    content = _visible_content_filter(query).first()
+    preferred = _resolve_difficulty(difficulty, user)
+    content, fallback_from = _fetch_date_content(db, target_date, preferred, eager=True)
     if not content:
         raise HTTPException(status_code=404, detail=f"No content found for {target_date}")
-    return _build_today_response(content, target_date=target_date, db=db)
+    return _build_today_response(
+        content,
+        target_date=target_date,
+        db=db,
+        openid=user.openid if user else None,
+        preferred_diff=preferred,
+        fallback_from_difficulty=fallback_from,
+    )
 
 
 @router.get("/list", response_model=PaginatedResponse)
@@ -189,14 +290,26 @@ async def get_list(
     page: int = Query(1, ge=1),
     size: int = Query(10, ge=1, le=50),
     category: Optional[str] = Query(None, description="主题类型"),
+    difficulty: Optional[str] = Query(None, description="难度筛选：all 或 beginner/intermediate/advanced"),
+    user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Paginated list of all daily content."""
-    query = _visible_content_filter(db.query(DailyContent)).order_by(DailyContent.date.desc())
+    """Paginated list of daily content (filtered by difficulty preference or explicit tier)."""
+    query = _visible_content_filter(db.query(DailyContent))
+
+    if difficulty == "all":
+        pass
+    elif difficulty is not None and difficulty.strip() != "":
+        explicit = _resolve_difficulty(difficulty, user)
+        query = query.filter(DailyContent.difficulty == explicit)
+    else:
+        preferred = _resolve_difficulty(None, user)
+        query = query.filter(_preferred_with_fallback_filter(preferred))
 
     if category:
         query = query.filter(DailyContent.category == category)
 
+    query = query.order_by(DailyContent.date.desc(), DailyContent.id.desc())
     total = query.count()
     contents = query.offset((page - 1) * size).limit(size).all()
 
@@ -215,10 +328,11 @@ async def get_list(
 async def get_calendar(
     year: int = Query(..., ge=2000),
     month: int = Query(..., ge=1, le=12),
+    difficulty: Optional[str] = Query(None, description="难度档位"),
+    user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """Get calendar data with themes for a specific year and month."""
-    from sqlalchemy import and_
     import datetime
     import calendar
 
@@ -226,25 +340,27 @@ async def get_calendar(
     start_date = datetime.date(year, month, 1)
     end_date = datetime.date(year, month, last_day)
 
-    # Don't show future dates beyond today's push
     visible_before = _visible_before_date()
     if end_date > visible_before:
         end_date = visible_before
 
     if start_date > end_date:
-        # Entire month is in the future
         return CalendarResponse(year=year, month=month, items=[])
 
+    preferred = _resolve_difficulty(difficulty, user)
     contents = (
-        _visible_content_filter(db.query(DailyContent.date, DailyContent.theme_zh))
-        .filter(and_(DailyContent.date >= start_date, DailyContent.date <= end_date))
+        _visible_content_filter(db.query(DailyContent.date, DailyContent.theme_zh, DailyContent.difficulty))
+        .filter(
+            and_(DailyContent.date >= start_date, DailyContent.date <= end_date),
+            _preferred_with_fallback_filter(preferred),
+        )
         .order_by(DailyContent.date.asc())
         .all()
     )
 
     items_dict = {}
     for c in contents:
-        if c.date not in items_dict:
+        if c.date not in items_dict or c.difficulty == preferred:
             items_dict[c.date] = CalendarItem(date=c.date, theme_zh=c.theme_zh, has_content=True)
 
     return CalendarResponse(
@@ -255,12 +371,20 @@ async def get_calendar(
 
 
 @router.get("/themes", response_model=list[str])
-async def get_themes(db: Session = Depends(get_db)):
+async def get_themes(
+    difficulty: Optional[str] = Query(None, description="难度档位"),
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     """Get all unique themes for search/filter (only visible content)."""
     visible_before = _visible_before_date()
+    preferred = _resolve_difficulty(difficulty, user)
     themes = (
         _visible_content_filter(db.query(DailyContent.theme_zh))
-        .filter(DailyContent.date <= visible_before)
+        .filter(
+            DailyContent.date <= visible_before,
+            _preferred_with_fallback_filter(preferred),
+        )
         .group_by(DailyContent.theme_zh)
         .order_by(func.max(DailyContent.date).desc())
         .all()
@@ -289,11 +413,7 @@ async def get_content(content_id: int, db: Session = Depends(get_db)):
 
 
 async def _oss_image_bytes(key: str) -> tuple[bytes, str]:
-    """读取 OSS 对象字节（短时签名 URL，不跳转、不泄露凭证）。
-
-    直接回源图片字节而不是 302 到签名 URL：图片 URL 稳定（内容寻址），
-    客户端可用长缓存，二次访问零请求；签名 URL 每次变化则无法缓存。
-    """
+    """读取 OSS 对象字节（短时签名 URL，不跳转、不泄露凭证）。"""
     url = oss.oss_get_url(key, expires_sec=300)
     try:
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
@@ -317,9 +437,7 @@ async def _oss_image_bytes(key: str) -> tuple[bytes, str]:
 
 @router.get("/image/{content_id}/{filename}")
 async def get_content_image(content_id: int, filename: str, db: Session = Depends(get_db)):
-    """当前课程封面字节。不做发布过滤：文件名是 sha256 内容寻址（不可枚举），
-    且必须与该课的 image_path 精确一致——未来课的文字内容仍由列表/详情端点保护，
-    但管理端 <img> 预览（无法携带鉴权头）需要生成后立即可见。"""
+    """当前课程封面字节。"""
     content = db.get(DailyContent, content_id)
     if not content or content.image_path != filename or not IMAGE_NAME.fullmatch(filename):
         raise HTTPException(status_code=404, detail="Image not found")
@@ -355,11 +473,7 @@ async def _daily_image_response(filename: str):
 
 @router.get("/category-image/{category}")
 async def get_category_image(category: str):
-    """大类默认封面（无每日配图时的兜底）。通用素材，公开可读；本地优先，OSS 回源字节。
-
-    探测（本地 stat / OSS 同步 HEAD）放线程池：同步网络调用在事件循环上会冻结整个
-    单进程服务（封面素材页会并发拉取全部大类图）。
-    """
+    """大类默认封面（无每日配图时的兜底）。"""
     if category not in CATEGORY_LABELS:
         raise HTTPException(status_code=404, detail="Category not found")
     found = await run_in_threadpool(image_gen.find_category_image, category)
@@ -368,7 +482,6 @@ async def get_category_image(category: str):
     source, location = found
     if source == "local":
         return FileResponse(location, headers={"Cache-Control": "public, max-age=31536000"})
-    # 大类图重新生成会覆盖同一 URL，不能 immutable；10 分钟缓存兼顾更新与复用
     for filename in image_gen.category_image_filenames(category):
         try:
             data, media_type = await _oss_image_bytes(oss.category_key(filename))
@@ -388,6 +501,8 @@ async def get_category_image(category: str):
 async def search(
     q: str = Query(..., min_length=1),
     category: Optional[str] = Query(None, description="主题类型"),
+    difficulty: Optional[str] = Query(None, description="难度筛选：all 或 beginner/intermediate/advanced"),
+    user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     """Full-text search across phrases, words, and themes."""
@@ -401,6 +516,12 @@ async def search(
         DailyContent.date <= visible_before,
         DailyContent.status.in_(PUBLIC_STATUSES),
     ]
+    if difficulty == "all":
+        pass
+    elif difficulty is not None and difficulty.strip() != "":
+        base_filters.append(DailyContent.difficulty == _resolve_difficulty(difficulty, user))
+    else:
+        base_filters.append(_preferred_with_fallback_filter(_resolve_difficulty(None, user)))
 
     phrase_query = (
         db.query(Phrase)
@@ -447,6 +568,8 @@ async def search(
                 "date": str(t.date),
                 "category": t.category,
                 "category_zh": t.category_zh,
+                "difficulty": normalize_difficulty(getattr(t, "difficulty", None)),
+                "cefr_level": getattr(t, "cefr_level", None) or cefr_for_difficulty(getattr(t, "difficulty", None)),
             }
             for t in theme_results
         ],
@@ -459,6 +582,8 @@ async def search(
                 "theme": p.content.theme_zh,
                 "date": str(p.content.date),
                 "category": p.content.category,
+                "difficulty": normalize_difficulty(getattr(p.content, "difficulty", None)),
+                "cefr_level": getattr(p.content, "cefr_level", None) or cefr_for_difficulty(getattr(p.content, "difficulty", None)),
             }
             for p in phrase_results
         ],
@@ -472,6 +597,8 @@ async def search(
                 "theme": w.content.theme_zh,
                 "date": str(w.content.date),
                 "category": w.content.category,
+                "difficulty": normalize_difficulty(getattr(w.content, "difficulty", None)),
+                "cefr_level": getattr(w.content, "cefr_level", None) or cefr_for_difficulty(getattr(w.content, "difficulty", None)),
             }
             for w in word_results
         ],

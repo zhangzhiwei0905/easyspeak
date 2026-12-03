@@ -18,7 +18,9 @@ import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
+import { DIFFICULTY_OPTIONS, difficultyMeta, normalizeDifficultyTier } from '../lib/difficulty'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
+import type { DifficultyTier } from '../types/api'
 import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
   AdminQuotaAdjustMode, AdminQuotaAdjustResponse,
@@ -105,7 +107,7 @@ export default function Admin() {
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
   const [section, setSection] = useState<AdminSection>('courses')
-  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [selectedDay, setSelectedDay] = useState<{ date: string; difficulty?: DifficultyTier } | null>(null)
   const [newUsersCount, setNewUsersCount] = useState(0)
 
   useEffect(() => {
@@ -174,7 +176,7 @@ export default function Admin() {
 
   const pickSection = (next: AdminSection) => {
     setSection(next)
-    setSelectedDate(null)
+    setSelectedDay(null)
   }
 
   return (
@@ -243,9 +245,13 @@ export default function Admin() {
         </aside>
 
         <main className="admin-main">
-          {section === 'courses' && (selectedDate
-            ? <DayEditor dateStr={selectedDate} onBack={() => setSelectedDate(null)} />
-            : <AdminContentWorkspace onPick={setSelectedDate} />)}
+          {section === 'courses' && (selectedDay
+            ? <DayEditor
+                dateStr={selectedDay.date}
+                initialDifficulty={selectedDay.difficulty}
+                onBack={() => setSelectedDay(null)}
+              />
+            : <AdminContentWorkspace onPick={(date, difficulty) => setSelectedDay({ date, difficulty })} />)}
           {section === 'speaking' && <AdminSpeakingWorkspace />}
           {section === 'covers' && <AdminCoversPanel />}
           {section === 'users' && <UsersPanel onUsersSeen={() => setNewUsersCount(0)} />}
@@ -618,9 +624,19 @@ function AdminCoversPanel() {
 
 /* ==================== 单日管理 ==================== */
 
-function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void }) {
+function DayEditor({ dateStr, initialDifficulty, onBack }: {
+  dateStr: string
+  initialDifficulty?: DifficultyTier
+  onBack: () => void
+}) {
+  const [tier, setTier] = useState<DifficultyTier>(() => normalizeDifficultyTier(initialDifficulty))
+  useEffect(() => {
+    setTier(normalizeDifficultyTier(initialDifficulty))
+  }, [dateStr, initialDifficulty])
+
+  const diffQuery = `?difficulty=${tier}`
   const { data: day, loading, error, refresh } = useAdminApi<AdminDay>(
-    () => adminApi.get(`/admin/content/day/${dateStr}`), [dateStr],
+    () => adminApi.get(`/admin/content/day/${dateStr}${diffQuery}`), [dateStr, tier],
   )
   // 生成弹框：running(进度条) → failed(错误) ；draft 存在时弹框显示勾选替换
   const [modal, setModal] = useState<{ phase: 'running' | 'failed'; jobId: string; progress: number; error?: string } | null>(null)
@@ -638,7 +654,7 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
   const applyCategoryCover = async () => {
     setGeneratingImage(true)
     try {
-      const res = await adminApi.post<{ status: string }>(`/admin/content/day/${dateStr}/image/category`, {})
+      const res = await adminApi.post<{ status: string }>(`/admin/content/day/${dateStr}/image/category${diffQuery}`, {})
       showToast(res.status === 'kept' ? '已有专属封面，未覆盖' : '已套用大类默认图')
       refresh()
     } catch (error) {
@@ -651,7 +667,7 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
   const generateImage = async () => {
     setGeneratingImage(true)
     try {
-      const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/day/${dateStr}/image`, {})
+      const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/day/${dateStr}/image${diffQuery}`, {})
       const job = await waitForJob(job_id)
       showToast(job.status === 'done' ? '主题配图已就绪' : job.error || '配图失败，已保留兜底图')
       refresh()
@@ -665,7 +681,7 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
   const uploadImage = async (file: File) => {
     setUploadingImage(true)
     try {
-      await adminApi.upload<{ status: string }>(`/admin/content/day/${dateStr}/image/upload`, file)
+      await adminApi.upload<{ status: string }>(`/admin/content/day/${dateStr}/image/upload${diffQuery}`, file)
       showToast('封面已更新')
       refresh()
     } catch (error) {
@@ -710,27 +726,74 @@ function DayEditor({ dateStr, onBack }: { dateStr: string; onBack: () => void })
     setDraft(null)
     setWaited(0)
     void adminApi
-      .post<{ job_id: string }>(`/admin/generate/day/${dateStr}/preview`, {})
+      .post<{ job_id: string }>(`/admin/generate/day/${dateStr}/preview${diffQuery}`, {})
       .then(({ job_id }) => setModal({ phase: 'running', jobId: job_id, progress: 0 }))
       .catch((e: unknown) => showToast(e instanceof Error ? e.message : '启动失败'))
   }
 
   const applyDraft = async (payload: Record<string, unknown>) => {
-    const r = await adminApi.post<ApplyResult>(`/admin/content/day/${dateStr}/apply`, payload)
+    const r = await adminApi.post<ApplyResult>(`/admin/content/day/${dateStr}/apply${diffQuery}`, payload)
     setDraft(null)
     refresh()
     return r
   }
 
-  if (loading) return <LoadingDots />
-  if (error) return <ErrorState message={error} onRetry={refresh} />
-  if (!day) return null
+  const availableTiers = day?.available_difficulties ?? []
+  const tierBar = (
+    <div className="admin-day__tiers" role="tablist" aria-label="课程难度档位">
+      {DIFFICULTY_OPTIONS.map((opt) => {
+        const active = tier === opt.tier
+        const exists = availableTiers.includes(opt.tier)
+        return (
+          <button
+            key={opt.tier}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`admin-day__tier-btn${active ? ' is-active' : ''}${exists ? ' has-content' : ''}`}
+            onClick={() => setTier(opt.tier)}
+          >
+            <span>{opt.shortLabel}</span>
+            {day && !exists && <span className="admin-day__tier-miss">未建</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  if (loading) {
+    return (
+      <div className="admin-day">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          {tierBar}
+          <button className="btn btn-outline" onClick={onBack}><ArrowLeft size={14} />返回</button>
+        </div>
+        <LoadingDots />
+      </div>
+    )
+  }
+  if (error || !day) {
+    const tierInfo = difficultyMeta(tier)
+    return (
+      <div className="admin-day">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          {tierBar}
+          <button className="btn btn-outline" onClick={onBack}><ArrowLeft size={14} />返回</button>
+        </div>
+        <ErrorState message={error || `${dateStr}（${tierInfo.badgeText}）暂无已入库课程`} onRetry={refresh} />
+      </div>
+    )
+  }
+
+  const dayDiffMeta = difficultyMeta(day.difficulty ?? tier, day.cefr_level)
 
   return (
     <div className="admin-day">
+      {tierBar}
       <div className="admin-day__head">
         <div>
           <span className="mono" style={{ fontSize: 13 }}>{day.date}</span>
+          <span className={`admin-difficulty-pill is-${dayDiffMeta.tier}`}>{dayDiffMeta.badgeText}</span>
           <span className="admin-day__theme">{day.theme_zh}</span>
           <span className="src-badge">{day.category_zh}</span>
           {day.publication_state && <span className={`admin-status is-${day.publication_state}`}>{PUBLICATION_LABELS[day.publication_state]}</span>}
@@ -1030,7 +1093,7 @@ function DayMetaForm({ day, onSaved }: { day: AdminDay; onSaved: () => void }) {
   const save = async () => {
     setSaving(true)
     try {
-      await adminApi.put(`/admin/content/day/${day.date}`, {
+      await adminApi.put(`/admin/content/day/${day.date}?difficulty=${day.difficulty ?? 'intermediate'}`, {
         theme_zh: form.theme_zh,
         theme_en: form.theme_en,
         introduction: form.introduction,
@@ -1640,11 +1703,19 @@ function AISettingsPanel() {
         </div>
       </div>
 
-      {cfg.prompts.map((p) => (
+      {cfg.prompts.map((p) => {
+        const PROMPT_LABELS: Record<string, string> = {
+          'prompt.daily_content': '每日内容主提示词',
+          'prompt.distractors': '干扰项生成提示词',
+          'prompt.difficulty.beginner': '初级难度指南（A1–A2）',
+          'prompt.difficulty.intermediate': '中级难度指南（B1–B2）',
+          'prompt.difficulty.advanced': '高级难度指南（C1–C2）',
+        }
+        return (
         <details key={p.key} className="admin-collapse">
           <summary className="admin-collapse__summary">
             <div className="row" style={{ gap: 8 }}>
-              <strong>{p.key === 'prompt.daily_content' ? '每日内容生成提示词' : '干扰项生成提示词'}</strong>
+              <strong>{PROMPT_LABELS[p.key] ?? p.key}</strong>
               <span className={`admin-pill ${p.is_default ? 'is-neutral' : 'is-pending'}`}>
                 {p.is_default ? '内置默认' : '已自定义'}
               </span>
@@ -1655,7 +1726,7 @@ function AISettingsPanel() {
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               {p.key === 'prompt.daily_content' ? (
                 <div className="hint" style={{ fontSize: 12 }}>
-                  可用占位符：{'{sub_zh}'} {'{sub_en}'} {'{big}'} {'{date_str}'} {'{cat}'} {'{cat_zh}'} {'{variation}'} {'{min_words}'} {'{max_words}'}
+                  可用占位符：{'{sub_zh}'} {'{sub_en}'} {'{big}'} {'{date_str}'} {'{cat}'} {'{cat_zh}'} {'{variation}'} {'{min_words}'} {'{max_words}'} {'{difficulty_label}'} {'{cefr_level}'} {'{difficulty_guide}'}
                 </div>
               ) : <span />}
               {!p.is_default && (
@@ -1671,13 +1742,14 @@ function AISettingsPanel() {
             </div>
             <textarea
               className="admin-textarea"
-              rows={12}
+              rows={p.key.startsWith('prompt.difficulty.') ? 6 : 12}
               value={promptValue(p.key)}
               onChange={(e) => setDraft({ ...draft, prompts: { ...draft.prompts, [p.key]: e.target.value } })}
             />
           </div>
         </details>
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -1690,8 +1762,13 @@ function fmtDateTime(value?: string | null) {
 
 function accountTypeLabel(type: AdminUser['account_type']) {
   return type === 'sms' ? '短信账号'
-    : type === 'web' ? '网页账号'
-      : type === 'wechat' ? '微信账号' : '其他账号'
+    : type === 'email' ? '邮箱账号'
+      : type === 'web' ? '网页账号'
+        : type === 'wechat' ? '微信账号' : '其他账号'
+}
+
+function userIdentity(user: AdminUser) {
+  return user.phone ?? user.email ?? user.account_label
 }
 
 function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete }: {
@@ -1709,6 +1786,7 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
   }, [user.user_id])
 
   const stats: Array<[string, string | number]> = [
+    ['推送难度', difficultyMeta(user.difficulty_preference).badgeText],
     ['AI 语音余额', user.quota_initialized === false
       ? `${durationText(user.balance_seconds)}（未激活）`
       : durationText(user.balance_seconds)],
@@ -1736,7 +1814,7 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
     >
       <div className="admin-section-head">
         <div>
-          <h2>{user.phone ?? user.account_label}</h2>
+          <h2>{userIdentity(user)}</h2>
           <p className="hint" style={{ fontSize: 12 }}>
             {accountTypeLabel(user.account_type)} · {user.openid}{user.nickname ? ` · ${user.nickname}` : ''}
           </p>
@@ -1879,7 +1957,7 @@ function UserQuotaDialog({ user, onClose, onSaved }: {
         <div>
           <h2>调整 AI 对话额度</h2>
           <p className="hint" style={{ fontSize: 12 }}>
-            {user.phone ?? user.account_label} · {accountTypeLabel(user.account_type)} · {user.openid}
+            {userIdentity(user)} · {accountTypeLabel(user.account_type)} · {user.openid}
             {user.nickname ? ` · ${user.nickname}` : ''}
           </p>
         </div>
@@ -2018,7 +2096,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
     try {
       await adminApi.del(`/admin/users/${encodeURIComponent(target.user_id)}`)
       setPendingDelete(null)
-      showToast(`已删除用户 ${target.phone ?? target.account_label}`)
+      showToast(`已删除用户 ${userIdentity(target)}`)
       refresh()
     } catch (e) {
       setPendingDelete(null)
@@ -2040,6 +2118,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
     if (!normalized) return true
     return (
       (u.phone ?? '').toLowerCase().includes(normalized)
+      || (u.email ?? '').toLowerCase().includes(normalized)
       || u.account_label.toLowerCase().includes(normalized)
       || u.openid.toLowerCase().includes(normalized)
       || (u.nickname ?? '').toLowerCase().includes(normalized)
@@ -2084,7 +2163,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
           <Search size={16} aria-hidden />
           <input
             aria-label="搜索用户"
-            placeholder="搜索手机号、账号或昵称"
+            placeholder="搜索手机号、邮箱、账号或昵称"
             value={query}
             maxLength={80}
             onChange={(e) => setQuery(e.target.value)}
@@ -2113,16 +2192,20 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((u: AdminUser) => (
+              {filtered.map((u: AdminUser) => {
+                const identity = userIdentity(u)
+                const diffMeta = difficultyMeta(u.difficulty_preference)
+                return (
                 <tr key={u.user_id} className={u.is_new ? 'is-new-user' : undefined}>
                   <td title={u.nickname || undefined}>
                     <div className="admin-users__identity-row">
-                      <span className="admin-users__identity">{u.phone ?? u.account_label}</span>
+                      <span className="admin-users__identity">{identity}</span>
+                      <span className={`admin-difficulty-pill is-${diffMeta.tier}`}>{diffMeta.badgeText}</span>
                       {u.is_new && <span className="admin-pill is-published">新注册</span>}
                     </div>
                     <div className="admin-users__account-meta">
                       {accountTypeLabel(u.account_type)}
-                      {u.phone ? ` · ${u.openid}` : ''}
+                      {(u.phone || u.email) ? ` · ${u.openid}` : ''}
                       {u.nickname ? ` · ${u.nickname}` : ''}
                     </div>
                   </td>
@@ -2150,7 +2233,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                       <button
                         type="button"
                         className="text-action"
-                        aria-label={`调整用户 ${u.phone ?? u.account_label} 额度`}
+                        aria-label={`调整用户 ${identity} 额度`}
                         onClick={() => setAdjustingQuota(u)}
                       >
                         <Sliders size={14} />调额
@@ -2158,7 +2241,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                       <button
                         type="button"
                         className="text-action"
-                        aria-label={`查看用户 ${u.phone ?? u.account_label} 详情`}
+                        aria-label={`查看用户 ${identity} 详情`}
                         onClick={() => setInspecting(u)}
                       >
                         <Eye size={14} />详情
@@ -2166,7 +2249,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                       <button
                         type="button"
                         className="text-action admin-users__delete"
-                        aria-label={`删除用户 ${u.phone ?? u.account_label}`}
+                        aria-label={`删除用户 ${identity}`}
                         onClick={() => setPendingDelete(u)}
                       >
                         <Trash2 size={14} />删除
@@ -2174,7 +2257,8 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -2197,7 +2281,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
           onSaved={(res) => {
             const target = adjustingQuota
             setAdjustingQuota(null)
-            showToast(`已将 ${target.phone ?? target.account_label} 余额调整为 ${durationText(res.balance_seconds)}`)
+            showToast(`已将 ${userIdentity(target)} 余额调整为 ${durationText(res.balance_seconds)}`)
             refresh()
           }}
         />
@@ -2208,7 +2292,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
           title="永久删除这个用户？"
           desc={(
             <>
-              将删除 {pendingDelete.phone ?? pendingDelete.account_label} 的学习记录、收藏、额度与对话数据，
+              将删除 {userIdentity(pendingDelete)} 的学习记录、收藏、额度与对话数据，
               且无法恢复。已使用兑换码会保留核销记录。
             </>
           )}

@@ -2,6 +2,8 @@ import { useEffect, useReducer, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { api } from '../lib/api'
+import { onAuthProfileChange } from '../lib/auth'
+import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useApi } from '../hooks/useApi'
 import type { DailyListResponse, CategoryItem } from '../types/api'
 import { formatDateCn, isToday } from '../lib/format'
@@ -14,41 +16,51 @@ const PAGE_SIZE = 10
 export default function Library() {
   const navigate = useNavigate()
   const [category, setCategory] = useState('all')
+  const [difficultyFilter, setDifficultyFilter] = useState<'pref' | 'all' | DifficultyTier>('pref')
+  const [difficultyPref, setDifficultyPref] = useState<DifficultyTier>('intermediate')
   const [page, setPage] = useState(1)
+
+  useEffect(() => onAuthProfileChange((p) => {
+    setDifficultyPref(p.difficultyPreference)
+  }), [])
 
   const categories = useApi<CategoryItem[]>(() => api.get<CategoryItem[]>('/daily/categories'), [])
 
   const [revision, retry] = useReducer((value: number) => value + 1, 0)
-  const requestKey = `${category}:${page}:${revision}`
+  const filterScope = `${category}:${difficultyFilter}:${difficultyFilter === 'pref' ? difficultyPref : ''}`
+  const requestKey = `${filterScope}:${page}:${revision}`
   const [result, setResult] = useState<{
-    key: string; category: string; data: DailyListResponse | null
+    key: string; filterScope: string; data: DailyListResponse | null
     items: DailyListResponse['items']; error: string | null
   } | null>(null)
   useEffect(() => {
     let cancelled = false
-    api.get<DailyListResponse>(`/daily/list?page=${page}&size=${PAGE_SIZE}${category !== 'all' ? `&category=${category}` : ''}`)
+    const qs = new URLSearchParams({ page: String(page), size: String(PAGE_SIZE) })
+    if (category !== 'all') qs.set('category', category)
+    if (difficultyFilter !== 'pref') qs.set('difficulty', difficultyFilter)
+    api.get<DailyListResponse>(`/daily/list?${qs}`)
       .then((data) => {
         if (cancelled) return
         setResult((previous) => {
-          const existing = page === 1 || previous?.category !== category ? [] : previous.items
+          const existing = page === 1 || previous?.filterScope !== filterScope ? [] : previous.items
           const ids = new Set(existing.map((item) => item.id))
-          return { key: requestKey, category, data, items: [...existing, ...data.items.filter((item) => !ids.has(item.id))], error: null }
+          return { key: requestKey, filterScope, data, items: [...existing, ...data.items.filter((item) => !ids.has(item.id))], error: null }
         })
       })
       .catch((error: unknown) => {
         if (cancelled) return
         setResult((previous) => ({
-          key: requestKey, category, data: null,
-          items: previous?.category === category ? previous.items : [],
+          key: requestKey, filterScope, data: null,
+          items: previous?.filterScope === filterScope ? previous.items : [],
           error: error instanceof Error ? error.message : '内容加载失败',
         }))
       })
     return () => { cancelled = true }
-  }, [category, page, requestKey])
-  const items = result?.category === category ? result.items : []
+  }, [category, difficultyFilter, filterScope, page, requestKey])
+  const items = result?.filterScope === filterScope ? result.items : []
   const list = {
     loading: result?.key !== requestKey,
-    data: result?.category === category ? result.data : null,
+    data: result?.filterScope === filterScope ? result.data : null,
     error: result?.key === requestKey ? result.error : null,
     refresh: retry,
   }
@@ -56,6 +68,11 @@ export default function Library() {
   const changeCategory = (value: string) => {
     setPage(1)
     setCategory(value)
+  }
+
+  const changeDifficultyFilter = (value: 'pref' | 'all' | DifficultyTier) => {
+    setPage(1)
+    setDifficultyFilter(value)
   }
 
   const groups: { label: string; items: typeof items }[] = []
@@ -76,6 +93,33 @@ export default function Library() {
         <Search size={16} />
         <span>搜索短语 / 单词 / 主题…</span>
       </button>
+
+      <div className="chips" role="group" aria-label="难度筛选">
+        <button
+          className={`chip${difficultyFilter === 'pref' ? ' is-on' : ''}`}
+          aria-pressed={difficultyFilter === 'pref'}
+          onClick={() => changeDifficultyFilter('pref')}
+        >
+          当前偏好
+        </button>
+        <button
+          className={`chip${difficultyFilter === 'all' ? ' is-on' : ''}`}
+          aria-pressed={difficultyFilter === 'all'}
+          onClick={() => changeDifficultyFilter('all')}
+        >
+          全部难度
+        </button>
+        {DIFFICULTY_OPTIONS.map((opt) => (
+          <button
+            key={opt.tier}
+            className={`chip${difficultyFilter === opt.tier ? ' is-on' : ''}`}
+            aria-pressed={difficultyFilter === opt.tier}
+            onClick={() => changeDifficultyFilter(opt.tier)}
+          >
+            {opt.shortLabel}
+          </button>
+        ))}
+      </div>
 
       <div className="chips">
         <button
@@ -118,7 +162,13 @@ export default function Library() {
             >
               <ThemeCover theme={c.theme_zh} category={c.category} imageUrl={c.image_url} loading="lazy" />
               <div className="grow">
-                <div className="lib-card__zh">{c.theme_zh}</div>
+                <div className="lib-card__head">
+                  <div className="lib-card__zh">{c.theme_zh}</div>
+                  {(() => {
+                    const meta = difficultyMeta(c.difficulty, c.cefr_level)
+                    return <span className={meta.pillClass}>{meta.badgeText}</span>
+                  })()}
+                </div>
                 <div className="lib-card__en">
                   {c.theme_en}
                   {c.category_zh ? ` · ${c.category_zh}` : ''}

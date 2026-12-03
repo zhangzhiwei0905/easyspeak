@@ -18,6 +18,7 @@ from typing import Optional
 from app.database import SessionLocal  # 测试里替换为测试库
 from app.config import get_settings
 from app.utils.content_gen import generate_day_content
+from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
 from app.utils.provider import resolve_provider, resolve_image_provider
 from app.schemas.daily import ContentImport
 from app.models.daily import DailyContent
@@ -67,19 +68,36 @@ def reset() -> None:
         _prewarm_running.clear()
 
 
-def find_running(date_str: str, kind: str) -> Optional[dict]:
+def find_running(date_str: str, kind: str, difficulty: str = "intermediate") -> Optional[dict]:
+    diff = normalize_difficulty(difficulty)
     with _lock:
         for job in _jobs.values():
-            if job["status"] == "running" and job["kind"] == kind and job["date"] == date_str:
+            if (
+                job["status"] == "running"
+                and job["kind"] == kind
+                and job["date"] == date_str
+                and (job.get("difficulty") or "intermediate") == diff
+            ):
                 return job
     return None
 
 
-def new_job(kind: str, date_str: str, model: str = "", db=None, retry_of=None, revision_id=None) -> dict:
+def new_job(
+    kind: str,
+    date_str: str,
+    model: str = "",
+    db=None,
+    retry_of=None,
+    revision_id=None,
+    difficulty: str = "intermediate",
+) -> dict:
+    diff = normalize_difficulty(difficulty) or "intermediate"
     job = {
         "id": uuid.uuid4().hex[:12],
         "kind": kind,  # preview 预览草稿 / regenerate 覆盖生成 / autofill 自动补货
         "date": date_str,
+        "difficulty": diff,
+        "cefr_level": cefr_for_difficulty(diff),
         "model": model,
         "status": "running",
         "progress": 0,  # 0-95 由流式输出估算，100 = 完成
@@ -97,7 +115,7 @@ def new_job(kind: str, date_str: str, model: str = "", db=None, retry_of=None, r
         session = db or SessionLocal()
         try:
             if kind not in ("image", "revision_image"):
-                job["base_hash"] = content_hash(session, date.fromisoformat(date_str))
+                job["base_hash"] = content_hash(session, date.fromisoformat(date_str), diff)
                 if not job["model"]:
                     job["model"] = resolve_provider(session).model
             _persist(job, session)
@@ -179,24 +197,28 @@ def list_jobs(limit: int = 10, db=None) -> list[dict]:
             db.close()
 
 def list_issues(db, *, page=1, size=20):
-    """Only the latest unresolved content attempt per date, not job history."""
+    """Only the latest unresolved content attempt per (date, difficulty), not job history."""
     seen = set()
     issues = []
     query = db.query(GenerationJob.snapshot_json).order_by(
         GenerationJob.started_at.desc(), GenerationJob.id.desc(),
     ).yield_per(200)
-    fields = ("id", "kind", "date", "model", "status", "progress", "started_at",
-              "finished_at", "duration_ms", "error", "retry_of")
+    fields = ("id", "kind", "date", "difficulty", "cefr_level", "model", "status", "progress",
+              "started_at", "finished_at", "duration_ms", "error", "retry_of")
     for row in query:
         job = json.loads(row[0])
         if job.get("kind") not in ("autofill", "regenerate", "preview"):
             continue
-        target = job.get("date")
-        if target in seen:
+        diff = job.get("difficulty") or "intermediate"
+        key = (job.get("date"), diff)
+        if key in seen:
             continue
-        seen.add(target)
+        seen.add(key)
         if job.get("status") in ("failed", "running"):
-            issues.append({field: job.get(field) for field in fields})
+            item = {field: job.get(field) for field in fields}
+            item["difficulty"] = diff
+            item["cefr_level"] = job.get("cefr_level") or cefr_for_difficulty(diff)
+            issues.append(item)
     total = len(issues)
     pages = max(1, (total + size - 1) // size)
     page = min(page, pages)
@@ -277,12 +299,14 @@ def start_revision_image_job(revision_id: str, retry_of=None) -> Optional[dict]:
     if not (cfg.enabled and cfg.api_key):
         return None
     target_date = str(revision.target_date) if revision is not None else revision_id
+    rev_diff = normalize_difficulty(getattr(revision, "difficulty", None)) if revision is not None else "intermediate"
     with _lock:
         existing = _revision_image_running.get(revision_id)
         if existing and existing.get("status") == "running":
             return existing
         job = new_job(
             "revision_image", target_date, cfg.model, retry_of=retry_of, revision_id=revision_id,
+            difficulty=rev_diff,
         )
         _revision_image_running[revision_id] = job
 
@@ -410,17 +434,18 @@ def start_distractor_prewarm_job(content_id: int, target_date: Optional[date] = 
     return job
 
 
-def start_preview_job(target: date) -> dict:
+def start_preview_job(target: date, difficulty: str = "intermediate") -> dict:
     """Generate a durable review draft without changing the public lesson."""
-    existing = find_running(target.isoformat(), "preview")
+    diff = normalize_difficulty(difficulty) or "intermediate"
+    existing = find_running(target.isoformat(), "preview", difficulty=diff)
     if existing:
         return existing
-    job = new_job("preview", target.isoformat())
+    job = new_job("preview", target.isoformat(), difficulty=diff)
 
     def run():
         db = SessionLocal()
         try:
-            day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job)))
+            day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
             model = resolve_provider(db).model
             day["model"] = model
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
@@ -438,25 +463,35 @@ def start_preview_job(target: date) -> dict:
     return job
 
 
-def start_regenerate_job(target: date, retry_of=None) -> dict:
+def start_regenerate_job(target: date, retry_of=None, difficulty: str = "intermediate") -> dict:
     """Generate a replacement revision; administrators publish it separately."""
+    diff = normalize_difficulty(difficulty) or "intermediate"
     with _lock:
         existing = next((
             job for job in _jobs.values()
-            if job["date"] == target.isoformat() and job["status"] == "running"
+            if job["date"] == target.isoformat()
+            and (job.get("difficulty") or "intermediate") == diff
+            and job["status"] == "running"
             and job["kind"] in ("regenerate", "autofill", "preview")
         ), None)
         if existing:
             return existing
-        job = new_job("regenerate", target.isoformat(), retry_of=retry_of)
+        job = new_job("regenerate", target.isoformat(), retry_of=retry_of, difficulty=diff)
 
     def run():
         db = SessionLocal()
         try:
-            day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job)))
+            day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
             job["revision_id"] = revision.id
-            result = {"revision_id": revision.id, "date": str(target), "phrases": len(day["phrases"]), "words": len(day["words"])}
+            result = {
+                "revision_id": revision.id,
+                "date": str(target),
+                "difficulty": diff,
+                "cefr_level": cefr_for_difficulty(diff),
+                "phrases": len(day["phrases"]),
+                "words": len(day["words"]),
+            }
             model = resolve_provider(db).model
             record_done(job, result, f"待审核 {result['phrases']} 短语 / {result['words']} 单词", model, db=db)
             start_revision_image_job_safely(revision.id)

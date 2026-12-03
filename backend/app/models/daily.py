@@ -16,6 +16,8 @@ class DailyContent(Base):
     practice_tips = Column(Text)
     category = Column(String(20), nullable=False)
     category_zh = Column(String(50), nullable=False)
+    difficulty = Column(String(20), nullable=False, default="intermediate", server_default="intermediate", index=True)
+    cefr_level = Column(String(16), nullable=False, default="B1-B2", server_default="B1-B2")
     status = Column(String(20), nullable=False, default="scheduled")
     image_path = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -25,7 +27,7 @@ class DailyContent(Base):
     words = relationship("Word", back_populates="content", order_by="Word.sort_order")
 
     __table_args__ = (
-        UniqueConstraint("date", name="uq_date"),
+        UniqueConstraint("date", "difficulty", name="uq_date_difficulty"),
     )
 
     def __repr__(self):

@@ -90,6 +90,97 @@ def _ensure_revision_image_column():
             raise
 
 
+def _ensure_user_email_and_preference_columns():
+    """Idempotently add email auth and difficulty preference columns to users."""
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("users")}
+    is_sqlite = engine.dialect.name == "sqlite"
+    ts_type = "DATETIME" if is_sqlite else "TIMESTAMP WITH TIME ZONE"
+    added_onboarding = "onboarding_completed_at" not in existing
+    additions = [
+        ("email", "VARCHAR(255)"),
+        ("difficulty_preference", "VARCHAR(20)"),
+        ("onboarding_completed_at", ts_type),
+    ]
+    for column, ddl in additions:
+        if column in existing:
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {column} {ddl}"))
+        except SQLAlchemyError as exc:
+            refreshed = {col["name"] for col in inspect(engine).get_columns("users")}
+            if column not in refreshed:
+                raise exc
+
+    with engine.begin() as conn:
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"
+        ))
+        if added_onboarding:
+            conn.execute(text(
+                "UPDATE users SET difficulty_preference = COALESCE(difficulty_preference, 'intermediate'), "
+                "onboarding_completed_at = COALESCE(onboarding_completed_at, CURRENT_TIMESTAMP)"
+            ))
+
+
+def _ensure_difficulty_columns_and_constraints():
+    """Idempotently add difficulty/cefr_level columns and upgrade unique constraints."""
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    for table_name in ("daily_content", "content_revisions"):
+        if table_name not in table_names:
+            continue
+        existing = {col["name"] for col in inspector.get_columns(table_name)}
+        for column, ddl in (
+            ("difficulty", "VARCHAR(20) NOT NULL DEFAULT 'intermediate'"),
+            ("cefr_level", "VARCHAR(16) NOT NULL DEFAULT 'B1-B2'"),
+        ):
+            if column in existing:
+                continue
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column} {ddl}"))
+            except SQLAlchemyError as exc:
+                refreshed = {col["name"] for col in inspect(engine).get_columns(table_name)}
+                if column not in refreshed:
+                    raise exc
+
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE daily_content DROP CONSTRAINT IF EXISTS uq_date"))
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_date_difficulty ON daily_content (date, difficulty)"
+            ))
+            # Drop single-column unique constraint/index on content_revisions.scheduled_date
+            rows = conn.execute(text(
+                "SELECT c.conname FROM pg_constraint c "
+                "JOIN pg_class t ON c.conrelid = t.oid "
+                "JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(c.conkey) "
+                "WHERE t.relname = 'content_revisions' AND c.contype = 'u' "
+                "GROUP BY c.conname HAVING array_agg(a.attname::text) = ARRAY['scheduled_date']"
+            )).fetchall()
+            for (conname,) in rows:
+                conn.execute(text(f'ALTER TABLE content_revisions DROP CONSTRAINT IF EXISTS "{conname}"'))
+            conn.execute(text("DROP INDEX IF EXISTS ix_content_revisions_scheduled_date"))
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_revision_scheduled_date_difficulty "
+                "ON content_revisions (scheduled_date, difficulty)"
+            ))
+    else:
+        with engine.begin() as conn:
+            if "daily_content" in table_names:
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_daily_content_difficulty ON daily_content (difficulty)"
+                ))
+            if "content_revisions" in table_names:
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_content_revisions_difficulty ON content_revisions (difficulty)"
+                ))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: create all tables if they don't exist."""
@@ -105,6 +196,8 @@ async def lifespan(app: FastAPI):
     _ensure_daily_image_column()
     _ensure_generation_revision_column()
     _ensure_revision_image_column()
+    _ensure_user_email_and_preference_columns()
+    _ensure_difficulty_columns_and_constraints()
     from app.utils.conversation_schema import ensure_conversation_schema
     ensure_conversation_schema(engine)
     from app.utils.speaking_seed import ensure_speaking_schema
@@ -187,7 +280,7 @@ def create_app() -> FastAPI:
     # Register routers
     from app.routers import (
         daily, auth, review, quiz, admin, learn, user, tts, favorites,
-        dictionary, sms_auth, conversation, quota, checkin, feedback, user_exceptions,
+        dictionary, sms_auth, email_auth, conversation, quota, checkin, feedback, user_exceptions,
         speaking, admin_speaking,
     )
     from app.utils.publication import prepare_public_content
@@ -196,6 +289,7 @@ def create_app() -> FastAPI:
     app.include_router(daily.router, prefix="/api/v1/daily", tags=["daily"], dependencies=public_dependencies)
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(sms_auth.router, prefix="/api/v1/auth", tags=["auth"])
+    app.include_router(email_auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(review.router, prefix="/api/v1/review", tags=["review"], dependencies=public_dependencies)
     app.include_router(quiz.router, prefix="/api/v1/quiz", tags=["quiz"], dependencies=public_dependencies)
     app.include_router(learn.router, prefix="/api/v1/learn", tags=["learn"], dependencies=public_dependencies)

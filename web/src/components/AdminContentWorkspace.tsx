@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Eye, Loader2, Pencil, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
+import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { formatDateTime } from '../lib/format'
 import { toast } from '../lib/toast'
@@ -75,7 +76,9 @@ function AutofillControl() {
   )
 }
 
-export default function AdminContentWorkspace({ onPick }: { onPick: (date: string) => void }) {
+export default function AdminContentWorkspace({ onPick }: {
+  onPick: (date: string, difficulty?: DifficultyTier) => void
+}) {
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'library' ? 'library' : params.get('view') === 'issues' ? 'issues' : 'review'
   const issues = useAdminApi<GenerationIssueResponse>(() => adminApi.get('/admin/generate/issues?size=1'), [view])
@@ -139,7 +142,7 @@ export default function AdminContentWorkspace({ onPick }: { onPick: (date: strin
   )
 }
 
-function ContentLibrary({ onPick }: { onPick: (date: string) => void }) {
+function ContentLibrary({ onPick }: { onPick: (date: string, difficulty?: DifficultyTier) => void }) {
   const [params, setParams] = useSearchParams()
   const rawPage = Number(params.get('lib_page') ?? 1)
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1
@@ -147,10 +150,15 @@ function ContentLibrary({ onPick }: { onPick: (date: string) => void }) {
   const rawSize = Number(params.get('lib_size') ?? 10)
   const size = [10, 20, 50].includes(rawSize) ? rawSize : 10
   const category = params.get('lib_category') ?? ''
+  const difficulty = params.get('lib_difficulty') ?? ''
   const filters = new URLSearchParams({ page: String(page), size: String(size) })
   if (query) filters.set('q', query)
   if (category) filters.set('category', category)
-  const data = useAdminApi<AdminLibraryResponse>(() => adminApi.get(`/admin/content/library?${filters}`), [page, size, query, category])
+  if (difficulty) filters.set('difficulty', difficulty)
+  const data = useAdminApi<AdminLibraryResponse>(
+    () => adminApi.get(`/admin/content/library?${filters}`),
+    [page, size, query, category, difficulty],
+  )
   const categories = useAdminApi<{ key: string; label: string }[]>(() => adminApi.get('/admin/content/categories'), [])
   const update = (key: string, value: string) => setParams((previous) => {
     const next = new URLSearchParams(previous)
@@ -178,6 +186,13 @@ function ContentLibrary({ onPick }: { onPick: (date: string) => void }) {
             {categories.data?.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
         </label>
+        <label>
+          <span>难度</span>
+          <select className="admin-input" aria-label="难度" value={difficulty} onChange={(event) => update('lib_difficulty', event.target.value)}>
+            <option value="">全部难度</option>
+            {DIFFICULTY_OPTIONS.map((opt) => <option key={opt.tier} value={opt.tier}>{opt.shortLabel}</option>)}
+          </select>
+        </label>
       </div>
       {categories.error && (
         <div className="admin-inline-error" role="alert">
@@ -198,28 +213,40 @@ function ContentLibrary({ onPick }: { onPick: (date: string) => void }) {
                 <tr>
                   <th>课程日期</th>
                   <th>主题</th>
+                  <th>难度</th>
                   <th>大主题</th>
                   <th>内容</th>
                   <th><span className="sr-only">管理</span></th>
                 </tr>
               </thead>
               <tbody>
-                {result.items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="admin-cell-date mono">{item.date}</td>
-                    <td className="admin-cell-theme">
-                      <strong>{item.theme_zh}</strong>
-                      <span className="muted">{item.theme_en}</span>
-                    </td>
-                    <td className="admin-cell-category">{item.category_zh}</td>
-                    <td className="admin-cell-count">{item.phrase_count} 短语 · {item.word_count} 单词</td>
-                    <td className="admin-cell-action">
-                      <button className="icon-button" aria-label={`管理 ${item.theme_zh}`} title="管理内容" onClick={() => onPick(item.date)}>
-                        <Pencil size={17} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {result.items.map((item) => {
+                  const diffMeta = difficultyMeta(item.difficulty, item.cefr_level)
+                  return (
+                    <tr key={item.id}>
+                      <td className="admin-cell-date mono">{item.date}</td>
+                      <td className="admin-cell-theme">
+                        <strong>{item.theme_zh}</strong>
+                        <span className="muted">{item.theme_en}</span>
+                      </td>
+                      <td className="admin-cell-difficulty">
+                        <span className={`admin-difficulty-pill is-${diffMeta.tier}`}>{diffMeta.badgeText}</span>
+                      </td>
+                      <td className="admin-cell-category">{item.category_zh}</td>
+                      <td className="admin-cell-count">{item.phrase_count} 短语 · {item.word_count} 单词</td>
+                      <td className="admin-cell-action">
+                        <button
+                          className="icon-button"
+                          aria-label={`管理 ${item.theme_zh}`}
+                          title="管理内容"
+                          onClick={() => onPick(item.date, item.difficulty)}
+                        >
+                          <Pencil size={17} />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -314,26 +341,30 @@ function GenerationIssues() {
       ) : (
         <>
           {data.data.items.length === 0 && <div className="admin-empty"><Check size={20} />暂无生成异常</div>}
-          {data.data.items.map((item) => (
-            <article className="admin-issue-row" key={item.id}>
-              <div>
-                <strong className="mono">{item.date}</strong>
-                <span className={`admin-status${item.status === 'failed' ? ' is-error' : ''}`}>
-                  {item.status === 'failed' ? '生成失败' : item.retry_of ? '重试中' : '生成中'}
-                </span>
-                <p className="hint">{formatDateTime(item.finished_at || item.started_at)} · {item.model || '模型未记录'}</p>
-                {item.error && <p className="admin-issue-row__error">{item.error}</p>}
-              </div>
-              <div className="admin-issue-row__actions">
-                <button className="icon-button" title="查看错误详情" aria-label={`查看 ${item.date} 错误详情`} onClick={() => setSelectedId(item.id)}>
-                  <Eye size={17} />
-                </button>
-                <button className="btn btn-outline btn-sm" disabled={!!busy || item.status !== 'failed'} onClick={() => void retry(item.id)}>
-                  {busy === item.id ? <Loader2 size={15} className="spin" /> : <RotateCcw size={15} />}重新生成
-                </button>
-              </div>
-            </article>
-          ))}
+          {data.data.items.map((item) => {
+            const issueMeta = difficultyMeta(item.difficulty)
+            return (
+              <article className="admin-issue-row" key={item.id}>
+                <div>
+                  <strong className="mono">{item.date}</strong>
+                  <span className={`admin-difficulty-pill is-${issueMeta.tier}`} style={{ marginLeft: 8 }}>{issueMeta.badgeText}</span>
+                  <span className={`admin-status${item.status === 'failed' ? ' is-error' : ''}`}>
+                    {item.status === 'failed' ? '生成失败' : item.retry_of ? '重试中' : '生成中'}
+                  </span>
+                  <p className="hint">{formatDateTime(item.finished_at || item.started_at)} · {item.model || '模型未记录'}</p>
+                  {item.error && <p className="admin-issue-row__error">{item.error}</p>}
+                </div>
+                <div className="admin-issue-row__actions">
+                  <button className="icon-button" title="查看错误详情" aria-label={`查看 ${item.date} 错误详情`} onClick={() => setSelectedId(item.id)}>
+                    <Eye size={17} />
+                  </button>
+                  <button className="btn btn-outline btn-sm" disabled={!!busy || item.status !== 'failed'} onClick={() => void retry(item.id)}>
+                    {busy === item.id ? <Loader2 size={15} className="spin" /> : <RotateCcw size={15} />}重新生成
+                  </button>
+                </div>
+              </article>
+            )
+          })}
           <Pager label="生成异常分页" page={data.data.page} pages={data.data.pages} total={data.data.total} onPage={setPage} />
         </>
       )}
@@ -349,6 +380,7 @@ function GenerationIssues() {
             {retryError && <p className="admin-inline-error" role="alert">{retryError}</p>}
             <dl className="admin-review__times">
               <dt>课程日期</dt><dd>{selected.date}</dd>
+              <dt>难度档位</dt><dd>{difficultyMeta(selected.difficulty).badgeText}</dd>
               <dt>任务编号</dt><dd className="mono">{selected.id}</dd>
               <dt>开始时间</dt><dd>{formatDateTime(selected.started_at)}</dd>
               <dt>结束时间</dt><dd>{formatDateTime(selected.finished_at)}</dd>

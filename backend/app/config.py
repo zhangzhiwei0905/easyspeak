@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     REVIEW_TEST_PHONE: str = ""
     REVIEW_TEST_CODE: str = ""
 
+    # 邮箱验证码登录/注册（SMTP，适配 163 / 126 / QQ / Gmail；复用 EasyStock 配置习惯）
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 465
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_USE_SSL: bool = True
+    SMTP_FROM_NAME: str = "EasySpeak"
+
     # JWT
     JWT_SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"

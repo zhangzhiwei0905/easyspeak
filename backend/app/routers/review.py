@@ -410,7 +410,14 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
     total_words = db.query(func.count(Word.id)).filter(public_item(Word)).scalar() or 0
 
     today = now.date()
-    daily_contents = db.query(DailyContent).filter(DailyContent.date == today, *public_filters(now)).all()
+    from app.utils.difficulty import DEFAULT_DIFFICULTY, normalize_difficulty
+    pref_diff = normalize_difficulty(getattr(user, "difficulty_preference", None)) or DEFAULT_DIFFICULTY
+    today_pool = db.query(DailyContent).filter(DailyContent.date == today, *public_filters(now)).all()
+    preferred_today = [dc for dc in today_pool if normalize_difficulty(getattr(dc, "difficulty", None)) == pref_diff]
+    if preferred_today:
+        daily_contents = preferred_today
+    else:
+        daily_contents = [dc for dc in today_pool if normalize_difficulty(getattr(dc, "difficulty", None)) == DEFAULT_DIFFICULTY] or today_pool[:1]
     if not daily_contents:
         new_count = 0
     else:

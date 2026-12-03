@@ -59,6 +59,7 @@ from app.schemas.user_exceptions import (
 from app.utils.user_exception_events import sanitize_metadata
 from app.utils.user_exceptions import get_collector_health, retention_cutoff
 from app.utils.user_identity import admin_user_identity
+from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
 
 router = APIRouter()
 settings = get_settings()
@@ -74,11 +75,14 @@ def verify_admin(api_key: str = Header(..., alias="X-API-Key")) -> str:
 
 def _upsert_content(db: Session, data: ContentImport):
     """Imports are drafts too; publication requires an explicit review action."""
+    diff = normalize_difficulty(getattr(data, "difficulty", None))
     revision = stage_content(db, data)
-    content = db.query(DailyContent).filter_by(date=data.date).first()
+    content = db.query(DailyContent).filter_by(date=data.date, difficulty=diff).first()
     return {
         "status": "pending_review", "content_id": content.id if content else None,
-        "revision_id": revision.id, "date": str(data.date), "category": data.category,
+        "revision_id": revision.id, "date": str(data.date),
+        "difficulty": diff, "cefr_level": cefr_for_difficulty(diff),
+        "category": data.category,
         "phrases": len(data.phrases), "words": len(data.words),
     }
 
@@ -140,10 +144,11 @@ async def import_content_batch(
 async def content_inventory(
     from_date: date = Query(None, alias="from"),
     days: int = Query(14, ge=1, le=90),
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """Check future dated content stock for the requested date range."""
+    """Check future dated content stock for the requested date range and difficulty."""
     start = from_date or shanghai_today()
     expected_dates = [start + timedelta(days=i) for i in range(days)]
     end = expected_dates[-1]
@@ -153,6 +158,7 @@ async def content_inventory(
         .filter(
             DailyContent.date >= start,
             DailyContent.date <= end,
+            DailyContent.difficulty == difficulty,
         )
         .order_by(DailyContent.date.asc())
         .all()
@@ -160,7 +166,9 @@ async def content_inventory(
     by_date = {c.date: c for c in contents}
     drafts = {}
     for revision in db.query(ContentRevision).filter(
-        ContentRevision.target_date >= start, ContentRevision.target_date <= end,
+        ContentRevision.target_date >= start,
+        ContentRevision.target_date <= end,
+        ContentRevision.difficulty == difficulty,
         ContentRevision.status.in_(("pending", "approved")),
     ).order_by(ContentRevision.created_at.desc()).all():
         drafts.setdefault(revision.target_date, revision)
@@ -171,11 +179,12 @@ async def content_inventory(
         revision = drafts.get(d)
         if not c and not revision:
             missing.append(str(d))
-            items.append({"date": str(d), "has_content": False})
+            items.append({"date": str(d), "difficulty": difficulty, "cefr_level": cefr_for_difficulty(difficulty), "has_content": False})
         elif not c:
             draft = ContentImport.model_validate_json(revision.payload_json)
             items.append({
                 "date": str(d), "has_content": False, "has_draft": True,
+                "difficulty": difficulty, "cefr_level": cefr_for_difficulty(difficulty),
                 "revision_id": revision.id, "status": revision.status,
                 "theme_zh": draft.theme_zh, "theme_en": draft.theme_en,
                 "category_zh": draft.category_zh,
@@ -186,6 +195,8 @@ async def content_inventory(
                 "date": str(d),
                 "has_content": True,
                 "content_id": c.id,
+                "difficulty": normalize_difficulty(getattr(c, "difficulty", None)),
+                "cefr_level": getattr(c, "cefr_level", None) or cefr_for_difficulty(difficulty),
                 "theme_zh": c.theme_zh,
                 "theme_en": c.theme_en,
                 "category": c.category,
@@ -199,6 +210,7 @@ async def content_inventory(
         "from": str(start),
         "to": str(end),
         "days": days,
+        "difficulty": difficulty,
         "available_count": len(set(by_date) | set(drafts)),
         "pending_review_count": sum(r.status == "pending" for r in drafts.values()),
         "missing_count": len(missing),
@@ -215,13 +227,15 @@ async def list_all_content(
     """Admin: list all content (for management)."""
     contents = (
         db.query(DailyContent)
-        .order_by(DailyContent.date.desc())
+        .order_by(DailyContent.date.desc(), DailyContent.id.desc())
         .all()
     )
     return [
         {
             "id": c.id,
             "date": str(c.date),
+            "difficulty": normalize_difficulty(getattr(c, "difficulty", None)),
+            "cefr_level": getattr(c, "cefr_level", None) or cefr_for_difficulty(getattr(c, "difficulty", None)),
             "theme_zh": c.theme_zh,
             "theme_en": c.theme_en,
             "category": c.category,
@@ -232,6 +246,7 @@ async def list_all_content(
         }
         for c in contents
     ]
+
 
 @router.get("/content/categories")
 async def content_categories(_: str = Depends(verify_admin)):
@@ -244,6 +259,7 @@ async def content_library(
     size: int = Query(20, ge=1, le=100),
     q: str = Query("", max_length=200),
     category: str = Query(None),
+    difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
     state: str = Query(None, pattern="^(public|hidden)$"),
     publication_state: str = Query(None, pattern="^(pending|approved|published|rejected|hidden)$"),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
@@ -252,6 +268,8 @@ async def content_library(
     query = db.query(DailyContent)
     if category:
         query = query.filter(DailyContent.category == category)
+    if difficulty:
+        query = query.filter(DailyContent.difficulty == difficulty)
     if state:
         visible = and_(*public_filters())
         query = query.filter(visible if state == "public" else ~visible)
@@ -288,6 +306,8 @@ async def content_library(
             "id": content.id, "date": str(content.date), "theme_zh": content.theme_zh,
             "theme_en": content.theme_en, "category": content.category,
             "category_zh": CATEGORY_LABELS.get(content.category, content.category_zh),
+            "difficulty": normalize_difficulty(getattr(content, "difficulty", None)),
+            "cefr_level": getattr(content, "cefr_level", None) or cefr_for_difficulty(getattr(content, "difficulty", None)),
             "state": "public" if content.status in ("published", "scheduled") and content.date <= cutoff else "hidden",
             "phrase_count": phrases, "word_count": words,
             **metadata[content.id],
@@ -434,28 +454,33 @@ async def test_ai_connection(
 @router.post("/generate/day/{target}")
 async def generate_day(
     target: date,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     _: str = Depends(verify_admin),
 ):
     """覆盖式重新生成（后台任务，立即返回 job_id，前端轮询结果）。"""
-    job = gen_jobs.start_regenerate_job(target)
+    job = gen_jobs.start_regenerate_job(target, difficulty=difficulty)
     return {"job_id": job["id"], "status": job["status"]}
 
 
 @router.post("/generate/day/{target}/preview")
 async def preview_day(
     target: date,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     _: str = Depends(verify_admin),
 ):
     """生成替换草稿，不落库（后台任务，立即返回 job_id，前端轮询结果）。"""
-    job = gen_jobs.start_preview_job(target)
+    job = gen_jobs.start_preview_job(target, difficulty=difficulty)
     return {"job_id": job["id"], "status": job["status"]}
 
 
 @router.post("/content/day/{target}/image")
 def generate_day_image(
-    target: date, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+    target: date,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
 ):
-    content = _content_or_404(db, target)
+    content = _content_or_404(db, target, difficulty=difficulty)
     job = gen_jobs.start_image_job(content.id, target)
     if not job:
         raise HTTPException(status_code=503, detail="主题配图未启用：请在后台「AI 设置」打开图像生成开关")
@@ -480,35 +505,59 @@ async def _read_upload_image(file: UploadFile) -> tuple[bytes, str]:
 @router.post("/content/day/{target}/image/upload")
 async def upload_day_image(
     target: date,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """上传自定义封面图（人工意图明确，不做主题指纹校验，直接替换 image_path）。"""
-    content = _content_or_404(db, target)
+    """上传自定义封面图（人工意图明确，同步共享到同日同主题无自定义封面的其余难度）。"""
+    content = _content_or_404(db, target, difficulty=difficulty)
     data, media_type = await _read_upload_image(file)
     try:
         # PIL 重编码是秒级纯 CPU，放线程池避免冻结事件循环
         filename = await run_in_threadpool(store_image, data, media_type, kind="daily")
     except (ImageGenerationError, OssError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+    old_image = content.image_path
     content.image_path = filename
+    for sibling in db.query(DailyContent).filter(
+        DailyContent.date == target,
+        DailyContent.id != content.id,
+        DailyContent.theme_zh == content.theme_zh,
+        DailyContent.theme_en == content.theme_en,
+        DailyContent.category == content.category,
+    ).all():
+        if sibling.image_path in (None, old_image):
+            sibling.image_path = filename
     db.commit()
     return {"status": "ok", "filename": filename, "image_url": content.image_url}
 
 
 @router.post("/content/day/{target}/image/category")
 def apply_day_category_image(
-    target: date, db: Session = Depends(get_db), _: str = Depends(verify_admin),
+    target: date,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
 ):
     """把当天内容套用所属大类的默认封面（纯复制，无生图费用）。"""
-    content = _content_or_404(db, target)
+    content = _content_or_404(db, target, difficulty=difficulty)
     if content.image_path:
         return {"status": "kept", "image_url": content.image_url}
     applied = apply_category_cover(db, content)
     db.refresh(content)
     if not applied:
         raise HTTPException(status_code=409, detail="该大类还没有默认封面，请先在「封面素材」生成")
+    if content.image_path:
+        db.query(DailyContent).filter(
+            DailyContent.date == target,
+            DailyContent.id != content.id,
+            DailyContent.theme_zh == content.theme_zh,
+            DailyContent.theme_en == content.theme_en,
+            DailyContent.category == content.category,
+            DailyContent.image_path.is_(None),
+        ).update({DailyContent.image_path: content.image_path}, synchronize_session=False)
+        db.commit()
     return {"status": "ok", "image_url": content.image_url}
 
 
@@ -570,8 +619,11 @@ def list_covers(
     days = []
     for content in rows:
         effective = content.image_url or category_urls.get(content.category)
+        diff = normalize_difficulty(getattr(content, "difficulty", None))
         days.append({
             "date": str(content.date),
+            "difficulty": diff,
+            "cefr_level": getattr(content, "cefr_level", None) or cefr_for_difficulty(diff),
             "theme_zh": content.theme_zh,
             "theme_en": content.theme_en,
             "category": content.category,
@@ -704,7 +756,8 @@ async def retry_generation(
         target = date.fromisoformat(previous["date"])
     except ValueError:
         raise HTTPException(422, "生成任务的课程日期无效")
-    job = gen_jobs.start_regenerate_job(target, retry_of=job_id)
+    diff = previous.get("difficulty") or "intermediate"
+    job = gen_jobs.start_regenerate_job(target, retry_of=job_id, difficulty=diff)
     return {"job_id": job["id"], "status": job["status"]}
 
 
@@ -727,6 +780,7 @@ async def list_content_revisions(
     limit: int = Query(50, ge=1, le=200),
     page: int = Query(1, ge=1),
     status: str = Query(None, pattern="^(active|pending|approved|released|rejected)$"),
+    difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     release_due_content(db)
@@ -735,6 +789,8 @@ async def list_content_revisions(
         query = query.filter(ContentRevision.status.in_(("pending", "approved")))
     elif status:
         query = query.filter(ContentRevision.status == status)
+    if difficulty:
+        query = query.filter(ContentRevision.difficulty == difficulty)
     total = query.count()
     pages = max(1, (total + limit - 1) // limit)
     page = min(page, pages)
@@ -781,7 +837,11 @@ def _try_prewarm_published(db: Session, revision_id: str, date_str=None) -> None
     revision = db.get(ContentRevision, revision_id)
     if revision is None:
         return
-    content = db.query(DailyContent).filter(DailyContent.date == revision.target_date).first()
+    diff = normalize_difficulty(getattr(revision, "difficulty", None))
+    content = db.query(DailyContent).filter(
+        DailyContent.date == revision.target_date,
+        DailyContent.difficulty == diff,
+    ).first()
     if not content:
         return
     payload = json.loads(revision.payload_json)
@@ -870,11 +930,12 @@ async def reject_content_revision(
 async def apply_day_content(
     target: date,
     payload: DayApplyRequest,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
     """Save the selected replacement as a review draft, never mutate live rows."""
-    content = _content_or_404(db, target)
+    content = _content_or_404(db, target, difficulty=difficulty)
 
     old_phrase_ids = {p.id for p in db.query(Phrase.id).filter(Phrase.content_id == content.id)}
     old_word_ids = {w.id for w in db.query(Word.id).filter(Word.content_id == content.id)}
@@ -974,21 +1035,40 @@ def _word_dict(w: Word) -> dict:
     }
 
 
-def _content_or_404(db: Session, target: date) -> DailyContent:
-    content = db.query(DailyContent).filter(DailyContent.date == target).first()
+def _content_or_404(db: Session, target: date, difficulty: str = "intermediate") -> DailyContent:
+    diff = normalize_difficulty(difficulty)
+    content = db.query(DailyContent).filter(
+        DailyContent.date == target,
+        DailyContent.difficulty == diff,
+    ).first()
     if not content:
-        raise HTTPException(status_code=404, detail=f"{target} 没有内容")
+        raise HTTPException(status_code=404, detail=f"{target}（{diff}）没有内容")
     return content
 
 
 @router.get("/content/day/{target}")
 def get_day_content(
     target: date,
+    difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """某天的完整内容（含全部短语/单词字段）。def 端点：同步 DB + 大类图探测放线程池。"""
-    content = _content_or_404(db, target)
+    """某天某难度的完整内容（含全部短语/单词字段）。若未传 difficulty 则优先 intermediate，否则取该日首份。"""
+    available = [
+        normalize_difficulty(row[0])
+        for row in db.query(DailyContent.difficulty).filter(DailyContent.date == target).all()
+    ]
+    if difficulty is not None:
+        content = _content_or_404(db, target, difficulty=difficulty)
+    else:
+        content = db.query(DailyContent).filter(
+            DailyContent.date == target,
+            DailyContent.difficulty == "intermediate",
+        ).first() or db.query(DailyContent).filter(DailyContent.date == target).order_by(DailyContent.id.asc()).first()
+        if not content:
+            raise HTTPException(status_code=404, detail=f"{target} 没有内容")
+    diff = normalize_difficulty(getattr(content, "difficulty", None))
+    cefr = getattr(content, "cefr_level", None) or cefr_for_difficulty(diff)
     lifecycle_state = db.query(publication_state_expression()).select_from(DailyContent).filter(
         DailyContent.id == content.id,
     ).scalar()
@@ -996,6 +1076,9 @@ def get_day_content(
     return {
         "id": content.id,
         "date": str(content.date),
+        "difficulty": diff,
+        "cefr_level": cefr,
+        "available_difficulties": available,
         "theme_zh": content.theme_zh,
         "theme_en": content.theme_en,
         "category": content.category,
@@ -1019,15 +1102,16 @@ def get_day_content(
 async def update_day_meta(
     target: date,
     payload: DayMetaUpdate,
+    difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """编辑某天的主题信息。"""
-    content = _content_or_404(db, target)
+    """编辑某天某难度的主题信息。"""
+    content = _content_or_404(db, target, difficulty=difficulty)
     if payload.status is not None and payload.status not in ("hidden", content.status):
         raise HTTPException(422, "请通过内容审核发布，不能直接修改发布状态")
     old_theme = (content.theme_zh, content.theme_en)
-    for field in ("theme_zh", "theme_en", "introduction", "practice_tips", "status"):
+    for field in ("theme_zh", "theme_en", "introduction", "practice_tips", "status", "cefr_level"):
         value = getattr(payload, field)
         if value is not None:
             setattr(content, field, value)
@@ -1037,7 +1121,7 @@ async def update_day_meta(
     db.commit()
     if changed_theme:
         gen_jobs.start_image_job(content.id, target)
-    return {"status": "ok", "date": str(target)}
+    return {"status": "ok", "date": str(target), "difficulty": difficulty}
 
 
 def _apply_phrase(row: Phrase, data: PhraseUpdate) -> None:
@@ -1432,7 +1516,7 @@ async def list_users(
     new_count = 0
     today_count = 0
     for user in users:
-        identity = admin_user_identity(user.openid)
+        identity = admin_user_identity(user.openid, email=user.email)
         created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
         is_new = bool(created_utc is not None and created_utc > cutoff)
         if is_new:
@@ -1443,8 +1527,10 @@ async def list_users(
             user_id=user.openid,
             openid=mask_openid(user.openid),
             phone=identity["phone"],
+            email=identity["email"],
             account_type=identity["account_type"],
             account_label=identity["account_label"],
+            difficulty_preference=user.difficulty_preference,
             balance_seconds=quota_balances.get(user.openid, 0),
             nickname=user.nickname or "",
             created_at=_iso(user.created_at),
@@ -1547,6 +1633,11 @@ async def delete_user(
             UserProgress,
         ):
             deleted_rows += db.query(model).filter(model.openid == user_id).delete(
+                synchronize_session=False,
+            )
+        if user.email:
+            from app.models.email_otp import EmailOtp
+            deleted_rows += db.query(EmailOtp).filter(EmailOtp.email == user.email).delete(
                 synchronize_session=False,
             )
         db.delete(user)

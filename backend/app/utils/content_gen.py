@@ -1,4 +1,4 @@
-"""每日内容生成：默认提示词 + OpenAI 兼容调用 + 结构校验。
+"""每日内容生成：默认提示词 + 三档难度指引 + 同日共享主题 + OpenAI 兼容调用 + 结构校验。
 
 短语规范（2026-11 调整）：必须是 2-6 个单词的短表达，禁止完整句子，
 完整句子放进 examples 里演示用法——此前生成的 phrase 经常是整句，
@@ -12,12 +12,39 @@ from typing import Callable, Optional
 
 from sqlalchemy.orm import Session
 
+from app.utils.difficulty import cefr_for_difficulty, label_for_difficulty, normalize_difficulty
 from app.utils.provider import (
     ProviderError, chat_completion, chat_completion_stream, get_setting, resolve_provider,
 )
 from app.utils.rotation import EPOCH, rotation_for
 
 PROMPT_KEY = "prompt.daily_content"
+DIFFICULTY_PROMPT_KEYS = {
+    "beginner": "prompt.difficulty.beginner",
+    "intermediate": "prompt.difficulty.intermediate",
+    "advanced": "prompt.difficulty.advanced",
+}
+
+DIFFICULTY_PROMPT_DEFAULTS = {
+    "beginner": (
+        "目标学习者为英语初级（CEFR A1–A2，基础入门）。\n"
+        "- phrases：挑选最贴近日常生存与高频口语的基础 2–5 词短表达，避免冷僻习语或复杂从句；例句简短清晰、易跟读（8–14 词为宜）。\n"
+        "- words：挑选 A1–A2 级别核心高频词，释义直白准确，例句尽量使用常见基础词汇。\n"
+        "- introduction 与 practice_tips 用温和鼓励的口吻，强调基础开口与常见场景替换。"
+    ),
+    "intermediate": (
+        "目标学习者为英语中级（CEFR B1–B2，日常与职场流利表达）。\n"
+        "- phrases：挑选地道自然的日常/职场高频固定搭配与口语表达，有画面感和实用语境，避免过于幼稚或过于生僻的表达。\n"
+        "- words：挑选 B1–B2 级别实用进阶词汇，能明显提升表达精准度，附带清晰语境搭配。\n"
+        "- introduction 与 practice_tips 聚焦语境辨析与地道替换。"
+    ),
+    "advanced": (
+        "目标学习者为英语高级（CEFR C1–C2，高阶地道表达）。\n"
+        "- phrases：挑选母语者常用的高阶习语、委婉修辞、职场博弈或情绪细腻的短表达（避免基础入门词汇拼凑），例句体现真实语域与语气层次。\n"
+        "- words：挑选 C1–C2 级别高阶精准词汇（含微妙语气、书面/口语正式度差异），usage_note 点明高级辨析。\n"
+        "- introduction 与 practice_tips 聚焦语气拿捏、修辞分寸与母语级表达细节。"
+    ),
+}
 
 DAILY_PHRASE_COUNT = 10
 DAILY_WORD_COUNT = 10
@@ -26,11 +53,13 @@ PHRASE_MAX_WORDS = 6
 # 一天内容的 JSON 大约 6-8k 字符，用于把已收字符数换算成进度百分比
 EXPECTED_OUTPUT_CHARS = 7000
 
-DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的进阶学习者生成一天的学习内容。
+DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的英语学习者生成一天的「{difficulty_label}（CEFR {cefr_level}）」难度学习内容。
 
 大主题：{big}
 小主题：{sub_zh}（{sub_en}）
 日期：{date_str}
+难度档位：{difficulty_label}（CEFR {cefr_level}）
+{difficulty_guide}
 {variation}
 要求：
 1. phrases：恰好 {phrase_count} 条，每条都是「短表达」——地道、常用、能直接嵌入句子的短语或固定搭配。
@@ -43,13 +72,13 @@ DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的进
      不确定出处的一律用 "场景编写"，严禁编造。其余 source 写 "场景编写"。
    - 每条含：phrase(英文短表达), meaning(中文), explanation(用法/语境深度解析, 中文, 不超过60字),
      examples(1条英中对照), source。
-2. words：恰好 {word_count} 个与小主题相关、B2-C1 难度的单词，含：word, phonetic(国际音标),
+2. words：恰好 {word_count} 个与小主题相关、符合 {cefr_level} 难度的单词，含：word, phonetic(国际音标),
    part_of_speech, meaning(中文), example(英文例句), example_cn(例句的中文翻译),
    usage_note(中文用法注记), context_meanings(1条: context+meaning。
    context 是中文场景标签；meaning 是与 meaning 字段同风格的自然中文短语，
    不得以「指」「指的是」开头——释义风格不能和别的单词释义有明显差异)。
 3. introduction(中文一句) 和 practice_tips(中文一句)。
-4. 只输出 JSON 对象：{{"date":"{date_str}","theme_zh":"{sub_zh}","theme_en":"{sub_en}",
+4. 只输出 JSON 对象：{{"date":"{date_str}","difficulty":"{difficulty}","cefr_level":"{cefr_level}","theme_zh":"{sub_zh}","theme_en":"{sub_en}",
    "category":"{cat}","category_zh":"{cat_zh}","introduction":"...","practice_tips":"...",
    "phrases":[...],"words":[...]}}"""
 
@@ -166,7 +195,7 @@ def validate_day(day: dict) -> None:
         if not (PHRASE_MIN_WORDS <= n <= PHRASE_MAX_WORDS):
             raise ValueError(
                 f"phrases[{i}] 「{text}」是 {n} 个单词，必须是 {PHRASE_MIN_WORDS}-{PHRASE_MAX_WORDS} "
-                f"个单词的短表达（完整句子放例句里）"
+                "个单词的短表达（完整句子放例句里）"
             )
         if text.endswith((".", "!", "?")):
             raise ValueError(f"phrases[{i}] 「{text}」不得以句末标点结尾")
@@ -182,7 +211,51 @@ def validate_day(day: dict) -> None:
 DYNAMIC_THEME_PLACEHOLDERS = ("自拟", "全新细分", "custom new sub-topic", "new sub-topic")
 
 
-def _existing_themes(db: Session, target: date) -> tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]:
+def _existing_same_day_theme(
+    db: Optional[Session], target: date,
+) -> Optional[tuple[str, str, str, str]]:
+    """若目标日已有任意难度（已发布课或未驳回草稿）定好主题，同日其余难度直接复用该主题。"""
+    if db is None:
+        return None
+    from app.models.content_revision import ContentRevision
+    from app.models.daily import DailyContent
+
+    # 优先用已发布的同日课程，其次用中级或最新草稿
+    row = (
+        db.query(DailyContent)
+        .filter(DailyContent.date == target)
+        .order_by(DailyContent.id.asc())
+        .first()
+    )
+    if row and row.theme_zh and row.theme_en:
+        return row.theme_zh, row.theme_en, row.category, row.category_zh
+
+    revisions = (
+        db.query(ContentRevision)
+        .filter(
+            ContentRevision.target_date == target,
+            ContentRevision.status.in_(("pending", "approved", "released")),
+        )
+        .order_by(ContentRevision.created_at.asc(), ContentRevision.id.asc())
+        .all()
+    )
+    for rev in revisions:
+        if not rev.payload_json:
+            continue
+        try:
+            payload = json.loads(rev.payload_json)
+        except ValueError:
+            continue
+        zh = (payload.get("theme_zh") or "").strip()
+        en = (payload.get("theme_en") or "").strip()
+        cat = (payload.get("category") or "").strip()
+        cat_zh = (payload.get("category_zh") or "").strip()
+        if zh and en and cat and cat_zh:
+            return zh, en, cat, cat_zh
+    return None
+
+
+def _existing_themes(db: Optional[Session], target: date) -> tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]:
     """收集除目标日外所有已发布与待发布/已审批草稿的小主题，用于提示词去重与硬校验。"""
     if db is None:
         return {}, set(), set()
@@ -262,18 +335,32 @@ def _validate_dynamic_theme(
 
 
 def build_prompt(
-    db: Session,
+    db: Optional[Session],
     target: date,
     exclude_phrases: Optional[set[str]] = None,
     existing_themes: Optional[tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]] = None,
+    difficulty: str = "intermediate",
 ) -> tuple[str, dict]:
-    """组装当天提示词；DB 有自定义模板则优先。第 2 轮起动态生成不重复小主题。"""
+    """组装当天提示词；同日已有主题则锁定复用，否则走轮转/第 2 轮起动态小主题。"""
+    diff = normalize_difficulty(difficulty) or "intermediate"
+    diff_label = label_for_difficulty(diff)
+    cefr_level = cefr_for_difficulty(diff)
+    guide_key = DIFFICULTY_PROMPT_KEYS[diff]
+    custom_guide = (get_setting(db, guide_key) or "").strip() if db is not None else ""
+    difficulty_guide = custom_guide or DIFFICULTY_PROMPT_DEFAULTS[diff]
+
     idx = (target - EPOCH).days + 1
     if idx < 1:
         raise ProviderError(f"{target} 早于内容库起点 {EPOCH}，无对应主题")
     loop, (big, sub_zh, sub_en, cat, cat_zh) = rotation_for(idx)
     by_category, all_zh, _ = existing_themes if existing_themes is not None else _existing_themes(db, target)
-    dynamic_theme = loop >= 1 or normalize_text(sub_zh) in all_zh
+
+    shared = _existing_same_day_theme(db, target)
+    if shared is not None:
+        sub_zh, sub_en, cat, cat_zh = shared
+        dynamic_theme = False
+    else:
+        dynamic_theme = loop >= 1 or normalize_text(sub_zh) in all_zh
 
     if dynamic_theme:
         prompt_sub_zh = f"请在大主题「{big}」下自拟一个全新细分场景（2-8字）"
@@ -281,21 +368,31 @@ def build_prompt(
         variation = (
             f"这是「{big}」大类的第 {loop + 1} 轮内容：请不要沿用往期小主题，"
             f"必须在大主题「{big}」下自拟一个全新的、具体且有画面感的细分场景作为小主题"
-            f"（例如换一个具体子场景或切入角度，中文标题 2-8 字、自然简洁，英文标题 2-5 词），"
-            f"将新拟小主题写入 JSON 的 theme_zh 和 theme_en 字段，"
-            f"全部短语、单词、导语与例句都紧密围绕这个新小主题展开。"
+            "（例如换一个具体子场景或切入角度，中文标题 2-8 字、自然简洁，英文标题 2-5 词），"
+            "将新拟小主题写入 JSON 的 theme_zh 和 theme_en 字段，"
+            "全部短语、单词、导语与例句都紧密围绕这个新小主题展开。"
         )
     else:
         prompt_sub_zh, prompt_sub_en = sub_zh, sub_en
         variation = ""
 
     template = (get_setting(db, PROMPT_KEY) or "").strip() or DEFAULT_DAILY_PROMPT
-    prompt = fill_prompt(template, {
+    if "{difficulty_guide}" not in template:
+        template += "\n\n本次目标难度：{difficulty_label}（CEFR {cefr_level}）\n{difficulty_guide}"
+    base_placeholders = {
         "{big}": big, "{sub_zh}": prompt_sub_zh, "{sub_en}": prompt_sub_en,
         "{date_str}": target.isoformat(), "{cat}": cat, "{cat_zh}": cat_zh,
         "{variation}": variation,
         "{min_words}": PHRASE_MIN_WORDS, "{max_words}": PHRASE_MAX_WORDS,
         "{phrase_count}": DAILY_PHRASE_COUNT, "{word_count}": DAILY_WORD_COUNT,
+        "{difficulty}": diff,
+        "{difficulty_label}": diff_label,
+        "{cefr_level}": cefr_level,
+    }
+    filled_guide = fill_prompt(difficulty_guide, base_placeholders)
+    prompt = fill_prompt(template, {
+        **base_placeholders,
+        "{difficulty_guide}": filled_guide,
     })
     if dynamic_theme:
         cat_themes = by_category.get(cat) or []
@@ -315,6 +412,7 @@ def build_prompt(
         "day_index": idx, "loop": loop, "big": big, "sub_zh": sub_zh,
         "sub_en": sub_en, "category": cat, "category_zh": cat_zh,
         "dynamic_theme": dynamic_theme,
+        "difficulty": diff, "cefr_level": cefr_level,
     }
     return prompt, meta
 
@@ -324,24 +422,50 @@ def build_prompt(
 PROMPT_EXCLUSION_DAYS = 90
 
 
-def _all_phrase_set(db: Session, target: date) -> set[str]:
-    """除目标日外，库里全部短语（归一化后），作为重复校验基准。"""
+def _all_phrase_set(db: Optional[Session], target: date, difficulty: str = "intermediate") -> set[str]:
+    """除目标日外，同难度档位下库里全部短语（归一化后），作为重复校验基准。"""
     if db is None:
         return set()
+    from app.models.content_revision import ContentRevision
     from app.models.daily import DailyContent
     from app.models.phrase import Phrase as PhraseModel
 
+    diff = normalize_difficulty(difficulty) or "intermediate"
     rows = (
         db.query(PhraseModel.phrase)
         .join(DailyContent, DailyContent.id == PhraseModel.content_id)
-        .filter(DailyContent.date != target)
+        .filter(DailyContent.date != target, DailyContent.difficulty == diff)
         .all()
     )
-    return {normalize_text(r[0]) for r in rows if r[0]}
+    phrases = {normalize_text(r[0]) for r in rows if r[0]}
+    for (raw_payload,) in (
+        db.query(ContentRevision.payload_json)
+        .filter(
+            ContentRevision.target_date != target,
+            ContentRevision.difficulty == diff,
+            ContentRevision.status.in_(("pending", "approved")),
+        )
+        .all()
+    ):
+        if not raw_payload:
+            continue
+        try:
+            payload = json.loads(raw_payload)
+        except ValueError:
+            continue
+        for item in payload.get("phrases") or []:
+            if isinstance(item, dict) and item.get("phrase"):
+                phrases.add(normalize_text(str(item["phrase"])))
+    return phrases
 
 
-def _recent_phrase_list(db: Session, target: date, days: int = PROMPT_EXCLUSION_DAYS) -> list[str]:
-    """提示词禁用表：最近 N 天的短语原文（按天倒序，防止将来截断时丢最近的）。"""
+def _recent_phrase_list(
+    db: Optional[Session],
+    target: date,
+    days: int = PROMPT_EXCLUSION_DAYS,
+    difficulty: str = "intermediate",
+) -> list[str]:
+    """提示词禁用表：最近 N 天同难度档位的短语原文（按天倒序）。"""
     if db is None:
         return []
     from datetime import timedelta
@@ -349,11 +473,13 @@ def _recent_phrase_list(db: Session, target: date, days: int = PROMPT_EXCLUSION_
     from app.models.daily import DailyContent
     from app.models.phrase import Phrase as PhraseModel
 
+    diff = normalize_difficulty(difficulty) or "intermediate"
     rows = (
         db.query(PhraseModel.phrase, DailyContent.date)
         .join(DailyContent, DailyContent.id == PhraseModel.content_id)
         .filter(
             DailyContent.date != target,
+            DailyContent.difficulty == diff,
             DailyContent.date >= target - timedelta(days=days),
         )
         .order_by(DailyContent.date.desc())
@@ -386,21 +512,24 @@ async def _chat(cfg, messages: list[dict], on_progress: Optional[Callable[[int],
 
 
 async def generate_day_content(
-    db: Session,
+    db: Optional[Session],
     target: date,
     attempts: int = 2,
     on_progress: Optional[Callable[[int], None]] = None,
+    difficulty: str = "intermediate",
 ) -> dict:
-    """生成一天的内容（含重试）。提示词带近期短语与已有小主题禁用表，校验对全量做。"""
+    """生成一天指定难度的内容（含重试）。提示词带同难度近期短语与已有小主题禁用表，校验对同难度全量做。"""
+    diff = normalize_difficulty(difficulty) or "intermediate"
     cfg = resolve_provider(db)
-    existing = _all_phrase_set(db, target)
+    existing = _all_phrase_set(db, target, difficulty=diff)
     existing_themes = _existing_themes(db, target)
     _, existing_theme_zh, existing_theme_en = existing_themes
     prompt, meta = build_prompt(
         db,
         target,
-        exclude_phrases=set(_recent_phrase_list(db, target)),
+        exclude_phrases=set(_recent_phrase_list(db, target, difficulty=diff)),
         existing_themes=existing_themes,
+        difficulty=diff,
     )
 
     messages: list[dict] = [{"role": "user", "content": prompt}]
@@ -452,5 +581,7 @@ async def generate_day_content(
         day["date"] = target.isoformat()
         day["theme_zh"], day["theme_en"] = theme_zh, theme_en
         day["category"], day["category_zh"] = meta["category"], meta["category_zh"]
+        day["difficulty"] = diff
+        day["cefr_level"] = meta["cefr_level"]
         return day
     raise ProviderError(f"生成不合规（已重试 {attempts} 次）：{last_error}")

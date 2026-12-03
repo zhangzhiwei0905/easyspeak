@@ -1,13 +1,11 @@
-"""自动补货：保证今天起 RUNWAY_DAYS 天内每天都有学习内容。
+"""自动补货：保证今天起 RUNWAY_DAYS 天内每天三档难度（初级/中级/高级）都有学习内容。
 
 替代服务器 cron——后端进程内启动一个后台循环（见 main.py lifespan），
-定期检查缺口并逐日生成。生成一律走 content_gen（管理员在后台可改的那份
+定期检查缺口并逐日逐档生成。生成一律走 content_gen（管理员在后台可改的那份
 提示词）+ provider 配置（管理员配置的同一个模型），是唯一的生成入口。
 
-无 API Key 时静默记日志，不影响服务。
-
-生成窗口仅控制补货范围，不再删除远期内容或待审核草稿。
-审核与定时发布由 publication 模块负责。
+同日先生成中级（确定当天唯一主题），随后生成初级与高级复用同主题，
+且每日最多触发 1 次封面生图任务，其余两档自动复用同日封面。
 """
 
 import asyncio
@@ -18,22 +16,26 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from app.database import SessionLocal
+from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
 from app.schemas.daily import ContentImport
 from app.utils import gen_jobs
-from app.utils.content_gen import generate_day_content
-from app.utils.provider import ProviderError, get_setting, resolve_provider, set_setting
-from app.utils.rotation import EPOCH
 from app.utils.activity import shanghai_today
-from app.models.content_revision import ContentRevision
+from app.utils.content_gen import generate_day_content
+from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
+from app.utils.provider import ProviderError, get_setting, resolve_provider, set_setting
 from app.utils.publication import stage_content
+from app.utils.rotation import EPOCH
 
 logger = logging.getLogger("easyspeak.autofill")
 
-RUNWAY_DAYS = 7            # 今天之后保有的天数（提示词稳定后可放宽）
+RUNWAY_DAYS = 4            # 今天之后保有的天数（共 5 天 × 3 档 = 15 份，控制 token 成本）
 CHECK_INTERVAL = 6 * 3600  # 循环检查间隔（秒）
 STARTUP_DELAY = 20         # 启动后先等数据库/网络就绪
 LOCK_STALE_SECONDS = 30 * 60
+
+# 先跑中级确定当天主题，再跑初级/高级复用同主题
+AUTOFILL_DIFFICULTIES = ("intermediate", "beginner", "advanced")
 
 ENABLED_KEY = "autofill.enabled"
 LAST_RUN_KEY = "autofill.last_run"
@@ -52,27 +54,55 @@ def is_enabled(db) -> bool:
     return (get_setting(db, ENABLED_KEY) or "1") == "1"
 
 
-def missing_dates(db) -> list[date]:
-    """今天..今天+RUNWAY_DAYS 里缺内容的日期。"""
+def _existing_slots(db, start: date, end: date) -> set[tuple[date, str]]:
+    existing: set[tuple[date, str]] = {
+        (row[0], normalize_difficulty(row[1]) or "intermediate")
+        for row in db.query(DailyContent.date, DailyContent.difficulty)
+        .filter(DailyContent.date >= start, DailyContent.date <= end)
+        .all()
+    }
+    existing.update(
+        (row[0], normalize_difficulty(row[1]) or "intermediate")
+        for row in db.query(ContentRevision.target_date, ContentRevision.difficulty)
+        .filter(
+            ContentRevision.target_date >= start,
+            ContentRevision.target_date <= end,
+            ContentRevision.status.in_(("pending", "approved", "released")),
+        )
+        .all()
+    )
+    return existing
+
+
+def missing_slots(db) -> list[tuple[date, str]]:
+    """今天..今天+RUNWAY_DAYS 里缺失的 (日期, 难度) 槽位。"""
     today = shanghai_today()
     horizon = today + timedelta(days=RUNWAY_DAYS)
-    existing = {
-        row[0] for row in db.query(DailyContent.date)
-        .filter(DailyContent.date >= today, DailyContent.date <= horizon).all()
-    }
-    existing.update(row[0] for row in db.query(ContentRevision.target_date).filter(
-        ContentRevision.target_date >= today, ContentRevision.target_date <= horizon,
-        ContentRevision.status.in_(("pending", "approved", "released")),
-    ).all())
-    return [
-        d for d in (today + timedelta(days=i) for i in range(RUNWAY_DAYS + 1))
-        if d not in existing and d >= EPOCH
-    ]
+    existing = _existing_slots(db, today, horizon)
+    slots: list[tuple[date, str]] = []
+    for i in range(RUNWAY_DAYS + 1):
+        d = today + timedelta(days=i)
+        if d < EPOCH:
+            continue
+        for diff in AUTOFILL_DIFFICULTIES:
+            if (d, diff) not in existing:
+                slots.append((d, diff))
+    return slots
+
+
+def missing_dates(db) -> list[date]:
+    """今天..今天+RUNWAY_DAYS 里至少缺一个难度档位的日期。"""
+    seen: set[date] = set()
+    dates: list[date] = []
+    for d, _ in missing_slots(db):
+        if d not in seen:
+            seen.add(d)
+            dates.append(d)
+    return dates
 
 
 def trim_beyond_horizon(db) -> int:
     """Compatibility entry point: publication history has no implicit deletion."""
-    # Review history and scheduled lessons must not disappear as the window moves.
     return 0
 
 
@@ -86,7 +116,7 @@ def _try_acquire_lock(db) -> bool:
             if (datetime.now(timezone.utc) - locked_at).total_seconds() < LOCK_STALE_SECONDS:
                 return False
         except ValueError:
-            pass  # 脏数据视为无锁
+            pass
     set_setting(db, LOCK_KEY, _now_iso())
     db.commit()
     return True
@@ -97,8 +127,29 @@ def _release_lock(db) -> None:
     db.commit()
 
 
+def _day_has_cover(db, target: date) -> bool:
+    has_live = (
+        db.query(DailyContent.id)
+        .filter(DailyContent.date == target, DailyContent.image_path.isnot(None))
+        .first()
+        is not None
+    )
+    if has_live:
+        return True
+    return (
+        db.query(ContentRevision.id)
+        .filter(
+            ContentRevision.target_date == target,
+            ContentRevision.status != "rejected",
+            ContentRevision.image_path.isnot(None),
+        )
+        .first()
+        is not None
+    )
+
+
 async def _pass_async(db) -> dict:
-    """补货核心：拿锁 → 逐日生成缺失日期 → 记录结果。"""
+    """补货核心：拿锁 → 逐日逐档生成缺失槽位 → 每日共享 1 次封面生图 → 记录结果。"""
     global _running
     if not _try_acquire_lock(db):
         logger.info("autofill: 另一进程持有锁，跳过本轮")
@@ -110,42 +161,68 @@ async def _pass_async(db) -> dict:
     trimmed = trim_beyond_horizon(db)
     if trimmed:
         logger.info("autofill: 裁掉 %d 天超出 %d 天窗口的未来内容", trimmed, RUNWAY_DAYS)
-    targets = missing_dates(db)
+
+    dates = missing_dates(db)
+    existing = _existing_slots(db, min(dates), max(dates)) if dates else set()
+    planned_slots = [
+        (d, diff)
+        for d in dates
+        for diff in AUTOFILL_DIFFICULTIES
+        if (d, diff) not in existing
+    ]
+    missing_before = len(planned_slots)
+    stop_early = False
+
     try:
-        for d in targets:
-            job = gen_jobs.new_job("autofill", d.isoformat(), db=db)
-            try:
-                day = await generate_day_content(db, d)
-                revision = stage_content(db, ContentImport(**day), job["base_hash"])
-                job["revision_id"] = revision.id
-                filled += 1
-                logger.info("autofill: %s 已生成（%s）", d, day.get("theme_zh"))
-                gen_jobs.record_done(
-                    job,
-                    {"date": d.isoformat(), "theme_zh": day.get("theme_zh"), "revision_id": revision.id},
-                    f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词",
-                    model=resolve_provider(db).model, db=db,
-                )
-                gen_jobs.start_revision_image_job_safely(revision.id)
-            except ProviderError as exc:
-                db.rollback()
-                failed += 1
-                errors.append(f"{d}: {exc}")
-                logger.warning("autofill: %s 生成失败：%s", d, exc)
-                gen_jobs.record_fail(job, exc, db=db)
-                if "API Key" in str(exc):
-                    break  # 没配 Key，继续试也没意义
-            except Exception as exc:  # noqa: BLE001
-                db.rollback()
-                failed += 1
-                errors.append(f"{d}: {exc}")
-                logger.exception("autofill: %s 生成异常", d)
-                gen_jobs.record_fail(job, exc, db=db)
+        for d in dates:
+            if stop_early:
+                break
+            day_diffs = [diff for diff in AUTOFILL_DIFFICULTIES if (d, diff) not in existing]
+            cover_scheduled = _day_has_cover(db, d)
+            for diff in day_diffs:
+                job = gen_jobs.new_job("autofill", d.isoformat(), db=db, difficulty=diff)
+                try:
+                    day = await generate_day_content(db, d, difficulty=diff)
+                    day = {**day, "difficulty": diff, "cefr_level": cefr_for_difficulty(diff)}
+                    revision = stage_content(db, ContentImport(**day), job["base_hash"])
+                    job["revision_id"] = revision.id
+                    filled += 1
+                    logger.info("autofill: %s [%s] 已生成（%s）", d, diff, day.get("theme_zh"))
+                    gen_jobs.record_done(
+                        job,
+                        {
+                            "date": d.isoformat(),
+                            "difficulty": diff,
+                            "cefr_level": cefr_for_difficulty(diff),
+                            "theme_zh": day.get("theme_zh"),
+                            "revision_id": revision.id,
+                        },
+                        f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词",
+                        model=resolve_provider(db).model, db=db,
+                    )
+                    if not cover_scheduled:
+                        gen_jobs.start_revision_image_job_safely(revision.id)
+                        cover_scheduled = True
+                except ProviderError as exc:
+                    db.rollback()
+                    failed += 1
+                    errors.append(f"{d} [{diff}]: {exc}")
+                    logger.warning("autofill: %s [%s] 生成失败：%s", d, diff, exc)
+                    gen_jobs.record_fail(job, exc, db=db)
+                    if "API Key" in str(exc):
+                        stop_early = True
+                        break
+                except Exception as exc:  # noqa: BLE001
+                    db.rollback()
+                    failed += 1
+                    errors.append(f"{d} [{diff}]: {exc}")
+                    logger.exception("autofill: %s [%s] 生成异常", d, diff)
+                    gen_jobs.record_fail(job, exc, db=db)
 
         result = {
             "started": True, "running": False,
             "filled": filled, "failed": failed, "errors": errors[:10],
-            "missing_before": len(targets), "trimmed": trimmed,
+            "missing_before": missing_before, "trimmed": trimmed,
         }
         set_setting(db, LAST_RUN_KEY, _now_iso())
         set_setting(db, LAST_RESULT_KEY, json.dumps(result, ensure_ascii=False))
@@ -186,7 +263,7 @@ def get_status(db) -> dict:
         "enabled": is_enabled(db),
         "running": _running,
         "runway_days": RUNWAY_DAYS,
-        "missing_count": len(missing_dates(db)),
+        "missing_count": len(missing_slots(db)),
         "last_run": get_setting(db, LAST_RUN_KEY),
         "last_result": last_result,
     }
@@ -200,22 +277,21 @@ async def autofill_loop() -> None:
             db = SessionLocal()
             try:
                 enabled = is_enabled(db)
-                # 裁剪不依赖缺口：窗口收缩或提示词调整后，即使没有缺口也要把远期存量删掉
                 trimmed = trim_beyond_horizon(db) if enabled else 0
                 if trimmed:
                     logger.info("autofill: 裁掉 %d 天超出 %d 天窗口的未来内容", trimmed, RUNWAY_DAYS)
-                missing = missing_dates(db)
+                missing = missing_slots(db)
             finally:
                 db.close()
             if enabled and missing:
-                logger.info("autofill: 发现 %d 天缺口，开始补货", len(missing))
+                logger.info("autofill: 发现 %d 个缺失槽位，开始补货", len(missing))
                 run_db = SessionLocal()
                 try:
                     await _pass_async(run_db)
                 finally:
                     run_db.close()
             elif missing:
-                logger.info("autofill: 有 %d 天缺口但自动补货已关闭", len(missing))
+                logger.info("autofill: 有 %d 个缺失槽位但自动补货已关闭", len(missing))
         except Exception:  # noqa: BLE001 — 循环不能死
             logger.exception("autofill loop error")
         await asyncio.sleep(CHECK_INTERVAL)

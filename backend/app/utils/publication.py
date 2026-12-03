@@ -20,6 +20,7 @@ from app.models.user import UserProgress
 from app.models.word import Word
 from app.schemas.daily import ContentImport, DailyContentOut
 from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, utc_iso
+from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
 
 PUBLIC_STATUSES = ("published", "scheduled")  # scheduled is pre-migration legacy content
 
@@ -36,12 +37,16 @@ def visible_before(now=None):
 def public_filters(now=None):
     return (DailyContent.status.in_(PUBLIC_STATUSES), DailyContent.date <= visible_before(now))
 
+
 def publication_state_expression(now=None):
     approved = select(ContentRevision.id).where(
-        ContentRevision.target_date == DailyContent.date, ContentRevision.status == "approved",
+        ContentRevision.target_date == DailyContent.date,
+        ContentRevision.difficulty == DailyContent.difficulty,
+        ContentRevision.status == "approved",
     ).correlate(DailyContent).exists()
     latest = select(ContentRevision.status).where(
         ContentRevision.target_date == DailyContent.date,
+        ContentRevision.difficulty == DailyContent.difficulty,
     ).order_by(ContentRevision.created_at.desc(), ContentRevision.id.desc()).limit(1).correlate(DailyContent).scalar_subquery()
     return case(
         (and_(*public_filters(now)), "published"),
@@ -61,11 +66,13 @@ def content_publication_metadata(db: Session, contents_and_states) -> dict:
     for row in db.query(ContentRevision).filter(ContentRevision.target_date.in_(dates)).order_by(
         ContentRevision.created_at.desc(), ContentRevision.id.desc(),
     ).all():
-        revisions.setdefault((row.target_date, row.status), row)
+        diff = normalize_difficulty(getattr(row, "difficulty", None))
+        revisions.setdefault((row.target_date, diff, row.status), row)
     result = {}
     for content, state in contents_and_states:
         revision_status = "released" if state == "published" else state
-        revision = revisions.get((content.date, revision_status))
+        diff = normalize_difficulty(getattr(content, "difficulty", None))
+        revision = revisions.get((content.date, diff, revision_status))
         result[content.id] = {
             "publication_state": state,
             "approval_revision_id": revision.id if revision else None,
@@ -73,6 +80,7 @@ def content_publication_metadata(db: Session, contents_and_states) -> dict:
             "release_at": utc_iso(release_time(content.date)),
         }
     return result
+
 
 def public_item(model):
     return model.content.has(and_(*public_filters()))
@@ -91,8 +99,9 @@ def content_payload(content: DailyContent) -> dict:
     ).model_dump(mode="json")
 
 
-def content_hash(db: Session, target) -> str:
-    content = db.query(DailyContent).filter_by(date=target).first()
+def content_hash(db: Session, target, difficulty: str = "intermediate") -> str:
+    diff = normalize_difficulty(difficulty)
+    content = db.query(DailyContent).filter_by(date=target, difficulty=diff).first()
     if not content:
         return "absent"
     return hashlib.sha256(json.dumps(content_payload(content), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -100,11 +109,20 @@ def content_hash(db: Session, target) -> str:
 
 def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRevision:
     # Generated status fields never grant publication rights.
-    payload = data.model_copy(update={"status": "published"})
+    diff = normalize_difficulty(getattr(data, "difficulty", None))
+    cefr = (getattr(data, "cefr_level", None) or "").strip() or cefr_for_difficulty(diff)
+    payload = data.model_copy(update={
+        "status": "published",
+        "difficulty": diff,
+        "cefr_level": cefr,
+    })
     revision = ContentRevision(
-        id=uuid.uuid4().hex, target_date=data.date,
+        id=uuid.uuid4().hex,
+        target_date=data.date,
+        difficulty=diff,
+        cefr_level=cefr,
         payload_json=payload.model_dump_json(),
-        base_hash=base_hash if base_hash is not None else content_hash(db, data.date),
+        base_hash=base_hash if base_hash is not None else content_hash(db, data.date, diff),
         status="pending",
     )
     db.add(revision)
@@ -117,6 +135,8 @@ def revision_out(
     revision: ContentRevision, *, include_payload=False, job=None, cover_job=None, original_stored_at=None,
 ) -> dict:
     payload = json.loads(revision.payload_json)
+    diff = normalize_difficulty(getattr(revision, "difficulty", None) or payload.get("difficulty"))
+    cefr = (getattr(revision, "cefr_level", None) or payload.get("cefr_level") or "").strip() or cefr_for_difficulty(diff)
     category = payload.get("category", "")
     cover_image_url = (
         f"/api/v1/daily/revision-image/{revision.id}/{revision.image_path}"
@@ -124,6 +144,8 @@ def revision_out(
     )
     result = {
         "id": revision.id, "date": str(revision.target_date), "status": revision.status,
+        "difficulty": diff,
+        "cefr_level": cefr,
         "theme_zh": payload.get("theme_zh", ""),
         "theme_en": payload.get("theme_en", ""),
         "category": category,
@@ -154,6 +176,8 @@ def revision_out(
         "generation_time_source": "generation_job" if job else "legacy_content" if original_stored_at else "unknown",
     }
     if include_payload:
+        payload.setdefault("difficulty", diff)
+        payload.setdefault("cefr_level", cefr)
         result["content"] = payload
     return result
 
@@ -186,6 +210,7 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
         for revision in revisions
     ]
 
+
 def _referenced(db, row, kind):
     from app.models.memory import MemoryState, MemoryAssessment, MemoryEvent
     field = "phrase_id" if kind == "phrase" else "word_id"
@@ -208,13 +233,16 @@ def _referenced(db, row, kind):
 
 def apply_revision(db: Session, revision: ContentRevision, now: datetime) -> None:
     data = ContentImport.model_validate_json(revision.payload_json)
-    content = db.query(DailyContent).filter_by(date=data.date).with_for_update().first()
-    if content_hash(db, data.date) != revision.base_hash:
+    diff = normalize_difficulty(getattr(revision, "difficulty", None) or getattr(data, "difficulty", None))
+    cefr = (getattr(revision, "cefr_level", None) or getattr(data, "cefr_level", None) or "").strip() or cefr_for_difficulty(diff)
+    content = db.query(DailyContent).filter_by(date=data.date, difficulty=diff).with_for_update().first()
+    if content_hash(db, data.date, diff) != revision.base_hash:
         raise HTTPException(409, "原内容已变更，请重新生成或整理草稿后审核")
     if not content:
         content = DailyContent(
             date=data.date, theme_zh=data.theme_zh, theme_en=data.theme_en,
             category=data.category, category_zh=data.category_zh,
+            difficulty=diff, cefr_level=cefr,
         )
         db.add(content)
         db.flush()
@@ -223,10 +251,26 @@ def apply_revision(db: Session, revision: ContentRevision, now: datetime) -> Non
     )
     for name in ("theme_zh", "theme_en", "category", "category_zh", "introduction", "practice_tips"):
         setattr(content, name, getattr(data, name))
+    content.difficulty = diff
+    content.cefr_level = cefr
     if revision.image_path:
         content.image_path = revision.image_path
     elif theme_changed:
         content.image_path = None
+    if not content.image_path:
+        sibling = (
+            db.query(DailyContent)
+            .filter(
+                DailyContent.date == data.date,
+                DailyContent.theme_zh == data.theme_zh,
+                DailyContent.theme_en == data.theme_en,
+                DailyContent.category == data.category,
+                DailyContent.image_path.isnot(None),
+            )
+            .first()
+        )
+        if sibling and sibling.image_path:
+            content.image_path = sibling.image_path
     content.status = "published"
     for kind, model, incoming, text_field in (
         ("phrase", Phrase, data.phrases, "phrase"), ("word", Word, data.words, "word"),
@@ -273,6 +317,7 @@ def review_revision(db: Session, revision_id: str, action: str, reason="") -> di
     if revision.status != "pending" and not (action == "reject" and revision.status == "approved"):
         raise HTTPException(409, "该草稿已审核，请刷新后查看")
     now = datetime.now(timezone.utc)
+    diff = normalize_difficulty(getattr(revision, "difficulty", None))
     if action == "reject":
         if not reason.strip():
             raise HTTPException(422, "请填写驳回原因")
@@ -280,14 +325,14 @@ def review_revision(db: Session, revision_id: str, action: str, reason="") -> di
         revision.scheduled_date = None
         revision.rejection_reason = reason.strip()[:1000]
     else:
-        if content_hash(db, revision.target_date) != revision.base_hash:
+        if content_hash(db, revision.target_date, diff) != revision.base_hash:
             raise HTTPException(409, "原内容已变更，请重新整理草稿后审核")
         revision.scheduled_date = revision.target_date
         try:
             db.flush()
         except IntegrityError:
             db.rollback()
-            raise HTTPException(409, "该日期已有待发布版本，请先处理该版本")
+            raise HTTPException(409, "该日期该难度已有待发布版本，请先处理该版本")
         revision.status = "approved"
         if release_time(revision.target_date) <= now:
             apply_revision(db, revision, now)

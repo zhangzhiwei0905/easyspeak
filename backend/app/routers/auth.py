@@ -5,7 +5,8 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.user import WxLoginResponse, WxLoginRequest, WebLoginRequest
 from app.config import get_settings
-from app.utils.user_identity import identity_from_openid, mask_openid
+from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
+from app.utils.user_identity import identity_from_openid, mask_email, mask_openid
 from jose import jwt
 
 from datetime import datetime, timedelta, timezone
@@ -51,9 +52,19 @@ def create_token(openid: str) -> str:
 async def me(user: User = Depends(get_current_user)):
     """登录态探针：web 端启动时用它向服务端校验长效 token 是否仍有效。
 
-    openid 打码返回，避免泄露完整手机号。
+    openid/email 打码返回，避免泄露完整手机号或邮箱。
     """
-    return {"authenticated": True, "openid": mask_openid(user.openid)}
+    snapshot = identity_from_openid(user.openid, email=user.email)
+    pref = normalize_difficulty(user.difficulty_preference)
+    return {
+        "authenticated": True,
+        "openid": mask_openid(user.openid),
+        "email": mask_email(user.email) if user.email else None,
+        "account_type": snapshot.account_type,
+        "difficulty_preference": pref,
+        "cefr_level": cefr_for_difficulty(pref),
+        "needs_onboarding": user.onboarding_completed_at is None,
+    }
 
 
 @router.post("/login", response_model=WxLoginResponse)

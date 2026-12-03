@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react'
-import { closeGate, loginWithPhone, onGateChange, sendSmsCode } from '../lib/auth'
+import { closeGate, loginWithEmail, loginWithPhone, onGateChange, sendEmailCode, sendSmsCode } from '../lib/auth'
 import { getAuthSessionRevision, storage } from '../lib/api'
 
 const PHONE_RE = /^1[3-9]\d{9}$/
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 const OTP_LENGTH = 6
 const EMPTY_DIGITS: string[] = Array.from({ length: OTP_LENGTH }, () => '')
+
+type AuthMode = 'phone' | 'email'
 
 function normalizeChinaPhone(raw: string): string {
   let digits = raw.replace(/\D/g, '')
@@ -23,9 +26,12 @@ function formatPhoneDisplay(phone: string): string {
 }
 
 export default function AccessGate() {
-  const [step, setStep] = useState<'phone' | 'verify'>('phone')
+  const [mode, setMode] = useState<AuthMode>('phone')
+  const [step, setStep] = useState<'input' | 'verify'>('input')
   const [phone, setPhone] = useState(() => normalizeChinaPhone(storage.getPhone() || ''))
-  const [sentPhone, setSentPhone] = useState('')
+  const [email, setEmail] = useState(() => (storage.getEmail() || '').trim().toLowerCase())
+  const [sentTarget, setSentTarget] = useState('')
+  const [sentMode, setSentMode] = useState<AuthMode>('phone')
   const [digits, setDigits] = useState<string[]>(() => [...EMPTY_DIGITS])
   const [err, setErr] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
@@ -38,10 +44,14 @@ export default function AccessGate() {
   const successRevision = useRef<number | null>(null)
   const submittingRef = useRef(false)
   const phoneInputRef = useRef<HTMLInputElement | null>(null)
+  const emailInputRef = useRef<HTMLInputElement | null>(null)
   const otpRefs = useRef<Array<HTMLInputElement | null>>([])
 
-  const smsCode = digits.join('')
+  const otpCode = digits.join('')
   const phoneValid = PHONE_RE.test(phone)
+  const cleanEmail = email.trim().toLowerCase()
+  const emailValid = EMAIL_RE.test(cleanEmail)
+  const inputValid = mode === 'phone' ? phoneValid : emailValid
 
   useEffect(() => {
     if (countdown <= 0) return
@@ -55,7 +65,7 @@ export default function AccessGate() {
         window.clearTimeout(successTimer.current)
         successRevision.current = null
         setSuccess(false)
-        setStep('phone')
+        setStep('input')
         setDigits([...EMPTY_DIGITS])
         setErr(null)
       }
@@ -71,25 +81,38 @@ export default function AccessGate() {
     if (step === 'verify') {
       const targetIdx = Math.max(0, digits.findIndex((d) => !d))
       otpRefs.current[targetIdx]?.focus()
-    } else {
+    } else if (mode === 'phone') {
       phoneInputRef.current?.focus()
+    } else {
+      emailInputRef.current?.focus()
     }
-    // Only shift focus when transitioning between steps
+    // Only shift focus when transitioning between steps or auth modes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, success])
+  }, [step, mode, success])
 
-  const requestSms = async (targetPhone: string) => {
-    if (!PHONE_RE.test(targetPhone) || sending) return
+  const requestCode = async () => {
+    if (!inputValid || sending) return
     setSending(true)
     setErr(null)
     setHint(null)
     try {
-      const res = await sendSmsCode(targetPhone)
-      setSentPhone(targetPhone)
-      setCountdown(60)
-      setDigits([...EMPTY_DIGITS])
-      if (res.dev_code) setHint(`开发模式验证码：${res.dev_code}（生产环境不会显示）`)
-      else setHint(res.registered ? '验证码已发送，请查收短信' : '验证码已发送，验证后自动注册')
+      if (mode === 'phone') {
+        const res = await sendSmsCode(phone)
+        setSentTarget(phone)
+        setSentMode('phone')
+        setCountdown(60)
+        setDigits([...EMPTY_DIGITS])
+        if (res.dev_code) setHint(`开发模式验证码：${res.dev_code}（生产环境不会显示）`)
+        else setHint(res.registered ? '验证码已发送，请查收短信' : '验证码已发送，验证后自动注册')
+      } else {
+        const res = await sendEmailCode(cleanEmail)
+        setSentTarget(cleanEmail)
+        setSentMode('email')
+        setCountdown(60)
+        setDigits([...EMPTY_DIGITS])
+        if (res.dev_code) setHint(`开发模式验证码：${res.dev_code}（生产环境不会显示）`)
+        else setHint(res.registered ? '验证码已发送，请查收邮件（如未收到请留意垃圾箱）' : '验证码已发送，验证后自动注册')
+      }
       setStep('verify')
       window.requestAnimationFrame(() => otpRefs.current[0]?.focus())
     } catch (ex) {
@@ -99,37 +122,42 @@ export default function AccessGate() {
     }
   }
 
-  const handlePhoneSubmit = async (e: FormEvent) => {
+  const handleAccountSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!phoneValid || sending) return
-    // 若同一手机号仍在倒计时内，直接返回验证码页继续输入，避免重复触发限流
-    if (phone === sentPhone && countdown > 0) {
+    if (!inputValid || sending) return
+    const currentTarget = mode === 'phone' ? phone : cleanEmail
+    // 若同一账号仍在倒计时内，直接返回验证码页继续输入，避免重复触发限流
+    if (currentTarget === sentTarget && mode === sentMode && countdown > 0) {
       setErr(null)
       setStep('verify')
       return
     }
-    await requestSms(phone)
+    await requestCode()
   }
 
   const handleResend = async () => {
-    if (!phoneValid || sending || countdown > 0) return
-    await requestSms(phone)
+    if (!inputValid || sending || countdown > 0) return
+    await requestCode()
   }
 
-  const handleBackToPhone = () => {
+  const handleBackToInput = () => {
     if (busy) return
     setErr(null)
-    setStep('phone')
+    setStep('input')
   }
 
   const verifyCode = async (code: string) => {
     const clean = code.replace(/\D/g, '')
-    if (!PHONE_RE.test(phone) || clean.length !== OTP_LENGTH || submittingRef.current) return
+    if (!inputValid || clean.length !== OTP_LENGTH || submittingRef.current) return
     submittingRef.current = true
     setBusy(true)
     setErr(null)
     try {
-      await loginWithPhone(phone, clean, { closeGate: false })
+      if (mode === 'phone') {
+        await loginWithPhone(phone, clean, { closeGate: false })
+      } else {
+        await loginWithEmail(cleanEmail, clean, { closeGate: false })
+      }
       // 展示登录成功动画后再进入应用
       setSuccess(true)
       const revision = getAuthSessionRevision()
@@ -145,7 +173,7 @@ export default function AccessGate() {
 
   const handleVerifySubmit = async (e: FormEvent) => {
     e.preventDefault()
-    await verifyCode(smsCode)
+    await verifyCode(otpCode)
   }
 
   const applyDigits = (startIdx: number, raw: string) => {
@@ -236,6 +264,7 @@ export default function AccessGate() {
   }
 
   if (step === 'verify') {
+    const isPhone = mode === 'phone'
     return (
       <div className="gate gate--verify anim-in">
         <div className="gate-verify">
@@ -243,9 +272,9 @@ export default function AccessGate() {
             <button
               className="gate-back"
               type="button"
-              onClick={handleBackToPhone}
+              onClick={handleBackToInput}
               disabled={busy}
-              aria-label="返回修改手机号"
+              aria-label={isPhone ? '返回修改手机号' : '返回修改邮箱'}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M15 18l-6-6 6-6" />
@@ -258,12 +287,14 @@ export default function AccessGate() {
             <h1 className="gate__title gate-verify__title">输入验证码</h1>
             <p className="gate__desc gate-verify__desc">
               已发送 6 位验证码至
-              <span className="gate-verify__phone">+86 {formatPhoneDisplay(phone)}</span>
+              <span className="gate-verify__phone">
+                {isPhone ? `+86 ${formatPhoneDisplay(phone)}` : cleanEmail}
+              </span>
             </p>
           </div>
 
           <form className="gate__form gate-verify__form" onSubmit={handleVerifySubmit}>
-            <div className="gate-otp" role="group" aria-label="短信验证码">
+            <div className="gate-otp" role="group" aria-label={isPhone ? '短信验证码' : '邮箱验证码'}>
               {digits.map((digit, idx) => (
                 <input
                   key={idx}
@@ -291,7 +322,7 @@ export default function AccessGate() {
             <button
               className="btn btn-primary btn-block btn-lg"
               type="submit"
-              disabled={smsCode.length !== OTP_LENGTH || busy}
+              disabled={otpCode.length !== OTP_LENGTH || busy}
             >
               {busy ? '登录中…' : '登录 / 注册'}
             </button>
@@ -309,9 +340,9 @@ export default function AccessGate() {
                 className="gate-verify__edit"
                 type="button"
                 disabled={busy}
-                onClick={handleBackToPhone}
+                onClick={handleBackToInput}
               >
-                修改手机号
+                {isPhone ? '修改手机号' : '修改邮箱'}
               </button>
             </div>
           </form>
@@ -324,38 +355,84 @@ export default function AccessGate() {
     <div className="gate">
       <img className="gate__logo gate__logo--art" src="/icons/app-20261106-192.png" width="72" height="72" alt="" />
       <div className="gate__title">EasySpeak</div>
-      <div className="gate__desc">手机验证码登录，开始今天的口语练习</div>
+      <div className="gate__desc">
+        {mode === 'phone' ? '手机验证码登录，开始今天的口语练习' : '邮箱验证码登录 / 注册，全球通用'}
+      </div>
 
-      <form className="gate__form" onSubmit={handlePhoneSubmit}>
-        <div className="gate-phone">
-          <span
-            className="gate-phone__code"
-            title="目前仅支持中国大陆手机号 (+86)"
-          >
-            +86
-          </span>
-          <input
-            ref={phoneInputRef}
-            className="gate__input gate-phone__input"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            placeholder="请输入手机号"
-            aria-label="手机号"
-            value={phone}
-            onChange={(e) => {
-              setErr(null)
-              setPhone(normalizeChinaPhone(e.target.value))
-            }}
-            autoFocus
-          />
-        </div>
-        <div className="gate-phone__note">目前仅支持中国大陆 (+86) 手机号</div>
+      <div className="gate-mode" role="tablist" aria-label="登录方式">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'phone'}
+          className={`gate-mode__btn${mode === 'phone' ? ' is-active' : ''}`}
+          onClick={() => { setErr(null); setHint(null); setMode('phone') }}
+        >
+          手机号
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'email'}
+          className={`gate-mode__btn${mode === 'email' ? ' is-active' : ''}`}
+          onClick={() => { setErr(null); setHint(null); setMode('email') }}
+        >
+          邮箱
+        </button>
+      </div>
+
+      <form className="gate__form" onSubmit={handleAccountSubmit}>
+        {mode === 'phone' ? (
+          <>
+            <div className="gate-phone">
+              <span
+                className="gate-phone__code"
+                title="目前仅支持中国大陆手机号 (+86)"
+              >
+                +86
+              </span>
+              <input
+                ref={phoneInputRef}
+                className="gate__input gate-phone__input"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="请输入手机号"
+                aria-label="手机号"
+                value={phone}
+                onChange={(e) => {
+                  setErr(null)
+                  setPhone(normalizeChinaPhone(e.target.value))
+                }}
+                autoFocus
+              />
+            </div>
+            <div className="gate-phone__note">目前仅支持中国大陆 (+86) 手机号，非大陆用户请切换邮箱登录</div>
+          </>
+        ) : (
+          <>
+            <input
+              ref={emailInputRef}
+              className="gate__input gate-email__input"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="请输入邮箱地址，如 name@example.com"
+              aria-label="邮箱"
+              value={email}
+              onChange={(e) => {
+                setErr(null)
+                setEmail(e.target.value)
+              }}
+              autoFocus
+            />
+            <div className="gate-phone__note">未注册邮箱验证通过后将自动建号</div>
+          </>
+        )}
         {err && <div className="gate__err" role="alert">{err}</div>}
         <button
           className="btn btn-primary btn-block btn-lg"
           type="submit"
-          disabled={!phoneValid || sending}
+          disabled={!inputValid || sending}
         >
           {sending ? '发送中…' : '获取验证码'}
         </button>

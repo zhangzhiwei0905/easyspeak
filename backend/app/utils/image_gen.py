@@ -570,10 +570,84 @@ def revision_theme_fingerprint(revision: ContentRevision) -> tuple[str, str, str
     return payload["theme_zh"], payload["theme_en"], payload["category"]
 
 
+def _find_sibling_daily_image(
+    db: Session,
+    target_date,
+    snapshot: tuple[str, str, str],
+    *,
+    exclude_revision_id: Optional[str] = None,
+) -> Optional[str]:
+    """Return an existing cover filename on the same date & theme so 3 tiers share 1 image."""
+    for rev in (
+        db.query(ContentRevision)
+        .filter(
+            ContentRevision.target_date == target_date,
+            ContentRevision.status != "rejected",
+            ContentRevision.image_path.isnot(None),
+        )
+        .order_by(ContentRevision.created_at.asc(), ContentRevision.id.asc())
+        .all()
+    ):
+        if exclude_revision_id and rev.id == exclude_revision_id:
+            continue
+        try:
+            if revision_theme_fingerprint(rev) == snapshot and rev.image_path:
+                return rev.image_path
+        except (ValueError, KeyError, TypeError):
+            continue
+    live = (
+        db.query(DailyContent)
+        .filter(
+            DailyContent.date == target_date,
+            DailyContent.theme_zh == snapshot[0],
+            DailyContent.theme_en == snapshot[1],
+            DailyContent.category == snapshot[2],
+            DailyContent.image_path.isnot(None),
+        )
+        .first()
+    )
+    return live.image_path if live else None
+
+
+def _propagate_daily_image(
+    db: Session,
+    target_date,
+    snapshot: tuple[str, str, str],
+    filename: str,
+) -> None:
+    """Propagate a newly generated cover to same-date, same-theme sibling drafts/lessons lacking one."""
+    for rev in (
+        db.query(ContentRevision)
+        .filter(
+            ContentRevision.target_date == target_date,
+            ContentRevision.status != "rejected",
+            ContentRevision.image_path.is_(None),
+        )
+        .all()
+    ):
+        try:
+            if revision_theme_fingerprint(rev) == snapshot:
+                rev.image_path = filename
+        except (ValueError, KeyError, TypeError):
+            continue
+    for live in (
+        db.query(DailyContent)
+        .filter(
+            DailyContent.date == target_date,
+            DailyContent.theme_zh == snapshot[0],
+            DailyContent.theme_en == snapshot[1],
+            DailyContent.category == snapshot[2],
+            DailyContent.image_path.is_(None),
+        )
+        .all()
+    ):
+        live.image_path = filename
+
+
 async def generate_revision_image(
     db: Session, revision: ContentRevision, expected_theme: Optional[tuple[str, str, str]] = None,
 ) -> bool:
-    """Generate artwork owned by a review draft, then safely publish its association."""
+    """Generate artwork owned by a review draft (or reuse same-day sibling cover), then safely publish."""
     if revision.status == "rejected":
         return False
     cfg = resolve_image_provider(db)
@@ -584,6 +658,31 @@ async def generate_revision_image(
     if expected_theme is not None and snapshot != expected_theme:
         return False
     previous_image = revision.image_path
+
+    # Same-date, same-theme sibling already has artwork: reuse without a duplicate paid call.
+    sibling_image = _find_sibling_daily_image(
+        db, revision.target_date, snapshot, exclude_revision_id=revision_id,
+    )
+    if sibling_image and not previous_image:
+        current = db.query(ContentRevision).filter_by(id=revision_id).with_for_update().first()
+        if current is None or current.status == "rejected":
+            db.rollback()
+            return False
+        if revision_theme_fingerprint(current) != snapshot or current.image_path != previous_image:
+            db.rollback()
+            return False
+        current.image_path = sibling_image
+        if current.status == "released" and current.content_id:
+            content = db.query(DailyContent).filter_by(id=current.content_id).with_for_update().first()
+            if (
+                content is not None
+                and theme_fingerprint(content) == snapshot
+                and content.image_path is None
+            ):
+                content.image_path = sibling_image
+        db.commit()
+        return True
+
     try:
         prompt = build_prompt(*snapshot)
         db.rollback()  # Do not hold a transaction while waiting for the paid provider.
@@ -605,6 +704,7 @@ async def generate_revision_image(
                 and content.image_path is None
             ):
                 content.image_path = filename
+        _propagate_daily_image(db, current.target_date, snapshot, filename)
         db.commit()
         return True
     except (ImageGenerationError, oss.OssError, OSError, KeyError, ValueError):

@@ -46,24 +46,24 @@ def course_learning_progress(db: Session, openid: str, content: DailyContent) ->
 
 
 def today_learning_completed(db: Session, openid: str, local_date=None) -> bool:
-    """True only when every item in the released lesson for ``local_date`` is learned.
+    """True when any released lesson for ``local_date`` is completely learned.
 
-    Callers pass the business date they already captured for the report, so a
-    report crossing the 09:00 Shanghai gate cannot inconsistently check two
-    different lessons. Without a date, the current release day is used.
+    Supports multi-difficulty daily content: completing the user's chosen tier
+    (or any released tier for that business date) qualifies for daily check-in.
     """
     from app.utils.publication import PUBLIC_STATUSES, visible_before
     local_date = local_date or visible_before()
-    content = (
+    contents = (
         db.query(DailyContent)
         .filter(DailyContent.date == local_date, DailyContent.status.in_(PUBLIC_STATUSES))
-        .first()
+        .all()
     )
-    if content is None:
-        return False
-    progress = course_learning_progress(db, openid, content)
-    required = [progress[key] for key, total in (
-        ("phrase_completed", progress["phrases_total"]),
-        ("word_completed", progress["words_total"]),
-    ) if total]
-    return bool(required) and all(required)
+    for content in contents:
+        progress = course_learning_progress(db, openid, content)
+        required = [progress[key] for key, total in (
+            ("phrase_completed", progress["phrases_total"]),
+            ("word_completed", progress["words_total"]),
+        ) if total]
+        if required and all(required):
+            return True
+    return False

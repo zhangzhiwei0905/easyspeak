@@ -1,7 +1,7 @@
 """Pydantic schemas for user auth and progress."""
 from app.schemas.memory_activity import MemoryActivityContext, MemorySubmission
 from pydantic import BaseModel, Field
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from datetime import date, datetime
 from app.schemas.achievement import AchievementFeedback
 
@@ -40,6 +40,43 @@ class SmsLoginResponse(BaseModel):
     openid: str
     phone: str
     is_new_user: bool
+    needs_onboarding: bool = False
+    difficulty_preference: Optional[str] = None
+
+
+class EmailSendRequest(BaseModel):
+    email: str
+
+
+class EmailSendResponse(BaseModel):
+    ok: bool
+    registered: bool = False
+    dev_code: Optional[str] = None
+
+
+class EmailLoginRequest(BaseModel):
+    email: str
+    code: str
+
+
+class EmailLoginResponse(BaseModel):
+    token: str
+    openid: str
+    email: str
+    is_new_user: bool
+    needs_onboarding: bool = False
+    difficulty_preference: Optional[str] = None
+
+
+class UserPreferencesUpdate(BaseModel):
+    difficulty_preference: Literal["beginner", "intermediate", "advanced"]
+
+
+class UserPreferencesResponse(BaseModel):
+    difficulty_preference: str
+    cefr_level: str
+    onboarding_completed: bool
+    needs_onboarding: bool
 
 
 class TodayActivity(BaseModel):

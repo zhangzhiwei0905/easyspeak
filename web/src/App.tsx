@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { ensureAuth, onGateChange } from './lib/auth'
+import { ensureAuth, getAuthProfile, onAuthProfileChange, onGateChange } from './lib/auth'
 import { ensureFavoritesLoaded } from './lib/favorites'
 import AccessGate from './components/AccessGate'
+import OnboardingModal from './components/OnboardingModal'
 import TabBar from './components/TabBar'
 import Home from './pages/Home'
 import Library from './pages/Library'
@@ -42,6 +43,7 @@ function TabLayout() {
 function Shell() {
   const [gate, setGate] = useState(true)
   const [authReady, setAuthReady] = useState(false)
+  const [needsOnboarding, setNeedsOnboarding] = useState(() => getAuthProfile().needsOnboarding)
   const location = useLocation()
 
   useEffect(() => {
@@ -51,12 +53,16 @@ function Shell() {
       // A current explicit session retires an obsolete, possibly hanging startup check.
       if (authenticated) setAuthReady(true)
     })
+    const unsubscribeProfile = onAuthProfileChange((profile) => {
+      setNeedsOnboarding(profile.needsOnboarding)
+    })
     void ensureAuth().finally(() => {
       if (active) setAuthReady(true)
     })
     return () => {
       active = false
       unsubscribe()
+      unsubscribeProfile()
     }
   }, [])
 
@@ -74,7 +80,9 @@ function Shell() {
   if ((!authReady || gate) && !isAdminPath) return <AccessGate />
 
   return (
-    <Routes>
+    <>
+      {needsOnboarding && !isAdminPath && <OnboardingModal />}
+      <Routes>
       <Route element={<TabLayout />}>
         <Route path="/" element={<Home />} />
         <Route path="/library" element={<Library />} />
@@ -105,6 +113,7 @@ function Shell() {
       {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   )
 }
 

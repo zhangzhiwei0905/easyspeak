@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Eye, Loader2, RefreshCw, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
+import { DIFFICULTY_OPTIONS, difficultyMeta } from '../lib/difficulty'
 import { formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import { toast } from '../lib/toast'
@@ -68,6 +69,7 @@ function statusPillClass(status: ContentRevision['status']) {
 export default function ContentReviewQueue() {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('active')
+  const [difficulty, setDifficulty] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [batchRejectOpen, setBatchRejectOpen] = useState(false)
@@ -81,8 +83,10 @@ export default function ContentReviewQueue() {
   const dialog = useRef<HTMLDialogElement>(null)
 
   const list = useAdminApi<{ items: ContentRevision[]; total: number }>(
-    () => adminApi.get(`/admin/content/revisions?page=${page}&limit=20${status ? `&status=${status}` : ''}`),
-    [page, status],
+    () => adminApi.get(
+      `/admin/content/revisions?page=${page}&limit=20${status ? `&status=${status}` : ''}${difficulty ? `&difficulty=${difficulty}` : ''}`,
+    ),
+    [page, status, difficulty],
   )
   const detail = useAdminApi<ContentRevision | null>(
     () => (selected ? adminApi.get(`/admin/content/revisions/${selected}`) : Promise.resolve(null)),
@@ -105,7 +109,7 @@ export default function ContentReviewQueue() {
     setSelectedIds([])
     setBatchRejectOpen(false)
     setBatchError(null)
-  }, [page, status])
+  }, [page, status, difficulty])
 
   useEffect(() => {
     const valid = new Set(pendingIds)
@@ -162,6 +166,31 @@ export default function ContentReviewQueue() {
       list.refresh()
     } catch (error) {
       setBatchError(error instanceof Error ? error.message : '批量审核失败，请重试')
+    } finally {
+      setBatchBusy(null)
+    }
+  }
+
+  const batchPublishDate = async (dateStr: string, ids: string[]) => {
+    if (ids.length === 0 || batchBusy || busy) return
+    setBatchBusy('publish')
+    setBatchError(null)
+    try {
+      const res = await adminApi.post<BatchRevisionReviewResponse>(
+        '/admin/content/revisions/batch-review',
+        { ids, action: 'publish' },
+      )
+      if (res.failed_count > 0) {
+        const firstReason = res.failed[0]?.detail ?? '部分条目状态已变化'
+        toast(`${dateStr}：成功 ${res.updated_count} 篇，失败 ${res.failed_count} 篇（${firstReason}）`)
+        setBatchError(`${res.failed_count} 篇未处理：${firstReason}`)
+      } else {
+        toast(`${dateStr} 同日 ${res.updated_count} 档已全部通过并发布`)
+      }
+      setSelectedIds((current) => current.filter((id) => !ids.includes(id)))
+      list.refresh()
+    } catch (error) {
+      setBatchError(error instanceof Error ? error.message : '整日审核失败，请重试')
     } finally {
       setBatchBusy(null)
     }
@@ -238,6 +267,17 @@ export default function ContentReviewQueue() {
           {list.data && <span className="admin-pill is-neutral">共 {list.data.total} 篇</span>}
         </div>
         <div className="admin-review__controls">
+          <select
+            aria-label="难度筛选"
+            className="admin-input"
+            value={difficulty}
+            onChange={(event) => { setDifficulty(event.target.value); setPage(1) }}
+          >
+            <option value="">全部难度</option>
+            {DIFFICULTY_OPTIONS.map((opt) => (
+              <option key={opt.tier} value={opt.tier}>{opt.shortLabel}</option>
+            ))}
+          </select>
           <select
             aria-label="审核状态"
             className="admin-input"
@@ -345,78 +385,111 @@ export default function ContentReviewQueue() {
 
       {items.length > 0 && (
         <div className="admin-review-list">
-          {items.map((item) => {
-            const isPending = item.status === 'pending'
-            const isChecked = selectedIds.includes(item.id)
-            const cStatus = coverStatus(item)
-            return (
-              <article className={`admin-review__row${isChecked ? ' is-selected' : ''}`} key={item.id}>
-                <div className="admin-review__check">
-                  {isPending && (
-                    <input
-                      type="checkbox"
-                      aria-label={`选择 ${item.date} ${item.theme_zh || ''}`.trim()}
-                      checked={isChecked}
-                      disabled={Boolean(batchBusy)}
-                      onChange={(event) => toggleSelection(item.id, event.target.checked)}
-                    />
+          {(() => {
+            const pendingByDate = new Map<string, string[]>()
+            for (const item of items) {
+              if (item.status === 'pending') {
+                const group = pendingByDate.get(item.date)
+                if (group) group.push(item.id)
+                else pendingByDate.set(item.date, [item.id])
+              }
+            }
+            const shownDateBars = new Set<string>()
+            return items.map((item) => {
+              const isPending = item.status === 'pending'
+              const isChecked = selectedIds.includes(item.id)
+              const cStatus = coverStatus(item)
+              const diffMeta = difficultyMeta(item.difficulty, item.cefr_level)
+              const datePendingIds = pendingByDate.get(item.date) ?? []
+              const showDateBar = isPending && datePendingIds.length >= 2 && !shownDateBars.has(item.date)
+              if (showDateBar) shownDateBars.add(item.date)
+              return (
+                <Fragment key={item.id}>
+                  {showDateBar && (
+                    <div className="admin-review-date-bar">
+                      <span>
+                        <strong className="mono">{item.date}</strong> · 同日 {datePendingIds.length} 档待审核
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={Boolean(batchBusy || quickBusyId)}
+                        onClick={() => void batchPublishDate(item.date, datePendingIds)}
+                      >
+                        <Check size={14} />该日全部通过
+                      </button>
+                    </div>
                   )}
-                </div>
+                  <article className={`admin-review__row${isChecked ? ' is-selected' : ''}`}>
+                    <div className="admin-review__check">
+                      {isPending && (
+                        <input
+                          type="checkbox"
+                          aria-label={`选择 ${item.date} ${diffMeta.badgeText} ${item.theme_zh || ''}`.trim()}
+                          checked={isChecked}
+                          disabled={Boolean(batchBusy)}
+                          onChange={(event) => toggleSelection(item.id, event.target.checked)}
+                        />
+                      )}
+                    </div>
 
-                <div className="admin-review__thumb">
-                  <ThemeCover
-                    theme={item.theme_zh || item.date}
-                    category={item.category || 'daily'}
-                    imageUrl={item.cover_image_url ?? item.effective_cover_url}
-                    className="admin-review__thumb-img"
-                  />
-                  {cStatus === 'failed' && <span className="admin-review__thumb-flag is-error">封面失败</span>}
-                  {cStatus === 'running' && <span className="admin-review__thumb-flag">配图中</span>}
-                </div>
+                    <div className="admin-review__thumb">
+                      <ThemeCover
+                        theme={item.theme_zh || item.date}
+                        category={item.category || 'daily'}
+                        imageUrl={item.cover_image_url ?? item.effective_cover_url}
+                        className="admin-review__thumb-img"
+                      />
+                      {cStatus === 'failed' && <span className="admin-review__thumb-flag is-error">封面失败</span>}
+                      {cStatus === 'running' && <span className="admin-review__thumb-flag">配图中</span>}
+                    </div>
 
-                <div className="admin-review__info">
-                  <div className="admin-review__headline">
-                    <span className="mono admin-review__date">{item.date}</span>
-                    <strong>{item.theme_zh || '未命名主题'}</strong>
-                    <span className={statusPillClass(item.status)}>{STATUS[item.status]}</span>
-                    {item.category_zh && <span className="admin-pill is-neutral">{item.category_zh}</span>}
-                  </div>
-                  <div className="admin-review__meta-line">
-                    {item.phrase_count != null && item.word_count != null && (
-                      <span>{item.phrase_count} 短语 · {item.word_count} 单词</span>
-                    )}
-                    <span>定时开放：{formatDateTime(item.release_at)}（上海时间）</span>
-                    <span>{revisionTime(item)}</span>
-                    <span>{coverTime(item)}</span>
-                  </div>
-                  {item.rejection_reason && (
-                    <div className="admin-review__reject-note">驳回原因：{item.rejection_reason}</div>
-                  )}
-                </div>
+                    <div className="admin-review__info">
+                      <div className="admin-review__headline">
+                        <span className="mono admin-review__date">{item.date}</span>
+                        <span className={`admin-difficulty-pill is-${diffMeta.tier}`}>{diffMeta.badgeText}</span>
+                        <strong>{item.theme_zh || '未命名主题'}</strong>
+                        <span className={statusPillClass(item.status)}>{STATUS[item.status]}</span>
+                        {item.category_zh && <span className="admin-pill is-neutral">{item.category_zh}</span>}
+                      </div>
+                      <div className="admin-review__meta-line">
+                        {item.phrase_count != null && item.word_count != null && (
+                          <span>{item.phrase_count} 短语 · {item.word_count} 单词</span>
+                        )}
+                        <span>定时开放：{formatDateTime(item.release_at)}（上海时间）</span>
+                        <span>{revisionTime(item)}</span>
+                        <span>{coverTime(item)}</span>
+                      </div>
+                      {item.rejection_reason && (
+                        <div className="admin-review__reject-note">驳回原因：{item.rejection_reason}</div>
+                      )}
+                    </div>
 
-                <div className="admin-review__row-actions">
-                  {isPending && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={Boolean(quickBusyId || batchBusy)}
-                      onClick={() => void quickPublish(item)}
-                    >
-                      {quickBusyId === item.id ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-                      通过
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => { setSelected(item.id); setReason('') }}
-                  >
-                    <Eye size={14} />{isPending ? '查看并审核' : '查看内容'}
-                  </button>
-                </div>
-              </article>
-            )
-          })}
+                    <div className="admin-review__row-actions">
+                      {isPending && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={Boolean(quickBusyId || batchBusy)}
+                          onClick={() => void quickPublish(item)}
+                        >
+                          {quickBusyId === item.id ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                          通过
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => { setSelected(item.id); setReason('') }}
+                      >
+                        <Eye size={14} />{isPending ? '查看并审核' : '查看内容'}
+                      </button>
+                    </div>
+                  </article>
+                </Fragment>
+              )
+            })
+          })()}
         </div>
       )}
 
@@ -498,6 +571,15 @@ export default function ContentReviewQueue() {
             </section>
             <dl className="admin-review__times">
               <dt>课程日期</dt><dd>{row.date}</dd>
+              {(() => {
+                const detailMeta = difficultyMeta(row.difficulty ?? row.content.difficulty, row.cefr_level ?? row.content.cefr_level)
+                return (
+                  <>
+                    <dt>难度档位</dt>
+                    <dd><span className={`admin-difficulty-pill is-${detailMeta.tier}`}>{detailMeta.badgeText}</span></dd>
+                  </>
+                )
+              })()}
               {row.generation_time_source === 'generation_job' ? (
                 <>
                   <dt>课程生成开始</dt><dd>{formatDateTime(row.generation_started_at)}</dd>

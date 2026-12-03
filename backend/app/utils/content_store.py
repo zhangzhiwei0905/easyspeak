@@ -1,4 +1,4 @@
-"""内容入库：按日期 upsert 一天的学习内容（admin 接口与 autofill 共用）。"""
+"""内容入库：按 (date, difficulty) upsert 一天的学习内容（admin 接口共用）。"""
 
 import json
 
@@ -8,13 +8,16 @@ from app.models.daily import DailyContent
 from app.models.phrase import Phrase
 from app.models.word import Word
 from app.schemas.daily import ContentImport
+from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
 
 
 def upsert_day_content(db: Session, data: ContentImport) -> dict:
-    """Create or update one daily content payload by date."""
+    """Create or update one daily content payload by (date, difficulty)."""
+    diff = normalize_difficulty(data.difficulty)
+    cefr = (data.cefr_level or "").strip() or cefr_for_difficulty(diff)
     existing = (
         db.query(DailyContent)
-        .filter(DailyContent.date == data.date)
+        .filter(DailyContent.date == data.date, DailyContent.difficulty == diff)
         .first()
     )
 
@@ -26,6 +29,8 @@ def upsert_day_content(db: Session, data: ContentImport) -> dict:
         existing.theme_en = data.theme_en
         existing.category = data.category
         existing.category_zh = data.category_zh
+        existing.difficulty = diff
+        existing.cefr_level = cefr
         existing.introduction = data.introduction
         existing.practice_tips = data.practice_tips
         existing.status = data.status or "scheduled"
@@ -41,6 +46,8 @@ def upsert_day_content(db: Session, data: ContentImport) -> dict:
             theme_en=data.theme_en,
             category=data.category,
             category_zh=data.category_zh,
+            difficulty=diff,
+            cefr_level=cefr,
             introduction=data.introduction,
             practice_tips=data.practice_tips,
             status=data.status or "scheduled",
@@ -85,6 +92,8 @@ def upsert_day_content(db: Session, data: ContentImport) -> dict:
         "status": "ok",
         "content_id": content.id,
         "date": str(data.date),
+        "difficulty": diff,
+        "cefr_level": cefr,
         "category": data.category,
         "phrases": len(data.phrases),
         "words": len(data.words),

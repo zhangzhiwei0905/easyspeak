@@ -123,6 +123,8 @@ class DailyContentBase(BaseModel):
     practice_tips: Optional[str] = None
     category: str
     category_zh: str
+    difficulty: str = "intermediate"
+    cefr_level: str = "B1-B2"
     status: str = "scheduled"
 
 
@@ -142,6 +144,8 @@ class DailyContentListItem(BaseModel):
     theme_en: str
     category: str
     category_zh: str
+    difficulty: str = "intermediate"
+    cefr_level: str = "B1-B2"
     phrase_count: int = 0
     word_count: int = 0
     image_url: Optional[str] = None
@@ -175,6 +179,8 @@ class ContentImport(BaseModel):
     theme_en: str
     category: str
     category_zh: str
+    difficulty: str = "intermediate"
+    cefr_level: Optional[str] = None
     introduction: Optional[str] = None
     practice_tips: Optional[str] = None
     status: str = "scheduled"
@@ -204,6 +210,8 @@ class TomorrowInfo(BaseModel):
     theme_zh: str
     theme_en: str = ""
     category_zh: str = ""
+    difficulty: str = "intermediate"
+    cefr_level: str = "B1-B2"
 
 
 class TodayResponse(BaseModel):
@@ -213,6 +221,9 @@ class TodayResponse(BaseModel):
     tomorrow: Optional[TomorrowInfo] = None
     availability: Literal["available", "before_release", "unavailable"] = "unavailable"
     release_at: Optional[datetime] = None
+    difficulty: str = "intermediate"
+    cefr_level: str = "B1-B2"
+    fallback_from_difficulty: Optional[str] = None
 
 
 # --- Paginated response ---

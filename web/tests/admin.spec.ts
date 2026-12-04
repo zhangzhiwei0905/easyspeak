@@ -331,3 +331,125 @@ test('admin can adjust user conversation quota directly and sees uninitialized n
   await expect(page.getByText('已将 18162628678 余额调整为 35 分 34 秒')).toBeVisible()
   await expect(page.locator('.admin-users__table tbody tr').first()).toContainText('35 分 34 秒')
 })
+
+test('admin users dashboard displays KPIs, switches 14-day trend tabs, filters users, and stays bounded on mobile', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('easyspeak_admin_key', 'test-key')
+    localStorage.setItem('easyspeak_theme', 'dark')
+  })
+
+  const dashboard = {
+    as_of_date: '2026-12-04',
+    checkin_date: '2026-12-04',
+    total_users: 2,
+    new_today: 1,
+    new_yesterday: 0,
+    new_7d: 1,
+    new_30d: 2,
+    checked_in_today: 1,
+    checked_in_yesterday: 1,
+    checked_in_7d_users: 1,
+    total_checkin_users: 1,
+    active_today: 1,
+    active_yesterday: 1,
+    active_7d: 2,
+    streak_2_plus_users: 1,
+    streak_3_plus_users: 1,
+    streak_7_plus_users: 0,
+    max_active_streak: 5,
+    daily_trend: Array.from({ length: 14 }, (_, idx) => {
+      const day = 21 + idx
+      const dateStr = day <= 30 ? `2026-11-${day}` : `2026-12-0${day - 30}`
+      return {
+        date: dateStr,
+        new_users: idx === 13 ? 1 : idx === 6 ? 2 : 0,
+        checkins: idx === 13 ? 1 : idx === 12 ? 3 : 0,
+        active_users: idx === 13 ? 2 : idx === 12 ? 4 : 1,
+      }
+    }),
+  }
+
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: {
+      ...usersPayload,
+      today_count: 1,
+      dashboard,
+      items: [
+        {
+          ...usersPayload.items[0],
+          registered_today: true,
+          checked_in_today: true,
+          checkin_days: 5,
+          active_streak_days: 5,
+          active_today: true,
+          active_7d: true,
+        },
+        {
+          ...usersPayload.items[1],
+          registered_today: false,
+          checked_in_today: false,
+          checkin_days: 0,
+          active_streak_days: 0,
+          active_today: false,
+          active_7d: true,
+        },
+      ],
+    },
+  }))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+
+  const board = page.getByRole('region', { name: '用户运营看板' })
+  await expect(board).toBeVisible()
+  await expect(board).toContainText('新增注册')
+  await expect(board).toContainText('+1')
+  await expect(board).toContainText('完成打卡')
+  await expect(board).toContainText('累计打卡 1 人（50%）')
+  await expect(board).toContainText('连续在学习')
+  await expect(board).toContainText('当前最长连续 5 天')
+  await expect(board).toContainText('活跃学习')
+  await expect(board).toContainText('近 7 日活跃率 100%')
+
+  // 切换 14 天趋势指标页签
+  await expect(board).toContainText('峰值 2 人（11-27）')
+  await board.getByRole('tab', { name: '完成打卡' }).click()
+  await expect(board).toContainText('峰值 3 人（12-03）')
+  await board.getByRole('tab', { name: '活跃学习' }).click()
+  await expect(board).toContainText('峰值 4 人（12-03）')
+
+  // 点击 KPI 卡片与快捷筛选条过滤表格
+  const rows = page.locator('.admin-users__table tbody tr')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('今日已打卡')
+  await expect(rows.first()).toContainText('连续 5 天')
+
+  await board.getByRole('button', { name: /完成打卡/ }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('18162628678')
+
+  await page.getByRole('group', { name: '用户状态筛选' }).getByRole('button', { name: '全部' }).click()
+  await expect(rows).toHaveCount(2)
+
+  await page.getByRole('group', { name: '用户状态筛选' }).getByRole('button', { name: '连续 ≥2 天' }).click()
+  await expect(rows).toHaveCount(1)
+
+  await page.getByRole('group', { name: '用户状态筛选' }).getByRole('button', { name: '近 7 日活跃' }).click()
+  await expect(rows).toHaveCount(2)
+
+  // 详情弹窗展示打卡状态与当前连续天数
+  await rows.first().getByRole('button', { name: /查看用户 18162628678 详情/ }).click()
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await expect(detailDialog).toContainText('当前连续学习')
+  await expect(detailDialog).toContainText('5 天')
+  await expect(detailDialog).toContainText('今日打卡')
+  await expect(detailDialog).toContainText('已打卡')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  // 360px 窄屏深色模式下看板和趋势图不发生整页横向溢出
+  await page.setViewportSize({ width: 360, height: 800 })
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+})

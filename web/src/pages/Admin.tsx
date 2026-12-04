@@ -16,6 +16,7 @@ import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
 import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
+import AdminUsersDashboardPanel, { type UserQuickFilter } from '../components/AdminUsersDashboard'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
 import { DIFFICULTY_OPTIONS, LEARNING_SCENARIOS, difficultyMeta, normalizeDifficultyTier, scenarioLabel } from '../lib/difficulty'
@@ -1801,7 +1802,13 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
     ['AI 语音余额', user.quota_initialized === false
       ? `${durationText(user.balance_seconds)}（未激活）`
       : durationText(user.balance_seconds)],
-    ['连续打卡', `${user.study_streak} 天`],
+    ['当前连续学习', `${user.active_streak_days ?? user.study_streak} 天`],
+    ...(user.checked_in_today !== undefined
+      ? [
+          ['今日打卡', user.checked_in_today ? '已打卡' : '未打卡'] as [string, string],
+          ['累计打卡天数', `${user.checkin_days ?? 0} 天`] as [string, string],
+        ]
+      : []),
     ['累计学习天数', `${user.total_study_days} 天`],
     ['最近学习日', user.last_study_date ?? '—'],
     ['已学条目', user.learned_items],
@@ -2078,12 +2085,42 @@ function UserQuotaDialog({ user, onClose, onSaved }: {
   )
 }
 
+const USER_QUICK_FILTERS: Array<{ key: UserQuickFilter; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'registered_today', label: '今日新增' },
+  { key: 'checked_in_today', label: '今日已打卡' },
+  { key: 'streak_active', label: '连续 ≥2 天' },
+  { key: 'streak_7_plus', label: '连续 ≥7 天' },
+  { key: 'active_today', label: '今日活跃' },
+  { key: 'active_7d', label: '近 7 日活跃' },
+]
+
+function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boolean {
+  switch (filter) {
+    case 'registered_today':
+      return Boolean(user.registered_today)
+    case 'checked_in_today':
+      return Boolean(user.checked_in_today)
+    case 'streak_active':
+      return (user.active_streak_days ?? 0) >= 2
+    case 'streak_7_plus':
+      return (user.active_streak_days ?? 0) >= 7
+    case 'active_today':
+      return Boolean(user.active_today)
+    case 'active_7d':
+      return Boolean(user.active_7d)
+    default:
+      return true
+  }
+}
+
 function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
   const { data, loading, error, refresh } = useAdminApi<AdminUserListResponse>(
     () => adminApi.get('/admin/users'), [],
   )
   const [query, setQuery] = useState('')
   const [onlyNew, setOnlyNew] = useState(false)
+  const [quickFilter, setQuickFilter] = useState<UserQuickFilter>('all')
   const [inspecting, setInspecting] = useState<AdminUser | null>(null)
   const [adjustingQuota, setAdjustingQuota] = useState<AdminUser | null>(null)
   const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null)
@@ -2133,8 +2170,14 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
       )[0]
     : null
   const normalized = query.trim().toLowerCase()
+  const selectQuickFilter = (next: UserQuickFilter) => {
+    setQuickFilter(next)
+    if (next !== 'all') setOnlyNew(false)
+  }
+  const hasActiveFilter = Boolean(normalized) || onlyNew || quickFilter !== 'all'
   const filtered = data.items.filter((u) => {
     if (onlyNew && !u.is_new) return false
+    if (!matchesUserQuickFilter(u, quickFilter)) return false
     if (!normalized) return true
     return (
       (u.phone ?? '').toLowerCase().includes(normalized)
@@ -2153,7 +2196,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
           <p className="admin-panel__sub">
             共 {data.total} 位注册用户
             {todayCount > 0 ? ` · 今日新增 ${todayCount} 位` : ''}
-            {normalized || onlyNew ? ` · 当前显示 ${filtered.length} 位` : ''}
+            {hasActiveFilter ? ` · 当前显示 ${filtered.length} 位` : ''}
             ，点击「详情」可查看完整学习与测验数据
           </p>
         </div>
@@ -2171,11 +2214,25 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            onClick={() => setOnlyNew((value) => !value)}
+            onClick={() => {
+              setOnlyNew((value) => {
+                const next = !value
+                if (next) setQuickFilter('all')
+                return next
+              })
+            }}
           >
             {onlyNew ? '查看全部用户' : `只看新注册 (${newCount})`}
           </button>
         </div>
+      )}
+
+      {data.dashboard && (
+        <AdminUsersDashboardPanel
+          dashboard={data.dashboard}
+          activeFilter={quickFilter}
+          onSelectFilter={selectQuickFilter}
+        />
       )}
 
       {survey && (
@@ -2249,10 +2306,28 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
             </button>
           )}
         </div>
+        {data.dashboard && (
+          <div className="admin-users__filters" role="group" aria-label="用户状态筛选">
+            {USER_QUICK_FILTERS.map((item) => {
+              const selected = !onlyNew && quickFilter === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={selected}
+                  className={`admin-users__filter-chip${selected ? ' is-active' : ''}`}
+                  onClick={() => selectQuickFilter(item.key)}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="admin-empty">{normalized || onlyNew ? '没有匹配的用户' : '还没有注册用户'}</div>
+        <div className="admin-empty">{hasActiveFilter ? '没有匹配的用户' : '还没有注册用户'}</div>
       ) : (
         <div className="admin-users__scroll">
           <table className="admin-users__table">
@@ -2292,10 +2367,14 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                   </td>
                   <td>
                     <div className="admin-users__progress">
-                      <b>连续 {u.study_streak} 天</b> · 累计 {u.total_study_days} 天
+                      <b>连续 {u.active_streak_days ?? u.study_streak} 天</b> · 累计 {u.total_study_days} 天
+                      {u.checked_in_today && (
+                        <span className="admin-pill is-published admin-users__checkin-pill">今日已打卡</span>
+                      )}
                     </div>
                     <div className="admin-users__account-meta">
                       已学 {u.learned_items} 项 · 测验 {u.quiz_answers} · 成就 {u.achievements}
+                      {(u.checkin_days ?? 0) > 0 ? ` · 打卡 ${u.checkin_days} 天` : ''}
                     </div>
                   </td>
                   <td>

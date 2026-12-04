@@ -455,6 +455,41 @@ export interface AdminUser {
   learning_scenarios?: string[]
   survey_completed?: boolean
   survey_skipped?: boolean
+  checked_in_today?: boolean
+  checkin_days?: number
+  active_streak_days?: number
+  active_today?: boolean
+  active_7d?: boolean
+  registered_today?: boolean
+}
+
+export interface AdminDailyMetricPoint {
+  date: string
+  new_users: number
+  checkins: number
+  active_users: number
+}
+
+export interface AdminUsersDashboard {
+  as_of_date: string
+  checkin_date: string
+  total_users: number
+  new_today: number
+  new_yesterday: number
+  new_7d: number
+  new_30d: number
+  checked_in_today: number
+  checked_in_yesterday: number
+  checked_in_7d_users: number
+  total_checkin_users: number
+  active_today: number
+  active_yesterday: number
+  active_7d: number
+  streak_2_plus_users: number
+  streak_3_plus_users: number
+  streak_7_plus_users: number
+  max_active_streak: number
+  daily_trend: AdminDailyMetricPoint[]
 }
 
 export interface AdminSurveySummary {
@@ -489,6 +524,7 @@ export interface AdminUserListResponse {
   today_count?: number
   last_seen_at?: string | null
   survey_summary?: AdminSurveySummary | null
+  dashboard?: AdminUsersDashboard | null
   items: AdminUser[]
 }
 

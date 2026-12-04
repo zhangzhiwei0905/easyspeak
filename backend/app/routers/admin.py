@@ -6,7 +6,7 @@ import logging
 import re
 import secrets
 from typing import Literal, Optional
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from app.utils.activity import shanghai_today, utc_iso
 from fastapi import Response, APIRouter, Depends, File, HTTPException, Header, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -25,7 +25,8 @@ from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
     AutofillUpdate, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
-    WordCreate, WordUpdate, AdminSurveySummary, AdminUserList, AdminUserOut, AdminUsersNewSummary,
+    WordCreate, WordUpdate, AdminDailyMetricPoint, AdminSurveySummary,
+    AdminUserList, AdminUserOut, AdminUsersDashboard, AdminUsersNewSummary,
     AdminQuotaAdjustRequest, AdminQuotaAdjustResponse,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
@@ -1469,23 +1470,45 @@ async def mark_users_seen(
     return {"last_seen_at": iso, "new_count": 0}
 
 
+def _admin_users_now() -> datetime:
+    """UTC snapshot timestamp for user analytics (overridable in tests)."""
+    return datetime.now(timezone.utc)
+
+
 @router.get("/users", response_model=AdminUserList)
 async def list_users(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
     """注册用户与使用情况：学习/复习/测验/成就按 openid 聚合。"""
+    from collections import Counter, defaultdict
+
     from sqlalchemy import func
 
+    from app.models.checkin import LearningCheckIn
     from app.models.learn_session import LearnSession
     from app.models.quota import UserQuota
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
     from app.models.user import User, UserAchievement, UserProgress
-    from app.utils.activity import _as_utc_datetime, _shanghai_day_range
+    from app.utils.activity import (
+        _as_utc_datetime, _calculate_active_streak_days, _shanghai_date, _shanghai_day_range,
+    )
+    from app.utils.publication import visible_before
+
+    now = _admin_users_now()
+    today = _shanghai_date(now)
+    yesterday = today - timedelta(days=1)
+    day_7_start = today - timedelta(days=6)
+    day_30_start = today - timedelta(days=29)
+    trend_start = today - timedelta(days=13)
+    _, today_end = _shanghai_day_range(today)
+
+    checkin_today = visible_before(now)
+    checkin_yesterday = checkin_today - timedelta(days=1)
+    checkin_7_start = checkin_today - timedelta(days=6)
 
     cutoff, stored_iso = _users_seen_cutoff(db)
-    today_start, _ = _shanghai_day_range(shanghai_today())
     users = db.query(User).order_by(User.created_at.desc()).all()
     openids = [u.openid for u in users]
 
@@ -1525,12 +1548,62 @@ async def list_users(
         if openids else {}
     )
 
+    checkin_dates_by_user: dict[str, set[date]] = defaultdict(set)
+    checkins_by_date: Counter[date] = Counter()
+    active_dates_by_user: dict[str, set[date]] = defaultdict(set)
+    if openids:
+        checkin_rows = (
+            db.query(LearningCheckIn.openid, LearningCheckIn.local_date, LearningCheckIn.created_at)
+            .filter(LearningCheckIn.openid.in_(openids))
+            .all()
+        )
+        for openid, local_date, checkin_created_at in checkin_rows:
+            if local_date is not None and local_date <= checkin_today:
+                checkin_dates_by_user[openid].add(local_date)
+                checkins_by_date[local_date] += 1
+            if checkin_created_at is not None:
+                utc_dt = _as_utc_datetime(checkin_created_at)
+                if utc_dt < today_end:
+                    active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+
+        for model, ts_col in (
+            (LearnSession, LearnSession.created_at),
+            (ReviewLog, ReviewLog.reviewed_at),
+            (QuizRecord, QuizRecord.answered_at),
+        ):
+            ts_rows = (
+                db.query(model.openid, ts_col)
+                .filter(model.openid.in_(openids), ts_col.isnot(None))
+                .all()
+            )
+            for openid, ts in ts_rows:
+                utc_dt = _as_utc_datetime(ts)
+                if utc_dt < today_end:
+                    active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+
     def _iso(value):
         return utc_iso(value)
 
     items = []
     new_count = 0
     today_count = 0
+    new_yesterday = 0
+    new_7d = 0
+    new_30d = 0
+    checked_in_today = 0
+    checked_in_yesterday = 0
+    checked_in_7d_users = 0
+    total_checkin_users = 0
+    active_today = 0
+    active_yesterday = 0
+    active_7d = 0
+    streak_2_plus_users = 0
+    streak_3_plus_users = 0
+    streak_7_plus_users = 0
+    max_active_streak = 0
+    new_users_by_date: Counter[date] = Counter()
+    active_users_by_date: Counter[date] = Counter()
+
     completed_count = 0
     skipped_count = 0
     pending_count = 0
@@ -1542,8 +1615,54 @@ async def list_users(
         is_new = bool(created_utc is not None and created_utc > cutoff)
         if is_new:
             new_count += 1
-        if created_utc is not None and created_utc >= today_start:
-            today_count += 1
+        registered_today_flag = False
+        if created_utc is not None and created_utc < today_end:
+            reg_day = _shanghai_date(created_utc)
+            new_users_by_date[reg_day] += 1
+            if reg_day == today:
+                today_count += 1
+                registered_today_flag = True
+            if reg_day == yesterday:
+                new_yesterday += 1
+            if day_7_start <= reg_day <= today:
+                new_7d += 1
+            if day_30_start <= reg_day <= today:
+                new_30d += 1
+
+        user_checkins = checkin_dates_by_user.get(user.openid, set())
+        user_checked_in_today = checkin_today in user_checkins
+        user_checkin_days = len(user_checkins)
+        if user_checked_in_today:
+            checked_in_today += 1
+        if checkin_yesterday in user_checkins:
+            checked_in_yesterday += 1
+        if any(checkin_7_start <= day <= checkin_today for day in user_checkins):
+            checked_in_7d_users += 1
+        if user_checkin_days > 0:
+            total_checkin_users += 1
+
+        user_active_dates = active_dates_by_user.get(user.openid, set())
+        user_active_streak = _calculate_active_streak_days(user_active_dates, now)
+        user_active_today = today in user_active_dates
+        user_active_7d = any(day_7_start <= day <= today for day in user_active_dates)
+        if user_active_today:
+            active_today += 1
+        if yesterday in user_active_dates:
+            active_yesterday += 1
+        if user_active_7d:
+            active_7d += 1
+        if user_active_streak >= 2:
+            streak_2_plus_users += 1
+        if user_active_streak >= 3:
+            streak_3_plus_users += 1
+        if user_active_streak >= 7:
+            streak_7_plus_users += 1
+        if user_active_streak > max_active_streak:
+            max_active_streak = user_active_streak
+        for day in user_active_dates:
+            if trend_start <= day <= today:
+                active_users_by_date[day] += 1
+
         scenarios = parse_learning_scenarios(user.learning_scenarios)
         has_survey = (user.survey_version == CURRENT_SURVEY_VERSION)
         survey_skipped = bool(has_survey and user.survey_skipped)
@@ -1589,7 +1708,23 @@ async def list_users(
             learning_scenarios=scenarios,
             survey_completed=survey_completed,
             survey_skipped=survey_skipped,
+            checked_in_today=user_checked_in_today,
+            checkin_days=user_checkin_days,
+            active_streak_days=user_active_streak,
+            active_today=user_active_today,
+            active_7d=user_active_7d,
+            registered_today=registered_today_flag,
         ))
+    daily_trend = [
+        AdminDailyMetricPoint(
+            date=trend_day.isoformat(),
+            new_users=new_users_by_date[trend_day],
+            checkins=checkins_by_date[trend_day],
+            active_users=active_users_by_date[trend_day],
+        )
+        for offset in range(13, -1, -1)
+        for trend_day in (today - timedelta(days=offset),)
+    ]
     return AdminUserList(
         total=len(items),
         new_count=new_count,
@@ -1602,6 +1737,27 @@ async def list_users(
             pending_count=pending_count,
             difficulty_counts=difficulty_counts,
             scenario_counts=scenario_counts,
+        ),
+        dashboard=AdminUsersDashboard(
+            as_of_date=today.isoformat(),
+            checkin_date=checkin_today.isoformat(),
+            total_users=len(items),
+            new_today=today_count,
+            new_yesterday=new_yesterday,
+            new_7d=new_7d,
+            new_30d=new_30d,
+            checked_in_today=checked_in_today,
+            checked_in_yesterday=checked_in_yesterday,
+            checked_in_7d_users=checked_in_7d_users,
+            total_checkin_users=total_checkin_users,
+            active_today=active_today,
+            active_yesterday=active_yesterday,
+            active_7d=active_7d,
+            streak_2_plus_users=streak_2_plus_users,
+            streak_3_plus_users=streak_3_plus_users,
+            streak_7_plus_users=streak_7_plus_users,
+            max_active_streak=max_active_streak,
+            daily_trend=daily_trend,
         ),
         items=items,
     )

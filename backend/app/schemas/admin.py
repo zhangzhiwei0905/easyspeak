@@ -167,6 +167,41 @@ class AdminUserOut(BaseModel):
     learning_scenarios: list[str] = Field(default_factory=list)
     survey_completed: bool = False
     survey_skipped: bool = False
+    checked_in_today: bool = False
+    checkin_days: int = 0
+    active_streak_days: int = 0
+    active_today: bool = False
+    active_7d: bool = False
+    registered_today: bool = False
+
+
+class AdminDailyMetricPoint(BaseModel):
+    date: str
+    new_users: int = 0
+    checkins: int = 0
+    active_users: int = 0
+
+
+class AdminUsersDashboard(BaseModel):
+    as_of_date: str
+    checkin_date: str
+    total_users: int = 0
+    new_today: int = 0
+    new_yesterday: int = 0
+    new_7d: int = 0
+    new_30d: int = 0
+    checked_in_today: int = 0
+    checked_in_yesterday: int = 0
+    checked_in_7d_users: int = 0
+    total_checkin_users: int = 0
+    active_today: int = 0
+    active_yesterday: int = 0
+    active_7d: int = 0
+    streak_2_plus_users: int = 0
+    streak_3_plus_users: int = 0
+    streak_7_plus_users: int = 0
+    max_active_streak: int = 0
+    daily_trend: list[AdminDailyMetricPoint] = Field(default_factory=list)
 
 
 class AdminSurveySummary(BaseModel):
@@ -188,6 +223,7 @@ class AdminUserList(BaseModel):
     today_count: int = 0
     last_seen_at: Optional[str] = None
     survey_summary: Optional[AdminSurveySummary] = None
+    dashboard: Optional[AdminUsersDashboard] = None
     items: list[AdminUserOut] = []
 
 

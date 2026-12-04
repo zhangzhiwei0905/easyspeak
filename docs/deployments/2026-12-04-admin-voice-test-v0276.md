@@ -36,6 +36,15 @@ Date: 2026-12-04 17:01:13 Asia/Shanghai
 - Database backup: `database.dump`, `1338228` bytes, SHA-256 `c766e59e5cde3c57ca06fa500c15828884fd92bc4e8350c4a76faaf5d719b2b6`.
 - Re-linked `/home/zhangzhiwei/apps/easyspeak/web/downloads -> /home/zhangzhiwei/apps/easyspeak/downloads` immediately after `activate-web`.
 
+## Self-hosted Mobile OTA (`v0.27.6`)
+
+- Built via `npm run build:mobile` (`163` files, `sw.js` omitted as expected) and published to self-hosted downloads:
+  - Bundle URL: `https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.6.zip`
+  - Bundle size: `3702781` bytes
+  - Bundle SHA-256: `a13239146ae9cc636761c5b958ebea32c5044dded00f2c974386dadf64c03094`
+  - Gate: `min_native_version = 0.26.1`, `min_native_build = 4`, `mandatory = false`
+  - Published timestamp: `2026-12-04T09:17:48.924341+00:00` (existing `ios` TestFlight metadata preserved)
+
 ## Artifact hashes
 
 - Backend archive (`backend-patch.tar.gz`) SHA-256: `23217b4f9f97581933a938a71fa883562a8640d8f2b4301f1503e942b82f0c2c`
@@ -60,6 +69,10 @@ Date: 2026-12-04 17:01:13 Asia/Shanghai
   - Inside `easyspeak-api-1`: `provider_config(db)` reports all 4 providers ready (`elevenlabs`, `qwen`, `fish_audio`, `gemini` / `gemini-4-live`), `gemini_system_prompt_is_custom: false` (`len = 945`), and active `provider` preserved as `"elevenlabs"`.
   - Live `POST /api/v1/admin/conversation/test-sessions` (`provider: "gemini"` with draft `system_prompt`) -> `200` (`gemini_relay`, `session_limit_seconds: 180`), `POST .../end` -> `200 {"ended": true, ...}`, with `ConversationSession` count unchanged (`85 -> 85`).
   - Verified `/home/zhangzhiwei/apps/easyspeak/web/downloads -> /home/zhangzhiwei/apps/easyspeak/downloads` symlink intact.
+  - Public OTA zip `GET https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.6.zip` -> `200`, `3702781` bytes matching SHA-256 `a13239146ae9cc636761c5b958ebea32c5044dded00f2c974386dadf64c03094`.
+  - `GET /api/v1/app/update-check?platform=ios&native_version=0.26.1&native_build=5&bundle_version=0.27.4` -> `200` returning `action: "ota_update"` (`version: "0.27.6"`, SHA-256 matched).
+  - `GET /api/v1/app/update-check?platform=android&native_version=0.26.1&native_build=4&bundle_version=0.27.4` -> `200` returning `action: "ota_update"` (`version: "0.27.6"`, SHA-256 matched).
+  - `GET /api/v1/app/update-check?platform=ios&native_version=0.26.1&native_build=5&bundle_version=0.27.6` -> `200` returning `action: "none"`.
 
 ## Rollback
 
@@ -72,3 +85,5 @@ python3 release_admin_voice_test_v0276.py rollback \
   --root "$HOME/apps/easyspeak"
 ln -sfn /home/zhangzhiwei/apps/easyspeak/downloads /home/zhangzhiwei/apps/easyspeak/web/downloads
 ```
+
+To roll back mobile OTA independently, `PUT /api/v1/admin/app-release` with `ota` pointing back to `https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.4.zip` (SHA-256 `59aaa144b406aacf65376f1ed112dd0113742c09ab3923936d0c73933d11f82d`).

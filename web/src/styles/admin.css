@@ -2228,7 +2228,7 @@
 
 .admin-provider-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
 }
 
@@ -2303,6 +2303,111 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.admin-voice-test,
+.admin-voice-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+}
+
+.admin-voice-test__head,
+.admin-voice-prompt__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-voice-test__title,
+.admin-voice-prompt__title {
+  margin: 0;
+  font-size: 15px;
+  color: var(--color-text-primary);
+}
+
+.admin-voice-test__banner {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.admin-voice-test__status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-voice-test__clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--color-text-secondary);
+}
+
+.admin-voice-test__transcript {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.admin-voice-test__line {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.admin-voice-test__line strong {
+  flex: none;
+  min-width: 24px;
+  color: var(--color-primary);
+}
+
+.admin-voice-test__line.is-user strong {
+  color: var(--color-text-secondary);
+}
+
+.admin-voice-test__actions,
+.admin-voice-prompt__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-voice-prompt__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.admin-voice-prompt__input:focus {
+  outline: none;
+  border-color: var(--color-primary);
 }
 
 /* ===== AI 模型双栏 & 折叠提示词 ===== */

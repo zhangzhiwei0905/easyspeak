@@ -624,6 +624,9 @@ export interface ConversationConfig {
   provider: ConversationProviderId
   source: 'database' | 'default'
   enabled_providers?: ConversationProviderId[]
+  gemini_system_prompt?: string
+  gemini_system_prompt_default?: string
+  gemini_system_prompt_is_custom?: boolean
   providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }> & {
     // A new frontend can briefly talk to an older backend during rolling deploys.
     fish_audio?: { ready: boolean; model: string | null; region: string | null }

@@ -103,3 +103,134 @@ test('admin voice panel switches to Gemini Live when ready and disables when omi
   await panel.getByRole('button', { name: '刷新语音配置' }).click()
   await expect(panel.getByRole('radio', { name: /Gemini Live/ })).toBeDisabled()
 })
+
+test('admin voice test studio isolates live sandbox from active provider and supports Gemini prompt editing', async ({ page }) => {
+  await mockApp(page)
+  await fakeAudioAndRelay(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  let currentPrompt = 'You are EasySpeak default tutor.'
+  let isCustom = false
+  const configSaves: unknown[] = []
+  const promptSaves: unknown[] = []
+  const testStarts: unknown[] = []
+  const testEnds: string[] = []
+
+  await page.route('**/api/v1/admin/conversation/config', (route) => {
+    if (route.request().method() === 'PUT') configSaves.push(route.request().postDataJSON())
+    return route.fulfill({
+      json: {
+        provider: 'elevenlabs',
+        enabled_providers: ['elevenlabs'],
+        source: 'database',
+        gemini_system_prompt: currentPrompt,
+        gemini_system_prompt_default: 'You are EasySpeak default tutor.',
+        gemini_system_prompt_is_custom: isCustom,
+        providers: {
+          elevenlabs: { ready: true, model: 'agent-1', region: null },
+          qwen: { ready: true, model: 'qwen3.8-omni-flash-realtime', region: 'cn-beijing' },
+          fish_audio: { ready: false, model: 'live3', region: null },
+          gemini: { ready: true, model: 'gemini-4-live', region: null },
+        },
+      },
+    })
+  })
+
+  await page.route('**/api/v1/admin/conversation/gemini-prompt', (route) => {
+    const body = route.request().postDataJSON()
+    promptSaves.push(body)
+    if (!body.system_prompt) {
+      currentPrompt = 'You are EasySpeak default tutor.'
+      isCustom = false
+    } else {
+      currentPrompt = body.system_prompt
+      isCustom = true
+    }
+    return route.fulfill({
+      json: {
+        provider: 'elevenlabs',
+        enabled_providers: ['elevenlabs'],
+        source: 'database',
+        gemini_system_prompt: currentPrompt,
+        gemini_system_prompt_default: 'You are EasySpeak default tutor.',
+        gemini_system_prompt_is_custom: isCustom,
+        providers: {
+          elevenlabs: { ready: true, model: 'agent-1', region: null },
+          qwen: { ready: true, model: 'qwen3.8-omni-flash-realtime', region: 'cn-beijing' },
+          fish_audio: { ready: false, model: 'live3', region: null },
+          gemini: { ready: true, model: 'gemini-4-live', region: null },
+        },
+      },
+    })
+  })
+
+  await page.route('**/api/v1/admin/conversation/test-sessions', (route) => {
+    testStarts.push(route.request().postDataJSON())
+    return route.fulfill({
+      json: {
+        version: 1,
+        session_id: 'admin-test-gemini-1',
+        provider: 'gemini',
+        balance_seconds: 180,
+        session_limit_seconds: 180,
+        connection: {
+          type: 'gemini_relay',
+          path: '/api/v1/conversation/relay',
+          ticket: 'admin-test-ticket',
+          expires_at: '2099-01-01T00:00:00Z',
+        },
+      },
+    })
+  })
+
+  await page.route('**/api/v1/admin/conversation/test-sessions/*/end', (route) => {
+    testEnds.push(route.request().url())
+    return route.fulfill({ json: { ended: true, session_id: 'admin-test-gemini-1' } })
+  })
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '语音对话' }).click()
+  const panel = page.getByRole('region', { name: '语音对话供应商' })
+
+  // Select Gemini Live without switching live users, edit draft prompt, and open test studio.
+  await panel.getByRole('radio', { name: /Gemini Live/ }).click()
+  const promptInput = panel.getByLabel('Gemini 系统提示词输入框')
+  await expect(promptInput).toHaveValue('You are EasySpeak default tutor.')
+  await promptInput.fill('Draft prompt for travel practice.')
+
+  await panel.getByRole('button', { name: '在线试测 Gemini Live' }).click()
+  const studio = panel.getByRole('region', { name: '在线试测 Gemini Live' })
+  await expect(studio).toContainText('线上当前仍为 ElevenLabs')
+  await studio.getByRole('button', { name: '开始试聊' }).click()
+
+  await expect.poll(() => testStarts.length).toBe(1)
+  expect(testStarts[0]).toEqual({ provider: 'gemini', system_prompt: 'Draft prompt for travel practice.' })
+  expect(configSaves).toEqual([])
+
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'audioTest').sent.length)).toBe(1)
+  await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'ready' })
+    state.socket.event({ type: 'transcript', role: 'agent', item_id: 'a-1', text: 'Ready to practice travel English!', final: true })
+  })
+  await expect(studio.getByRole('status')).toHaveText('请说话')
+  await expect(studio.getByText('Ready to practice travel English!')).toBeVisible()
+
+  await studio.getByRole('button', { name: '静音', exact: true }).click()
+  await expect(studio.getByRole('status')).toHaveText('已静音')
+
+  await studio.getByRole('button', { name: '结束试聊' }).click()
+  await expect.poll(() => testEnds.length).toBe(1)
+  await expect(studio.getByRole('status')).toHaveText('试测已结束')
+
+  // Save draft prompt and reset to default.
+  await panel.getByRole('button', { name: '保存提示词' }).click()
+  await expect.poll(() => promptSaves.length).toBe(1)
+  expect(promptSaves[0]).toEqual({ system_prompt: 'Draft prompt for travel practice.' })
+  await expect(panel.getByText('已自定义')).toBeVisible()
+
+  await panel.getByRole('button', { name: '恢复默认' }).click()
+  await expect.poll(() => promptSaves.length).toBe(2)
+  expect(promptSaves[1]).toEqual({ system_prompt: null })
+  await expect(panel.getByText('默认提示词')).toBeVisible()
+})

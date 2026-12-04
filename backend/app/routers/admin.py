@@ -31,7 +31,7 @@ from app.schemas.admin import (
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
-from app.utils.conversation_provider import ConversationProvider
+from app.utils.conversation_provider import ConversationProvider, MAX_GEMINI_PROMPT_CHARS
 from app.utils.provider import (
     ProviderConfig, ImageProviderConfig, chat_completion, mask_secret, normalize_base_url,
     prompt_defaults, resolve_provider, resolve_image_provider, set_setting,
@@ -2254,6 +2254,21 @@ class ConversationConfigUpdate(BaseModel):
         extra = "forbid"
 
 
+class GeminiPromptUpdate(BaseModel):
+    system_prompt: Optional[str] = None
+
+    class Config:
+        extra = "forbid"
+
+
+class AdminConversationTestStart(BaseModel):
+    provider: ConversationProvider
+    system_prompt: Optional[str] = None
+
+    class Config:
+        extra = "forbid"
+
+
 @router.get("/conversation/config")
 def get_conversation_config(response: Response, db: Session = Depends(get_db), _: str = Depends(verify_admin)):
     from app.utils.conversation_provider import provider_config
@@ -2271,3 +2286,148 @@ def put_conversation_config(payload: ConversationConfigUpdate, response: Respons
     except ValueError as exc:
         db.rollback()
         raise HTTPException(422, str(exc), headers={"Cache-Control": "no-store"}) from exc
+
+
+@router.put("/conversation/gemini-prompt")
+def put_gemini_prompt(
+    payload: GeminiPromptUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.conversation_provider import provider_config, save_gemini_system_prompt
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        save_gemini_system_prompt(db, payload.system_prompt)
+        return provider_config(db)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc), headers={"Cache-Control": "no-store"}) from exc
+
+
+@router.post("/conversation/test-sessions")
+async def create_admin_voice_test_session(
+    payload: AdminConversationTestStart,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from uuid import uuid4
+    import httpx
+    from app.utils.admin_voice_test import (
+        ADMIN_TEST_LIMIT_SECONDS,
+        issue_admin_ticket,
+        register_admin_fish,
+    )
+    from app.utils.conversation_provider import provider_config
+    from app.utils.fish_audio import FishUpstreamError, create_agent_session
+    from app.utils.ratelimit import rate_limited
+
+    headers = {"Cache-Control": "no-store"}
+    response.headers.update(headers)
+    if rate_limited("admin-voice-test", 20, 60_000):
+        raise HTTPException(429, "请求过于频繁，请稍后再试", headers=headers)
+
+    config = provider_config(db)
+    snapshot = config["providers"].get(payload.provider)
+    if not snapshot or not snapshot.get("ready"):
+        raise HTTPException(422, "该语音供应商尚未配置完成", headers=headers)
+
+    effective_prompt = None
+    if payload.provider == "gemini":
+        if payload.system_prompt is not None:
+            cleaned_prompt = payload.system_prompt.strip()
+            if len(cleaned_prompt) > MAX_GEMINI_PROMPT_CHARS:
+                raise HTTPException(422, f"系统提示词长度不能超过 {MAX_GEMINI_PROMPT_CHARS} 字符", headers=headers)
+            effective_prompt = cleaned_prompt or config["gemini_system_prompt"]
+        else:
+            effective_prompt = config["gemini_system_prompt"]
+
+    settings = get_settings()
+    if payload.provider == "elevenlabs":
+        from app.routers.conversation import _request_conversation_token
+        try:
+            data = await _request_conversation_token(
+                settings.ELEVENLABS_API_BASE,
+                settings.ELEVENLABS_API_KEY,
+                settings.ELEVENLABS_AGENT_ID,
+                "easyspeak:admin-test",
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Admin ElevenLabs test token failed: %s", type(exc).__name__)
+            raise HTTPException(502, "测试连接建立失败，请检查配置、网络或代理", headers=headers) from exc
+        return {
+            "version": 1,
+            "session_id": f"admin-test-{uuid4()}",
+            "provider": "elevenlabs",
+            "balance_seconds": ADMIN_TEST_LIMIT_SECONDS,
+            "session_limit_seconds": ADMIN_TEST_LIMIT_SECONDS,
+            "connection": {
+                "type": "elevenlabs_webrtc",
+                "token": data["token"],
+                "conversation_id": data.get("conversation_id"),
+            },
+        }
+
+    if payload.provider == "fish_audio":
+        session_id = f"admin-test-{uuid4()}"
+        try:
+            token = await create_agent_session(settings, "admin-test", session_id)
+        except FishUpstreamError as exc:
+            logger.warning("Admin Fish test session failed: kind=%s status=%s", exc.kind, exc.status)
+            raise HTTPException(502, "测试连接建立失败，请检查配置、网络或代理", headers=headers) from exc
+        register_admin_fish(session_id, token["session_id"])
+        return {
+            "version": 1,
+            "session_id": session_id,
+            "provider": "fish_audio",
+            "balance_seconds": ADMIN_TEST_LIMIT_SECONDS,
+            "session_limit_seconds": ADMIN_TEST_LIMIT_SECONDS,
+            "connection": {"type": "fish_audio_webrtc", "session_token": token},
+        }
+
+    session_id, ticket, expires_at = issue_admin_ticket(
+        payload.provider,
+        snapshot["model"],
+        region=snapshot["region"],
+        system_prompt=effective_prompt if payload.provider == "gemini" else None,
+    )
+    connection_type = "gemini_relay" if payload.provider == "gemini" else "qwen_relay"
+    return {
+        "version": 1,
+        "session_id": session_id,
+        "provider": payload.provider,
+        "balance_seconds": ADMIN_TEST_LIMIT_SECONDS,
+        "session_limit_seconds": ADMIN_TEST_LIMIT_SECONDS,
+        "connection": {
+            "type": connection_type,
+            "path": "/api/v1/conversation/relay",
+            "ticket": ticket,
+            "expires_at": expires_at.isoformat() + "Z",
+        },
+    }
+
+
+@router.post("/conversation/test-sessions/{session_id}/end")
+async def end_admin_voice_test_session(
+    session_id: str,
+    response: Response,
+    _: str = Depends(verify_admin),
+):
+    from app.utils.admin_voice_test import pop_admin_fish
+    from app.utils.fish_audio import end_agent_session
+    from app.utils.qwen_relay import request_stop
+
+    headers = {"Cache-Control": "no-store"}
+    response.headers.update(headers)
+    if not session_id.startswith("admin-test-") or len(session_id) > 80:
+        raise HTTPException(404, "测试会话不存在", headers=headers)
+
+    await request_stop(session_id)
+    fish_sid = pop_admin_fish(session_id)
+    if fish_sid:
+        try:
+            await end_agent_session(get_settings(), fish_sid)
+        except Exception as exc:
+            logger.warning("Admin Fish test cleanup failed: %s", type(exc).__name__)
+    return {"ended": True, "session_id": session_id}

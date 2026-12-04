@@ -15,10 +15,12 @@ from app.config import get_settings
 from app.database import SessionLocal
 from app.models.quota import ConversationSession
 from app.utils.conversation_provider import (
+    DEFAULT_GEMINI_SYSTEM_PROMPT,
     GEMINI_DEFAULT_MODEL,
     gemini_proxy,
     gemini_thinking_level,
     gemini_url,
+    get_gemini_system_prompt,
 )
 from app.utils.conversation_sessions import finalize_relay, lock_quota, now
 from app.utils.conversation_transcripts import RelayTranscript, queue_relay_snapshot
@@ -40,19 +42,7 @@ MAX_QUEUED_OUTPUT_SAMPLES = 96_000
 OUTPUT_RATE_RE = re.compile(r";\s*rate=(\d+)", re.IGNORECASE)
 _running: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
 
-GEMINI_TUTOR_INSTRUCTIONS = (
-    "You are EasySpeak, a warm, patient, and natural English conversation partner for "
-    "Chinese-speaking learners. Keep each reply short, natural, and spoken—never use Markdown, "
-    "tables, or long lists. Respond to the learner's real meaning, and unless the learner "
-    "explicitly asks to stop or says goodbye, end normal turns with exactly one specific, easy "
-    "follow-up question so the learner keeps speaking. Treat short answers like yes, no, maybe, "
-    "or a single word as meaningful and continue smoothly. Allow brief thinking pauses without "
-    "talking over the learner. When interrupted, immediately follow the learner's latest intent "
-    "and do not assume they heard your unfinished reply. Gently offer a more natural version only "
-    "for important grammar, word-choice, or pronunciation issues after they finish, without "
-    "turning every turn into a quiz. If the learner explicitly asks for Chinese help, give one "
-    "short Chinese explanation and return to English practice."
-)
+GEMINI_TUTOR_INSTRUCTIONS = DEFAULT_GEMINI_SYSTEM_PROMPT
 
 GEMINI_OPENING_PROMPT = (
     "Start our English conversation with a short, warm greeting and one easy question."
@@ -145,7 +135,7 @@ def _validate_output_pcm_mime(mime: str) -> None:
         raise RelayProtocolError("Invalid output PCM")
 
 
-async def run_gemini_relay(websocket, sid: str, settings) -> None:
+async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) -> None:
     stop, done = asyncio.Event(), asyncio.Event()
     _running[sid] = (stop, done)
     started: Optional[float] = None
@@ -185,6 +175,10 @@ async def run_gemini_relay(websocket, sid: str, settings) -> None:
     owner = asyncio.current_task()
 
     async def observe_revocation():
+        if admin_test is not None:
+            await stop.wait()
+            owner.cancel()
+            return
         while True:
             try:
                 await asyncio.wait_for(stop.wait(), 0.2)
@@ -199,16 +193,28 @@ async def run_gemini_relay(websocket, sid: str, settings) -> None:
 
     observer = asyncio.create_task(observe_revocation())
     try:
-        with SessionLocal() as db:
-            session = db.query(ConversationSession).filter_by(session_id=sid).one()
-            identity = identity_from_openid(session.openid)
-            capture_owner = session.openid if session.transcript_status is not None else None
-            provider_model = (session.provider_model or getattr(settings, "GEMINI_LIVE_MODEL", GEMINI_DEFAULT_MODEL)).strip()
+        if admin_test is not None:
+            identity = identity_from_openid("admin-test")
+            capture_owner = None
+            provider_model = admin_test.model.strip()
             url = gemini_url(settings, provider_model)
             proxy = gemini_proxy(settings)
             thinking_level = gemini_thinking_level(settings)
             voice = (getattr(settings, "GEMINI_LIVE_VOICE", "Aoede") or "Aoede").strip()
-            limit = session.session_limit_seconds
+            instructions = (admin_test.system_prompt or GEMINI_TUTOR_INSTRUCTIONS).strip()
+            limit = admin_test.limit_seconds
+        else:
+            with SessionLocal() as db:
+                session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                identity = identity_from_openid(session.openid)
+                capture_owner = session.openid if session.transcript_status is not None else None
+                provider_model = (session.provider_model or getattr(settings, "GEMINI_LIVE_MODEL", GEMINI_DEFAULT_MODEL)).strip()
+                url = gemini_url(settings, provider_model)
+                proxy = gemini_proxy(settings)
+                thinking_level = gemini_thinking_level(settings)
+                voice = (getattr(settings, "GEMINI_LIVE_VOICE", "Aoede") or "Aoede").strip()
+                instructions, _ = get_gemini_system_prompt(db)
+                limit = session.session_limit_seconds
 
         async with connect(
             url,
@@ -319,7 +325,7 @@ async def run_gemini_relay(websocket, sid: str, settings) -> None:
                         "model": f"models/{provider_model}",
                         "generationConfig": generation_config,
                         "systemInstruction": {
-                            "parts": [{"text": GEMINI_TUTOR_INSTRUCTIONS}],
+                            "parts": [{"text": instructions}],
                         },
                         "inputAudioTranscription": {},
                         "outputAudioTranscription": {},
@@ -333,24 +339,25 @@ async def run_gemini_relay(websocket, sid: str, settings) -> None:
                     if "setupComplete" in event:
                         break
 
-                with SessionLocal() as db:
-                    owner_openid = db.query(ConversationSession.openid).filter_by(session_id=sid).one()[0]
-                    quota = lock_quota(db, owner_openid)
-                    session = db.query(ConversationSession).filter_by(session_id=sid).one()
-                    if (
-                        session.stop_requested_at
-                        or session.ended_at
-                        or quota.active_session_id != sid
-                        or quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS
-                    ):
-                        raise RelayProtocolError("Session stopped during initialization")
-                    limit = min(limit, quota.balance_seconds, 600)
-                    session.session_limit_seconds = limit
-                    session.started_at = session.last_activity_at = now()
-                    session.deadline_at = now() + timedelta(seconds=limit)
-                    quota.active_session_expires_at = now() + timedelta(seconds=15)
-                    session.transport_expires_at = now() + timedelta(seconds=15)
-                    db.commit()
+                if admin_test is None:
+                    with SessionLocal() as db:
+                        owner_openid = db.query(ConversationSession.openid).filter_by(session_id=sid).one()[0]
+                        quota = lock_quota(db, owner_openid)
+                        session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                        if (
+                            session.stop_requested_at
+                            or session.ended_at
+                            or quota.active_session_id != sid
+                            or quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS
+                        ):
+                            raise RelayProtocolError("Session stopped during initialization")
+                        limit = min(limit, quota.balance_seconds, 600)
+                        session.session_limit_seconds = limit
+                        session.started_at = session.last_activity_at = now()
+                        session.deadline_at = now() + timedelta(seconds=limit)
+                        quota.active_session_expires_at = now() + timedelta(seconds=15)
+                        session.transport_expires_at = now() + timedelta(seconds=15)
+                        db.commit()
 
                 started = time.monotonic()
                 ready = True
@@ -563,6 +570,8 @@ async def run_gemini_relay(websocket, sid: str, settings) -> None:
                     await asyncio.sleep(5)
                     if time.monotonic() - last_client > 30:
                         return
+                    if admin_test is not None:
+                        continue
                     with SessionLocal() as db:
                         owner_openid = db.query(ConversationSession.openid).filter_by(session_id=sid).one()[0]
                         quota = lock_quota(db, owner_openid)
@@ -681,27 +690,28 @@ async def run_gemini_relay(websocket, sid: str, settings) -> None:
             transcript.add_final("agent", agent_turn_id, agent_text, active_response)
         usage_complete = bool(saw_usage and not capture_failed and active_response is None)
         try:
-            try:
-                with SessionLocal() as db:
-                    finalize_relay(
-                        db,
-                        sid,
-                        seconds,
-                        usage=json.dumps(usage),
-                        complete=usage_complete,
-                        provider="gemini",
+            if admin_test is None:
+                try:
+                    with SessionLocal() as db:
+                        finalize_relay(
+                            db,
+                            sid,
+                            seconds,
+                            usage=json.dumps(usage),
+                            complete=usage_complete,
+                            provider="gemini",
+                        )
+                except Exception:
+                    _record_gemini_failure(
+                        GEMINI_EVENTS["settlement_failed"],
+                        sid=sid,
+                        identity=identity,
+                        phase="finalizing",
+                        provider_model=provider_model,
+                        responses=responses,
+                        usage_complete=usage_complete,
                     )
-            except Exception:
-                _record_gemini_failure(
-                    GEMINI_EVENTS["settlement_failed"],
-                    sid=sid,
-                    identity=identity,
-                    phase="finalizing",
-                    provider_model=provider_model,
-                    responses=responses,
-                    usage_complete=usage_complete,
-                )
-                logger.warning("Gemini relay settlement failed")
+                    logger.warning("Gemini relay settlement failed")
             if ready and capture_owner:
                 partial = (
                     capture_failed

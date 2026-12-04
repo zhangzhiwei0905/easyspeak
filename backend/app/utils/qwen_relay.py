@@ -13,6 +13,7 @@ from websockets.exceptions import ConnectionClosed
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models.quota import ConversationSession
+from app.utils.admin_voice_test import consume_admin_ticket
 from app.utils.conversation_provider import qwen_url
 from app.utils.conversation_sessions import consume_ticket, finalize_qwen, now, recover_orphans
 from app.utils.conversation_transcripts import QwenTranscript, queue_qwen_snapshot
@@ -154,11 +155,16 @@ async def relay_socket(websocket: WebSocket):
         if (not isinstance(auth, dict) or auth.get("type") != "authenticate"
                 or not isinstance(auth.get("ticket"), str) or len(auth["ticket"]) > 128):
             raise RelayProtocolError("Invalid admission")
+        admin_ticket = None
         with SessionLocal() as db:
             sid = consume_ticket(db, auth["ticket"])
             provider = db.query(ConversationSession.provider).filter_by(session_id=sid).scalar() if sid else None
         if sid is None:
-            raise RelayProtocolError("Invalid admission")
+            admin_ticket = consume_admin_ticket(auth["ticket"])
+            if admin_ticket is None:
+                raise RelayProtocolError("Invalid admission")
+            sid = admin_ticket.session_id
+            provider = admin_ticket.provider
     except (ValueError, RuntimeError, WebSocketDisconnect, asyncio.TimeoutError):
         _record_qwen_failure(
             qwen_definition("Invalid admission"),
@@ -172,12 +178,12 @@ async def relay_socket(websocket: WebSocket):
             del _pending[ip]
     if provider == "gemini":
         from app.utils.gemini_relay import run_gemini_relay
-        await run_gemini_relay(websocket, sid, settings)
+        await run_gemini_relay(websocket, sid, settings, admin_test=admin_ticket)
         return
-    await run_relay(websocket, sid, settings)
+    await run_relay(websocket, sid, settings, admin_test=admin_ticket)
 
 
-async def run_relay(websocket, sid, settings):
+async def run_relay(websocket, sid, settings, *, admin_test=None):
     stop, done = asyncio.Event(), asyncio.Event()
     _running[sid] = (stop, done)
     started = None
@@ -215,6 +221,10 @@ async def run_relay(websocket, sid, settings):
     owner = asyncio.current_task()
 
     async def observe_revocation():
+        if admin_test is not None:
+            await stop.wait()
+            owner.cancel()
+            return
         # Starts BEFORE connect/readiness, also observes stops committed by other workers.
         while True:
             try:
@@ -230,14 +240,22 @@ async def run_relay(websocket, sid, settings):
 
     observer = asyncio.create_task(observe_revocation())
     try:
-        with SessionLocal() as db:
-            session = db.query(ConversationSession).filter_by(session_id=sid).one()
-            identity = identity_from_openid(session.openid)
-            capture_owner = session.openid if session.transcript_status is not None else None
-            provider_model = session.provider_model
-            provider_region = session.provider_region
-            url = qwen_url(settings, session.provider_model, session.provider_region)
-            limit = session.session_limit_seconds
+        if admin_test is not None:
+            identity = identity_from_openid("admin-test")
+            capture_owner = None
+            provider_model = admin_test.model
+            provider_region = admin_test.region
+            url = qwen_url(settings, provider_model, provider_region)
+            limit = admin_test.limit_seconds
+        else:
+            with SessionLocal() as db:
+                session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                identity = identity_from_openid(session.openid)
+                capture_owner = session.openid if session.transcript_status is not None else None
+                provider_model = session.provider_model
+                provider_region = session.provider_region
+                url = qwen_url(settings, session.provider_model, session.provider_region)
+                limit = session.session_limit_seconds
         async with connect(url, additional_headers={"Authorization": f"Bearer {settings.QWEN_REALTIME_API_KEY}"},
                            open_timeout=5, close_timeout=1, max_size=160_000, max_queue=4,
                            write_limit=32768, proxy=None) as upstream:
@@ -320,7 +338,7 @@ async def run_relay(websocket, sid, settings):
                     event = decode_event(await upstream.recv())
                     if event["type"] == "session.created":
                         provider_id = event.get("session", {}).get("id")
-                        if isinstance(provider_id, str) and len(provider_id) <= 1024:
+                        if admin_test is None and isinstance(provider_id, str) and len(provider_id) <= 1024:
                             with SessionLocal() as db:
                                 db.query(ConversationSession).filter_by(session_id=sid).update({"provider_session_id": provider_id})
                                 db.commit()
@@ -334,21 +352,22 @@ async def run_relay(websocket, sid, settings):
                         raise RelayProtocolError("Upstream initialization rejected")
                     if event["type"] == "session.updated":
                         break
-                with SessionLocal() as db:
-                    from app.utils.conversation_sessions import lock_quota
-                    identity = db.query(ConversationSession.openid).filter_by(session_id=sid).one()
-                    quota = lock_quota(db, identity[0])
-                    session = db.query(ConversationSession).filter_by(session_id=sid).one()
-                    if (session.stop_requested_at or session.ended_at or quota.active_session_id != sid
-                            or quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS):
-                        raise RelayProtocolError("Session stopped during initialization")
-                    limit = min(limit, quota.balance_seconds, 600)
-                    session.session_limit_seconds = limit
-                    session.started_at = session.last_activity_at = now()
-                    session.deadline_at = now() + timedelta(seconds=limit)
-                    quota.active_session_expires_at = now() + timedelta(seconds=15)
-                    session.transport_expires_at = now() + timedelta(seconds=15)
-                    db.commit()
+                if admin_test is None:
+                    with SessionLocal() as db:
+                        from app.utils.conversation_sessions import lock_quota
+                        identity = db.query(ConversationSession.openid).filter_by(session_id=sid).one()
+                        quota = lock_quota(db, identity[0])
+                        session = db.query(ConversationSession).filter_by(session_id=sid).one()
+                        if (session.stop_requested_at or session.ended_at or quota.active_session_id != sid
+                                or quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS):
+                            raise RelayProtocolError("Session stopped during initialization")
+                        limit = min(limit, quota.balance_seconds, 600)
+                        session.session_limit_seconds = limit
+                        session.started_at = session.last_activity_at = now()
+                        session.deadline_at = now() + timedelta(seconds=limit)
+                        quota.active_session_expires_at = now() + timedelta(seconds=15)
+                        session.transport_expires_at = now() + timedelta(seconds=15)
+                        db.commit()
                 started = time.monotonic()
                 ready = True
                 phase = "active"
@@ -477,6 +496,8 @@ async def run_relay(websocket, sid, settings):
                     await asyncio.sleep(5)
                     if time.monotonic() - last_client > 30:
                         return
+                    if admin_test is not None:
+                        continue
                     with SessionLocal() as db:
                         from app.utils.conversation_sessions import lock_quota
                         identity = db.query(ConversationSession.openid).filter_by(session_id=sid).one()
@@ -588,22 +609,23 @@ async def run_relay(websocket, sid, settings):
         await asyncio.gather(*tasks, return_exceptions=True)
         seconds = min(limit, time.monotonic() - started) if started is not None else 0
         try:
-            try:
-                with SessionLocal() as db:
-                    finalize_qwen(db, sid, seconds, usage=json.dumps(usage),
-                                  complete=bool(responses) and responses.issubset(usage) and not missing_usage)
-            except Exception:
-                _record_qwen_failure(
-                    QWEN_EVENTS["settlement_failed"],
-                    sid=sid,
-                    identity=identity,
-                    phase="finalizing",
-                    provider_model=provider_model,
-                    provider_region=provider_region,
-                    responses=responses,
-                    usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
-                )
-                logger.warning("Qwen relay settlement failed")
+            if admin_test is None:
+                try:
+                    with SessionLocal() as db:
+                        finalize_qwen(db, sid, seconds, usage=json.dumps(usage),
+                                      complete=bool(responses) and responses.issubset(usage) and not missing_usage)
+                except Exception:
+                    _record_qwen_failure(
+                        QWEN_EVENTS["settlement_failed"],
+                        sid=sid,
+                        identity=identity,
+                        phase="finalizing",
+                        provider_model=provider_model,
+                        provider_region=provider_region,
+                        responses=responses,
+                        usage_complete=bool(responses) and responses.issubset(usage) and not missing_usage,
+                    )
+                    logger.warning("Qwen relay settlement failed")
             if ready and capture_owner:
                 partial = (capture_failed or bool(active_response) or user_speech_pending or bool(pending_user_items)
                            or bool(texts.keys() - final_keys) or bool(audio_responses - final_responses))

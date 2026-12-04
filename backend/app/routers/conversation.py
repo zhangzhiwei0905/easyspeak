@@ -258,7 +258,7 @@ async def terminate_account_session(payload: SessionTerminateRequest, response: 
     result = terminate_session(db, user.openid,
         str(payload.session_id) if payload.session_id else None,
         str(payload.start_attempt_id) if payload.start_attempt_id else None)
-    if result["provider"] == "qwen":
+    if result["provider"] in ("qwen", "gemini"):
         await request_stop(result["session_id"])
         db.expire_all()
         session = db.query(ConversationSession).filter_by(session_id=result["session_id"]).one()
@@ -326,16 +326,17 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         return {"version": 1, "session_id": session.session_id, "provider": provider,
                 "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
                 "connection": {"type": "fish_audio_webrtc", "session_token": token}}
-    if provider != "qwen":
+    if provider not in ("qwen", "gemini"):
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
         raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
     snapshot = config["providers"][provider]
     session, ticket, balance = admit_session(db, user.openid, provider, snapshot["model"], snapshot["region"],
                                             start_attempt_id)
+    connection_type = "gemini_relay" if provider == "gemini" else "qwen_relay"
     return {"version": 1, "session_id": session.session_id, "provider": provider,
             "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
-            "connection": {"type": "qwen_relay", "path": "/api/v1/conversation/relay",
+            "connection": {"type": connection_type, "path": "/api/v1/conversation/relay",
                            "ticket": ticket, "expires_at": session.ticket_expires_at.isoformat() + "Z"}}
 
 
@@ -343,7 +344,7 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
 async def end_provider_session(session_id: str, payload: ProviderSessionEndRequest, response: Response,
                                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from app.utils.conversation_sessions import (now, recover_orphans, session_result,
-        settle_unidentified_elevenlabs, lock_quota, finalize_qwen, NO_STORE)
+        settle_unidentified_elevenlabs, lock_quota, finalize_relay, NO_STORE)
     response.headers.update(NO_STORE)
     session = db.query(ConversationSession).filter_by(session_id=session_id, openid=user.openid).first()
     if session is None:
@@ -359,7 +360,7 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
             return session_result(db, session)
         result, _ = apply_fish_detail(db, session.session_id, detail)
         return result
-    if session.provider == "qwen":
+    if session.provider in ("qwen", "gemini"):
         if session.ended_at is None:
             lock_quota(db, user.openid)
             db.refresh(session)
@@ -369,7 +370,7 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
             # No owner/audio for unused tickets: cancel immediately. The quota
             # lock serializes this check with the single-use ticket claim.
             if unused_ticket:
-                finalize_qwen(db, session_id, 0)
+                finalize_relay(db, session_id, 0, provider=session.provider)
             recover_orphans(db, user.openid)
             db.refresh(session)
         return session_result(db, session)
@@ -420,15 +421,15 @@ def _history_query(db, openid, view):
                 row.transcript_status != "deleted")
     eligible = fish
     if view == "unified":
-        qwen = and_(row.provider == "qwen", row.started_at.isnot(None), row.ended_at.isnot(None),
-                    row.duration_source.in_(("relay_clock", "relay_recovery")))
+        relay_rows = and_(row.provider.in_(("qwen", "gemini")), row.started_at.isnot(None), row.ended_at.isnot(None),
+                          row.duration_source.in_(("relay_clock", "relay_recovery")))
         elevenlabs = and_(row.provider == "elevenlabs", or_(
             and_(row.transcript_status.is_(None), row.status == "settled",
                  row.duration_source == "provider_reported", row.server_duration_seconds > 0),
             row.history_duration_seconds > 0,
             row.transcript_message_count > 0,
         ))
-        eligible = or_(fish, qwen, elevenlabs)
+        eligible = or_(fish, relay_rows, elevenlabs)
     return db.query(row).filter(row.openid == openid, eligible, row.transcript_deleted_at.is_(None),
                                 or_(row.transcript_status.is_(None), row.transcript_status != "deleted"))
 
@@ -448,7 +449,7 @@ def _unified_history_summary(session):
             duration = session.history_duration_seconds
         elif session.duration_source != "provider_reported":
             duration = None
-    elif session.provider == "qwen":
+    elif session.provider in ("qwen", "gemini"):
         duration = round(session.relay_active_seconds) if session.relay_active_seconds is not None else None
         if status == "pending" and session.ended_at < now() - timedelta(seconds=30):
             # No worker can recover speech lost with a relay process.

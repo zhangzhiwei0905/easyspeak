@@ -10,11 +10,16 @@ from app.config import get_settings
 from app.models.app_setting import AppSetting
 from app.utils.provider import set_setting
 
-ConversationProvider = Literal["elevenlabs", "qwen", "fish_audio"]
+ConversationProvider = Literal["elevenlabs", "qwen", "fish_audio", "gemini"]
 PROVIDER_KEY = "conversation.provider"
 ENABLED_KEY = "conversation.enabled_providers"
 QWEN_MODEL = "qwen3.8-omni-flash-realtime"
 REGIONS = ("cn-beijing", "ap-southeast-1")
+GEMINI_DEFAULT_MODEL = "gemini-4-live"
+GEMINI_API_VERSIONS = ("v1beta", "v1alpha")
+GEMINI_THINKING_LEVELS = ("", "minimal", "low", "medium", "high")
+GEMINI_MODEL_RE = re.compile(r"gemini-[A-Za-z0-9._-]{1,80}")
+GEMINI_VOICE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 
 
 def provider_config(db):
@@ -37,6 +42,13 @@ def provider_config(db):
         fish_ready = False
     else:
         fish_ready = True
+    try:
+        gemini_url(settings)
+    except ValueError:
+        gemini_ready = False
+    else:
+        gemini_ready = True
+    gemini_model = (getattr(settings, "GEMINI_LIVE_MODEL", GEMINI_DEFAULT_MODEL) or "").strip() or None
     return {
         "provider": selected, "source": "database" if PROVIDER_KEY in stored else "default",
         "enabled_providers": enabled, "explicit_policy": ENABLED_KEY in stored,
@@ -47,6 +59,7 @@ def provider_config(db):
                      "region": settings.QWEN_REALTIME_REGION},
             "fish_audio": {"ready": fish_ready,
                            "model": getattr(settings, "FISH_AGENT_ENGINE", "live3"), "region": None},
+            "gemini": {"ready": gemini_ready, "model": gemini_model, "region": None},
         },
     }
 
@@ -108,3 +121,58 @@ def qwen_url(settings, model, region):
     else:
         raise ValueError("Unsupported Qwen realtime configuration")
     return f"wss://{host}/api-ws/v1/realtime?model={model}"
+
+
+def gemini_proxy(settings) -> Optional[str]:
+    """Validate optional HTTP/HTTPS proxy URL for outbound Gemini Live WebSocket."""
+    from urllib.parse import urlsplit
+    from websockets.asyncio.client import parse_proxy
+
+    raw = (getattr(settings, "GEMINI_PROXY", "") or "").strip()
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Unsupported Gemini proxy configuration")
+    try:
+        parse_proxy(raw)
+    except Exception as exc:
+        raise ValueError("Unsupported Gemini proxy configuration") from exc
+    return raw
+
+
+def gemini_thinking_level(settings) -> Optional[str]:
+    """Validate optional Gemini Live thinking level; empty string omits thinkingConfig."""
+    raw = (getattr(settings, "GEMINI_LIVE_THINKING_LEVEL", "minimal") or "").strip().lower()
+    if raw not in GEMINI_THINKING_LEVELS:
+        raise ValueError("Unsupported Gemini Live configuration")
+    return raw or None
+
+
+def gemini_url(settings, model: Optional[str] = None) -> str:
+    """Validate local Gemini Live configuration and return the BidiGenerateContent WS URL."""
+    api_key = (getattr(settings, "GEMINI_API_KEY", "") or "").strip()
+    resolved_model = (model or getattr(settings, "GEMINI_LIVE_MODEL", GEMINI_DEFAULT_MODEL) or "").strip()
+    api_version = (getattr(settings, "GEMINI_LIVE_API_VERSION", "v1beta") or "").strip()
+    voice = (getattr(settings, "GEMINI_LIVE_VOICE", "Aoede") or "").strip()
+    origins = getattr(settings, "CONVERSATION_ALLOWED_ORIGINS", "") or ""
+    if (
+        not api_key
+        or not GEMINI_MODEL_RE.fullmatch(resolved_model)
+        or api_version not in GEMINI_API_VERSIONS
+        or not GEMINI_VOICE_RE.fullmatch(voice)
+        or not any(origin.strip() for origin in origins.split(","))
+    ):
+        raise ValueError("Unsupported Gemini Live configuration")
+    gemini_thinking_level(settings)
+    gemini_proxy(settings)
+    return (
+        "wss://generativelanguage.googleapis.com/ws/"
+        f"google.ai.generativelanguage.{api_version}.GenerativeService.BidiGenerateContent"
+    )

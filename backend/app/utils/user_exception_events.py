@@ -73,6 +73,15 @@ BROWSER_EVENTS: dict[str, ExceptionDefinition] = {
     "browser.qwen.invalid_message": ExceptionDefinition(
         "browser.qwen.invalid_message", "conversation", "system", "error", "Qwen 浏览器收到非法消息",
     ),
+    "browser.gemini.input_overload": ExceptionDefinition(
+        "browser.gemini.input_overload", "conversation", "system", "error", "Gemini 浏览器音频输入拥塞",
+    ),
+    "browser.gemini.output_overload": ExceptionDefinition(
+        "browser.gemini.output_overload", "conversation", "system", "error", "Gemini 浏览器音频输出拥塞",
+    ),
+    "browser.gemini.invalid_message": ExceptionDefinition(
+        "browser.gemini.invalid_message", "conversation", "system", "error", "Gemini 浏览器收到非法消息",
+    ),
     "browser.elevenlabs.sdk_error": ExceptionDefinition(
         "browser.elevenlabs.sdk_error", "conversation", "system", "error", "ElevenLabs SDK 连接失败",
     ),
@@ -163,6 +172,78 @@ QWEN_EVENTS: dict[str, ExceptionDefinition] = {
     ),
 }
 
+GEMINI_EVENTS: dict[str, ExceptionDefinition] = {
+    "invalid_upstream_frame": ExceptionDefinition(
+        "gemini.relay.invalid_upstream_frame", "conversation", "system", "error", "Gemini 上游帧非法",
+    ),
+    "invalid_upstream_event": ExceptionDefinition(
+        "gemini.relay.invalid_upstream_event", "conversation", "system", "error", "Gemini 上游事件非法",
+    ),
+    "invalid_admission": ExceptionDefinition(
+        "gemini.relay.invalid_admission", "conversation", "system", "error", "Gemini 中继鉴权或准入失败",
+    ),
+    "output_overload": ExceptionDefinition(
+        "gemini.relay.output_overload", "conversation", "system", "error", "Gemini 中继输出拥塞",
+    ),
+    "invalid_pcm_frame": ExceptionDefinition(
+        "gemini.relay.invalid_pcm_frame", "conversation", "system", "error", "Gemini 中继收到非法音频帧",
+    ),
+    "input_overload": ExceptionDefinition(
+        "gemini.relay.input_overload", "conversation", "system", "error", "Gemini 中继输入拥塞",
+    ),
+    "control_overload": ExceptionDefinition(
+        "gemini.relay.control_overload", "conversation", "system", "error", "Gemini 中继控制消息过载",
+    ),
+    "invalid_control": ExceptionDefinition(
+        "gemini.relay.invalid_control", "conversation", "system", "error", "Gemini 中继控制消息非法",
+    ),
+    "invalid_playback_position": ExceptionDefinition(
+        "gemini.relay.invalid_playback_position", "conversation", "system", "error", "Gemini 播放位置非法",
+    ),
+    "unsupported_control": ExceptionDefinition(
+        "gemini.relay.unsupported_control", "conversation", "system", "error", "Gemini 中继收到不支持的控制消息",
+    ),
+    "upstream_initialization_rejected": ExceptionDefinition(
+        "gemini.relay.upstream_initialization_rejected", "conversation", "system", "error", "Gemini 上游拒绝初始化",
+    ),
+    "session_stopped_during_initialization": ExceptionDefinition(
+        "gemini.relay.session_stopped_during_initialization", "conversation", "business", "warning", "Gemini 初始化期间会话被停止",
+    ),
+    "invalid_response_identity": ExceptionDefinition(
+        "gemini.relay.invalid_response_identity", "conversation", "system", "error", "Gemini 响应标识非法",
+    ),
+    "too_many_responses": ExceptionDefinition(
+        "gemini.relay.too_many_responses", "conversation", "system", "error", "Gemini 响应数量超过上限",
+    ),
+    "usage_overload": ExceptionDefinition(
+        "gemini.relay.usage_overload", "conversation", "system", "error", "Gemini 用量记录超过上限",
+    ),
+    "invalid_output_pcm": ExceptionDefinition(
+        "gemini.relay.invalid_output_pcm", "conversation", "system", "error", "Gemini 输出音频非法",
+    ),
+    "invalid_transcript_identity": ExceptionDefinition(
+        "gemini.relay.invalid_transcript_identity", "conversation", "system", "error", "Gemini 转写标识非法",
+    ),
+    "transcript_overload": ExceptionDefinition(
+        "gemini.relay.transcript_overload", "conversation", "system", "error", "Gemini 转写超过上限",
+    ),
+    "upstream_rejected_session": ExceptionDefinition(
+        "gemini.relay.upstream_rejected_session", "conversation", "system", "error", "Gemini 上游拒绝当前会话",
+    ),
+    "readiness_timeout": ExceptionDefinition(
+        "gemini.relay.readiness_timeout", "conversation", "system", "error", "Gemini 会话就绪超时",
+    ),
+    "upstream_transport_error": ExceptionDefinition(
+        "gemini.relay.upstream_transport_error", "conversation", "system", "error", "Gemini 上游传输中断",
+    ),
+    "unclassified_protocol_error": ExceptionDefinition(
+        "gemini.relay.unclassified_protocol_error", "conversation", "system", "error", "Gemini 中继发生未分类异常",
+    ),
+    "settlement_failed": ExceptionDefinition(
+        "gemini.relay.settlement_failed", "conversation", "system", "error", "Gemini 会话结束结算失败",
+    ),
+}
+
 
 _RELAY_MESSAGES = {
     "Invalid upstream frame": "invalid_upstream_frame",
@@ -242,6 +323,13 @@ def qwen_definition(message: str, *, transport_error: bool = False) -> Exception
         return QWEN_EVENTS["upstream_transport_error"]
     key = _RELAY_MESSAGES.get(message, "unclassified_protocol_error")
     return QWEN_EVENTS[key]
+
+
+def gemini_definition(message: str, *, transport_error: bool = False) -> ExceptionDefinition:
+    if transport_error:
+        return GEMINI_EVENTS["upstream_transport_error"]
+    key = _RELAY_MESSAGES.get(message, "unclassified_protocol_error")
+    return GEMINI_EVENTS[key]
 
 
 def generic_definition(code: str, module: str, kind: str, severity: str) -> ExceptionDefinition:

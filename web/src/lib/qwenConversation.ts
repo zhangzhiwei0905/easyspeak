@@ -25,6 +25,7 @@ const MAX_PLAYBACK_SOURCES = 1024
 
 /** Browser-only transport; export the boundary so tests never need a paid provider. */
 export class QwenConversation {
+  private provider: 'qwen' | 'gemini' = 'qwen'
   private generation = 0
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
@@ -46,8 +47,9 @@ export class QwenConversation {
 
   constructor(callbacks: () => VoiceCallbacks) { this.callbacks = callbacks }
 
-  async start(bootstrap: Extract<SessionBootstrap, { provider: 'qwen' }>) {
+  async start(bootstrap: Extract<SessionBootstrap, { provider: 'qwen' | 'gemini' }>) {
     this.end(false)
+    this.provider = bootstrap.provider
     const generation = ++this.generation
     this.active = true
     this.callbacks().onState({ status: 'connecting', isSpeaking: false })
@@ -89,7 +91,8 @@ export class QwenConversation {
       capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         if (!this.ready || generation !== this.generation || socket.readyState !== WebSocket.OPEN) return
         if (socket.bufferedAmount > 64000) {
-          this.fail(new Error('Audio input overload'), 'browser.qwen.input_overload', { stage: 'capture' })
+          const code = this.provider === 'gemini' ? 'browser.gemini.input_overload' : 'browser.qwen.input_overload'
+          this.fail(new Error('Audio input overload'), code, { stage: 'capture', provider: this.provider })
           return
         }
         socket.send(data)
@@ -122,10 +125,10 @@ export class QwenConversation {
             this.fail(new Error('Realtime relay failed'), undefined)
           }
         } catch (error) {
-          const code = error instanceof Error && error.message === 'Audio output overload'
-            ? 'browser.qwen.output_overload'
-            : 'browser.qwen.invalid_message'
-          this.fail(error, code, { stage: 'message' })
+          const code: BrowserExceptionCode = error instanceof Error && error.message === 'Audio output overload'
+            ? (this.provider === 'gemini' ? 'browser.gemini.output_overload' : 'browser.qwen.output_overload')
+            : (this.provider === 'gemini' ? 'browser.gemini.invalid_message' : 'browser.qwen.invalid_message')
+          this.fail(error, code, { stage: 'message', provider: this.provider })
         }
       }
       socket.onerror = () => {
@@ -286,3 +289,5 @@ export class QwenConversation {
     }
   }
 }
+
+export { QwenConversation as RelayConversation }

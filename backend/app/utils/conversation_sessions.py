@@ -13,6 +13,7 @@ from app.models.quota import ConversationSession, ConversationStartAttempt, User
 from app.utils.quota import ensure_quota, apply_deduction
 
 NO_STORE = {"Cache-Control": "no-store"}
+RELAY_PROVIDERS = ("qwen", "gemini")
 
 
 def now():
@@ -33,8 +34,13 @@ def release_lease(db, session):
         active_session_id=None, active_session_expires_at=None))
 
 
-def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, complete=False):
-    identity = db.query(ConversationSession.openid).filter_by(session_id=session_id, provider="qwen").first()
+def finalize_relay(db, session_id, seconds, source="relay_clock", usage=None, complete=False, provider=None):
+    query = db.query(ConversationSession.openid).filter(ConversationSession.session_id == session_id)
+    if provider is not None:
+        query = query.filter(ConversationSession.provider == provider)
+    else:
+        query = query.filter(ConversationSession.provider.in_(RELAY_PROVIDERS))
+    identity = query.first()
     if not identity:
         return
     quota = lock_quota(db, identity[0])
@@ -70,6 +76,10 @@ def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, com
     db.commit()
 
 
+def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, complete=False):
+    return finalize_relay(db, session_id, seconds, source=source, usage=usage, complete=complete, provider="qwen")
+
+
 def settle_unidentified_elevenlabs(db, session_id, openid, client_duration):
     """Retain legacy client-unverified fallback when a token has no provider ID.
 
@@ -102,7 +112,10 @@ def settle_unidentified_elevenlabs(db, session_id, openid, client_duration):
 
 
 def recover_orphans(db, openid=None):
-    query = db.query(ConversationSession).filter_by(provider="qwen", ended_at=None)
+    query = db.query(ConversationSession).filter(
+        ConversationSession.provider.in_(RELAY_PROVIDERS),
+        ConversationSession.ended_at.is_(None),
+    )
     if openid:
         query = query.filter_by(openid=openid)
     for session in query.all():
@@ -112,7 +125,7 @@ def recover_orphans(db, openid=None):
                 or (session.transport_expires_at and session.transport_expires_at > now())):
             continue
         seconds = session.relay_active_seconds or 0
-        finalize_qwen(db, session.session_id, seconds, "relay_recovery")
+        finalize_relay(db, session.session_id, seconds, "relay_recovery")
 
 
 def admit_session(db, openid, provider, model, region, start_attempt_id=None):
@@ -145,7 +158,7 @@ def admit_session(db, openid, provider, model, region, start_attempt_id=None):
                 db.rollback()
                 raise HTTPException(409, "已有进行中的对话，请结束后重试", headers=NO_STORE)
             limit = min(600, quota.balance_seconds)
-            ticket = secrets.token_urlsafe(32) if provider == "qwen" else None
+            ticket = secrets.token_urlsafe(32) if provider in RELAY_PROVIDERS else None
             session = ConversationSession(
                 session_id=sid, openid=openid, provider=provider, provider_model=model,
                 provider_region=region, session_limit_seconds=limit,
@@ -168,13 +181,19 @@ def admit_session(db, openid, provider, model, region, start_attempt_id=None):
 
 def consume_ticket(db, ticket):
     digest = hashlib.sha256(ticket.encode()).hexdigest()
-    identity = db.query(ConversationSession.openid).filter_by(ticket_hash=digest, provider="qwen").first()
+    identity = db.query(ConversationSession.openid).filter(
+        ConversationSession.ticket_hash == digest,
+        ConversationSession.provider.in_(RELAY_PROVIDERS),
+    ).first()
     if not identity:
         db.rollback()
         return None
     quota = lock_quota(db, identity[0])
     stamp = now()
-    session = db.query(ConversationSession).filter_by(ticket_hash=digest, provider="qwen").first()
+    session = db.query(ConversationSession).filter(
+        ConversationSession.ticket_hash == digest,
+        ConversationSession.provider.in_(RELAY_PROVIDERS),
+    ).first()
     if (session is None or quota.active_session_id != session.session_id
             or quota.active_session_expires_at is None or quota.active_session_expires_at <= stamp
             or quota.balance_seconds < get_settings().CONVERSATION_MIN_START_SECONDS):
@@ -198,8 +217,8 @@ def consume_ticket(db, ticket):
 
 
 def fail_setup(db, session):
-    if session.provider == "qwen":
-        finalize_qwen(db, session.session_id, 0)
+    if session.provider in RELAY_PROVIDERS:
+        finalize_relay(db, session.session_id, 0)
     else:
         session.ended_at = now()
         session.status = "settled"

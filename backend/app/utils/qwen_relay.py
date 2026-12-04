@@ -109,6 +109,8 @@ async def request_stop(sid):
             await asyncio.wait_for(done.wait(), 0.75)
         except asyncio.TimeoutError:
             pass  # Application revocation is committed; closure is still unconfirmed.
+    from app.utils.gemini_relay import request_stop as stop_gemini
+    await stop_gemini(sid)
 
 
 async def shutdown_relays():
@@ -117,6 +119,8 @@ async def shutdown_relays():
         stop.set()
     if states:
         await asyncio.gather(*(done.wait() for _, done in states))
+    from app.utils.gemini_relay import shutdown_relays as shutdown_gemini
+    await shutdown_gemini()
 
 
 def decode_event(raw):
@@ -152,6 +156,7 @@ async def relay_socket(websocket: WebSocket):
             raise RelayProtocolError("Invalid admission")
         with SessionLocal() as db:
             sid = consume_ticket(db, auth["ticket"])
+            provider = db.query(ConversationSession.provider).filter_by(session_id=sid).scalar() if sid else None
         if sid is None:
             raise RelayProtocolError("Invalid admission")
     except (ValueError, RuntimeError, WebSocketDisconnect, asyncio.TimeoutError):
@@ -165,6 +170,10 @@ async def relay_socket(websocket: WebSocket):
         _pending[ip] -= 1
         if not _pending[ip]:
             del _pending[ip]
+    if provider == "gemini":
+        from app.utils.gemini_relay import run_gemini_relay
+        await run_gemini_relay(websocket, sid, settings)
+        return
     await run_relay(websocket, sid, settings)
 
 

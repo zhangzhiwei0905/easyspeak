@@ -545,7 +545,7 @@ export interface QuotaRedeemResult {
 
 export type SessionEndResult = {
   session_id: string
-  provider: 'elevenlabs' | 'qwen' | 'fish_audio'
+  provider: ConversationProviderId
   duration_source: string | null
 } & ({
   status: 'pending'
@@ -571,7 +571,7 @@ export interface QuotaExhaustedDetail {
   balance_seconds: number
 }
 
-export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio'
+export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio' | 'gemini'
 
 export interface ConversationProviderChoices {
   default_provider: ConversationProviderId
@@ -590,6 +590,9 @@ export type SessionBootstrap = {
 } | {
   provider: 'qwen'
   connection: { type: 'qwen_relay'; path: string; ticket: string; expires_at: string }
+} | {
+  provider: 'gemini'
+  connection: { type: 'gemini_relay'; path: string; ticket: string; expires_at: string }
 } | {
   provider: 'fish_audio'
   connection: {
@@ -624,6 +627,7 @@ export interface ConversationConfig {
   providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }> & {
     // A new frontend can briefly talk to an older backend during rolling deploys.
     fish_audio?: { ready: boolean; model: string | null; region: string | null }
+    gemini?: { ready: boolean; model: string | null; region: string | null }
   }
 }
 

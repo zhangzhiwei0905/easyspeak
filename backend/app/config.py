@@ -115,6 +115,14 @@ class Settings(BaseSettings):
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
 
+    # Gemini Live API（Google AI Studio API Key + Ultra/Developer Program Credit；经后端中继）
+    GEMINI_API_KEY: str = ""
+    GEMINI_LIVE_MODEL: str = "gemini-4-live"
+    GEMINI_LIVE_VOICE: str = "Aoede"
+    GEMINI_LIVE_API_VERSION: str = "v1beta"
+    GEMINI_LIVE_THINKING_LEVEL: str = "minimal"  # minimal | low | medium | high；留空省略 thinkingConfig
+    GEMINI_PROXY: str = ""  # 可选 HTTP/HTTPS 代理（如 http://host.docker.internal:7890）；留空直连
+
     # 情景翻译口语练习（独立于实时对话；STT 与示范音固定使用 ElevenLabs）
     SPEAKING_ENABLED: bool = False
     ELEVENLABS_STT_MODEL: str = "scribe_v3"

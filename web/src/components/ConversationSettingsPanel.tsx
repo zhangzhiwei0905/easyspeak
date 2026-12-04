@@ -10,6 +10,7 @@ const PROVIDER_DESC: Record<ConversationProviderId, string> = {
   elevenlabs: 'WebRTC 实时低延迟通话，自然英语女声/男声表现稳定。',
   qwen: '阿里云百炼全双工实时中继，国内网络连通性好。',
   fish_audio: 'Fish Audio Agents 实时语音通话，支持多种自然音色。',
+  gemini: 'Google Gemini 4 Live 原生语音中继，低延迟自然对话（支持代理）。',
 }
 
 export default function ConversationSettingsPanel() {

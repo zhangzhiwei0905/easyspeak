@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConversation as useElevenLabs } from './elevenLabsConversation'
 import { QwenConversation, type VoiceCallbacks } from './qwenConversation'
 import type { FishAudioConversation } from './fishAudioConversation'
-import type { SessionBootstrap } from '../types/api'
+import type { ConversationProviderId, SessionBootstrap } from '../types/api'
 
 export { ConversationProvider } from './elevenLabsConversation'
 export type ConversationCallbacks = Omit<VoiceCallbacks, 'onState'>
@@ -11,7 +11,7 @@ export type ConversationCallbacks = Omit<VoiceCallbacks, 'onState'>
 export function useConversation(callbacks: ConversationCallbacks) {
   const callbacksRef = useRef(callbacks)
   useEffect(() => { callbacksRef.current = callbacks }, [callbacks])
-  const [provider, setProvider] = useState<'elevenlabs' | 'qwen' | 'fish_audio'>('elevenlabs')
+  const [provider, setProvider] = useState<ConversationProviderId>('elevenlabs')
   const providerRef = useRef(provider)
   const [qwenState, setQwenState] = useState<{
     status: 'disconnected' | 'connecting' | 'connected' | 'error'; isSpeaking: boolean; isMuted: boolean
@@ -52,7 +52,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
         setQwenState({ status: 'error', isSpeaking: false, isMuted: false })
         callbacksRef.current.onError('Realtime connection failed', error)
       })
-    } else if (bootstrap.provider === 'qwen') {
+    } else if (bootstrap.provider === 'qwen' || bootstrap.provider === 'gemini') {
       qwen.current = new QwenConversation(() => ({
         onMessage: (event) => { if (epoch === generation.current) callbacksRef.current.onMessage(event) },
         onConnect: () => { if (epoch === generation.current) callbacksRef.current.onConnect() },
@@ -80,7 +80,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
     if (providerRef.current === 'fish_audio') {
       fish.current?.setMuted(muted)
       setQwenState((current) => ({ ...current, isMuted: muted }))
-    } else if (providerRef.current === 'qwen') {
+    } else if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
       qwen.current?.setMuted(muted)
       setQwenState((current) => ({ ...current, isMuted: muted }))
     } else elevenRef.current.setMuted(muted)

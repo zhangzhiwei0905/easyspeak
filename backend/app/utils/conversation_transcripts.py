@@ -110,9 +110,12 @@ class QwenTranscript:
                                   or {m["role"] for m in messages} != {"user", "agent"})
 
 
-def _save_qwen_snapshot(session_factory, session_id, openid, snapshot, final):
+RelayTranscript = QwenTranscript
+
+
+def _save_relay_snapshot(session_factory, session_id, openid, provider, snapshot, final):
     with session_factory() as db:
-        session = lock_transcript(db, session_id, openid, "qwen")
+        session = lock_transcript(db, session_id, openid, provider)
         if not session or _is_deleted(session) or not session.started_at or session.transcript_status is None:
             return
         if snapshot.messages:
@@ -120,6 +123,10 @@ def _save_qwen_snapshot(session_factory, session_id, openid, snapshot, final):
         elif final and not session.transcript_json:
             session.transcript_status = "unavailable"
         db.commit()
+
+
+def _save_qwen_snapshot(session_factory, session_id, openid, snapshot, final):
+    _save_relay_snapshot(session_factory, session_id, openid, "qwen", snapshot, final)
 
 
 def _spawn_snapshot(coro):
@@ -136,17 +143,25 @@ async def drain_transcript_writes():
         await asyncio.wait(tasks, timeout=2)
 
 
-def queue_qwen_snapshot(session_factory, session_id, openid, snapshot, *, final=False, predecessor=None):
+def queue_relay_snapshot(session_factory, session_id, openid, provider, snapshot, *, final=False, predecessor=None):
+    save_fn = _save_qwen_snapshot if provider == "qwen" else None
     async def save():
         try:
             if predecessor is not None:
                 await predecessor
-            await asyncio.to_thread(_save_qwen_snapshot, session_factory, session_id, openid, snapshot, final)
+            if save_fn is not None:
+                await asyncio.to_thread(save_fn, session_factory, session_id, openid, snapshot, final)
+            else:
+                await asyncio.to_thread(_save_relay_snapshot, session_factory, session_id, openid, provider, snapshot, final)
             return True
         except Exception as exc:
-            logger.warning("Qwen transcript write failed: type=%s", type(exc).__name__)
+            logger.warning("%s transcript write failed: type=%s", provider.capitalize(), type(exc).__name__)
             return False
     return _spawn_snapshot(save())
+
+
+def queue_qwen_snapshot(session_factory, session_id, openid, snapshot, *, final=False, predecessor=None):
+    return queue_relay_snapshot(session_factory, session_id, openid, "qwen", snapshot, final=final, predecessor=predecessor)
 
 
 def normalize_elevenlabs_detail(detail, provider_id, agent_id):

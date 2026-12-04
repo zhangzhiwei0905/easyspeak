@@ -1429,7 +1429,7 @@ def _count_new_and_today_users(db: Session) -> tuple[int, int, int, Optional[str
 
 
 @router.get("/users/new-summary", response_model=AdminUsersNewSummary)
-async def get_users_new_summary(
+def get_users_new_summary(
     response: Response,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -1446,7 +1446,7 @@ async def get_users_new_summary(
 
 
 @router.post("/users/mark-seen")
-async def mark_users_seen(
+def mark_users_seen(
     response: Response,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -1475,8 +1475,118 @@ def _admin_users_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
+    """Load per-user learn/quiz/review summaries + Shanghai active dates in 3 queries."""
+    from collections import defaultdict
+
+    from app.models.learn_session import LearnSession
+    from app.models.quiz import QuizRecord
+    from app.models.review_log import ReviewLog
+    from app.utils.activity import _as_utc_datetime, _shanghai_date
+
+    learns: dict[str, tuple[int, int, Optional[datetime]]] = {}
+    quizzes: dict[str, tuple[int, Optional[datetime]]] = {}
+    reviews: dict[str, int] = {}
+    active_dates_by_user: dict[str, set[date]] = defaultdict(set)
+
+    is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
+    if is_pg:
+        def _shanghai_day_col(ts_col):
+            return func.date(func.timezone("Asia/Shanghai", func.timezone("UTC", ts_col)))
+
+        learn_day_col = _shanghai_day_col(LearnSession.created_at)
+        for openid, day, cnt, secs, max_ts in (
+            db.query(
+                LearnSession.openid,
+                learn_day_col,
+                func.count(LearnSession.id),
+                func.coalesce(func.sum(LearnSession.duration_seconds), 0),
+                func.max(LearnSession.created_at),
+            )
+            .group_by(LearnSession.openid, learn_day_col)
+            .all()
+        ):
+            prev_cnt, prev_secs, prev_max = learns.get(openid, (0, 0, None))
+            best_ts = prev_max
+            if max_ts is not None and (
+                best_ts is None or _as_utc_datetime(max_ts) > _as_utc_datetime(best_ts)
+            ):
+                best_ts = max_ts
+            learns[openid] = (prev_cnt + int(cnt), prev_secs + int(secs or 0), best_ts)
+            if day is not None and day <= today:
+                active_dates_by_user[openid].add(day)
+
+        quiz_day_col = _shanghai_day_col(QuizRecord.answered_at)
+        for openid, day, cnt, max_ts in (
+            db.query(
+                QuizRecord.openid,
+                quiz_day_col,
+                func.count(QuizRecord.id),
+                func.max(QuizRecord.answered_at),
+            )
+            .group_by(QuizRecord.openid, quiz_day_col)
+            .all()
+        ):
+            prev_cnt, prev_max = quizzes.get(openid, (0, None))
+            best_ts = prev_max
+            if max_ts is not None and (
+                best_ts is None or _as_utc_datetime(max_ts) > _as_utc_datetime(best_ts)
+            ):
+                best_ts = max_ts
+            quizzes[openid] = (prev_cnt + int(cnt), best_ts)
+            if day is not None and day <= today:
+                active_dates_by_user[openid].add(day)
+
+        review_day_col = _shanghai_day_col(ReviewLog.reviewed_at)
+        for openid, day, cnt in (
+            db.query(ReviewLog.openid, review_day_col, func.count(ReviewLog.id))
+            .group_by(ReviewLog.openid, review_day_col)
+            .all()
+        ):
+            reviews[openid] = reviews.get(openid, 0) + int(cnt)
+            if day is not None and day <= today:
+                active_dates_by_user[openid].add(day)
+        return learns, quizzes, reviews, active_dates_by_user
+
+    learn_agg: dict[str, list] = {}
+    for openid, duration_seconds, created_at in db.query(
+        LearnSession.openid, LearnSession.duration_seconds, LearnSession.created_at,
+    ).all():
+        entry = learn_agg.setdefault(openid, [0, 0, None])
+        entry[0] += 1
+        entry[1] += int(duration_seconds or 0)
+        if created_at is not None:
+            utc_dt = _as_utc_datetime(created_at)
+            if entry[2] is None or utc_dt > _as_utc_datetime(entry[2]):
+                entry[2] = created_at
+            if utc_dt < today_end:
+                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+    learns = {openid: (v[0], v[1], v[2]) for openid, v in learn_agg.items()}
+
+    quiz_agg: dict[str, list] = {}
+    for openid, answered_at in db.query(QuizRecord.openid, QuizRecord.answered_at).all():
+        entry = quiz_agg.setdefault(openid, [0, None])
+        entry[0] += 1
+        if answered_at is not None:
+            utc_dt = _as_utc_datetime(answered_at)
+            if entry[1] is None or utc_dt > _as_utc_datetime(entry[1]):
+                entry[1] = answered_at
+            if utc_dt < today_end:
+                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+    quizzes = {openid: (v[0], v[1]) for openid, v in quiz_agg.items()}
+
+    for openid, reviewed_at in db.query(ReviewLog.openid, ReviewLog.reviewed_at).all():
+        reviews[openid] = reviews.get(openid, 0) + 1
+        if reviewed_at is not None:
+            utc_dt = _as_utc_datetime(reviewed_at)
+            if utc_dt < today_end:
+                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+
+    return learns, quizzes, reviews, active_dates_by_user
+
+
 @router.get("/users", response_model=AdminUserList)
-async def list_users(
+def list_users(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -1486,14 +1596,12 @@ async def list_users(
     from sqlalchemy import func
 
     from app.models.checkin import LearningCheckIn
-    from app.models.learn_session import LearnSession
     from app.models.quota import UserQuota
-    from app.models.quiz import QuizRecord
-    from app.models.review_log import ReviewLog
     from app.models.user import User, UserAchievement, UserProgress
     from app.utils.activity import (
         _as_utc_datetime, _calculate_active_streak_days, _shanghai_date, _shanghai_day_range,
     )
+    from app.utils.memory_projection import memory_enabled, public_memory_summaries
     from app.utils.publication import visible_before
 
     now = _admin_users_now()
@@ -1510,76 +1618,69 @@ async def list_users(
 
     cutoff, stored_iso = _users_seen_cutoff(db)
     users = db.query(User).order_by(User.created_at.desc()).all()
-    openids = [u.openid for u in users]
 
-    def _agg(model, *columns):
-        if not openids:
-            return {}
-        rows = (
-            db.query(model.openid, *columns)
-            .filter(model.openid.in_(openids))
-            .group_by(model.openid)
-            .all()
+    difficulty_counts = {tier: 0 for tier in DIFFICULTIES}
+    scenario_counts = {key: 0 for key in LEARNING_SCENARIOS}
+
+    if not users:
+        daily_trend = [
+            AdminDailyMetricPoint(date=(today - timedelta(days=offset)).isoformat())
+            for offset in range(13, -1, -1)
+        ]
+        return AdminUserList(
+            total=0,
+            new_count=0,
+            today_count=0,
+            last_seen_at=stored_iso,
+            survey_summary=AdminSurveySummary(
+                total_users=0,
+                completed_count=0,
+                skipped_count=0,
+                pending_count=0,
+                difficulty_counts=difficulty_counts,
+                scenario_counts=scenario_counts,
+            ),
+            dashboard=AdminUsersDashboard(
+                as_of_date=today.isoformat(),
+                checkin_date=checkin_today.isoformat(),
+                daily_trend=daily_trend,
+            ),
+            items=[],
         )
-        return {row[0]: row[1:] for row in rows}
 
-    progress = _agg(UserProgress, func.count(UserProgress.id), func.avg(UserProgress.mastery))
-    from app.utils.memory_projection import memory_enabled, public_memory
     if memory_enabled(db):
         # Learning metrics intentionally share PUBLIC course scope; editorial inventory is separate.
-        progress = {}
-        for user in users:
-            projection = public_memory(db, user.openid)
-            progress[user.openid] = (projection.counts["total"], projection.average_step)
-    learns = _agg(
-        LearnSession, func.count(LearnSession.id),
-        func.coalesce(func.sum(LearnSession.duration_seconds), 0),
-        func.max(LearnSession.created_at),
+        progress = public_memory_summaries(db, now=now)
+    else:
+        progress = {
+            row[0]: row[1:]
+            for row in db.query(
+                UserProgress.openid, func.count(UserProgress.id), func.avg(UserProgress.mastery),
+            ).group_by(UserProgress.openid).all()
+        }
+
+    learns, quizzes, reviews, active_dates_by_user = _load_activity_aggregates(db, today, today_end)
+    achievements = dict(
+        db.query(UserAchievement.openid, func.count(UserAchievement.id))
+        .group_by(UserAchievement.openid)
+        .all()
     )
-    quizzes = _agg(QuizRecord, func.count(QuizRecord.id), func.max(QuizRecord.answered_at))
-    reviews = _agg(ReviewLog, func.count(ReviewLog.id))
-    achievements = _agg(UserAchievement, func.count(UserAchievement.id))
-    quota_balances = (
-        dict(
-            db.query(UserQuota.openid, UserQuota.balance_seconds)
-            .filter(UserQuota.openid.in_(openids))
-            .all()
-        )
-        if openids else {}
-    )
+    quota_balances = dict(db.query(UserQuota.openid, UserQuota.balance_seconds).all())
 
     checkin_dates_by_user: dict[str, set[date]] = defaultdict(set)
     checkins_by_date: Counter[date] = Counter()
-    active_dates_by_user: dict[str, set[date]] = defaultdict(set)
-    if openids:
-        checkin_rows = (
-            db.query(LearningCheckIn.openid, LearningCheckIn.local_date, LearningCheckIn.created_at)
-            .filter(LearningCheckIn.openid.in_(openids))
-            .all()
-        )
-        for openid, local_date, checkin_created_at in checkin_rows:
-            if local_date is not None and local_date <= checkin_today:
-                checkin_dates_by_user[openid].add(local_date)
-                checkins_by_date[local_date] += 1
-            if checkin_created_at is not None:
-                utc_dt = _as_utc_datetime(checkin_created_at)
-                if utc_dt < today_end:
-                    active_dates_by_user[openid].add(_shanghai_date(utc_dt))
-
-        for model, ts_col in (
-            (LearnSession, LearnSession.created_at),
-            (ReviewLog, ReviewLog.reviewed_at),
-            (QuizRecord, QuizRecord.answered_at),
-        ):
-            ts_rows = (
-                db.query(model.openid, ts_col)
-                .filter(model.openid.in_(openids), ts_col.isnot(None))
-                .all()
-            )
-            for openid, ts in ts_rows:
-                utc_dt = _as_utc_datetime(ts)
-                if utc_dt < today_end:
-                    active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+    checkin_rows = (
+        db.query(LearningCheckIn.openid, LearningCheckIn.local_date, LearningCheckIn.created_at)
+        .all()
+    )
+    for openid, local_date, checkin_created_at in checkin_rows:
+        if local_date is not None and local_date <= checkin_today:
+            checkin_dates_by_user[openid].add(local_date)
+            checkins_by_date[local_date] += 1
+        if checkin_created_at is not None:
+            utc_dt = _as_utc_datetime(checkin_created_at)
+            if utc_dt < today_end:
+                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
 
     def _iso(value):
         return utc_iso(value)
@@ -1607,8 +1708,6 @@ async def list_users(
     completed_count = 0
     skipped_count = 0
     pending_count = 0
-    difficulty_counts = {tier: 0 for tier in DIFFICULTIES}
-    scenario_counts = {key: 0 for key in LEARNING_SCENARIOS}
     for user in users:
         identity = admin_user_identity(user.openid, email=user.email)
         created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
@@ -1701,8 +1800,8 @@ async def list_users(
             last_learn_at=_iso(learns.get(user.openid, (0, 0, None))[2]),
             quiz_answers=quizzes.get(user.openid, (0, None))[0],
             last_quiz_at=_iso(quizzes.get(user.openid, (0, None))[1]),
-            review_count=reviews.get(user.openid, (0,))[0],
-            achievements=achievements.get(user.openid, (0,))[0],
+            review_count=reviews.get(user.openid, 0),
+            achievements=achievements.get(user.openid, 0),
             is_new=is_new,
             quota_initialized=(user.openid in quota_balances),
             learning_scenarios=scenarios,

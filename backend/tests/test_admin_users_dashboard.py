@@ -1,4 +1,5 @@
 """Tests for the Admin Users Management operational dashboard metrics & streaks."""
+import inspect
 import os
 import sys
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -21,11 +22,16 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 import app.models  # noqa: F401
 from app.database import Base, get_db
 from app.models.checkin import LearningCheckIn
+from app.models.daily import DailyContent
 from app.models.learn_session import LearnSession
+from app.models.memory import MemoryPolicy, MemoryState
+from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
 from app.models.review_log import ReviewLog
-from app.models.user import User
+from app.models.user import User, UserProgress
+from app.models.word import Word
 from app.routers import admin
+from app.utils.memory_projection import public_memory, public_memory_summaries
 from tests.test_admin_content_ai import ADMIN_KEY
 
 SHANGHAI_TZ = timezone(timedelta(hours=8))
@@ -265,6 +271,136 @@ class AdminUsersDashboardTest(unittest.TestCase):
         item = payload["items"][0]
         self.assertTrue(item["checked_in_today"])
         self.assertEqual(item["active_streak_days"], 1)
+
+    def test_public_memory_summaries_matches_public_memory_and_is_o1_queries(self):
+        now_shanghai = datetime(2026, 12, 4, 10, 0, tzinfo=SHANGHAI_TZ)
+        now_utc = now_shanghai.astimezone(timezone.utc)
+        acq_at = _utc_naive(datetime(2026, 12, 3, 12, 0, tzinfo=SHANGHAI_TZ))
+
+        self.db.add(MemoryPolicy(id=1, mode="active"))
+
+        pub_day = DailyContent(
+            date=date(2026, 12, 3),
+            difficulty="intermediate",
+            cefr_level="B1-B2",
+            theme_zh="公开主题",
+            theme_en="Public Theme",
+            category="daily",
+            category_zh="日常生活",
+            status="published",
+        )
+        future_day = DailyContent(
+            date=date(2026, 12, 5),
+            difficulty="intermediate",
+            cefr_level="B1-B2",
+            theme_zh="未来主题",
+            theme_en="Future Theme",
+            category="daily",
+            category_zh="日常生活",
+            status="published",
+        )
+        self.db.add_all([pub_day, future_day])
+        self.db.flush()
+
+        pub_word_1 = Word(content_id=pub_day.id, word="resilient", sort_order=1)
+        pub_word_2 = Word(content_id=pub_day.id, word="candid", sort_order=2)
+        pub_phrase = Phrase(content_id=pub_day.id, phrase="break a leg", explanation="good luck", sort_order=1)
+        future_word = Word(content_id=future_day.id, word="ephemeral", sort_order=1)
+        self.db.add_all([pub_word_1, pub_word_2, pub_phrase, future_word])
+        self.db.flush()
+
+        users = []
+        for idx in range(20):
+            openid = f"sms:13900000{idx:03d}"
+            users.append(User(openid=openid, created_at=acq_at))
+        self.db.add_all(users)
+        self.db.flush()
+
+        for idx, user in enumerate(users):
+            if idx < 15:
+                # Word 1 + Word 2 + Phrase with formal UserProgress membership & mixed steps
+                s1 = idx % 5
+                s2 = (idx + 1) % 5
+                s3 = (idx + 2) % 5
+                self.db.add_all([
+                    UserProgress(openid=user.openid, word_id=pub_word_1.id, mastery=s1),
+                    UserProgress(openid=user.openid, word_id=pub_word_2.id, mastery=s2),
+                    UserProgress(openid=user.openid, phrase_id=pub_phrase.id, mastery=s3),
+                    MemoryState(
+                        openid=user.openid, item_type="word", item_id=pub_word_1.id,
+                        word_id=pub_word_1.id, step=s1, due_on=date(2026, 12, 5),
+                        acquired_on=date(2026, 12, 3), acquired_at=acq_at,
+                    ),
+                    MemoryState(
+                        openid=user.openid, item_type="word", item_id=pub_word_2.id,
+                        word_id=pub_word_2.id, step=s2, due_on=date(2026, 12, 5),
+                        acquired_on=date(2026, 12, 3), acquired_at=acq_at,
+                    ),
+                    MemoryState(
+                        openid=user.openid, item_type="phrase", item_id=pub_phrase.id,
+                        phrase_id=pub_phrase.id, step=s3, due_on=date(2026, 12, 5),
+                        acquired_on=date(2026, 12, 3), acquired_at=acq_at,
+                    ),
+                ])
+            elif idx < 18:
+                # Non-formal MemoryState (no UserProgress) and future unpublished content -> must be excluded
+                self.db.add_all([
+                    MemoryState(
+                        openid=user.openid, item_type="word", item_id=pub_word_1.id,
+                        word_id=pub_word_1.id, step=4, due_on=date(2026, 12, 10),
+                        acquired_on=date(2026, 12, 3), acquired_at=acq_at,
+                    ),
+                    UserProgress(openid=user.openid, word_id=future_word.id, mastery=4),
+                    MemoryState(
+                        openid=user.openid, item_type="word", item_id=future_word.id,
+                        word_id=future_word.id, step=4, due_on=date(2026, 12, 10),
+                        acquired_on=date(2026, 12, 3), acquired_at=acq_at,
+                    ),
+                ])
+        self.db.commit()
+
+        summaries = public_memory_summaries(self.db, now=now_utc)
+        expected = {}
+        for user in users:
+            proj = public_memory(self.db, user.openid, now=now_utc)
+            if proj.counts["total"] > 0:
+                expected[user.openid] = (proj.counts["total"], proj.average_step)
+        self.assertEqual(summaries, expected)
+
+        query_count = 0
+
+        def _count_query(conn, cursor, statement, parameters, context, executemany):
+            nonlocal query_count
+            query_count += 1
+
+        event.listen(self.engine, "before_cursor_execute", _count_query)
+        try:
+            with patch("app.routers.admin._admin_users_now", return_value=now_utc):
+                resp = self.client.get("/api/v1/admin/users", headers=self._headers())
+        finally:
+            event.remove(self.engine, "before_cursor_execute", _count_query)
+
+        self.assertEqual(resp.status_code, 200)
+        # Constant query count (~11 queries for 20 users, instead of 4N + 12 = ~92).
+        self.assertLessEqual(query_count, 15, f"Expected O(1) queries, saw {query_count}")
+
+        payload = resp.json()
+        self.assertEqual(len(payload["items"]), 20)
+        for item in payload["items"]:
+            exp_count, exp_avg = expected.get(item["user_id"], (0, None))
+            self.assertEqual(item["learned_items"], exp_count)
+            self.assertEqual(item["avg_mastery"], exp_avg)
+
+    def test_admin_user_endpoints_are_sync_threadpool(self):
+        for handler in (
+            admin.list_users,
+            admin.get_users_new_summary,
+            admin.mark_users_seen,
+        ):
+            self.assertFalse(
+                inspect.iscoroutinefunction(handler),
+                f"{handler.__name__} must be synchronous def to run in FastAPI threadpool",
+            )
 
 
 if __name__ == "__main__":

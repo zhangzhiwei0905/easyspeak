@@ -8,9 +8,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import and_
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
+from app.models.daily import DailyContent
 from app.models.memory import MemoryPolicy, MemoryState
 from app.models.phrase import Phrase
 from app.models.user import UserProgress
@@ -98,3 +99,48 @@ def public_memory(db: Session, openid: str, now: datetime | None = None) -> Publ
             item.data["phase"] == "mastered" and item.state.item_type == item_type for item in items
         )
     return PublicMemory(items, counts)
+
+
+def public_memory_summaries(
+    db: Session,
+    openids: list[str] | None = None,
+    now: datetime | None = None,
+) -> dict[str, tuple[int, float | None]]:
+    """Aggregate public (learned_items, avg_mastery) per openid in O(1) queries."""
+    if openids is not None and len(openids) == 0:
+        return {}
+
+    now = now or datetime.now(timezone.utc)
+    totals: dict[str, int] = {}
+    step_sums: dict[str, int] = {}
+    for item_type, model in (("word", Word), ("phrase", Phrase)):
+        progress_column = UserProgress.word_id if item_type == "word" else UserProgress.phrase_id
+        formal_membership = db.query(UserProgress.id).filter(
+            UserProgress.openid == MemoryState.openid,
+            progress_column == MemoryState.item_id,
+        ).exists()
+        query = (
+            db.query(
+                MemoryState.openid,
+                func.count(MemoryState.id),
+                func.coalesce(func.sum(MemoryState.step), 0),
+            )
+            .join(model, MemoryState.item_id == model.id)
+            .join(DailyContent, model.content_id == DailyContent.id)
+            .filter(
+                MemoryState.item_type == item_type,
+                *public_filters(now),
+                formal_membership,
+            )
+        )
+        if openids is not None:
+            query = query.filter(MemoryState.openid.in_(openids))
+        for oid, count_val, step_sum in query.group_by(MemoryState.openid).all():
+            totals[oid] = totals.get(oid, 0) + int(count_val)
+            step_sums[oid] = step_sums.get(oid, 0) + int(step_sum or 0)
+
+    return {
+        oid: (total, round(step_sums[oid] / total, 1))
+        for oid, total in totals.items()
+        if total > 0
+    }

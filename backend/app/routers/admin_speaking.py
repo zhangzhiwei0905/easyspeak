@@ -125,7 +125,7 @@ def _bump_category_version(scene: SpeakingScene) -> None:
 
 
 @router.get("/speaking/categories")
-async def speaking_categories(
+def speaking_categories(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -135,17 +135,21 @@ async def speaking_categories(
             SpeakingScene.slug.in_(CATEGORY_LABELS),
         ).all()
     }
+    scene_ids = [scene.id for scene in scenes.values()]
+    counts_by_scene: dict[int, dict[str, int]] = {}
+    if scene_ids:
+        for scene_id, status, cnt in (
+            db.query(SpeakingPrompt.scene_id, SpeakingPrompt.status, func.count(SpeakingPrompt.id))
+            .filter(SpeakingPrompt.scene_id.in_(scene_ids))
+            .group_by(SpeakingPrompt.scene_id, SpeakingPrompt.status)
+            .all()
+        ):
+            counts_by_scene.setdefault(scene_id, {})[status] = cnt
+
     items = []
     for key in sorted(CATEGORY_LABELS, key=lambda item: CATEGORY_ORDER[item]):
         scene = scenes.get(key)
-        counts = {}
-        if scene is not None:
-            counts = dict(
-                db.query(SpeakingPrompt.status, func.count(SpeakingPrompt.id))
-                .filter(SpeakingPrompt.scene_id == scene.id)
-                .group_by(SpeakingPrompt.status)
-                .all()
-            )
+        counts = counts_by_scene.get(scene.id, {}) if scene is not None else {}
         published = counts.get("published", 0)
         items.append({
             "id": scene.id if scene is not None else None,
@@ -169,7 +173,7 @@ async def speaking_categories(
 
 
 @router.get("/speaking/questions")
-async def speaking_questions(
+def speaking_questions(
     category: Optional[str] = Query(default=None, max_length=40),
     status: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None, max_length=120),
@@ -219,7 +223,7 @@ async def speaking_questions(
 
 
 @router.put("/speaking/questions/{question_id}")
-async def update_speaking_question(
+def update_speaking_question(
     question_id: int,
     payload: SpeakingQuestionUpdate,
     db: Session = Depends(get_db),
@@ -253,7 +257,7 @@ async def update_speaking_question(
 
 
 @router.post("/speaking/questions/{question_id}/publish")
-async def publish_speaking_question(
+def publish_speaking_question(
     question_id: int,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -274,7 +278,7 @@ async def publish_speaking_question(
 
 
 @router.post("/speaking/questions/batch-review")
-async def batch_review_speaking_questions(
+def batch_review_speaking_questions(
     payload: SpeakingBatchReviewRequest,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -325,7 +329,7 @@ async def batch_review_speaking_questions(
 
 
 @router.post("/speaking/questions/{question_id}/reject")
-async def reject_speaking_question(
+def reject_speaking_question(
     question_id: int,
     payload: SpeakingRejectRequest,
     db: Session = Depends(get_db),
@@ -345,7 +349,7 @@ async def reject_speaking_question(
 
 
 @router.post("/speaking/questions/{question_id}/disable")
-async def disable_speaking_question(
+def disable_speaking_question(
     question_id: int,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -367,7 +371,7 @@ async def disable_speaking_question(
 
 
 @router.post("/speaking/categories/{key}/generate")
-async def generate_speaking_questions(
+def generate_speaking_questions(
     key: str,
     payload: SpeakingGenerateRequest,
     db: Session = Depends(get_db),
@@ -388,7 +392,7 @@ async def generate_speaking_questions(
 
 
 @router.get("/speaking/generate/jobs/{job_id}")
-async def speaking_generation_job(
+def speaking_generation_job(
     job_id: str,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -400,7 +404,7 @@ async def speaking_generation_job(
 
 
 @router.post("/speaking/generate/jobs/{job_id}/retry")
-async def retry_speaking_generation_job(
+def retry_speaking_generation_job(
     job_id: str,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),

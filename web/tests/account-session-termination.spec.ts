@@ -49,6 +49,7 @@ test('pending SDK A is isolated: late permission/connect/disconnect/message cann
   let count = 0
   await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: eleven(++count === 1 ? 'A' : 'B') }))
   await page.goto('/conversation')
+  await expect(page.getByRole('button', { name: '开始对话', exact: true })).toBeVisible()
   // The mock is loaded as a vendor module before Start, not as a substitute control implementation.
   await page.evaluate(() => { Reflect.get(window, 'sdkTest').defer = true })
   await page.getByRole('button', { name: '开始对话', exact: true }).click()

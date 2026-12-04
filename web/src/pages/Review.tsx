@@ -252,7 +252,6 @@ export default function Review() {
         const response = await api.post<{ capability_refresh?: boolean }>('/review/complete', pendingBodies.current[itemKey])
         // Receipts describe accepted evidence, not current state. Refetch instead of applying old projections.
         if (response.capability_refresh) setCapabilityNotice(true)
-        overview.refresh()
         setAchievementFeedback((previous) => mergeAchievementFeedback(previous, readAchievementFeedback(response)))
       } catch {
         setSessionErr('保存失败，答案已保留，请重试')
@@ -328,21 +327,25 @@ export default function Review() {
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
   }
 
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  keyHandlerRef.current = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || ignoreExerciseKey(event) || confirmExit) return
+    if (mode !== 'session' || !quiz || submitting) return
+    event.preventDefault()
+    if (submitted) void answerAudio.advance(advance)
+    else submitAnswer()
+  }
+
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || ignoreExerciseKey(event) || confirmExit) return
-      if (mode !== 'session' || !quiz || submitting) return
-      event.preventDefault()
-      if (submitted) void answerAudio.advance(advance)
-      else submitAnswer()
-    }
+    const onKey = (event: KeyboardEvent) => keyHandlerRef.current(event)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
 
   /* ===== 渲染：总览 ===== */
   if (mode === 'overview') {
     const ov = overview.data
+    const hasSavedDraft = !!readActivityValue<ReviewDraft>('review')
     return (
       <div className="page">
         <PageHeader title="练习" subtitle="让学过的表达，留得更久。" />
@@ -357,8 +360,8 @@ export default function Review() {
           <>
             <section className="practice-start">
               <div><div className="muted">今日待复习</div><strong>{ov.due_count}<small>项</small></strong></div>
-              {ov.due_count > 0 || !!readActivityValue<ReviewDraft>('review')
-                ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : readActivityValue<ReviewDraft>('review') ? '继续复习' : '开始复习'} <ArrowRight size={17} /></button>
+              {ov.due_count > 0 || hasSavedDraft
+                ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : hasSavedDraft ? '继续复习' : '开始复习'} <ArrowRight size={17} /></button>
                 : <span className="muted">{ov.memory ? '今天没有到期检验' : '今天已完成，明天继续'}</span>}
             </section>
             {ov.policy_mode === 'frozen' && <p role="status">复习功能维护中，暂不接受新练习。</p>}
@@ -686,7 +689,7 @@ export default function Review() {
       }}>
         再来一轮
       </button>
-      <button className="btn btn-ghost btn-block" onClick={() => navigate('/quiz')}>
+      <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz', { replace: true })}>
         去测一测 <ArrowRight size={15} />
       </button>
       <button className="btn btn-outline btn-block" onClick={() => {

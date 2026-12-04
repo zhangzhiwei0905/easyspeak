@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, useRef } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Search, X } from 'lucide-react'
 import type { PhraseOut, WordOut } from '../types/api'
@@ -43,9 +43,9 @@ export default function Vocab() {
   const key = `${tab}:${revision}`
   const [result, setResult] = useState<{ key: string; items: (PhraseOut | WordOut)[]; error: string | null } | null>(null)
   const loading = result?.key !== key
-  const items = loading ? [] : result.items
-  const error = loading ? null : result.error
-  const [, render] = useReducer((value: number) => value + 1, 0)
+  const loadedItems = loading ? undefined : result?.items
+  const error = loading ? null : result?.error ?? null
+  const [favVersion, render] = useReducer((value: number) => value + 1, 0)
 
   useEffect(() => subscribeFavorites(render), [])
   useEffect(() => {
@@ -54,17 +54,20 @@ export default function Vocab() {
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      await ensureFavoritesLoaded()
-      const collection: (PhraseOut | WordOut)[] = []
-      let page = 1
-      let pages = 1
-      do {
-        const response = await api.get<FavoritePage>(`/favorites?type=${tab}&size=100&page=${page}`)
-        if (cancelled) return
-        collection.push(...response.items)
-        pages = response.pages
-        page++
-      } while (page <= pages)
+      const [, firstPage] = await Promise.all([
+        ensureFavoritesLoaded(),
+        api.get<FavoritePage>(`/favorites?type=${tab}&size=100&page=1`),
+      ])
+      if (cancelled) return
+      const rest = firstPage.pages > 1
+        ? await Promise.all(
+            Array.from({ length: firstPage.pages - 1 }, (_, idx) =>
+              api.get<FavoritePage>(`/favorites?type=${tab}&size=100&page=${idx + 2}`),
+            ),
+          )
+        : []
+      if (cancelled) return
+      const collection = [firstPage, ...rest].flatMap((p) => p.items)
       setResult({ key, items: collection, error: null })
     }
     load().catch((e: unknown) => {
@@ -73,11 +76,18 @@ export default function Vocab() {
     return () => { cancelled = true }
   }, [tab, key])
 
-  const collection = items.filter((item) => !favoritesLoaded() || isItemFavorited(item))
-  const filtered = collection.filter((item) => {
-    const text = 'phrase' in item ? `${item.phrase} ${item.explanation}` : `${item.word} ${item.phonetic ?? ''}`
-    return `${text} ${item.meaning ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-  })
+  const filtered = useMemo(() => {
+    void favVersion
+    if (!loadedItems) return []
+    const loaded = favoritesLoaded()
+    const collection = loaded ? loadedItems.filter((item) => isItemFavorited(item)) : loadedItems
+    const q = query.trim().toLocaleLowerCase()
+    if (!q) return collection
+    return collection.filter((item) => {
+      const text = 'phrase' in item ? `${item.phrase} ${item.explanation}` : `${item.word} ${item.phonetic ?? ''}`
+      return `${text} ${item.meaning ?? ''}`.toLocaleLowerCase().includes(q)
+    })
+  }, [loadedItems, query, favVersion])
   // 不默认选中：进入页面/搜索过滤后无 ?item= 参数时保持无选中态，等用户点击列表行
   const selected = selectedKey === null ? undefined : filtered.find((item) => rowKeyOf(item) === selectedKey)
   const detailVisible = selectedKey !== null && !!selected
@@ -96,7 +106,7 @@ export default function Vocab() {
         <div className="vocab-tabs" aria-label="收藏类型">
           {(['phrase', 'word'] as const).map((type) => (
             <button key={type} className={`vocab-tab${tab === type ? ' is-active' : ''}`} aria-pressed={tab === type}
-              onClick={() => setParams({ type })}>{type === 'phrase' ? '口语表达' : '单词'}</button>
+              onClick={() => setParams({ type }, { replace: true })}>{type === 'phrase' ? '口语表达' : '单词'}</button>
           ))}
         </div>
         <label className="search-bar">
@@ -124,7 +134,7 @@ export default function Vocab() {
       {!loading && !error && !filtered.length && (
         <EmptyState title={query ? '没有匹配的收藏' : '这里会留下你的积累'}
           desc={query ? `没有找到“${query}”` : '还没有收藏的内容'}
-          action={<button className="btn btn-primary" onClick={() => query ? updateQuery('') : navigate('/library')}>
+          action={<button className="btn btn-primary" onClick={() => query ? updateQuery('') : navigate('/library', { replace: true })}>
             {query ? '清空搜索' : '探索内容库'}</button>} />
       )}
       {!loading && !error && filtered.length > 0 && (

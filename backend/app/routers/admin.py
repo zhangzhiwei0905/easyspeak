@@ -96,7 +96,7 @@ def _upsert_content(db: Session, data: ContentImport):
 
 
 @router.post("/content/import")
-async def import_content(
+def import_content(
     data: ContentImport,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -106,7 +106,7 @@ async def import_content(
 
 
 @router.post("/content/import-batch")
-async def import_content_batch(
+def import_content_batch(
     payload: ContentImportBatch,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -149,7 +149,7 @@ async def import_content_batch(
 
 
 @router.get("/content/inventory")
-async def content_inventory(
+def content_inventory(
     from_date: date = Query(None, alias="from"),
     days: int = Query(14, ge=1, le=90),
     difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
@@ -171,6 +171,20 @@ async def content_inventory(
         .order_by(DailyContent.date.asc())
         .all()
     )
+    content_ids = [c.id for c in contents]
+    phrase_counts = dict(
+        db.query(Phrase.content_id, func.count(Phrase.id))
+        .filter(Phrase.content_id.in_(content_ids))
+        .group_by(Phrase.content_id)
+        .all()
+    ) if content_ids else {}
+    word_counts = dict(
+        db.query(Word.content_id, func.count(Word.id))
+        .filter(Word.content_id.in_(content_ids))
+        .group_by(Word.content_id)
+        .all()
+    ) if content_ids else {}
+
     by_date = {c.date: c for c in contents}
     drafts = {}
     for revision in db.query(ContentRevision).filter(
@@ -210,8 +224,8 @@ async def content_inventory(
                 "category": c.category,
                 "category_zh": c.category_zh,
                 "status": getattr(c, "status", "scheduled"),
-                "phrases_count": len(c.phrases),
-                "words_count": len(c.words),
+                "phrases_count": phrase_counts.get(c.id, 0),
+                "words_count": word_counts.get(c.id, 0),
             })
 
     return {
@@ -228,7 +242,7 @@ async def content_inventory(
 
 
 @router.get("/content/all")
-async def list_all_content(
+def list_all_content(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -238,6 +252,19 @@ async def list_all_content(
         .order_by(DailyContent.date.desc(), DailyContent.id.desc())
         .all()
     )
+    content_ids = [c.id for c in contents]
+    phrase_counts = dict(
+        db.query(Phrase.content_id, func.count(Phrase.id))
+        .filter(Phrase.content_id.in_(content_ids))
+        .group_by(Phrase.content_id)
+        .all()
+    ) if content_ids else {}
+    word_counts = dict(
+        db.query(Word.content_id, func.count(Word.id))
+        .filter(Word.content_id.in_(content_ids))
+        .group_by(Word.content_id)
+        .all()
+    ) if content_ids else {}
     return [
         {
             "id": c.id,
@@ -249,20 +276,20 @@ async def list_all_content(
             "category": c.category,
             "category_zh": c.category_zh,
             "status": getattr(c, "status", "scheduled"),
-            "phrase_count": len(c.phrases),
-            "word_count": len(c.words),
+            "phrase_count": phrase_counts.get(c.id, 0),
+            "word_count": word_counts.get(c.id, 0),
         }
         for c in contents
     ]
 
 
 @router.get("/content/categories")
-async def content_categories(_: str = Depends(verify_admin)):
+def content_categories(_: str = Depends(verify_admin)):
     return [{"key": key, "label": label} for key, label in CATEGORY_LABELS.items()]
 
 
 @router.get("/content/library")
-async def content_library(
+def content_library(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     q: str = Query("", max_length=200),
@@ -327,7 +354,7 @@ async def content_library(
 # ==================== AI 配置 / 测试连接 ====================
 
 @router.get("/ai/config", response_model=AIConfigOut)
-async def get_ai_config(
+def get_ai_config(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -336,10 +363,14 @@ async def get_ai_config(
 
     cfg = resolve_provider(db)
     img = resolve_image_provider(db)
+    defaults = prompt_defaults()
+    stored_map = {
+        row.key: (row.value or "").strip()
+        for row in db.query(AppSetting).filter(AppSetting.key.in_(list(defaults.keys()))).all()
+    }
     prompts = []
-    for key, default in prompt_defaults().items():
-        row = db.query(AppSetting).filter(AppSetting.key == key).first()
-        stored = (row.value or "").strip() if row else ""
+    for key, default in defaults.items():
+        stored = stored_map.get(key, "")
         prompts.append(PromptOut(key=key, value=stored or default, default=default,
                                  is_default=not stored))
     return AIConfigOut(
@@ -363,7 +394,7 @@ async def get_ai_config(
 
 
 @router.put("/ai/config", response_model=AIConfigOut)
-async def update_ai_config(
+def update_ai_config(
     payload: AIConfigUpdate,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -395,7 +426,7 @@ async def update_ai_config(
             set_setting(db, key, value)
     db.commit()
     reset_config_cache()
-    return await get_ai_config(db=db, _=_)
+    return get_ai_config(db=db, _=_)
 
 
 @router.post("/ai/image-test", response_model=AITestResult)
@@ -460,7 +491,7 @@ async def test_ai_connection(
 # ==================== AI 按日生成 ====================
 
 @router.post("/generate/day/{target}")
-async def generate_day(
+def generate_day(
     target: date,
     difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     _: str = Depends(verify_admin),
@@ -471,7 +502,7 @@ async def generate_day(
 
 
 @router.post("/generate/day/{target}/preview")
-async def preview_day(
+def preview_day(
     target: date,
     difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
     _: str = Depends(verify_admin),
@@ -704,7 +735,7 @@ async def upload_category_cover(
 
 
 @router.get("/generate/job/{job_id}")
-async def get_gen_job(
+def get_gen_job(
     job_id: str,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -717,7 +748,7 @@ async def get_gen_job(
 
 
 @router.get("/generate/jobs")
-async def list_gen_jobs(
+def list_gen_jobs(
     limit: int = Query(10, ge=1, le=30),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -726,7 +757,7 @@ async def list_gen_jobs(
     return {"items": gen_jobs.list_jobs(limit, db=db)}
 
 @router.get("/generate/issues")
-async def generation_issues(
+def generation_issues(
     page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
@@ -740,7 +771,7 @@ async def generation_issues(
 
 
 @router.post("/generate/job/{job_id}/retry")
-async def retry_generation(
+def retry_generation(
     job_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     previous = gen_jobs.get_job(job_id, db=db)
@@ -770,7 +801,7 @@ async def retry_generation(
 
 
 @router.post("/content/{content_id}/distractors/prewarm")
-async def prewarm_day_distractors(
+def prewarm_day_distractors(
     content_id: int, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     """手动预热/补齐一门课的 AI 干扰项缓存（后台任务，前端轮询 job 结果）。"""
@@ -784,7 +815,7 @@ async def prewarm_day_distractors(
 
 
 @router.get("/content/revisions")
-async def list_content_revisions(
+def list_content_revisions(
     limit: int = Query(50, ge=1, le=200),
     page: int = Query(1, ge=1),
     status: str = Query(None, pattern="^(active|pending|approved|released|rejected)$"),
@@ -818,7 +849,7 @@ async def list_content_revisions(
 
 
 @router.get("/content/revisions/{revision_id}")
-async def get_content_revision(
+def get_content_revision(
     revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     row = db.get(ContentRevision, revision_id)
@@ -882,7 +913,7 @@ class BatchRevisionReviewRequest(BaseModel):
 
 
 @router.post("/content/revisions/batch-review")
-async def batch_review_content_revisions(
+def batch_review_content_revisions(
     payload: BatchRevisionReviewRequest,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -926,7 +957,7 @@ async def batch_review_content_revisions(
 
 
 @router.post("/content/revisions/{revision_id}/publish")
-async def publish_content_revision(
+def publish_content_revision(
     revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     result = review_revision(db, revision_id, "publish")
@@ -936,7 +967,7 @@ async def publish_content_revision(
 
 
 @router.post("/content/revisions/{revision_id}/reject")
-async def reject_content_revision(
+def reject_content_revision(
     revision_id: str, reason: str = Query(..., min_length=1, max_length=1000),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
@@ -944,7 +975,7 @@ async def reject_content_revision(
 
 
 @router.post("/content/day/{target}/apply")
-async def apply_day_content(
+def apply_day_content(
     target: date,
     payload: DayApplyRequest,
     difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
@@ -988,7 +1019,7 @@ async def apply_day_content(
 # ==================== 自动补货 ====================
 
 @router.get("/autofill")
-async def get_autofill_status(
+def get_autofill_status(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -998,7 +1029,7 @@ async def get_autofill_status(
 
 
 @router.put("/autofill")
-async def set_autofill_enabled(
+def set_autofill_enabled(
     payload: AutofillUpdate,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -1010,7 +1041,7 @@ async def set_autofill_enabled(
 
 
 @router.post("/autofill/run")
-async def run_autofill(
+def run_autofill(
     _: str = Depends(verify_admin),
 ):
     """立即后台补一轮货（不阻塞，前端轮询 GET /admin/autofill 看进度）。"""
@@ -1116,7 +1147,7 @@ def get_day_content(
 
 
 @router.put("/content/day/{target}")
-async def update_day_meta(
+def update_day_meta(
     target: date,
     payload: DayMetaUpdate,
     difficulty: str = Query("intermediate", pattern="^(beginner|intermediate|advanced)$"),
@@ -1152,7 +1183,7 @@ def _apply_phrase(row: Phrase, data: PhraseUpdate) -> None:
 
 
 @router.put("/phrase/{phrase_id}")
-async def update_phrase(
+def update_phrase(
     phrase_id: int,
     payload: PhraseUpdate,
     db: Session = Depends(get_db),
@@ -1167,7 +1198,7 @@ async def update_phrase(
 
 
 @router.delete("/phrase/{phrase_id}")
-async def delete_phrase(
+def delete_phrase(
     phrase_id: int,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -1181,7 +1212,7 @@ async def delete_phrase(
 
 
 @router.post("/content/{content_id}/phrase")
-async def add_phrase(
+def add_phrase(
     content_id: int,
     payload: PhraseCreate,
     db: Session = Depends(get_db),
@@ -1213,7 +1244,7 @@ def _apply_word(row: Word, data: WordUpdate) -> None:
 
 
 @router.put("/word/{word_id}")
-async def update_word(
+def update_word(
     word_id: int,
     payload: WordUpdate,
     db: Session = Depends(get_db),
@@ -1228,7 +1259,7 @@ async def update_word(
 
 
 @router.delete("/word/{word_id}")
-async def delete_word(
+def delete_word(
     word_id: int,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -1242,7 +1273,7 @@ async def delete_word(
 
 
 @router.post("/content/{content_id}/word")
-async def add_word(
+def add_word(
     content_id: int,
     payload: WordCreate,
     db: Session = Depends(get_db),
@@ -1290,7 +1321,7 @@ def _user_exception_out(row: UserExceptionLog) -> UserExceptionOut:
 
 
 @router.get("/user-exceptions/health", response_model=UserExceptionHealth)
-async def user_exception_health(
+def user_exception_health(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -1307,7 +1338,7 @@ async def user_exception_health(
 
 
 @router.get("/user-exceptions", response_model=UserExceptionList)
-async def list_user_exceptions(
+def list_user_exceptions(
     days: int = Query(7, ge=1, le=30),
     kind: Literal["system", "business", "all"] = Query("system"),
     severity: Optional[Literal["error", "warning", "info"]] = Query(None),
@@ -1367,7 +1398,7 @@ async def list_user_exceptions(
 
 
 @router.get("/user-exceptions/{event_id}", response_model=UserExceptionDetail)
-async def get_user_exception(
+def get_user_exception(
     event_id: str,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -1956,7 +1987,7 @@ def delete_user(
 
 
 @router.post("/users/{user_id}/quota", response_model=AdminQuotaAdjustResponse)
-async def adjust_user_quota(
+def adjust_user_quota(
     user_id: str,
     payload: AdminQuotaAdjustRequest,
     db: Session = Depends(get_db),
@@ -2002,7 +2033,7 @@ def _parse_cache_key(key: str):
 
 
 @router.get("/distractors")
-async def list_distractors(
+def list_distractors(
     content_id: int = Query(...),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -2019,7 +2050,15 @@ async def list_distractors(
                   **{i: ("word", t) for i, t in word_ids.items()}}
 
     rows = []
-    for entry in db.query(DistractorCache).all():
+    if item_index:
+        candidates = (
+            db.query(DistractorCache)
+            .filter(or_(*(DistractorCache.cache_key.like(f"%:{iid}") for iid in item_index)))
+            .all()
+        )
+    else:
+        candidates = []
+    for entry in candidates:
         parsed = _parse_cache_key(entry.cache_key)
         if not parsed:
             continue
@@ -2049,7 +2088,7 @@ async def list_distractors(
 
 
 @router.put("/distractors/{entry_id}")
-async def update_distractors(
+def update_distractors(
     entry_id: int,
     payload: DistractorUpdate,
     db: Session = Depends(get_db),
@@ -2066,7 +2105,7 @@ async def update_distractors(
 
 
 @router.delete("/distractors/{entry_id}")
-async def delete_distractors(
+def delete_distractors(
     entry_id: int,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -2109,7 +2148,7 @@ def _redeem_delete_ref(code: str) -> str:
 
 
 @router.post("/redeem-codes")
-async def generate_redeem_codes(
+def generate_redeem_codes(
     payload: RedeemCodeGenerateRequest,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -2142,7 +2181,7 @@ async def generate_redeem_codes(
 
 
 @router.get("/redeem-codes")
-async def list_redeem_codes(
+def list_redeem_codes(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -2178,7 +2217,7 @@ async def list_redeem_codes(
 
 
 @router.delete("/redeem-codes/{delete_ref}")
-async def delete_redeem_code(
+def delete_redeem_code(
     delete_ref: str,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -2216,14 +2255,14 @@ class ConversationConfigUpdate(BaseModel):
 
 
 @router.get("/conversation/config")
-async def get_conversation_config(response: Response, db: Session = Depends(get_db), _: str = Depends(verify_admin)):
+def get_conversation_config(response: Response, db: Session = Depends(get_db), _: str = Depends(verify_admin)):
     from app.utils.conversation_provider import provider_config
     response.headers["Cache-Control"] = "no-store"
     return provider_config(db)
 
 
 @router.put("/conversation/config")
-async def put_conversation_config(payload: ConversationConfigUpdate, response: Response,
+def put_conversation_config(payload: ConversationConfigUpdate, response: Response,
                                   db: Session = Depends(get_db), _: str = Depends(verify_admin)):
     from app.utils.conversation_provider import save_provider_policy
     response.headers["Cache-Control"] = "no-store"

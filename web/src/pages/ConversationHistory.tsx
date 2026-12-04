@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, MessageCircle, Trash2 } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { safeBack } from '../lib/navigation'
 import PageHeader from '../components/PageHeader'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import { api, getAuthSessionRevision } from '../lib/api'
@@ -39,6 +40,7 @@ export function ConversationHistory() {
 
 function HistoryList() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [page, setPage] = useState(1)
   const [data, setData] = useState<ConversationHistoryPage | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -72,7 +74,7 @@ function HistoryList() {
 
   return <div className="page conversation-history-page">
     <PageHeader title="对话复盘" subtitle="回顾你的英语口语对话原文" action={
-      <button className="icon-button" type="button" aria-label="返回口语对话" title="返回" onClick={() => navigate('/conversation')}>
+      <button className="icon-button" type="button" aria-label="返回口语对话" title="返回" onClick={() => safeBack(navigate, location, '/conversation')}>
         <ArrowLeft size={19} aria-hidden />
       </button>
     } />
@@ -107,6 +109,7 @@ export function ConversationHistoryDetail() {
 
 function HistoryDetailPage({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const [data, setData] = useState<HistoryDetail | null>(null)
   const historyPath = useRef('')
   const [error, setError] = useState<string | null>(null)
@@ -158,7 +161,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
 
   return <div className="page conversation-history-page">
     <PageHeader title="对话详情" subtitle={data ? `${sessionTime(data.started_at)} · ${showDuration(data.duration_seconds)}` : '对话原文'} action={
-      <button className="icon-button" type="button" aria-label="返回对话复盘" title="返回" onClick={() => navigate('/conversation/history')}>
+      <button className="icon-button" type="button" aria-label="返回对话复盘" title="返回" onClick={() => safeBack(navigate, location, '/conversation/history')}>
         <ArrowLeft size={19} aria-hidden />
       </button>
     } />

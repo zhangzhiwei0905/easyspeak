@@ -156,10 +156,10 @@ export default function QuizResult() {
       >
         再来一轮
       </button>
-      <button className="btn btn-outline btn-block" onClick={() => navigate('/quiz')}>
+      <button className="btn btn-outline btn-block" onClick={() => navigate('/practice/quiz', { replace: true })}>
         返回测验中心
       </button>
-      <button className="btn btn-ghost btn-block" onClick={() => navigate('/')}>
+      <button className="btn btn-ghost btn-block" onClick={() => navigate('/', { replace: true })}>
         回首页
       </button>
     </div>

@@ -11,21 +11,39 @@ import PageHeader from '../components/PageHeader'
 export default function Quiz() {
   const navigate = useNavigate()
   const stats = useApi<QuizStats>(() => api.get<QuizStats>('/quiz/stats'), [])
-  const categories = useApi<QuizCategoryItem[]>(
-    () => api.get<QuizCategoryItem[]>('/quiz/categories'),
-    [],
-  )
+  const [categories, setCategories] = useState<QuizCategoryItem[] | null>(null)
+  const [categoriesLoading, setCategoriesLoading] = useState(false)
+  const [categoriesError, setCategoriesError] = useState<string | null>(null)
   const [showPicker, setShowPicker] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
+
+  const loadCategories = () => {
+    if (categoriesLoading) return
+    setCategoriesLoading(true)
+    setCategoriesError(null)
+    api
+      .get<QuizCategoryItem[]>('/quiz/categories')
+      .then((res) => setCategories(res))
+      .catch((e: unknown) => setCategoriesError(e instanceof Error ? e.message : '加载失败'))
+      .finally(() => setCategoriesLoading(false))
+  }
+
+  const openPicker = () => {
+    setShowPicker(true)
+    if (categories === null && !categoriesLoading) loadCategories()
+  }
 
   const s = stats.data
   const accuracy = s ? Math.round(s.accuracy) : 0
 
   const startLightning = () => {
-    navigate({
-      pathname: '/quiz-play',
-      search: '?mode=lightning',
-    })
+    navigate(
+      {
+        pathname: '/quiz-play',
+        search: '?mode=lightning',
+      },
+      { state: { from: '/practice/quiz' } },
+    )
   }
 
   return (
@@ -98,7 +116,7 @@ export default function Quiz() {
       <button
         className="quiz-card anim-in"
         style={{ animationDelay: '0.06s' }}
-        onClick={() => setShowPicker(true)}
+        onClick={openPicker}
       >
         <span className="quiz-card__icon">
           <LayoutGrid size={19} />
@@ -116,7 +134,7 @@ export default function Quiz() {
         className="quiz-card anim-in"
         style={{ animationDelay: '0.12s' }}
         disabled={stats.loading || !!stats.error || !s?.wrong_count}
-        onClick={() => navigate('/quiz-play?mode=wrong_review')}
+        onClick={() => navigate('/quiz-play?mode=wrong_review', { state: { from: '/practice/quiz' } })}
       >
         <span className="quiz-card__icon">
           <Repeat size={19} />
@@ -184,7 +202,7 @@ export default function Quiz() {
               <button className="hint" onClick={() => setShowPicker(false)}>✕</button>
             </div>
             <div className="ach-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginTop: 14 }}>
-              {(categories.data ?? []).map((c) => {
+              {(categories ?? []).map((c) => {
                 const on = selected.includes(c.key)
                 return (
                   <button
@@ -200,8 +218,8 @@ export default function Quiz() {
                 )
               })}
             </div>
-            {categories.loading && <LoadingDots />}
-            {categories.error && <ErrorState message={categories.error} onRetry={categories.refresh} />}
+            {categoriesLoading && <LoadingDots />}
+            {categoriesError && <ErrorState message={categoriesError} onRetry={loadCategories} />}
             <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
               <button className="btn btn-outline grow" onClick={() => setShowPicker(false)}>
                 取消
@@ -209,7 +227,10 @@ export default function Quiz() {
               <button
                 className="btn btn-primary grow"
                 onClick={() =>
-                  navigate(`/quiz-play?mode=theme${selected.length ? `&category=${selected.join(',')}` : ''}`)
+                  navigate(
+                    `/quiz-play?mode=theme${selected.length ? `&category=${selected.join(',')}` : ''}`,
+                    { state: { from: '/practice/quiz' } },
+                  )
                 }
               >
                 开始测验{selected.length ? `（${selected.length}）` : ''}

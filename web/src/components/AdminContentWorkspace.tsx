@@ -302,14 +302,16 @@ function GenerationIssues() {
   const dialog = useRef<HTMLDialogElement>(null)
   const selected = data.data?.items.find((item) => item.id === selectedId)
   const refresh = data.refresh
+  const runningCount = data.data?.running_count ?? 0
   useEffect(() => {
     if (selected && !dialog.current?.open) dialog.current?.showModal()
     if (!selected && dialog.current?.open) dialog.current.close()
   }, [selected])
   useEffect(() => {
+    if (runningCount <= 0) return
     const timer = window.setInterval(() => { if (!document.hidden) refresh() }, 5000)
     return () => clearInterval(timer)
-  }, [refresh])
+  }, [refresh, runningCount])
   const retry = async (id: string) => {
     if (busy) return
     setBusy(id)

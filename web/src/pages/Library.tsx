@@ -2,7 +2,7 @@ import { useEffect, useReducer, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { api } from '../lib/api'
-import { onAuthProfileChange } from '../lib/auth'
+import { getAuthProfile, onAuthProfileChange } from '../lib/auth'
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useApi } from '../hooks/useApi'
 import type { DailyListResponse, CategoryItem } from '../types/api'
@@ -12,19 +12,39 @@ import PageHeader from '../components/PageHeader'
 import ThemeCover from '../components/ThemeCover'
 
 const PAGE_SIZE = 10
+let cachedCategories: CategoryItem[] | null = null
+let categoriesInflight: Promise<CategoryItem[]> | null = null
+
+function fetchCategoriesCached(): Promise<CategoryItem[]> {
+  if (cachedCategories) return Promise.resolve(cachedCategories)
+  if (!categoriesInflight) {
+    categoriesInflight = api
+      .get<CategoryItem[]>('/daily/categories')
+      .then((res) => {
+        cachedCategories = res
+        return res
+      })
+      .finally(() => {
+        categoriesInflight = null
+      })
+  }
+  return categoriesInflight
+}
 
 export default function Library() {
   const navigate = useNavigate()
   const [category, setCategory] = useState('all')
   const [difficultyFilter, setDifficultyFilter] = useState<'pref' | 'all' | DifficultyTier>('pref')
-  const [difficultyPref, setDifficultyPref] = useState<DifficultyTier>('intermediate')
+  const [difficultyPref, setDifficultyPref] = useState<DifficultyTier>(
+    () => getAuthProfile().difficultyPreference,
+  )
   const [page, setPage] = useState(1)
 
   useEffect(() => onAuthProfileChange((p) => {
     setDifficultyPref(p.difficultyPreference)
   }), [])
 
-  const categories = useApi<CategoryItem[]>(() => api.get<CategoryItem[]>('/daily/categories'), [])
+  const categories = useApi<CategoryItem[]>(fetchCategoriesCached, [])
 
   const [revision, retry] = useReducer((value: number) => value + 1, 0)
   const filterScope = `${category}:${difficultyFilter}:${difficultyFilter === 'pref' ? difficultyPref : ''}`

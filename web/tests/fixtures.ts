@@ -241,6 +241,10 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       { id: 'week', name: '持续一周', icon: '7', desc: '', category_zh: '坚持', unlocked: true, progress: 7, target: 7, suffix: '天' },
       { id: 'words', name: '百词积累', icon: '100', desc: '', category_zh: '积累', unlocked: false, progress: 40, target: 100, suffix: '词' },
     ] })
+    if (path === '/feedback/unread') return json({
+      unread_count: 0, unread_threads: 0, latest_feedback_id: null,
+      latest_status: null, latest_reward_seconds: 0, latest_preview: null, latest_at: null,
+    })
     if (path === '/checkin/me') return json(options.todayDone
       ? { ...checkinMe, checked_in: true, streak_day: 2, reward_seconds: 360,
           next_reward_seconds: 420,

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
@@ -2154,6 +2154,24 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
     }
   }
 
+  const normalized = query.trim().toLowerCase()
+  const userItems = data?.items
+  const filtered = useMemo(() => {
+    if (!userItems) return []
+    return userItems.filter((u) => {
+      if (onlyNew && !u.is_new) return false
+      if (!matchesUserQuickFilter(u, quickFilter)) return false
+      if (!normalized) return true
+      return (
+        (u.phone ?? '').toLowerCase().includes(normalized)
+        || (u.email ?? '').toLowerCase().includes(normalized)
+        || u.account_label.toLowerCase().includes(normalized)
+        || u.openid.toLowerCase().includes(normalized)
+        || (u.nickname ?? '').toLowerCase().includes(normalized)
+      )
+    })
+  }, [userItems, onlyNew, quickFilter, normalized])
+
   if (loading && !data) return <LoadingDots />
   if (error) return <ErrorState message={error} onRetry={refresh} />
   if (!data) return null
@@ -2169,24 +2187,11 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
         (a, b) => (survey.difficulty_counts[b.tier] ?? 0) - (survey.difficulty_counts[a.tier] ?? 0),
       )[0]
     : null
-  const normalized = query.trim().toLowerCase()
   const selectQuickFilter = (next: UserQuickFilter) => {
     setQuickFilter(next)
     if (next !== 'all') setOnlyNew(false)
   }
   const hasActiveFilter = Boolean(normalized) || onlyNew || quickFilter !== 'all'
-  const filtered = data.items.filter((u) => {
-    if (onlyNew && !u.is_new) return false
-    if (!matchesUserQuickFilter(u, quickFilter)) return false
-    if (!normalized) return true
-    return (
-      (u.phone ?? '').toLowerCase().includes(normalized)
-      || (u.email ?? '').toLowerCase().includes(normalized)
-      || u.account_label.toLowerCase().includes(normalized)
-      || u.openid.toLowerCase().includes(normalized)
-      || (u.nickname ?? '').toLowerCase().includes(normalized)
-    )
-  })
 
   return (
     <section className="admin-panel admin-users" aria-label="注册用户">

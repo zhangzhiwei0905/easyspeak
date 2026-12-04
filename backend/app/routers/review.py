@@ -360,9 +360,10 @@ def _build_review_item(
     return None
 
 
-def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemorySummary:
+def _get_memory_summary(user: User, db: Session, now: datetime, *, projection=None) -> ReviewMemorySummary:
     if memory_enabled(db):
-        counts = public_memory(db, user.openid, now).counts
+        proj = projection if projection is not None else public_memory(db, user.openid, now)
+        counts = proj.counts
         return ReviewMemorySummary(
             consolidating_count=counts["consolidating"], mastered_count=counts["mastered"],
             new_count=counts["unlearned"],
@@ -451,7 +452,7 @@ def _get_memory_summary(user: User, db: Session, now: datetime) -> ReviewMemoryS
 
 
 @router.get("/overview", response_model=ReviewOverviewResponse)
-async def get_review_overview(
+def get_review_overview(
     year: int,
     month: int,
     user: User = Depends(get_current_user),
@@ -464,39 +465,41 @@ async def get_review_overview(
     end_date = _shanghai_date(end)
 
     today_start, today_end = today_review_range(now)
-    review_cutoff = today_end
-    due_progress_rows = (
-        db.query(UserProgress.phrase_id, UserProgress.word_id)
-        .filter(
-            UserProgress.openid == user.openid,
-            UserProgress.next_review.isnot(None),
-            UserProgress.next_review <= review_cutoff,
-            public_progress(),
+    use_memory = memory_enabled(db)
+    if use_memory:
+        projection = public_memory(db, user.openid, now)
+        due_count = len(projection.select("due"))
+        today_review_count = projection.counts["checked_today"]
+    else:
+        projection = None
+        review_cutoff = today_end
+        due_progress_rows = (
+            db.query(UserProgress.phrase_id, UserProgress.word_id)
+            .filter(
+                UserProgress.openid == user.openid,
+                UserProgress.next_review.isnot(None),
+                UserProgress.next_review <= review_cutoff,
+                public_progress(),
+            )
+            .all()
         )
-        .all()
-    )
-    due_item_keys = {
-        ("phrase", row.phrase_id) if row.phrase_id else ("word", row.word_id)
-        for row in due_progress_rows
-        if row.phrase_id or row.word_id
-    }
-    projection = public_memory(db, user.openid, now) if memory_enabled(db) else None
-    if projection is not None:
-        due_item_keys = {(item.state.item_type, item.state.item_id) for item in projection.select("due")}
-    due_count = len(due_item_keys)
-
-    reviewed_today_rows = (
-        db.query(ReviewLog.item_type, ReviewLog.item_id)
-        .filter(
-            ReviewLog.openid == user.openid,
-            ReviewLog.reviewed_at >= today_start,
-            ReviewLog.reviewed_at < today_end,
+        due_item_keys = {
+            ("phrase", row.phrase_id) if row.phrase_id else ("word", row.word_id)
+            for row in due_progress_rows
+            if row.phrase_id or row.word_id
+        }
+        due_count = len(due_item_keys)
+        reviewed_today_rows = (
+            db.query(ReviewLog.item_type, ReviewLog.item_id)
+            .filter(
+                ReviewLog.openid == user.openid,
+                ReviewLog.reviewed_at >= today_start,
+                ReviewLog.reviewed_at < today_end,
+            )
+            .all()
         )
-        .all()
-    )
-    reviewed_today_keys = {(row.item_type, row.item_id) for row in reviewed_today_rows}
-    today_review_count = (projection.counts["checked_today"] if projection is not None
-                          else len(due_item_keys | reviewed_today_keys))
+        reviewed_today_keys = {(row.item_type, row.item_id) for row in reviewed_today_rows}
+        today_review_count = len(due_item_keys | reviewed_today_keys)
 
     # --- Build rich calendar data ---
     # 1. DailyContent for the month
@@ -505,6 +508,19 @@ async def get_review_overview(
         .filter(DailyContent.date >= start_date, DailyContent.date < end_date)
         .all()
     )
+    content_ids = [dc.id for dc in daily_contents]
+    phrase_counts = dict(
+        db.query(Phrase.content_id, func.count(Phrase.id))
+        .filter(Phrase.content_id.in_(content_ids))
+        .group_by(Phrase.content_id)
+        .all()
+    ) if content_ids else {}
+    word_counts = dict(
+        db.query(Word.content_id, func.count(Word.id))
+        .filter(Word.content_id.in_(content_ids))
+        .group_by(Word.content_id)
+        .all()
+    ) if content_ids else {}
     content_by_date = {}
     for dc in daily_contents:
         ds = dc.date.isoformat()
@@ -653,8 +669,8 @@ async def get_review_overview(
             solid_count=review_stats["solid_count"],
             first_pass_rate=first_pass_rate,
             theme_zh=dc.theme_zh if dc else None,
-            phrase_count=len(dc.phrases) if dc else 0,
-            word_count=len(dc.words) if dc else 0,
+            phrase_count=phrase_counts.get(dc.id, 0) if dc else 0,
+            word_count=word_counts.get(dc.id, 0) if dc else 0,
         ))
         current += timedelta(days=1)
 
@@ -667,7 +683,7 @@ async def get_review_overview(
         due_count=due_count,
         today_review_count=today_review_count,
         calendar_dates=calendar_dates,
-        memory_summary=_get_memory_summary(user, db, now),
+        memory_summary=_get_memory_summary(user, db, now, projection=projection),
     )
 
 
@@ -684,7 +700,7 @@ def _review_schedule(projection) -> list[ReviewScheduleCount]:
 
 
 @router.get("/queue", response_model=MemoryQueueResponse)
-async def get_memory_queue(
+def get_memory_queue(
     queue_filter: str = "due", offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
     user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
@@ -869,7 +885,7 @@ def complete_review(
 
 
 @router.get("/progress/summary", response_model=ProgressSummary)
-async def get_progress_summary(
+def get_progress_summary(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -877,28 +893,32 @@ async def get_progress_summary(
     total_phrases = db.query(func.count(Phrase.id)).filter(public_item(Phrase)).scalar() or 0
     total_words = db.query(func.count(Word.id)).filter(public_item(Word)).scalar() or 0
 
-    mastered_phrases = (
-        db.query(func.count(UserProgress.id))
-        .filter(
-            UserProgress.openid == user.openid,
-            UserProgress.phrase_id.isnot(None),
-            UserProgress.mastery >= 4,
-            public_progress(),
+    counts = public_memory(db, user.openid).counts if memory_enabled(db) else None
+    if counts is not None:
+        mastered_words, mastered_phrases = counts["mastered_words"], counts["mastered_phrases"]
+    else:
+        mastered_phrases = (
+            db.query(func.count(UserProgress.id))
+            .filter(
+                UserProgress.openid == user.openid,
+                UserProgress.phrase_id.isnot(None),
+                UserProgress.mastery >= 4,
+                public_progress(),
+            )
+            .scalar()
+            or 0
         )
-        .scalar()
-        or 0
-    )
-    mastered_words = (
-        db.query(func.count(UserProgress.id))
-        .filter(
-            UserProgress.openid == user.openid,
-            UserProgress.word_id.isnot(None),
-            UserProgress.mastery >= 4,
-            public_progress(),
+        mastered_words = (
+            db.query(func.count(UserProgress.id))
+            .filter(
+                UserProgress.openid == user.openid,
+                UserProgress.word_id.isnot(None),
+                UserProgress.mastery >= 4,
+                public_progress(),
+            )
+            .scalar()
+            or 0
         )
-        .scalar()
-        or 0
-    )
 
     total_quiz = (
         db.query(func.count(QuizRecord.id))
@@ -919,10 +939,6 @@ async def get_progress_summary(
         datetime.now(timezone.utc),
     )
 
-    counts = public_memory(db, user.openid).counts if memory_enabled(db) else None
-    if counts is not None:
-        mastered_words, mastered_phrases = counts["mastered_words"], counts["mastered_phrases"]
-
     return ProgressSummary(
         memory=MemoryCounts(**counts) if counts is not None else None,
         study_streak=user.study_streak or 0,
@@ -941,7 +957,7 @@ async def get_progress_summary(
 
 
 @router.get("/progress/calendar", response_model=list[CalendarDay])
-async def get_progress_calendar(
+def get_progress_calendar(
     year: int,
     month: int,
     user: User = Depends(get_current_user),

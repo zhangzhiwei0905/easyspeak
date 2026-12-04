@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy import and_, exists, func, or_, select
-from sqlalchemy.orm import Session, aliased, joinedload
+from sqlalchemy.orm import Session, aliased, contains_eager, joinedload
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Optional
@@ -38,7 +38,12 @@ router = APIRouter()
 settings = get_settings()
 
 
-def _build_content_list_item(c):
+def _build_content_list_item(
+    c,
+    *,
+    phrase_count: Optional[int] = None,
+    word_count: Optional[int] = None,
+):
     diff = normalize_difficulty(getattr(c, "difficulty", None)) or DEFAULT_DIFFICULTY
     cefr = getattr(c, "cefr_level", None) or cefr_for_difficulty(diff)
     return DailyContentListItem(
@@ -50,8 +55,8 @@ def _build_content_list_item(c):
         category_zh=c.category_zh,
         difficulty=diff,
         cefr_level=cefr,
-        phrase_count=len(c.phrases),
-        word_count=len(c.words),
+        phrase_count=phrase_count if phrase_count is not None else len(c.phrases),
+        word_count=word_count if word_count is not None else len(c.words),
         image_url=c.image_url,
     )
 
@@ -88,7 +93,7 @@ def _visible_content_filter(query):
     return query.filter(*filters)
 
 
-async def get_optional_user(
+def get_optional_user(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ) -> Optional[User]:
@@ -273,7 +278,7 @@ def _build_today_response(
 
 
 @router.get("/today", response_model=TodayResponse)
-async def get_today(
+def get_today(
     target_date: date = Query(None, description="日期，默认今天"),
     difficulty: Optional[str] = Query(None, description="难度档位：beginner/intermediate/advanced"),
     user: Optional[User] = Depends(get_optional_user),
@@ -295,7 +300,7 @@ async def get_today(
 
 
 @router.get("/date/{target_date}", response_model=TodayResponse)
-async def get_by_date(
+def get_by_date(
     target_date: date,
     difficulty: Optional[str] = Query(None, description="难度档位：beginner/intermediate/advanced"),
     user: Optional[User] = Depends(get_optional_user),
@@ -318,7 +323,7 @@ async def get_by_date(
 
 
 @router.get("/list", response_model=PaginatedResponse)
-async def get_list(
+def get_list(
     page: int = Query(1, ge=1),
     size: int = Query(10, ge=1, le=50),
     category: Optional[str] = Query(None, description="主题类型"),
@@ -327,6 +332,9 @@ async def get_list(
     db: Session = Depends(get_db),
 ):
     """Paginated list of daily content (filtered by difficulty preference or explicit tier)."""
+    from app.models.phrase import Phrase
+    from app.models.word import Word
+
     query = _visible_content_filter(db.query(DailyContent))
 
     if difficulty == "all":
@@ -345,7 +353,28 @@ async def get_list(
     total = query.count()
     contents = query.offset((page - 1) * size).limit(size).all()
 
-    items = [_build_content_list_item(c) for c in contents]
+    content_ids = [c.id for c in contents]
+    phrase_counts = dict(
+        db.query(Phrase.content_id, func.count(Phrase.id))
+        .filter(Phrase.content_id.in_(content_ids))
+        .group_by(Phrase.content_id)
+        .all()
+    ) if content_ids else {}
+    word_counts = dict(
+        db.query(Word.content_id, func.count(Word.id))
+        .filter(Word.content_id.in_(content_ids))
+        .group_by(Word.content_id)
+        .all()
+    ) if content_ids else {}
+
+    items = [
+        _build_content_list_item(
+            c,
+            phrase_count=phrase_counts.get(c.id, 0),
+            word_count=word_counts.get(c.id, 0),
+        )
+        for c in contents
+    ]
 
     return PaginatedResponse(
         items=items,
@@ -357,7 +386,7 @@ async def get_list(
 
 
 @router.get("/calendar", response_model=CalendarResponse)
-async def get_calendar(
+def get_calendar(
     year: int = Query(..., ge=2000),
     month: int = Query(..., ge=1, le=12),
     difficulty: Optional[str] = Query(None, description="难度档位"),
@@ -403,7 +432,7 @@ async def get_calendar(
 
 
 @router.get("/themes", response_model=list[str])
-async def get_themes(
+def get_themes(
     difficulty: Optional[str] = Query(None, description="难度档位"),
     user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
@@ -425,13 +454,13 @@ async def get_themes(
 
 
 @router.get("/categories")
-async def get_categories():
+def get_categories():
     """Get all supported theme categories."""
     return [{"key": key, "label": label} for key, label in CATEGORY_LABELS.items()]
 
 
 @router.get("/content/{content_id}", response_model=DailyContentOut)
-async def get_content(content_id: int, db: Session = Depends(get_db)):
+def get_content(content_id: int, db: Session = Depends(get_db)):
     """Get full content for a specific push (phrases + words)."""
     content = (
         _visible_content_filter(db.query(DailyContent))
@@ -530,7 +559,7 @@ async def get_category_image(category: str):
 
 
 @router.get("/search")
-async def search(
+def search(
     q: str = Query(..., min_length=1),
     category: Optional[str] = Query(None, description="主题类型"),
     difficulty: Optional[str] = Query(None, description="难度筛选：all 或 beginner/intermediate/advanced"),
@@ -558,6 +587,7 @@ async def search(
     phrase_query = (
         db.query(Phrase)
         .join(DailyContent)
+        .options(contains_eager(Phrase.content))
         .filter(
             (Phrase.phrase.like(keyword) | Phrase.meaning.like(keyword)),
             *base_filters,
@@ -566,6 +596,7 @@ async def search(
     word_query = (
         db.query(Word)
         .join(DailyContent)
+        .options(contains_eager(Word.content))
         .filter(
             (Word.word.like(keyword) | Word.meaning.like(keyword)),
             *base_filters,

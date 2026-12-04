@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowLeft, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
+import { safeBack } from '../lib/navigation'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
 import { restoreAmbientAudioSession } from '../lib/nativeAudio'
 import { onGateChange } from '../lib/auth'
@@ -50,6 +51,7 @@ function readActiveSession(signal: AbortSignal): Promise<SessionControl> {
 
 function ConversationSession() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [transcript, setTranscript] = useState<TranscriptLine[]>([])
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -384,6 +386,7 @@ function ConversationSession() {
   }, [showTranscript])
 
   useLayoutEffect(() => {
+    if (!showTranscript) return
     const region = transcriptRef.current
     const content = transcriptContentRef.current
     if (!region || !content) return
@@ -393,7 +396,7 @@ function ConversationSession() {
     observer.observe(region)
     observer.observe(content)
     return () => observer.disconnect()
-  }, [showTranscript, transcript])
+  }, [showTranscript])
 
   useEffect(() => {
     if (!startedAt || conversation.status !== 'connected') return
@@ -531,7 +534,7 @@ function ConversationSession() {
   return (
     <div className={`page page-full conversation-page${showTranscript ? ' conversation-page--transcript' : ''}`}>
       <header className="page-heading conversation-heading">
-        <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => navigate(-1)}>
+        <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => safeBack(navigate, location, '/profile')}>
           <ArrowLeft size={19} aria-hidden />
         </button>
         <h1>口语对话</h1>

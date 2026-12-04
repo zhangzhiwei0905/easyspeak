@@ -13,9 +13,15 @@ test('settings simplifies footer and lets user submit and inspect feedback', asy
     const created = {
       id: 101,
       content: body.content,
+      image_urls: [],
       status: 'pending',
       reward_seconds: 0,
       admin_note: null,
+      messages: [],
+      user_unread_count: 0,
+      admin_unread_count: 1,
+      last_sender_role: 'user',
+      last_message_at: '2026-11-27T03:00:00Z',
       created_at: '2026-11-27T03:00:00Z',
       reviewed_at: null,
     }
@@ -50,9 +56,15 @@ test('admin feedback panel lists pending feedback and accepts it for +10 minutes
     account_label: 'sms:138****8000',
     phone: '13800138000',
     content: '建议在复习页增加按掌握程度筛选',
+    image_urls: [] as string[],
     status: 'pending',
     reward_seconds: 0,
     admin_note: null as string | null,
+    messages: [] as Array<Record<string, unknown>>,
+    user_unread_count: 0,
+    admin_unread_count: 1,
+    last_sender_role: 'user',
+    last_message_at: '2026-11-27T03:00:00Z',
     created_at: '2026-11-27T03:00:00Z',
     reviewed_at: null as string | null,
   }
@@ -66,6 +78,7 @@ test('admin feedback panel lists pending feedback and accepts it for +10 minutes
         items: matched,
         total: matched.length,
         pending_count: feedbackItem.status === 'pending' ? 1 : 0,
+        unread_admin_count: feedbackItem.admin_unread_count > 0 ? 1 : 0,
         page: 1,
         page_size: 20,
         reward_minutes: 10,
@@ -73,16 +86,19 @@ test('admin feedback panel lists pending feedback and accepts it for +10 minutes
     })
   })
   await page.route('**/api/v1/admin/feedback/7/accept', async (route) => {
-    const body = (route.request().postDataJSON() ?? {}) as { note?: string }
+    const body = (route.request().postDataJSON() ?? {}) as { note?: string; reward_minutes?: number }
+    const added = (body.reward_minutes ?? 10) * 60
     feedbackItem = {
       ...feedbackItem,
       status: 'accepted',
-      reward_seconds: 600,
+      reward_seconds: added,
       admin_note: body.note ?? null,
+      user_unread_count: 1,
+      admin_unread_count: 0,
       reviewed_at: '2026-11-27T03:05:00Z',
     }
     await route.fulfill({
-      json: { item: feedbackItem, added_seconds: 600, balance_seconds: 1500 },
+      json: { item: feedbackItem, added_seconds: added, balance_seconds: 900 + added },
     })
   })
   await page.route('**/api/v1/admin/users?**', (route) => route.fulfill({
@@ -98,7 +114,7 @@ test('admin feedback panel lists pending feedback and accepts it for +10 minutes
   await expect(panel).toContainText('13800138000')
   await expect(panel).toContainText('建议在复习页增加按掌握程度筛选')
 
-  await panel.getByPlaceholder(/填写回复/).fill('好建议，下周排期支持')
+  await panel.getByPlaceholder(/结单备注/).fill('好建议，下周排期支持')
   await panel.getByRole('button', { name: /采纳并赠送 10 分钟/ }).click()
 
   await panel.getByRole('tab', { name: '已采纳' }).click()

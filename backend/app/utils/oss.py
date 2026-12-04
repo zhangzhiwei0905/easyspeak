@@ -68,6 +68,11 @@ def category_key(filename: str) -> str:
     return f"{PREFIX}/categories/{filename}"
 
 
+def feedback_key(filename: str) -> str:
+    """用户/管理员反馈附图对象键。"""
+    return f"{PREFIX}/feedback/{filename}"
+
+
 def _signature(verb: str, content_type: str, expires: int, key: str) -> str:
     s = get_settings()
     payload = f"{verb}\n\n{content_type}\n{expires}\n/{s.OSS_BUCKET}/{key}"

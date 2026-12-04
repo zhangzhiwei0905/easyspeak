@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock } from 'lucide-react'
 import { api } from '../lib/api'
-import { onAuthProfileChange } from '../lib/auth'
+import { getAuthProfile, onAuthProfileChange } from '../lib/auth'
 import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useApi } from '../hooks/useApi'
 import type { CheckInStatus, TodayResponse } from '../types/api'
@@ -20,7 +20,10 @@ import WeeklyCheckIn from '../components/WeeklyCheckIn'
 export default function Home() {
   const navigate = useNavigate()
   const [date, setDate] = useState(todayStr)
-  const [difficultyPref, setDifficultyPref] = useState<DifficultyTier>('intermediate')
+  const [difficultyPref, setDifficultyPref] = useState<DifficultyTier>(() => {
+    const p = getAuthProfile()
+    return p.effectiveDifficultyToday ?? p.difficultyPreference
+  })
   const refreshedRelease = useRef<string | null>(null)
   const today = todayStr()
 
@@ -215,7 +218,7 @@ export default function Home() {
                 <div className="push-card__btns">
                   <button
                     className="push-card__btn"
-                    onClick={() => navigate(nextReview ? '/practice/review' : `/learn/${content.id}/${nextLearnType}`)}
+                    onClick={() => navigate(nextReview ? '/practice/review' : `/learn/${content.id}/${nextLearnType}`, nextReview ? { replace: true } : undefined)}
                     disabled={!nextReview && (nextLearnType === 'phrase' ? content.phrases.length === 0 : content.words.length === 0)}
                   >
                     {primaryLabel}
@@ -232,7 +235,7 @@ export default function Home() {
               {todayDone && (
                 <div className="push-card__btns">
                   {(data?.review.due_count ?? 0) > 0 && (
-                    <button className="push-card__btn" onClick={() => navigate('/practice/review')}>
+                    <button className="push-card__btn" onClick={() => navigate('/practice/review', { replace: true })}>
                       去复习
                       <ArrowRight size={15} />
                     </button>
@@ -328,7 +331,7 @@ export default function Home() {
                       <div className="review-cta__desc">
                         有 {data.review.due_count} 个内容到了复习时间，趁热巩固。
                       </div>
-                      <button className="review-cta__go" onClick={() => navigate('/practice/review')}>
+                      <button className="review-cta__go" onClick={() => navigate('/practice/review', { replace: true })}>
                         开始复习 <ArrowRight size={14} />
                       </button>
                     </section>

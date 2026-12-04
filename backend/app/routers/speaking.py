@@ -4,6 +4,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -77,11 +78,11 @@ def _category_status(scene: Optional[SpeakingScene], count: int, providers_ready
 
 
 def _category_summary(
-    db: Session,
-    openid: str,
     key: str,
     scene: Optional[SpeakingScene],
     *,
+    published: int,
+    practiced: int,
     providers_ready: bool,
 ) -> dict:
     if scene is None:
@@ -91,8 +92,12 @@ def _category_summary(
         description = SPEAKING_CATEGORY_DESCRIPTIONS[key]
         version = 0
     else:
-        count = published_count(db, scene.id)
-        progress = category_progress(db, openid, scene.id)
+        count = published
+        progress = {
+            "practiced_count": practiced,
+            "published_count": published,
+            "new_count": max(published - practiced, 0),
+        }
         title = scene.title or CATEGORY_LABELS[key]
         description = scene.description or SPEAKING_CATEGORY_DESCRIPTIONS[key]
         version = scene.version
@@ -407,7 +412,7 @@ def _rate_or_429(key: str, limit: int, window_ms: int = 60_000) -> None:
 
 
 @router.get("/categories")
-async def list_categories(
+def list_categories(
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -422,21 +427,45 @@ async def list_categories(
             SpeakingScene.slug.in_(CATEGORY_LABELS),
         ).all()
     }
-    categories = [
-        _category_summary(
-            db,
-            user.openid,
-            key,
-            scenes.get(key),
-            providers_ready=ready,
+    scene_ids = [scene.id for scene in scenes.values()]
+    pub_counts = dict(
+        db.query(SpeakingPrompt.scene_id, func.count(SpeakingPrompt.id))
+        .filter(
+            SpeakingPrompt.scene_id.in_(scene_ids),
+            SpeakingPrompt.status == "published",
         )
-        for key in sorted(CATEGORY_LABELS, key=lambda item: CATEGORY_ORDER[item])
-    ]
+        .group_by(SpeakingPrompt.scene_id)
+        .all()
+    ) if scene_ids else {}
+    practiced_counts = dict(
+        db.query(SpeakingPrompt.scene_id, func.count(func.distinct(SpeakingPrompt.id)))
+        .join(SpeakingAttempt, SpeakingAttempt.prompt_id == SpeakingPrompt.id)
+        .filter(
+            SpeakingPrompt.scene_id.in_(scene_ids),
+            SpeakingPrompt.status == "published",
+            SpeakingAttempt.openid == user.openid,
+            SpeakingAttempt.status == "ready",
+        )
+        .group_by(SpeakingPrompt.scene_id)
+        .all()
+    ) if scene_ids else {}
+
+    categories = []
+    for key in sorted(CATEGORY_LABELS, key=lambda item: CATEGORY_ORDER[item]):
+        scene = scenes.get(key)
+        sid = scene.id if scene is not None else None
+        categories.append(_category_summary(
+            key,
+            scene,
+            published=pub_counts.get(sid, 0) if sid is not None else 0,
+            practiced=practiced_counts.get(sid, 0) if sid is not None else 0,
+            providers_ready=ready,
+        ))
     return {"categories": categories}
 
 
 @router.get("/scenes")
-async def list_scenes(
+def list_scenes(
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -453,19 +482,29 @@ async def list_scenes(
             SpeakingScene.enabled.is_(True),
         ).all()
     }
+    scene_ids = [scene.id for scene in categories.values()]
+    pub_counts = dict(
+        db.query(SpeakingPrompt.scene_id, func.count(SpeakingPrompt.id))
+        .filter(
+            SpeakingPrompt.scene_id.in_(scene_ids),
+            SpeakingPrompt.status == "published",
+        )
+        .group_by(SpeakingPrompt.scene_id)
+        .all()
+    ) if scene_ids else {}
     result = []
     for key in sorted(CATEGORY_LABELS, key=lambda item: CATEGORY_ORDER[item]):
         scene = categories.get(key)
         if scene is None:
             continue
-        count = published_count(db, scene.id)
+        count = pub_counts.get(scene.id, 0)
         if count >= REQUIRED_QUESTIONS:
             result.append(_scene_summary(scene, count))
     return {"scenes": result}
 
 
 @router.get("/scenes/{scene_id}")
-async def get_scene(
+def get_scene(
     scene_id: int,
     response: Response,
     user: User = Depends(get_current_user),
@@ -503,7 +542,7 @@ async def get_scene(
 
 
 @router.post("/sessions")
-async def start_session(
+def start_session(
     payload: StartSessionRequest,
     response: Response,
     user: User = Depends(get_current_user),
@@ -563,7 +602,7 @@ async def start_session(
 
 
 @router.get("/sessions/{session_id}")
-async def get_session(
+def get_session(
     session_id: str,
     response: Response,
     user: User = Depends(get_current_user),
@@ -694,25 +733,25 @@ async def submit_attempt(
 
 
 def _best_attempts(db: Session, session: SpeakingSession) -> dict[int, SpeakingAttempt]:
-    best: dict[int, SpeakingAttempt] = {}
-    for sequence in range(1, ROUND_SIZE + 1):
-        attempt = (
-            db.query(SpeakingAttempt)
-            .filter(
-                SpeakingAttempt.session_id == session.session_id,
-                SpeakingAttempt.openid == session.openid,
-                SpeakingAttempt.sequence == sequence,
-                SpeakingAttempt.status == "ready",
-            )
-            .order_by(
-                SpeakingAttempt.score.desc(),
-                SpeakingAttempt.created_at.desc(),
-                SpeakingAttempt.id.desc(),
-            )
-            .first()
+    rows = (
+        db.query(SpeakingAttempt)
+        .filter(
+            SpeakingAttempt.session_id == session.session_id,
+            SpeakingAttempt.openid == session.openid,
+            SpeakingAttempt.sequence.between(1, ROUND_SIZE),
+            SpeakingAttempt.status == "ready",
         )
-        if attempt is not None:
-            best[sequence] = attempt
+        .order_by(
+            SpeakingAttempt.sequence.asc(),
+            SpeakingAttempt.score.desc(),
+            SpeakingAttempt.created_at.desc(),
+            SpeakingAttempt.id.desc(),
+        )
+        .all()
+    )
+    best: dict[int, SpeakingAttempt] = {}
+    for attempt in rows:
+        best.setdefault(attempt.sequence, attempt)
     return best
 
 

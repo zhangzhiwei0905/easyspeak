@@ -457,46 +457,49 @@ export default function LearnSession() {
   }
 
   /* Spelling letters remain local; Enter follows only an unambiguous primary action. */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (ignoreExerciseKey(e) || confirmExit) return
-      if (phase === 'recall' && recallItem?.stage4_quiz?.type === 'letter_select' && !wordSelectDone) {
-        if (e.key === 'Backspace') {
-          e.preventDefault()
-          for (let i = slots.length - 1; i >= 0; i--) {
-            if (slots[i]) { tapSlot(i); break }
-          }
-          return
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (ignoreExerciseKey(e) || confirmExit) return
+    if (phase === 'recall' && recallItem?.stage4_quiz?.type === 'letter_select' && !wordSelectDone) {
+      if (e.key === 'Backspace') {
+        e.preventDefault()
+        for (let i = slots.length - 1; i >= 0; i--) {
+          if (slots[i]) { tapSlot(i); break }
         }
-        if (/^[a-zA-Z]$/.test(e.key)) { fillLetter(e.key.toLowerCase()); return }
+        return
       }
-      if (e.key !== 'Enter') return
-      e.preventDefault()
-      if (phase === 'exposure') {
-        if (!exposureReady || !exposureItem) return
-        stopAudio()
-        if (exposureIndex + 1 < items.length) setExposureIndex(exposureIndex + 1)
-        else {
-          setPhase('quiz')
-          setQuizIndex(0)
-        }
-      } else if (phase === 'quiz' && activeQuizEntry && quiz) {
-        if (submitted) void answerAudio.advance(nextQuiz)
-        else if (selectedKey) submitQuiz()
-      } else if (phase === 'recall' && recallItem) {
-        if (slots.length > 0) {
-          if (wordSelectDone) void answerAudio.advance(() => rateMastery(wordSelectOk ? 4 : 0))
-          else if (!slots.some((s) => s === null)) checkWordSelect(slots)
-        } else if (!flipped) {
-          answerAudio.start(null, itemText(recallItem))
-          setFlipped(true)
-        }
-        // Revealed self-recall requires an explicit mastery selection, never a default rating.
-      }
+      if (/^[a-zA-Z]$/.test(e.key)) { fillLetter(e.key.toLowerCase()); return }
     }
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    if (phase === 'exposure') {
+      if (!exposureReady || !exposureItem) return
+      stopAudio()
+      if (exposureIndex + 1 < items.length) setExposureIndex(exposureIndex + 1)
+      else {
+        setPhase('quiz')
+        setQuizIndex(0)
+      }
+    } else if (phase === 'quiz' && activeQuizEntry && quiz) {
+      if (submitted) void answerAudio.advance(nextQuiz)
+      else if (selectedKey) submitQuiz()
+    } else if (phase === 'recall' && recallItem) {
+      if (slots.length > 0) {
+        if (wordSelectDone) void answerAudio.advance(() => rateMastery(wordSelectOk ? 4 : 0))
+        else if (!slots.some((s) => s === null)) checkWordSelect(slots)
+      } else if (!flipped) {
+        answerAudio.start(null, itemText(recallItem))
+        setFlipped(true)
+      }
+      // Revealed self-recall requires an explicit mastery selection, never a default rating.
+    }
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandlerRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
 
   const checkWordSelect = (filled: (string | null)[]) => {
     if (!recallItem || !recallItem.stage4_quiz) return
@@ -609,12 +612,12 @@ export default function LearnSession() {
   if (historical)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/')} />
+        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/', { replace: true })} />
         <EmptyState
           title="历史内容不能重复学习"
           desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
           action={
-            <button className="btn btn-primary" onClick={() => navigate('/')}>
+            <button className="btn btn-primary" onClick={() => navigate('/', { replace: true })}>
               回今天学习
             </button>
           }
@@ -624,13 +627,13 @@ export default function LearnSession() {
   if (alreadyDone)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/')} />
+        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/', { replace: true })} />
         <EmptyState
           title={`今天已学完${learnType === 'phrase' ? '短语' : '单词'}`}
           desc="这部分今天已经学习过了，去学剩下的内容吧。"
           action={
             <div className="row" style={{ gap: 10 }}>
-              <button className="btn btn-primary" onClick={() => navigate('/')}>
+              <button className="btn btn-primary" onClick={() => navigate('/', { replace: true })}>
                 回今天学习
               </button>
               <button className="btn btn-outline" onClick={() => location.assign(`?practice=1`)}>
@@ -963,15 +966,15 @@ export default function LearnSession() {
             </section>
           )}
           {singleTypeCompleted ? (
-            <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`)}>
+            <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`, { replace: true })}>
               继续{nextTypeLabel}打卡 <span aria-hidden>→</span>
             </button>
           ) : (
-            <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review')}>
+            <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review', { replace: true })}>
               去复习 <span aria-hidden>→</span>
             </button>
           )}
-          <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => navigate('/')}>返回今日</button>
+          <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => navigate('/', { replace: true })}>返回今日</button>
         </div>
       )}
 
@@ -980,7 +983,7 @@ export default function LearnSession() {
           title="退出学习？"
           desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已保存在此设备，下次可以继续。'}
           confirmText="退出"
-          onConfirm={() => navigate('/')}
+          onConfirm={() => navigate('/', { replace: true })}
           onCancel={() => setConfirmExit(false)}
         />
       )}

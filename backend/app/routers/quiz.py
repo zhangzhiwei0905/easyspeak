@@ -948,13 +948,19 @@ def _quiz_type_to_item_info(quiz_type: str) -> tuple[Optional[str], Optional[str
     return (None, None)
 
 
-def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
-    records = (
-        db.query(QuizRecord)
-        .filter(QuizRecord.openid == user.openid)
-        .order_by(QuizRecord.answered_at.desc(), QuizRecord.id.desc())
-        .all()
-    )
+def _latest_wrong_pairs(
+    user: User,
+    db: Session,
+    *,
+    records: Optional[list[QuizRecord]] = None,
+) -> list[tuple[int, str]]:
+    if records is None:
+        records = (
+            db.query(QuizRecord)
+            .filter(QuizRecord.openid == user.openid)
+            .order_by(QuizRecord.answered_at.desc(), QuizRecord.id.desc())
+            .all()
+        )
 
     latest_by_item = {}
     for record in records:
@@ -965,15 +971,31 @@ def _latest_wrong_pairs(user: User, db: Session) -> list[tuple[int, str]]:
         if key not in latest_by_item:
             latest_by_item[key] = record
 
-    wrong_pairs = []
-    for (kind, question_id), record in latest_by_item.items():
-        if not record.correct:
-            try:
-                public_typed_item(db, kind, question_id)
-            except ValueError:
-                continue
-            wrong_pairs.append((question_id, record.quiz_type))
-    return wrong_pairs
+    candidates = [
+        (kind, question_id, record.quiz_type)
+        for (kind, question_id), record in latest_by_item.items()
+        if not record.correct
+    ]
+    if not candidates:
+        return []
+
+    phrase_ids = {qid for kind, qid, _ in candidates if kind == "phrase"}
+    word_ids = {qid for kind, qid, _ in candidates if kind == "word"}
+    public_phrases = {
+        row[0]
+        for row in db.query(Phrase.id).filter(Phrase.id.in_(phrase_ids), public_item(Phrase)).all()
+    } if phrase_ids else set()
+    public_words = {
+        row[0]
+        for row in db.query(Word.id).filter(Word.id.in_(word_ids), public_item(Word)).all()
+    } if word_ids else set()
+
+    return [
+        (question_id, quiz_type)
+        for kind, question_id, quiz_type in candidates
+        if (kind == "phrase" and question_id in public_phrases)
+        or (kind == "word" and question_id in public_words)
+    ]
 
 
 def _accuracy_percent(correct: int, total: int) -> float:
@@ -982,8 +1004,61 @@ def _accuracy_percent(correct: int, total: int) -> float:
     return round((correct / total) * 100, 1)
 
 
+def _count_eligible_questions(phrases: list[Phrase], words: list[Word]) -> int:
+    """Fast O(N) count of buildable quiz questions without allocating QuizQuestion or running O(W^2) similarity."""
+    p_meanings = [get_phrase_short_meaning(p) for p in phrases]
+    unique_p_meanings = {_normalize_answer(m) for m in p_meanings if _normalize_answer(m)}
+    unique_p_texts = {_normalize_answer(p.phrase) for p in phrases if _normalize_answer(p.phrase)}
+
+    total = 0
+    for phrase, meaning in zip(phrases, p_meanings):
+        norm_meaning = _normalize_answer(meaning)
+        norm_text = _normalize_answer(phrase.phrase)
+        if norm_meaning and len(unique_p_meanings - {norm_meaning}) >= 3:
+            total += 2
+        if norm_meaning and norm_text and len(unique_p_texts - {norm_text}) >= 3:
+            total += 1
+        if norm_text and len(unique_p_texts - {norm_text}) >= 1:
+            ex = next(
+                (item for item in _get_phrase_examples(phrase) if norm_text in _normalize_answer(item)),
+                None,
+            )
+            if ex:
+                blanked = re.sub(re.escape(phrase.phrase), "______", ex, flags=re.IGNORECASE)
+                if blanked != ex and len(re.sub(r"[\s_]", "", blanked)) >= 8:
+                    total += 1
+        words_in_phrase = phrase.phrase.strip().split() if phrase.phrase else []
+        if norm_meaning and len(words_in_phrase) >= 2 and len(set(words_in_phrase)) >= 2:
+            total += 1
+
+    unique_w_meanings = {_normalize_answer(w.meaning) for w in words if _normalize_answer(w.meaning)}
+    unique_w_texts = {_normalize_answer(w.word) for w in words if _normalize_answer(w.word)}
+    context_pool = set(unique_w_meanings)
+    first_ctx_meanings: list[str] = []
+    for w in words:
+        contexts = parse_context_meanings(w.context_meanings)
+        ctx_m = ((contexts[0] if contexts else None) or {}).get("meaning") or w.meaning or ""
+        norm_ctx = _normalize_answer(ctx_m)
+        first_ctx_meanings.append(norm_ctx)
+        if norm_ctx:
+            context_pool.add(norm_ctx)
+
+    for word, norm_ctx in zip(words, first_ctx_meanings):
+        norm_w = _normalize_answer(word.word)
+        norm_m = _normalize_answer(word.meaning)
+        if (
+            (norm_m and len(unique_w_meanings - {norm_m}) >= 3)
+            or (word.phonetic and norm_w and len(unique_w_texts - {norm_w}) >= 3)
+            or (norm_m and norm_w and len(unique_w_texts - {norm_w}) >= 3)
+            or (norm_ctx and len(context_pool - {norm_ctx}) >= 3)
+        ):
+            total += 1
+
+    return total
+
+
 @router.get("/themes", response_model=list[QuizThemeItem])
-async def get_quiz_themes(db: Session = Depends(get_db)):
+def get_quiz_themes(db: Session = Depends(get_db)):
     """Return available daily-content themes for theme quizzes."""
     contents = (
         db.query(DailyContent).filter(*public_filters())
@@ -992,38 +1067,19 @@ async def get_quiz_themes(db: Session = Depends(get_db)):
         .all()
     )
 
-    items = []
-    for content in contents:
-        phrases = content.phrases or []
-        words = content.words or []
-        phrase_count = len([
-            phrase for phrase in phrases
-            if _build_phrase_meaning_question(phrase, phrases)
-        ])
-        word_count = sum(1 for word in words if any([
-            _build_word_meaning_question(word, words),
-            word.phonetic and _build_word_phonetic_question(word, words),
-            _build_meaning_to_word_question(word, words),
-            _build_word_context_question(word, words),
-        ]))
-        phrase_fill_count = len([phrase for phrase in phrases if _build_phrase_fill_input_question(phrase, phrases)])
-        listening_count = len([phrase for phrase in phrases if _build_phrase_listening_question(phrase, phrases)])
-        meaning_to_phrase_count = len([phrase for phrase in phrases if _build_meaning_to_phrase_question(phrase, phrases)])
-        reorder_count = len([phrase for phrase in phrases if _build_phrase_reorder_question(phrase)])
-        items.append(
-            QuizThemeItem(
-                content_id=content.id,
-                theme_zh=content.theme_zh,
-                theme_en=content.theme_en,
-                question_count=phrase_count + word_count + phrase_fill_count + listening_count + meaning_to_phrase_count + reorder_count,
-            )
+    return [
+        QuizThemeItem(
+            content_id=content.id,
+            theme_zh=content.theme_zh,
+            theme_en=content.theme_en,
+            question_count=_count_eligible_questions(content.phrases or [], content.words or []),
         )
-
-    return items
+        for content in contents
+    ]
 
 
 @router.get("/categories", response_model=list[QuizCategoryItem])
-async def get_quiz_categories(db: Session = Depends(get_db)):
+def get_quiz_categories(db: Session = Depends(get_db)):
     """Return available content categories for category-scoped theme quizzes."""
     contents = (
         db.query(DailyContent).filter(*public_filters())
@@ -1045,23 +1101,7 @@ async def get_quiz_categories(db: Session = Depends(get_db)):
             "question_count": 0,
         })
         bucket["content_count"] += 1
-
-        phrases = content.phrases or []
-        words = content.words or []
-        bucket["question_count"] += len([
-            phrase for phrase in phrases
-            if _build_phrase_meaning_question(phrase, phrases)
-        ])
-        bucket["question_count"] += sum(1 for word in words if any([
-            _build_word_meaning_question(word, words),
-            word.phonetic and _build_word_phonetic_question(word, words),
-            _build_meaning_to_word_question(word, words),
-            _build_word_context_question(word, words),
-        ]))
-        bucket["question_count"] += len([phrase for phrase in phrases if _build_phrase_fill_input_question(phrase, phrases)])
-        bucket["question_count"] += len([phrase for phrase in phrases if _build_phrase_listening_question(phrase, phrases)])
-        bucket["question_count"] += len([phrase for phrase in phrases if _build_meaning_to_phrase_question(phrase, phrases)])
-        bucket["question_count"] += len([phrase for phrase in phrases if _build_phrase_reorder_question(phrase)])
+        bucket["question_count"] += _count_eligible_questions(content.phrases or [], content.words or [])
 
     return [
         QuizCategoryItem(**item)
@@ -1359,7 +1399,7 @@ def submit_quiz(
 
 
 @router.get("/stats", response_model=QuizStats)
-async def get_quiz_stats(
+def get_quiz_stats(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1392,7 +1432,7 @@ async def get_quiz_stats(
         )
 
     now = datetime.now(timezone.utc)
-    wrong_count = len(_latest_wrong_pairs(user, db))
+    wrong_count = len(_latest_wrong_pairs(user, db, records=records))
     week_start, week_end = _weekly_quiz_range(now)
     weekly_answered = len([
         record for record in records

@@ -13,8 +13,11 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func setAmbientSession(_ call: CAPPluginCall) {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.ambient, options: [.mixWithOthers])
-        try? session.setActive(true)
+        if session.category != .ambient || !session.categoryOptions.contains(.mixWithOthers) {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(.ambient, options: [.mixWithOthers])
+            try? session.setActive(true)
+        }
         call.resolve()
     }
 

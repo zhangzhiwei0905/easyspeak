@@ -626,6 +626,14 @@ export interface RedeemCodeListResponse {
 
 export type AdminFeedbackStatus = 'pending' | 'accepted' | 'rejected'
 
+export interface AdminFeedbackMessage {
+  id: number
+  sender_role: 'user' | 'admin'
+  content: string
+  image_urls: string[]
+  created_at: string | null
+}
+
 export interface AdminFeedbackItem {
   id: number
   openid: string
@@ -633,9 +641,15 @@ export interface AdminFeedbackItem {
   account_label: string
   phone: string | null
   content: string
+  image_urls: string[]
   status: AdminFeedbackStatus
   reward_seconds: number
   admin_note: string | null
+  messages: AdminFeedbackMessage[]
+  user_unread_count: number
+  admin_unread_count: number
+  last_sender_role: 'user' | 'admin'
+  last_message_at: string | null
   created_at: string | null
   reviewed_at: string | null
 }
@@ -644,6 +658,7 @@ export interface AdminFeedbackListResponse {
   items: AdminFeedbackItem[]
   total: number
   pending_count: number
+  unread_admin_count: number
   page: number
   page_size: number
   reward_minutes: number

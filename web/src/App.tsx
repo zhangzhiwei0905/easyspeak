@@ -1,33 +1,53 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { ensureAuth, getAuthProfile, onAuthProfileChange, onGateChange } from './lib/auth'
 import { ensureFavoritesLoaded } from './lib/favorites'
+import { refreshFeedbackUnread } from './lib/feedbackNotifications'
 import AccessGate from './components/AccessGate'
+import FeedbackReplyBanner from './components/FeedbackReplyBanner'
 import OnboardingModal from './components/OnboardingModal'
 import TabBar from './components/TabBar'
+import { LoadingDots } from './components/States'
 import Home from './pages/Home'
-import Library from './pages/Library'
-import Review from './pages/Review'
-import Quiz from './pages/Quiz'
-import Profile from './pages/Profile'
-import AchievementWall from './pages/AchievementWall'
-import Detail from './pages/Detail'
-import PhraseDetail from './pages/PhraseDetail'
-import WordList from './pages/WordList'
-import Search from './pages/Search'
-import QuizPlay from './pages/QuizPlay'
-import QuizResult from './pages/QuizResult'
-import LearnSession from './pages/LearnSession'
-import Vocab from './pages/Vocab'
-import Settings from './pages/Settings'
-import Admin from './pages/Admin'
-import Conversation from './pages/Conversation'
-import { ConversationHistory, ConversationHistoryDetail } from './pages/ConversationHistory'
-import Recharge from './pages/Recharge'
 import { stopAudio } from './lib/audio'
 import { initMobileUpdater } from './lib/mobileUpdater'
 import AppStatus from './components/AppStatus'
-import Speaking, { SpeakingSessionPage } from './pages/Speaking'
+
+const Library = lazy(() => import('./pages/Library'))
+const Review = lazy(() => import('./pages/Review'))
+const Quiz = lazy(() => import('./pages/Quiz'))
+const Profile = lazy(() => import('./pages/Profile'))
+const AchievementWall = lazy(() => import('./pages/AchievementWall'))
+const Detail = lazy(() => import('./pages/Detail'))
+const PhraseDetail = lazy(() => import('./pages/PhraseDetail'))
+const WordList = lazy(() => import('./pages/WordList'))
+const Search = lazy(() => import('./pages/Search'))
+const QuizPlay = lazy(() => import('./pages/QuizPlay'))
+const QuizResult = lazy(() => import('./pages/QuizResult'))
+const LearnSession = lazy(() => import('./pages/LearnSession'))
+const Vocab = lazy(() => import('./pages/Vocab'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Admin = lazy(() => import('./pages/Admin'))
+const Conversation = lazy(() => import('./pages/Conversation'))
+const ConversationHistory = lazy(() =>
+  import('./pages/ConversationHistory').then((m) => ({ default: m.ConversationHistory })),
+)
+const ConversationHistoryDetail = lazy(() =>
+  import('./pages/ConversationHistory').then((m) => ({ default: m.ConversationHistoryDetail })),
+)
+const Recharge = lazy(() => import('./pages/Recharge'))
+const Speaking = lazy(() => import('./pages/Speaking'))
+const SpeakingSessionPage = lazy(() =>
+  import('./pages/Speaking').then((m) => ({ default: m.SpeakingSessionPage })),
+)
+
+function RouteFallback() {
+  return (
+    <div className="page">
+      <LoadingDots />
+    </div>
+  )
+}
 
 function TabLayout() {
   return (
@@ -35,7 +55,10 @@ function TabLayout() {
       <TabBar />
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <main className="app-main" id="main-content">
-        <Outlet />
+        <FeedbackReplyBanner />
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )
@@ -68,7 +91,25 @@ function Shell() {
   }, [])
 
   useEffect(() => {
-    if (authReady && !gate) void ensureFavoritesLoaded()
+    if (authReady && !gate) {
+      void ensureFavoritesLoaded()
+      void refreshFeedbackUnread(true)
+    }
+  }, [authReady, gate])
+
+  useEffect(() => {
+    if (!authReady || gate) return
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshFeedbackUnread(false)
+      }
+    }
+    window.addEventListener('focus', handleResume)
+    document.addEventListener('visibilitychange', handleResume)
+    return () => {
+      window.removeEventListener('focus', handleResume)
+      document.removeEventListener('visibilitychange', handleResume)
+    }
   }, [authReady, gate])
 
   useEffect(() => {
@@ -83,37 +124,39 @@ function Shell() {
   return (
     <>
       {needsOnboarding && !isAdminPath && <OnboardingModal />}
-      <Routes>
-      <Route element={<TabLayout />}>
-        <Route path="/" element={<Home />} />
-        <Route path="/library" element={<Library />} />
-        <Route path="/practice/review" element={<Review />} />
-        <Route path="/practice/quiz" element={<Quiz />} />
-        <Route path="/practice" element={<Navigate to="/practice/review" replace />} />
-        <Route path="/review" element={<Navigate to="/practice/review" replace />} />
-        <Route path="/quiz" element={<Navigate to="/practice/quiz" replace />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/achievement-wall" element={<AchievementWall />} />
-        <Route path="/vocab" element={<Vocab />} />
-        <Route path="/detail/:contentId" element={<Detail />} />
-        <Route path="/phrase/:phraseId" element={<PhraseDetail />} />
-        <Route path="/words/:contentId" element={<WordList />} />
-        <Route path="/search" element={<Search />} />
-        <Route path="/settings" element={<Settings />} />
-        {__CONVERSATION_ENABLED__ && <Route path="/conversation" element={<Conversation />} />}
-        {__CONVERSATION_ENABLED__ && <Route path="/conversation/history" element={<ConversationHistory />} />}
-        {__CONVERSATION_ENABLED__ && <Route path="/conversation/history/:sessionId" element={<ConversationHistoryDetail />} />}
-        {__CONVERSATION_ENABLED__ && <Route path="/recharge" element={<Recharge />} />}
-        {__SPEAKING_ENABLED__ && <Route path="/practice/speaking" element={<Speaking />} />}
-        {__SPEAKING_ENABLED__ && <Route path="/practice/speaking/:sessionId" element={<SpeakingSessionPage />} />}
-      </Route>
-      <Route path="/quiz-play" element={<QuizPlay />} />
-      <Route path="/quiz-result" element={<QuizResult />} />
-      <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
-      {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
-      {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route element={<TabLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/library" element={<Library />} />
+            <Route path="/practice/review" element={<Review />} />
+            <Route path="/practice/quiz" element={<Quiz />} />
+            <Route path="/practice" element={<Navigate to="/practice/review" replace />} />
+            <Route path="/review" element={<Navigate to="/practice/review" replace />} />
+            <Route path="/quiz" element={<Navigate to="/practice/quiz" replace />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/achievement-wall" element={<AchievementWall />} />
+            <Route path="/vocab" element={<Vocab />} />
+            <Route path="/detail/:contentId" element={<Detail />} />
+            <Route path="/phrase/:phraseId" element={<PhraseDetail />} />
+            <Route path="/words/:contentId" element={<WordList />} />
+            <Route path="/search" element={<Search />} />
+            <Route path="/settings" element={<Settings />} />
+            {__CONVERSATION_ENABLED__ && <Route path="/conversation" element={<Conversation />} />}
+            {__CONVERSATION_ENABLED__ && <Route path="/conversation/history" element={<ConversationHistory />} />}
+            {__CONVERSATION_ENABLED__ && <Route path="/conversation/history/:sessionId" element={<ConversationHistoryDetail />} />}
+            {__CONVERSATION_ENABLED__ && <Route path="/recharge" element={<Recharge />} />}
+            {__SPEAKING_ENABLED__ && <Route path="/practice/speaking" element={<Speaking />} />}
+            {__SPEAKING_ENABLED__ && <Route path="/practice/speaking/:sessionId" element={<SpeakingSessionPage />} />}
+          </Route>
+          <Route path="/quiz-play" element={<QuizPlay />} />
+          <Route path="/quiz-result" element={<QuizResult />} />
+          <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
+          {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
+          {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </>
   )
 }

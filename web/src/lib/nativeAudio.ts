@@ -1,3 +1,4 @@
+import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 interface MuteStateResult {
@@ -18,11 +19,22 @@ const NativeAudio = registerPlugin<NativeAudioPlugin>('NativeAudio')
 
 let deviceRingerMuted = false
 const muteListeners = new Set<(muted: boolean) => void>()
+const iosAudioSessionRefreshListeners = new Set<() => void>()
 
 function setDeviceRingerMuted(muted: boolean) {
   if (deviceRingerMuted === muted) return
   deviceRingerMuted = muted
   muteListeners.forEach((listener) => listener(muted))
+}
+
+function notifyIOSAudioSessionRefresh() {
+  iosAudioSessionRefreshListeners.forEach((listener) => {
+    try {
+      listener()
+    } catch {
+      /* ignore */
+    }
+  })
 }
 
 function syncAndroidMuteState() {
@@ -46,6 +58,12 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.g
   }
 }
 
+if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
+  void App.addListener('appStateChange', ({ isActive }) => {
+    if (isActive) notifyIOSAudioSessionRefresh()
+  }).catch(() => {})
+}
+
 export function isDeviceMuted(): boolean {
   return deviceRingerMuted
 }
@@ -57,9 +75,20 @@ export function subscribeDeviceMute(listener: (muted: boolean) => void): () => v
   }
 }
 
+export function subscribeIOSAudioSessionRefresh(listener: () => void): () => void {
+  iosAudioSessionRefreshListeners.add(listener)
+  return () => {
+    iosAudioSessionRefreshListeners.delete(listener)
+  }
+}
+
 export function restoreAmbientAudioSession(): void {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
-  void NativeAudio.setAmbientSession().catch(() => {})
+  void NativeAudio.setAmbientSession()
+    .catch(() => {})
+    .finally(() => {
+      notifyIOSAudioSessionRefresh()
+    })
 }
 
 export function isIOSAudioEnv(): boolean {

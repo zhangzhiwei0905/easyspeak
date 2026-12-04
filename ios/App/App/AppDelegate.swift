@@ -7,14 +7,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
 
-    private func configureAmbientAudioSession() {
+    private func configureAmbientAudioSession(activate: Bool) {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.ambient, options: [.mixWithOthers])
-        try? session.setActive(true)
+        if session.category != .ambient || !session.categoryOptions.contains(.mixWithOthers) {
+            try? session.setCategory(.ambient, options: [.mixWithOthers])
+        }
+        if activate {
+            try? session.setActive(true)
+        }
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        configureAmbientAudioSession()
+        configureAmbientAudioSession(activate: true)
         return true
     }
 
@@ -28,7 +32,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
-        configureAmbientAudioSession()
+        configureAmbientAudioSession(activate: false)
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

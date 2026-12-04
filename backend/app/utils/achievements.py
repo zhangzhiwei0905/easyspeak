@@ -47,24 +47,23 @@ ACHIEVEMENTS = [*STANDARD_ACHIEVEMENTS, {
 
 def _achievement_metrics(user: User, db: Session, activity: ActivitySnapshot) -> dict[str, int]:
     """Use real completed activity, never the legacy streak counter."""
-
-    mastered_words = db.query(func.count(func.distinct(UserProgress.word_id))).filter(
-        UserProgress.openid == user.openid,
-        UserProgress.word_id.isnot(None),
-        UserProgress.mastery >= 4,
-    ).scalar() or 0
-
-    mastered_phrases = db.query(func.count(func.distinct(UserProgress.phrase_id))).filter(
-        UserProgress.openid == user.openid,
-        UserProgress.phrase_id.isnot(None),
-        UserProgress.mastery >= 4,
-    ).scalar() or 0
-
     from app.utils.memory_projection import memory_enabled, public_memory
     if memory_enabled(db):
         counts = public_memory(db, user.openid).counts
         mastered_words = counts["mastered_words"]
         mastered_phrases = counts["mastered_phrases"]
+    else:
+        mastered_words = db.query(func.count(func.distinct(UserProgress.word_id))).filter(
+            UserProgress.openid == user.openid,
+            UserProgress.word_id.isnot(None),
+            UserProgress.mastery >= 4,
+        ).scalar() or 0
+
+        mastered_phrases = db.query(func.count(func.distinct(UserProgress.phrase_id))).filter(
+            UserProgress.openid == user.openid,
+            UserProgress.phrase_id.isnot(None),
+            UserProgress.mastery >= 4,
+        ).scalar() or 0
 
     total_quiz = len(activity.source_days["quiz"])
     _, end = _shanghai_day_range(activity.today)
@@ -201,15 +200,19 @@ class AchievementEvent:
         return cls(user=user, now=now, before=before)
 
     def finish(self, db: Session, *, applied: bool) -> AchievementFeedback:
+        if not applied:
+            return AchievementFeedback(
+                newly_unlocked=[],
+                daily_completed=False,
+                active_streak_days=self.before.current_streak,
+            )
         db.flush()
         after = activity_snapshot(self.user.openid, db, self.now)
-        newly = []
-        if applied:
-            _, newly = collect_achievements(self.user, db, self.now, after)
+        _, newly = collect_achievements(self.user, db, self.now, after)
         return AchievementFeedback(
             newly_unlocked=newly,
             daily_completed=(
-                applied and after.today not in self.before.active_dates
+                after.today not in self.before.active_dates
                 and after.today in after.active_dates
             ),
             active_streak_days=after.current_streak,

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
+import { safeBack } from '../lib/navigation'
 import { useApi } from '../hooks/useApi'
 import type { Achievement } from '../types/api'
 import Navbar from '../components/Navbar'
@@ -39,6 +40,7 @@ function WallTile({ achievement, onView }: { achievement: Achievement; onView: (
 
 export default function AchievementWall() {
   const navigate = useNavigate()
+  const location = useLocation()
   const id = useId()
   const achievements = useApi<{ achievements: Achievement[] }>(() => api.get('/user/achievements'), [])
   const [selected, setSelected] = useState<Achievement | null>(null)
@@ -69,7 +71,7 @@ export default function AchievementWall() {
 
   return (
     <div className="page achievement-wall-page">
-      <Navbar title="成就墙" onBack={() => navigate('/profile')} />
+      <Navbar title="成就墙" onBack={() => safeBack(navigate, location, '/profile')} />
 
       {achievements.loading ? <LoadingDots /> : achievements.error ? (
         <ErrorState message={achievements.error} onRetry={achievements.refresh} />

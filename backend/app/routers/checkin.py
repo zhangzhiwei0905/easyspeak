@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/me", response_model=CheckInStatus)
-async def get_my_checkin(
+def get_my_checkin(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

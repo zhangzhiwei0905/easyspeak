@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import PageHeader from '../components/PageHeader'
 import { AchievementVisual } from '../components/Achievements'
 import { achievementProgress, orderAchievements } from '../lib/achievementTiers'
+import { useFeedbackUnread } from '../lib/feedbackNotifications'
 import './Profile.css'
 
 /** 成就墙入口卡里露出的徽章数（解锁的排前面，其余按进度贴近程度） */
@@ -20,6 +21,8 @@ function numberText(value: number) {
 
 export default function Profile() {
   const navigate = useNavigate()
+  const { summary: unreadFeedback } = useFeedbackUnread()
+  const unreadFeedbackCount = unreadFeedback?.unread_count ?? 0
   const summary = useApi<ProgressSummary>(() => api.get('/review/progress/summary'), [])
   const achievements = useApi<{ achievements: Achievement[] }>(() => api.get('/user/achievements'), [])
   const checkin = useApi<CheckInStatus>(() => api.get('/checkin/me'), [])
@@ -71,8 +74,11 @@ export default function Profile() {
             achievements.refresh()
             checkin.refresh()
           }}><RefreshCw size={19} aria-hidden /></button>
-          <button className="icon-button" aria-label="打开设置" title="设置" onClick={() => navigate('/settings')}>
+          <button className="icon-button icon-button--badged" aria-label="打开设置" title="设置" onClick={() => navigate('/settings')}>
             <Settings size={20} aria-hidden />
+            {unreadFeedbackCount > 0 && (
+              <span className="icon-button__dot" aria-label={`${unreadFeedbackCount} 条未读反馈回复`} />
+            )}
           </button>
         </div>
       } />
@@ -105,7 +111,7 @@ export default function Profile() {
                 <p>{data.total_quiz > 0 ? `正确率 ${Math.round(data.avg_accuracy)}%` : '尚未测验'}</p>
               </div>
             </div>
-            <button className="btn btn-primary profile-hero__cta" onClick={() => navigate('/')}>
+            <button className="btn btn-primary profile-hero__cta" onClick={() => navigate('/', { replace: true })}>
               {todayActive ? '继续今日学习' : '开始今日学习'}<ArrowRight size={17} aria-hidden />
             </button>
           </>

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, X, Timer, Volume2, Flame, Clock3, LoaderCircle } from 'lucide-react'
 import { api } from '../lib/api'
+import { hasAppHistory } from '../lib/navigation'
 import type { QuizQuestion, QuizResult } from '../types/api'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
@@ -42,6 +43,7 @@ const LIGHTNING_SECONDS = 180
 
 export default function QuizPlay() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [params] = useSearchParams()
   const modeParam = params.get('mode') || 'lightning'
   const categoryParam = params.get('category')
@@ -66,11 +68,22 @@ export default function QuizPlay() {
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const finalBody = useRef<unknown>(undefined)
   const completedResult = useRef<QuizResult | undefined>(undefined)
+  const remainingRef = useRef(LIGHTNING_SECONDS)
   const draftName = `quiz:${modeParam}:${categoryParam ?? ''}`
   const persistQuiz = (extra: Partial<QuizDraft> = {}) => {
     if (!questions) return
     persistActivityValue(draftName, { questions, idx, selectedKey, submitted, streak,
-      reorderWords, tilePool, answers, remaining, finalBody: finalBody.current, result: completedResult.current, ...extra })
+      reorderWords, tilePool, answers, remaining: remainingRef.current, finalBody: finalBody.current, result: completedResult.current, ...extra })
+  }
+  const persistQuizRef = useRef(persistQuiz)
+  persistQuizRef.current = persistQuiz
+  const exitToQuiz = () => {
+    const fromQuiz = (location.state as { from?: string } | null)?.from === '/practice/quiz'
+    if (fromQuiz && hasAppHistory(location)) {
+      navigate(-1)
+    } else {
+      navigate('/practice/quiz', { replace: true })
+    }
   }
   const loadRequestId = useRef(0)
   const playCompletion = useCompletionAudio(`${modeParam}:${categoryParam}:${loadAttempt}`)
@@ -141,11 +154,32 @@ export default function QuizPlay() {
   }, [isLightning, isWrong, categoryParam, loadAttempt, draftName, modeParam, navigate])
 
   useEffect(() => {
+    remainingRef.current = remaining
+  }, [remaining])
+
+  useEffect(() => {
     if (!questions) return
     try { persistQuiz() } catch { setSaveError('本地草稿保存失败，请检查设备存储后重试') }
-    // Persist the visible activity, including its remaining timer; never regenerate on refresh.
+    // Persist the visible activity when answers/progress change; timer ticks flush at 5s intervals & hide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [questions, idx, selectedKey, submitted, streak, reorderWords, tilePool, answers, remaining])
+  }, [questions, idx, selectedKey, submitted, streak, reorderWords, tilePool, answers])
+
+  useEffect(() => {
+    if (!isLightning || !questions) return
+    const flushTimer = () => {
+      try { persistQuizRef.current() } catch { /* ignore */ }
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flushTimer()
+    }
+    window.addEventListener('pagehide', flushTimer)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      flushTimer()
+      window.removeEventListener('pagehide', flushTimer)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [isLightning, questions])
 
   const waitingForQuestions = !questions && !loadErr && !loadCancelled
   useEffect(() => {
@@ -195,7 +229,11 @@ export default function QuizPlay() {
           window.clearInterval(t)
           return 0
         }
-        return r - 1
+        const next = r - 1
+        if (next % 5 === 0) {
+          try { persistQuizRef.current({ remaining: next }) } catch { /* ignore */ }
+        }
+        return next
       })
     }, 1000)
     return () => window.clearInterval(t)
@@ -302,46 +340,48 @@ export default function QuizPlay() {
   }
 
   /* Web 端回车 = 主按钮：未作答→确认答案，已提交→下一题，交卷失败/时间到→重试交卷 */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || ignoreExerciseKey(e)) return
-      if (confirmExit) return
-      if (saveError || remaining === 0) {
-        e.preventDefault()
-        void finish()
-        return
-      }
-      if (!q || finished.current || saving) return
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || ignoreExerciseKey(e)) return
+    if (confirmExit) return
+    if (saveError || remaining === 0) {
       e.preventDefault()
-      if (!submitted) {
-        if (isReorder ? reorderDone : !!selectedKey) submit()
-      } else {
-        void answerAudio.advance(next)
-      }
+      void finish()
+      return
     }
+    if (!q || finished.current || saving) return
+    e.preventDefault()
+    if (!submitted) {
+      if (isReorder ? reorderDone : !!selectedKey) submit()
+    } else {
+      void answerAudio.advance(next)
+    }
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandlerRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  })
+  }, [])
 
   if (loadErr)
     return (
       <div className="page page-full focus-page">
-        <Navbar title={title} onBack={() => navigate('/practice/quiz')} />
+        <Navbar title={title} onBack={exitToQuiz} />
         <ErrorState message={loadErr} onRetry={retryLoad} />
-        <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz')}>返回练习中心</button>
+        <button className="btn btn-ghost btn-block" onClick={exitToQuiz}>返回练习中心</button>
       </div>
     )
   if (questions?.length === 0) return (
-    <div className="page page-full focus-page"><Navbar title={title} onBack={() => navigate('/practice/quiz')} />
+    <div className="page page-full focus-page"><Navbar title={title} onBack={exitToQuiz} />
       <EmptyState title={isWrong ? '暂无错题' : '当前没有可用题目'} desc={isWrong ? '所有错题已完成，继续保持。' : '换个主题再试试。'}
-        action={<button className="btn btn-primary" onClick={() => navigate('/practice/quiz')}>返回测验</button>} />
+        action={<button className="btn btn-primary" onClick={exitToQuiz}>返回测验</button>} />
     </div>
   )
   if (!questions || !q || !meta)
     return (
       <div className="page page-full focus-page">
-        <Navbar title={title} onBack={() => navigate('/practice/quiz')} />
+        <Navbar title={title} onBack={exitToQuiz} />
         {loadCancelled ? (
           <EmptyState
             title="已取消准备"
@@ -542,7 +582,7 @@ export default function QuizPlay() {
         </div>
       </div>
       {confirmExit && <Confirm title="退出本轮测验？" desc="本机已保留的回答可在返回后继续；首次失败检查可能已同步服务器。本轮尚未确认交卷，未同步内容仍需重试保存。" confirmText="退出"
-        onCancel={() => setConfirmExit(false)} onConfirm={() => navigate('/practice/quiz')} />}
+        onCancel={() => setConfirmExit(false)} onConfirm={exitToQuiz} />}
     </div>
   )
 }

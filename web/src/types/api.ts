@@ -818,13 +818,43 @@ export interface SpeakingCategoryList {
 /* ===== Feedback ===== */
 
 export type FeedbackStatus = 'pending' | 'accepted' | 'rejected'
+export type FeedbackSenderRole = 'user' | 'admin'
+
+export interface FeedbackImageUploadResponse {
+  filename: string
+  url: string
+}
+
+export interface FeedbackMessage {
+  id: number
+  sender_role: FeedbackSenderRole
+  content: string
+  image_urls: string[]
+  created_at: string | null
+}
+
+export interface FeedbackUnreadSummary {
+  unread_count: number
+  unread_threads: number
+  latest_feedback_id: number | null
+  latest_status: FeedbackStatus | null
+  latest_reward_seconds: number
+  latest_preview: string | null
+  latest_at: string | null
+}
 
 export interface UserFeedbackItem {
   id: number
   content: string
+  image_urls: string[]
   status: FeedbackStatus
   reward_seconds: number
   admin_note: string | null
+  messages: FeedbackMessage[]
+  user_unread_count: number
+  admin_unread_count: number
+  last_sender_role: FeedbackSenderRole
+  last_message_at: string | null
   created_at: string | null
   reviewed_at: string | null
 }
@@ -832,6 +862,7 @@ export interface UserFeedbackItem {
 export interface UserFeedbackListResponse {
   items: UserFeedbackItem[]
   reward_minutes: number
+  unread_count: number
 }
 
 /* ===== Mobile OTA & Native Releases ===== */

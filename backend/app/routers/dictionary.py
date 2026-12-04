@@ -41,7 +41,7 @@ def _get_client() -> httpx.AsyncClient:
     return _client
 
 
-async def get_user_optional(
+def get_user_optional(
     authorization: str = Header(""),
     db: Session = Depends(get_db),
 ) -> Optional[User]:

@@ -46,12 +46,12 @@ def _preferences_response(user: User) -> UserPreferencesResponse:
 
 
 @router.get("/preferences", response_model=UserPreferencesResponse)
-async def get_preferences(user: User = Depends(get_current_user)):
+def get_preferences(user: User = Depends(get_current_user)):
     return _preferences_response(user)
 
 
 @router.put("/preferences", response_model=UserPreferencesResponse)
-async def update_preferences(
+def update_preferences(
     payload: UserPreferencesUpdate,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -93,7 +93,7 @@ async def update_preferences(
 
 
 @router.post("/onboarding/skip", response_model=UserPreferencesResponse)
-async def skip_onboarding(
+def skip_onboarding(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

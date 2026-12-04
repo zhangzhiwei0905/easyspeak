@@ -1,5 +1,6 @@
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { safeBack } from '../lib/navigation'
 import { useApi } from '../hooks/useApi'
 import type { DailyContent } from '../types/api'
 import Navbar from '../components/Navbar'
@@ -9,6 +10,7 @@ import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 export default function WordList() {
   const { contentId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { data, loading, error, refresh } = useApi<DailyContent>(
     () => api.get<DailyContent>(`/daily/content/${contentId}`),
     [contentId],
@@ -20,7 +22,10 @@ export default function WordList() {
 
   return (
     <div className="page page-full">
-      <Navbar title={data ? `${data.theme_zh} · 单词` : '单词列表'} onBack={() => navigate(`/detail/${contentId}`)} />
+      <Navbar
+        title={data ? `${data.theme_zh} · 单词` : '单词列表'}
+        onBack={() => safeBack(navigate, location, `/detail/${contentId}`)}
+      />
       {data && data.words.length > 0 ? (
         <>
           <div className="hint" style={{ textAlign: 'center', fontSize: 13 }}>

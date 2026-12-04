@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ChevronRight, Download, History, Loader2, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2, X,
+  ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
+import UserFeedbackSheet from '../components/UserFeedbackSheet'
 import { toast } from '../lib/toast'
-import { api, storage } from '../lib/api'
+import { storage } from '../lib/api'
 import { logout, onAuthProfileChange, saveDifficultyPreference, type AuthProfile } from '../lib/auth'
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
+import { useFeedbackUnread } from '../lib/feedbackNotifications'
 import {
   applyReadyOtaUpdate,
   checkForMobileUpdate,
@@ -19,21 +21,12 @@ import {
 } from '../lib/mobileUpdater'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
 import { LATEST_CHANGELOG } from '../lib/changelog'
-import { formatDateTime } from '../lib/format'
-import { minutesText } from '../lib/quota'
-import type { FeedbackStatus, UserFeedbackItem, UserFeedbackListResponse } from '../types/api'
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
 ]
-
-const FEEDBACK_STATUS_LABELS: Record<FeedbackStatus, string> = {
-  pending: '待处理',
-  accepted: '已采纳',
-  rejected: '未采纳',
-}
 
 function maskPhone(phone: string) {
   return phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone
@@ -50,39 +43,43 @@ function maskEmail(email: string) {
 
 export default function Settings() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const feedbackParam = searchParams.get('feedback')
+  const initialFocusId = feedbackParam && /^\d+$/.test(feedbackParam) ? Number(feedbackParam) : null
+
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [theme, setTheme] = useState<ThemePreference>(() => getThemePreference())
   const [profile, setProfile] = useState<AuthProfile | null>(null)
   const [savingTier, setSavingTier] = useState(false)
 
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [feedbackText, setFeedbackText] = useState('')
-  const [submittingFeedback, setSubmittingFeedback] = useState(false)
-  const [loadingFeedback, setLoadingFeedback] = useState(false)
-  const [feedbackList, setFeedbackList] = useState<UserFeedbackItem[]>([])
+  const [manualFeedbackOpen, setManualFeedbackOpen] = useState(false)
+  const [dismissedQueryOpen, setDismissedQueryOpen] = useState(false)
   const [rewardMinutes, setRewardMinutes] = useState(10)
   const [mobileUpdate, setMobileUpdate] = useState<MobileUpdateState | null>(null)
 
-  const loadMyFeedback = async () => {
-    setLoadingFeedback(true)
-    try {
-      const res = await api.get<UserFeedbackListResponse>('/feedback/mine')
-      setFeedbackList(res.items)
-      if (res.reward_minutes > 0) setRewardMinutes(res.reward_minutes)
-    } catch {
-      // 加载记录失败不阻塞表单提交
-    } finally {
-      setLoadingFeedback(false)
-    }
-  }
+  const { summary: unreadSummary } = useFeedbackUnread()
+  const unreadCount = unreadSummary?.unread_count ?? 0
 
   useEffect(() => onAuthProfileChange(setProfile), [])
   useEffect(() => subscribeMobileUpdate(setMobileUpdate), [])
 
-  useEffect(() => {
-    if (feedbackOpen) void loadMyFeedback()
-  }, [feedbackOpen])
+  const feedbackOpen = manualFeedbackOpen || (Boolean(feedbackParam) && !dismissedQueryOpen)
+
+  const openFeedback = () => {
+    setDismissedQueryOpen(false)
+    setManualFeedbackOpen(true)
+  }
+
+  const closeFeedback = () => {
+    setManualFeedbackOpen(false)
+    setDismissedQueryOpen(true)
+    if (feedbackParam) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('feedback')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   const changeDifficulty = async (tier: DifficultyTier) => {
     if (savingTier || profile?.difficultyPreference === tier) return
@@ -99,29 +96,6 @@ export default function Settings() {
       toast(err instanceof Error ? err.message : '难度保存失败，请重试')
     } finally {
       setSavingTier(false)
-    }
-  }
-
-  const submitFeedback = async () => {
-    const trimmed = feedbackText.trim()
-    if (trimmed.length < 5) {
-      toast('请至少输入 5 个字的反馈内容')
-      return
-    }
-    if (trimmed.length > 1000) {
-      toast('反馈内容不能超过 1000 字')
-      return
-    }
-    setSubmittingFeedback(true)
-    try {
-      const created = await api.post<UserFeedbackItem>('/feedback', { content: trimmed })
-      setFeedbackText('')
-      setFeedbackList((prev) => [created, ...prev])
-      toast('反馈已提交，感谢你的建议')
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '提交失败，请重试')
-    } finally {
-      setSubmittingFeedback(false)
     }
   }
 
@@ -168,7 +142,7 @@ export default function Settings() {
 
   return (
     <div className="page page-full">
-      <Navbar title="设置" />
+      <Navbar title="设置" fallback="/profile" />
 
       <div className="setting-row">
         {isEmailAccount
@@ -227,12 +201,16 @@ export default function Settings() {
         </div>
       </div>
 
-      <button type="button" className="setting-row" onClick={() => setFeedbackOpen(true)}>
+      <button type="button" className="setting-row" onClick={openFeedback}>
         <MessageSquarePlus size={16} color="var(--color-text-secondary)" />
         <span className="grow">意见反馈</span>
-        <span className="hint" style={{ fontSize: 13, fontWeight: 400 }}>
-          采纳送 {rewardMinutes} 分钟对话
-        </span>
+        {unreadCount > 0 ? (
+          <span className="feedback-unread-pill">{unreadCount} 条新回复</span>
+        ) : (
+          <span className="hint" style={{ fontSize: 13, fontWeight: 400 }}>
+            采纳送 {rewardMinutes} 分钟对话
+          </span>
+        )}
         <ChevronRight size={15} color="var(--color-text-hint)" />
       </button>
 
@@ -289,83 +267,11 @@ export default function Settings() {
       </div>
 
       {feedbackOpen && (
-        <div
-          className="sheet-mask"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setFeedbackOpen(false)
-          }}
-        >
-          <div className="sheet feedback-sheet" role="dialog" aria-modal="true" aria-label="意见反馈">
-            <div className="feedback-sheet__head">
-              <div>
-                <h2>意见反馈</h2>
-                <p>欢迎提出使用问题或功能建议，采纳后将赠送 {rewardMinutes} 分钟 AI 对话时长。</p>
-              </div>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="关闭"
-                onClick={() => setFeedbackOpen(false)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="feedback-sheet__form">
-              <textarea
-                className="feedback-sheet__textarea"
-                rows={4}
-                maxLength={1000}
-                placeholder="请描述你遇到的问题或改进建议（至少 5 个字）..."
-                value={feedbackText}
-                onChange={(e) => setFeedbackText(e.target.value)}
-              />
-              <div className="feedback-sheet__actions">
-                <span className="feedback-sheet__count">{feedbackText.trim().length}/1000</span>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={submittingFeedback || feedbackText.trim().length < 5}
-                  onClick={() => void submitFeedback()}
-                >
-                  {submittingFeedback ? <Loader2 size={14} className="spin" /> : '提交反馈'}
-                </button>
-              </div>
-            </div>
-
-            <div className="feedback-sheet__history">
-              <div className="feedback-sheet__history-title">我的反馈记录</div>
-              {loadingFeedback && feedbackList.length === 0 && (
-                <p className="feedback-sheet__empty">加载中...</p>
-              )}
-              {!loadingFeedback && feedbackList.length === 0 && (
-                <p className="feedback-sheet__empty">还没有提交过反馈</p>
-              )}
-              {feedbackList.length > 0 && (
-                <ul className="feedback-sheet__list">
-                  {feedbackList.map((item) => (
-                    <li key={item.id} className="feedback-sheet__item">
-                      <div className="feedback-sheet__item-head">
-                        <span className={`feedback-status is-${item.status}`}>
-                          {FEEDBACK_STATUS_LABELS[item.status]}
-                          {item.status === 'accepted' && item.reward_seconds > 0
-                            ? ` · +${minutesText(item.reward_seconds)} 分钟`
-                            : ''}
-                        </span>
-                        <span className="feedback-sheet__time">{formatDateTime(item.created_at)}</span>
-                      </div>
-                      <p className="feedback-sheet__content">{item.content}</p>
-                      {item.admin_note && (
-                        <p className="feedback-sheet__reply">回复：{item.admin_note}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </div>
+        <UserFeedbackSheet
+          initialFocusId={initialFocusId}
+          onClose={closeFeedback}
+          onRewardMinutesChange={setRewardMinutes}
+        />
       )}
 
       {confirmLogout && (
@@ -376,17 +282,18 @@ export default function Settings() {
           onConfirm={() => {
             setConfirmLogout(false)
             logout()
-            navigate('/')
+            navigate('/', { replace: true })
           }}
           onCancel={() => setConfirmLogout(false)}
         />
       )}
+
       {confirmClear && (
         <Confirm
           title="清理缓存？"
-          desc="将清除离线内容缓存，下次打开重新加载"
+          desc="将清空静态资源缓存，不影响学习进度和账号登录态"
           confirmText="清理"
-          onConfirm={clearCache}
+          onConfirm={() => void clearCache()}
           onCancel={() => setConfirmClear(false)}
         />
       )}

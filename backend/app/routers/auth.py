@@ -24,7 +24,7 @@ router = APIRouter()
 settings = get_settings()
 
 
-async def get_current_user(
+def get_current_user(
     request: Request,
     authorization: str = Header(..., alias="Authorization"),
     db: Session = Depends(get_db),
@@ -56,7 +56,7 @@ def create_token(openid: str) -> str:
 
 
 @router.get("/me")
-async def me(user: User = Depends(get_current_user)):
+def me(user: User = Depends(get_current_user)):
     """登录态探针：web 端启动时用它向服务端校验长效 token 是否仍有效。
 
     openid/email 打码返回，避免泄露完整手机号或邮箱。
@@ -125,7 +125,7 @@ async def wx_login(request: WxLoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/web-login", response_model=WxLoginResponse)
-async def web_login(request: WebLoginRequest, db: Session = Depends(get_db)):
+def web_login(request: WebLoginRequest, db: Session = Depends(get_db)):
     """
     Access-code login for the web/PWA client (personal use).
     Disabled (404) unless WEB_ACCESS_CODE is configured.

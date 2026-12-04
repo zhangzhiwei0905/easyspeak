@@ -91,7 +91,7 @@ async def add_dict_favorite(
 
 
 @router.delete("/dict/{word}")
-async def remove_dict_favorite(
+def remove_dict_favorite(
     word: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -103,7 +103,7 @@ async def remove_dict_favorite(
 
 
 @router.post("")
-async def add_favorite(
+def add_favorite(
     item_type: str = Query(..., alias="item_type"),
     item_id: int = Query(..., alias="item_id"),
     user: User = Depends(get_current_user),
@@ -113,8 +113,21 @@ async def add_favorite(
     item_type = _item_type_or_422(item_type)
     item = _require_item(db, item_type, item_id)
     if item_type == "word":
-        ids = favorite_ids_payload(user.openid, db)
-        if normalize_word(item.word) in ids["word_forms"]:
+        form = normalize_word(item.word)
+        existing_form = (
+            db.query(Favorite.id)
+            .outerjoin(Word, Favorite.word_id == Word.id)
+            .outerjoin(DictWord, Favorite.dict_word_id == DictWord.id)
+            .filter(
+                Favorite.openid == user.openid,
+                or_(
+                    func.lower(func.trim(Word.word)) == form,
+                    DictWord.word == form,
+                ),
+            )
+            .first()
+        )
+        if existing_form:
             return {"ok": True, "favorited": True}
 
     if not _find_favorite(db, user.openid, item_type, item_id):
@@ -129,7 +142,7 @@ async def add_favorite(
 
 
 @router.delete("/{item_type}/{item_id}")
-async def remove_favorite(
+def remove_favorite(
     item_type: str,
     item_id: int,
     user: User = Depends(get_current_user),
@@ -150,7 +163,7 @@ async def remove_favorite(
 
 
 @router.get("/ids")
-async def favorite_ids(
+def favorite_ids(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -203,7 +216,7 @@ def _dict_word_out(entry: DictWord) -> WordOut:
 
 
 @router.get("")
-async def list_favorites(
+def list_favorites(
     type: str = Query("phrase"),
     page: int = Query(1, ge=1),
     size: int = Query(PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),

@@ -12,14 +12,14 @@ export default function PhraseDetail() {
   if (!phrase)
     return (
       <div className="page page-full">
-        <Navbar title="短语详情" />
+        <Navbar title="短语详情" fallback="/library" />
         <EmptyState title="数据缺失" desc="请从内容详情页重新进入" />
       </div>
     )
 
   return (
     <div className="page page-full">
-      <Navbar title="短语详情" />
+      <Navbar title="短语详情" fallback="/library" />
 
       <PhraseCard phrase={phrase} />
     </div>

@@ -29,14 +29,14 @@ export default function Detail() {
   if (!data)
     return (
       <div className="page page-full">
-        <Navbar title="内容详情" />
+        <Navbar title="内容详情" fallback="/library" />
         <EmptyState title="内容不存在" desc="可能已被移除" />
       </div>
     )
 
   return (
     <div className="page page-full detail-page">
-      <Navbar title={data.theme_zh} />
+      <Navbar title={data.theme_zh} fallback="/library" />
 
       <section className="push-card">
         <ThemeCover className="theme-cover" theme={data.theme_zh} category={data.category} imageUrl={data.image_url} />
@@ -52,7 +52,7 @@ export default function Detail() {
               历史内容仅支持查看，每天的内容当天学
             </div>
             <div className="push-card__btns">
-              <button className="push-card__btn" onClick={() => navigate('/')}>
+              <button className="push-card__btn" onClick={() => navigate('/', { replace: true })}>
                 回今天学习
               </button>
             </div>

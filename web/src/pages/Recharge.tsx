@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Ticket, Zap } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { safeBack } from '../lib/navigation'
 import { ApiError, api } from '../lib/api'
 import { toast } from '../lib/toast'
 import { formatQuotaClock, formatSignedClock, minutesText, quotaKindLabel } from '../lib/quota'
@@ -18,6 +19,7 @@ const PACKAGES = [
 
 export default function Recharge() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [quota, setQuota] = useState<QuotaMe | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -69,7 +71,7 @@ export default function Recharge() {
       <PageHeader
         title="充值对话额度"
         action={
-          <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => navigate(-1)}>
+          <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => safeBack(navigate, location, '/conversation')}>
             <ArrowLeft size={19} aria-hidden />
           </button>
         }

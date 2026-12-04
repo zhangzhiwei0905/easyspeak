@@ -187,6 +187,70 @@ def _ensure_difficulty_columns_and_constraints():
                 ))
 
 
+def _ensure_feedback_conversation_columns():
+    """Idempotently add feedback image & conversation columns and indexes."""
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    if "user_feedbacks" not in table_names:
+        return
+    existing = {col["name"] for col in inspector.get_columns("user_feedbacks")}
+    is_sqlite = engine.dialect.name == "sqlite"
+    ts_type = "DATETIME" if is_sqlite else "TIMESTAMP"
+    additions = [
+        ("image_paths", "TEXT"),
+        ("user_unread_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("admin_unread_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_sender_role", "VARCHAR(16) NOT NULL DEFAULT 'user'"),
+        ("last_message_at", ts_type),
+    ]
+    for column, ddl in additions:
+        if column in existing:
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE user_feedbacks ADD COLUMN {column} {ddl}"))
+        except SQLAlchemyError as exc:
+            refreshed = {col["name"] for col in inspect(engine).get_columns("user_feedbacks")}
+            if column not in refreshed:
+                raise exc
+
+    with engine.begin() as conn:
+        conn.execute(text(
+            "UPDATE user_feedbacks "
+            "SET last_message_at = COALESCE(reviewed_at, created_at) "
+            "WHERE last_message_at IS NULL"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_user_feedback_openid_unread "
+            "ON user_feedbacks (openid, user_unread_count)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_user_feedback_last_msg "
+            "ON user_feedbacks (last_message_at)"
+        ))
+
+
+def _ensure_performance_indexes():
+    """Create composite indexes to eliminate full-table scans on hot endpoints."""
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    index_ddls = [
+        ("user_progress", "idx_user_progress_openid_next_review", "user_progress (openid, next_review)"),
+        ("user_progress", "idx_user_progress_openid_word", "user_progress (openid, word_id)"),
+        ("user_progress", "idx_user_progress_openid_phrase", "user_progress (openid, phrase_id)"),
+        ("quiz_records", "idx_quiz_records_openid_answered", "quiz_records (openid, answered_at)"),
+        ("speaking_attempts", "idx_speaking_attempts_openid_status_prompt", "speaking_attempts (openid, status, prompt_id)"),
+    ]
+    with engine.begin() as conn:
+        for table_name, idx_name, cols in index_ddls:
+            if table_name not in table_names:
+                continue
+            try:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {cols}"))
+            except SQLAlchemyError:
+                pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: create all tables if they don't exist."""
@@ -204,6 +268,8 @@ async def lifespan(app: FastAPI):
     _ensure_revision_image_column()
     _ensure_user_email_and_preference_columns()
     _ensure_difficulty_columns_and_constraints()
+    _ensure_feedback_conversation_columns()
+    _ensure_performance_indexes()
     from app.utils.conversation_schema import ensure_conversation_schema
     ensure_conversation_schema(engine)
     from app.utils.speaking_seed import ensure_speaking_schema

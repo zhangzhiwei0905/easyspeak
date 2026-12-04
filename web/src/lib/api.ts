@@ -14,6 +14,13 @@ export const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
 
 const BASE = API_BASE
 
+/** 后端返回的 /api/v1/... 相对资源路径 → 可直接加载的 URL（兼容 Web 与 Capacitor 原生壳） */
+export function apiAssetUrl(path?: string | null): string | null {
+  if (!path) return null
+  if (path.startsWith('/api/v1/')) return BASE.replace(/\/$/, '') + path.slice('/api/v1'.length)
+  return path
+}
+
 export class ApiError extends Error {
   status: number
   /** 原始 detail 载荷。FastAPI HTTPException(detail) 可能是字符串，

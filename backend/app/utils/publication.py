@@ -1,6 +1,9 @@
 """Publication is approval AND the Shanghai release time, never generation."""
 import hashlib
 import json
+import os
+import threading
+import time as py_time
 import uuid
 from datetime import datetime, time, timedelta, timezone
 
@@ -23,6 +26,21 @@ from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, utc_iso
 from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
 
 PUBLIC_STATUSES = ("published", "scheduled")  # scheduled is pre-migration legacy content
+
+_NO_DUE_CACHE_TTL = 30.0
+_no_due_cache: dict[tuple[int, str], float] = {}
+_no_due_cache_lock = threading.Lock()
+
+
+def invalidate_publication_cache(bind=None) -> None:
+    """Clear the no-due-content probe cache when revisions are staged/approved/released."""
+    with _no_due_cache_lock:
+        if bind is None:
+            _no_due_cache.clear()
+        else:
+            bind_id = id(bind)
+            for key in [k for k in _no_due_cache if k[0] == bind_id]:
+                _no_due_cache.pop(key, None)
 
 
 def release_time(day):
@@ -350,13 +368,34 @@ def review_revision(db: Session, revision_id: str, action: str, reason="") -> di
             apply_revision(db, revision, now)
     revision.reviewed_at = now
     db.commit()
+    invalidate_publication_cache(db.get_bind())
     return revision_outputs(db, [revision])[0]
 
 
 def release_due_content(db: Session, now=None):
     now = now or datetime.now(timezone.utc)
+    cutoff = visible_before(now)
+    cache_key = (id(db.get_bind()), str(cutoff))
+    use_cache = not os.environ.get("PYTEST_CURRENT_TEST")
+    if use_cache:
+        with _no_due_cache_lock:
+            cached_at = _no_due_cache.get(cache_key)
+        if cached_at is not None and (py_time.monotonic() - cached_at) < _NO_DUE_CACHE_TTL:
+            return
+
+    has_due = (
+        db.query(ContentRevision.id)
+        .filter(ContentRevision.status == "approved", ContentRevision.target_date <= cutoff)
+        .first()
+    )
+    if not has_due:
+        if use_cache:
+            with _no_due_cache_lock:
+                _no_due_cache[cache_key] = py_time.monotonic()
+        return
+
     revisions = db.query(ContentRevision).filter(
-        ContentRevision.status == "approved", ContentRevision.target_date <= visible_before(now),
+        ContentRevision.status == "approved", ContentRevision.target_date <= cutoff,
     ).order_by(ContentRevision.created_at).with_for_update().all()
     for revision in revisions:
         try:
@@ -369,7 +408,11 @@ def release_due_content(db: Session, now=None):
             revision.rejection_reason = str(exc.detail)
     if revisions:
         db.commit()
+        invalidate_publication_cache(db.get_bind())
         _prewarm_released_distractors(db, revisions)
+    elif use_cache:
+        with _no_due_cache_lock:
+            _no_due_cache[cache_key] = py_time.monotonic()
 
 
 def _prewarm_released_distractors(db: Session, revisions: list[ContentRevision]) -> None:

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { safeBack } from '../lib/navigation'
 import {
   ArrowRight, CheckCircle2, ChevronDown, ChevronUp, LoaderCircle, Mic,
   LockKeyhole, Play, RotateCcw, Square, Volume2,
@@ -334,6 +335,7 @@ function SummaryPanel({
 export function SpeakingSessionPage() {
   const { sessionId = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const sessionState = useApi<SpeakingSession>(
     () => api.get<SpeakingSession>(`/speaking/sessions/${sessionId}`),
     [sessionId],
@@ -482,7 +484,7 @@ export function SpeakingSessionPage() {
       const nextSession = await api.post<SpeakingSession>('/speaking/sessions', {
         category_key: session.category.key,
       })
-      navigate(`/practice/speaking/${nextSession.session_id}`)
+      navigate(`/practice/speaking/${nextSession.session_id}`, { replace: true })
     } catch (caught) {
       setError(errorMessage(caught, '暂时无法开始新一轮，请重试'))
     }
@@ -492,7 +494,7 @@ export function SpeakingSessionPage() {
   if (sessionState.error && sessionState.error !== '__AUTH__' && !session) {
     return (
       <div className="page speaking-page">
-        <Navbar title="口语翻译" onBack={() => navigate('/practice/speaking')} />
+        <Navbar title="口语翻译" onBack={() => safeBack(navigate, location, '/practice/speaking')} />
         <ErrorState message={sessionState.error} onRetry={sessionState.refresh} />
       </div>
     )
@@ -506,7 +508,7 @@ export function SpeakingSessionPage() {
   if (session.status === 'completed' && session.summary) {
     return (
       <div className="page speaking-page speaking-page--summary">
-        <Navbar title="本轮复盘" onBack={() => navigate('/practice/speaking')} />
+        <Navbar title="本轮复盘" onBack={() => safeBack(navigate, location, '/practice/speaking')} />
         {error && <p className="speaking-alert" role="alert">{error}</p>}
         <SummaryPanel
           summary={session.summary}
@@ -516,7 +518,7 @@ export function SpeakingSessionPage() {
           retrying={retryingSummary}
           onRetry={() => void retrySummary()}
           onPractice={() => void practiceAgain()}
-          onBack={() => navigate('/practice/speaking')}
+          onBack={() => safeBack(navigate, location, '/practice/speaking')}
           canPractice={canPracticeAgain}
         />
       </div>
@@ -532,7 +534,7 @@ export function SpeakingSessionPage() {
 
   return (
     <div className="page speaking-page speaking-page--session">
-      <Navbar title={categoryTitle} onBack={() => navigate('/practice/speaking')} />
+      <Navbar title={categoryTitle} onBack={() => safeBack(navigate, location, '/practice/speaking')} />
       <header className="speaking-progress">
         <div>
           <span>第 {session.current_sequence} 句</span>

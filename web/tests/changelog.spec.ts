@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe multi-word phrase, conjunction, and hyphenated lookup', () => {
+test('current release notes describe feedback dialogue, performance, independent tabs, and mobile audio fix', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.2')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 11:45:50')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.3')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 14:30:42')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['多词短语', '连字符词', '查释义', '左右扩词', '生词本']) {
+  for (const change of ['持续多轮对话', '上传图片', '未读通知', '自定义赠送', '路由懒加载', '独立 Tab', '手机端', 'AudioContext']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.2 release notes retain multi-word phrase, conjunction, and hyphenated lookup', () => {
+  const v0272 = APP_CHANGELOG.find((entry) => entry.version === '0.27.2')
+  expect(v0272?.date).toBe('2026-12-04 11:45:50')
+  for (const change of ['多词短语', '连字符词', '查释义', '左右扩词', '生词本']) {
+    expect(v0272?.summary).toContain(change)
   }
 })
 

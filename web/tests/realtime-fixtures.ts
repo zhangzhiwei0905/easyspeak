@@ -87,7 +87,10 @@ export async function fakeAudioAndRelay(page: Page) {
       event(event: unknown) { this.onmessage?.({ data: JSON.stringify(event) }) }
     }
     Object.assign(window, { audioTest: state, AudioContext: AudioContextMock, AudioWorkletNode: WorkletMock, WebSocket: SocketMock })
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      writable: true,
+      value: async () => {
       if (state.denied) throw new DOMException('Permission denied', 'NotAllowedError')
       if (state.deferred) await new Promise<void>((resolve) => { state.resolveMedia = resolve })
       return { getTracks: () => [{ stop: () => state.stopped++ }] }

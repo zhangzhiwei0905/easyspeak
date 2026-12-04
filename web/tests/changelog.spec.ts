@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe clickable version OTA release notes from v0.27.7', () => {
+test('current release notes describe iOS capture audioSession fix and publish-gated release logs', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.8')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 18:49:19')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.9')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 21:00:54')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['当前版本', '版本更新记录', 'v0.27.7', '热更新日志', '/api/v1/app/release-notes', '草稿', '回滚']) {
+  for (const change of ['InvalidStateError', 'play-and-record', 'capacitor://localhost', '当前版本', '版本日志', '正式发布']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.8 release notes retain clickable version OTA release notes from v0.27.7', () => {
+  const v0278 = APP_CHANGELOG.find((entry) => entry.version === '0.27.8')
+  expect(v0278?.date).toBe('2026-12-04 18:49:19')
+  for (const change of ['当前版本', '版本更新记录', 'v0.27.7', '热更新日志', '/api/v1/app/release-notes', '草稿', '回滚']) {
+    expect(v0278?.summary).toContain(change)
   }
 })
 

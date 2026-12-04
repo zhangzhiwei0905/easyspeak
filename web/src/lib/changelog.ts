@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.9',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-04 21:00:54',
+    summary: '修复 iOS 实时口语对话建连失败并实现版本日志统一跟随正式发布：1. 修复 iOS Safari / WKWebView 下静音友好音频会话（ambient）导致麦克风 getUserMedia 抛出 InvalidStateError 的问题，改为在进入语音对话或录音前同步切换至 play-and-record 并在通话结束后恢复 ambient；2. 默认与线上 WebSocket 白名单补齐 Capacitor 移动端源（capacitor://localhost、https://localhost）并补充拒连告警日志；3. 设置页「当前版本」与管理后台「版本日志」均以已正式发布的热更新版本为准，未正式发布草稿前保持显示上一正式版。',
+  },
+  {
     version: '0.27.8',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-04 18:49:19',

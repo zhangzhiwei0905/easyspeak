@@ -714,5 +714,5 @@ test('admin changelog stays gated on live ota version until pending OTA is publi
 
   await page.locator('.admin-sidebar__nav').getByRole('tab', { name: '版本日志' }).click()
   await expect(page.locator('.changelog-pending-notice')).toHaveCount(0)
-  await expect(page.locator('.changelog-item__ver').first()).toHaveText('v0.27.8')
+  await expect(page.locator('.changelog-item__ver').first()).toHaveText('v0.27.9')
 })

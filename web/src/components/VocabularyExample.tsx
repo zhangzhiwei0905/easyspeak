@@ -1,6 +1,6 @@
-import type { MouseEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import SpeakButton from './SpeakButton'
-import WordLookupText from './WordLookupText'
+import WordLookupText, { type WordLookupHandler } from './WordLookupText'
 
 /** Shared example treatment for expanded phrases and words. */
 export default function VocabularyExample({
@@ -12,7 +12,7 @@ export default function VocabularyExample({
 }: {
   en: string
   cn?: string | null
-  onLookup?: (word: string, event: MouseEvent<HTMLButtonElement>) => void
+  onLookup?: WordLookupHandler
   pronunciation?: ReactNode
   showLabel?: boolean
 }) {

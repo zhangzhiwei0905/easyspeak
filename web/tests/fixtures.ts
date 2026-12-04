@@ -113,8 +113,18 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/auth/sms/send') return json({ ok: true, registered: false })
     if (path === '/auth/sms/login') return json({ token: 'test-token', openid: `sms:${body?.phone ?? ''}`, phone: body?.phone ?? '', is_new_user: true })
     if (path === '/dict/lookup') {
-      const w = (url.searchParams.get('word') ?? '').toLowerCase()
-      if (!/^[a-z][a-z'-]*$/.test(w)) return json({ detail: '请选择单个英文单词' }, 422)
+      const w = (url.searchParams.get('word') ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+      if (!w || w.length > 64 || !/^[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,5}$/.test(w)) {
+        return json({ detail: '请选择 1–6 个英文单词或短语' }, 422)
+      }
+      if (w.includes(' ')) {
+        return json({
+          word: w,
+          phonetic: null,
+          translation: [`短语释义：${w}`],
+          favorited: savedDictWords.has(w),
+        })
+      }
       return json({ word: w, phonetic: '/bəˈriːstə/', translation: ['n. 咖啡师', '（咖啡馆）制作咖啡的人'], favorited: savedDictWords.has(w) })
     }
     if (path === '/favorites/ids') return json({ phrases: [...savedPhrases], words: [...savedWords], dict_words: [...savedDictWords] })

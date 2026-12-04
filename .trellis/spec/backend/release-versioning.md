@@ -98,14 +98,10 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 - **Every release bumps `APP_VERSION`. No exceptions.** Goal: live
   `GET /api/v1/health` uniquely identifies which release is running, so every
   deployment is auditable from the version alone against its record.
-- Bump size is decided by the nature of the change:
-  - PATCH +1 — optimizations, fixes, refactors, internal changes with no new
-    user-facing capability (`0.4.0 → 0.4.1`);
-  - MINOR +1 (PATCH reset to 0) — new user-facing features or capabilities
-    (`0.4.0 → 0.5.0`);
-  - MAJOR +1 — reserved for breaking schema/API changes or architectural
-    rewrites; an explicit decision, never a default.
-  A mixed release takes the highest applicable tier (feature + fix → MINOR).
+- **Default on every release: PATCH +1 (last digit only)**: increment only the last digit (`0.27.1 → 0.27.2`) regardless of whether the release adds new user-facing features, optimizations, refactors, or fixes.
+- Bump higher digits ONLY when explicitly directed by the user:
+  - MINOR +1 (PATCH reset to 0, e.g. `0.13.0 → 0.14.0`) — **ONLY when the user explicitly requests a major/minor upgrade** (e.g.「大版本升级」) or specifies the target version; never auto-bump MINOR solely because a release adds a feature.
+  - MAJOR +1 — reserved for explicit breaking schema/API changes or architectural rewrites requested by the user; never a default.
 - **Compare with the live version before bumping**:
   `curl -s https://easyspeak.amazingzz.xyz/api/v1/health`. The new value must
   differ from live; after deploy, health must return the new value — an
@@ -160,15 +156,15 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 
 ## 5. Good / Base / Bad Cases
 
-- Good: performance fix ships as `0.4.0 → 0.4.1`; live health confirms `0.4.1`;
-  record `... 20261108-200459` and changelog entry `2026-11-08 20:04:59` cite
-  the same activation moment with before/after measurements.
-- Base: a release bundles a feature and two fixes — the feature dominates, so
-  MINOR bumps (`0.4.1 → 0.5.0`); the record lists all three changes.
+- Good: feature + optimization ships as `0.27.1 → 0.27.2` by default; live health confirms `0.27.2`;
+  record `... 20261204-120000` and changelog entry `2026-12-04 12:00:00` cite
+  the same activation moment.
+- Base: the user explicitly requests a major/minor bump (`大版本升级`), so
+  MINOR increments (`0.13.0 → 0.14.0`) and resets PATCH to `0`.
 - Bad: deploying twice under `0.4.1` because "it was only a small fix" — live
-  health can no longer distinguish the two releases; or back-dating a
-  changelog entry to a plausible-looking time instead of the real activation
-  timestamp.
+  health can no longer distinguish the two releases; auto-bumping MINOR without
+  user instruction; or back-dating a changelog entry to a plausible-looking time
+  instead of the real activation timestamp.
 
 ## 6. Tests Required
 
@@ -198,9 +194,9 @@ No dedicated unit test (process contract). Enforcement points:
 # Wrong: deploy without comparing — live health can't identify the release.
 ./deploy.sh --backend          # APP_VERSION unchanged; previous release was also 0.4.1
 
-# Correct: compare against LIVE, bump by change nature, deploy, re-verify.
-curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.4.1"
-# optimization only → PATCH:  APP_VERSION = "0.4.2"      (new feature → 0.5.0)
+# Correct: compare against LIVE, default to PATCH +1 (unless user asks for MINOR/MAJOR), deploy, re-verify.
+curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.27.1"
+# default bump (feature or fix) → PATCH: APP_VERSION = "0.27.2"  (MINOR e.g. 0.14.0 only when explicitly requested)
 ./deploy.sh --backend
-curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.4.2"
+curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.27.2"
 ```

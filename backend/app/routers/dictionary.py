@@ -27,7 +27,9 @@ logger = logging.getLogger("easyspeak.dict")
 settings = get_settings()
 
 YOUDAO_JSONAPI = "https://dict.youdao.com/jsonapi"
-WORD_RE = re.compile(r"^[a-z][a-z'\-]{0,31}$")
+MAX_LOOKUP_LENGTH = 64
+WORD_RE = re.compile(r"^[a-z][a-z'\-]*(?: [a-z][a-z'\-]*){0,5}$")
+_DUP_POS_RE = re.compile(r"^(conj|prep|adv|adj|n|v|vt|vi)\.\s+\1\.\s+")
 
 _client: Optional[httpx.AsyncClient] = None
 
@@ -58,36 +60,89 @@ async def get_user_optional(
 
 
 def normalize_word(raw: str) -> str:
-    return raw.strip().lower().replace("’", "'")
+    return re.sub(r"\s+", " ", raw.strip()).lower().replace("’", "'")
 
 
-def _parse_youdao(data: dict) -> dict:
-    """从 jsonapi 响应提取释义：优先 ec（英汉词典），兜底 web_trans 短语翻译。"""
-    lines: list[str] = []
-    phonetic = ""
+def is_valid_lookup_query(word: str) -> bool:
+    return 0 < len(word) <= MAX_LOOKUP_LENGTH and bool(WORD_RE.match(word))
 
-    ec_entry = ((data.get("ec") or {}).get("word") or [{}])[0]
-    phonetic = ec_entry.get("usphone") or ec_entry.get("ukphone") or ""
-    for trs in ec_entry.get("trs") or []:
-        for tr in trs.get("tr") or []:
+
+def _clean_sense(raw: object) -> str:
+    text = str(raw).strip()
+    if not text:
+        return ""
+    return _DUP_POS_RE.sub(r"\1. ", text)
+
+
+def _extract_tr_texts(trs: list) -> list[str]:
+    out: list[str] = []
+    for tr_block in trs or []:
+        if not isinstance(tr_block, dict):
+            continue
+        inner = tr_block.get("tr")
+        tr_list = inner if isinstance(inner, list) else [inner] if isinstance(inner, dict) else [tr_block]
+        for tr in tr_list:
+            if not isinstance(tr, dict):
+                continue
             items = (tr.get("l") or {}).get("i") or []
             if isinstance(items, str):
                 items = [items]
-            if items and str(items[0]).strip():
-                lines.append(str(items[0]).strip())
+            for item in items:
+                cleaned = _clean_sense(item)
+                if cleaned:
+                    out.append(cleaned)
+                    break
+    return out
+
+
+def _parse_youdao(data: dict, query: str = "") -> dict:
+    """从 jsonapi 响应提取释义：ec 词典 → 精确词组 phrs → 精确 web_trans → fanyi → 泛 web_trans。"""
+    q_norm = normalize_word(query) if query else ""
+    lines: list[str] = []
+
+    ec_entry = ((data.get("ec") or {}).get("word") or [{}])[0]
+    phonetic = ec_entry.get("usphone") or ec_entry.get("ukphone") or ""
+    lines.extend(_extract_tr_texts(ec_entry.get("trs") or []))
+
+    if not lines and q_norm:
+        for item in (data.get("phrs") or {}).get("phrs") or []:
+            phr = (item.get("phr") or item) if isinstance(item, dict) else {}
+            head_raw = ((phr.get("headword") or {}).get("l") or {}).get("i")
+            head = normalize_word(str(head_raw)) if head_raw else ""
+            if head == q_norm:
+                lines.extend(_extract_tr_texts(phr.get("trs") or []))
+                if lines:
+                    break
+
+    web_trans = (data.get("web_trans") or {}).get("web-translation") or []
+    if not lines and q_norm:
+        for wt in web_trans:
+            wt_key = normalize_word(str(wt.get("key") or ""))
+            if wt_key == q_norm:
+                lines.extend(
+                    cleaned
+                    for t in (wt.get("trans") or [])
+                    if t.get("value") and (cleaned := _clean_sense(t.get("value")))
+                )
+                if lines:
+                    break
 
     if not lines:
-        web_trans = (data.get("web_trans") or {}).get("web-translation") or []
-        if web_trans:
-            lines = [
-                str(t.get("value")).strip()
-                for t in (web_trans[0].get("trans") or [])
-                if t.get("value")
-            ]
+        fanyi_tran = _clean_sense((data.get("fanyi") or {}).get("tran") or "")
+        if fanyi_tran:
+            lines.append(fanyi_tran)
 
+    if not lines and web_trans:
+        lines.extend(
+            cleaned
+            for t in (web_trans[0].get("trans") or [])
+            if t.get("value") and (cleaned := _clean_sense(t.get("value")))
+        )
+
+    deduped = list(dict.fromkeys(lines))
     if phonetic and not phonetic.startswith("/"):
         phonetic = f"/{phonetic}/"
-    return {"phonetic": phonetic or None, "translation": lines[:8]}
+    return {"phonetic": phonetic or None, "translation": deduped[:8]}
 
 
 async def _fetch_youdao(word: str) -> Optional[dict]:
@@ -99,7 +154,7 @@ async def _fetch_youdao(word: str) -> Optional[dict]:
         data = r.json()
     except (httpx.HTTPError, ValueError):
         return None
-    return _parse_youdao(data)
+    return _parse_youdao(data, word)
 
 
 async def lookup_word_entry(db: Session, word: str) -> DictWord:
@@ -150,14 +205,14 @@ class DictLookupOut(BaseModel):
 
 @router.get("/lookup", response_model=DictLookupOut)
 async def lookup(
-    word: str = Query(..., min_length=1, max_length=40),
+    word: str = Query(..., min_length=1, max_length=64),
     user: Optional[User] = Depends(get_user_optional),
     db: Session = Depends(get_db),
 ):
-    """查一个英文单词：本地缓存 → 有道 jsonapi → 落库缓存。"""
+    """查一个英文单词或短语：本地缓存 → 有道 jsonapi → 落库缓存。"""
     w = normalize_word(word)
-    if not WORD_RE.match(w):
-        raise HTTPException(status_code=422, detail="请选择单个英文单词")
+    if not is_valid_lookup_query(w):
+        raise HTTPException(status_code=422, detail="请选择 1–6 个英文单词或短语")
     entry = await lookup_word_entry(db, w)
     translation = [line for line in (entry.translation or "").split("\n") if line]
     return DictLookupOut(

@@ -1,11 +1,12 @@
-import { useRef, useState, type MouseEvent } from 'react'
+import { useRef, useState } from 'react'
 import type { PhraseOut } from '../types/api'
 import SpeakButton from './SpeakButton'
 import FavoriteStar from './FavoriteStar'
 import DictPopup from './DictPopup'
-import WordLookupText from './WordLookupText'
+import WordLookupText, { type WordLookupHandler } from './WordLookupText'
 import VocabularyExample from './VocabularyExample'
 import VocabularyCard from './VocabularyCard'
+import type { LookupRange } from '../lib/lookupSelection'
 
 export default function PhraseCard({
   phrase,
@@ -17,12 +18,13 @@ export default function PhraseCard({
   onTap?: () => void
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded)
-  const [dictQuery, setDictQuery] = useState<{ word: string; x: number; y: number } | null>(null)
+  const [dictQuery, setDictQuery] = useState<{ word: string; x: number; y: number; context?: LookupRange } | null>(null)
   const lookupTrigger = useRef<HTMLButtonElement | null>(null)
-  const openLookup = (word: string, event: MouseEvent<HTMLButtonElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    lookupTrigger.current = event.currentTarget
-    setDictQuery({ word, x: rect.left + rect.width / 2, y: rect.bottom })
+  const openLookup: WordLookupHandler = (word, anchor, context) => {
+    const isMouseEvent = 'currentTarget' in anchor
+    const rect = isMouseEvent ? anchor.currentTarget.getBoundingClientRect() : anchor
+    lookupTrigger.current = isMouseEvent ? anchor.currentTarget : null
+    setDictQuery({ word, x: rect.left + rect.width / 2, y: rect.bottom, context })
   }
   const toggleExpanded = () => {
     setDictQuery(null)
@@ -61,6 +63,7 @@ export default function PhraseCard({
           word={dictQuery.word}
           x={dictQuery.x}
           y={dictQuery.y}
+          context={dictQuery.context}
           onClose={() => {
             setDictQuery(null)
             lookupTrigger.current?.focus({ preventScroll: true })

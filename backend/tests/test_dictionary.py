@@ -72,8 +72,10 @@ class DictApiTest(unittest.TestCase):
         db.commit()
         db.close()
 
-    def test_lookup_rejects_non_single_word(self):
-        for bad in ("", "hello world", "你好", "don't stop"):
+    def test_lookup_rejects_invalid_queries(self):
+        too_many_words = "one two three four five six seven"
+        too_long = "a" * 65
+        for bad in ("", "你好", "123", "hello!", too_many_words, too_long):
             r = self.client.get("/api/v1/dict/lookup", params={"word": bad})
             self.assertEqual(r.status_code, 422, bad)
 
@@ -130,6 +132,61 @@ class DictApiTest(unittest.TestCase):
         self.assertIsNone(parsed["phonetic"])
 
         self.assertEqual(dictionary._parse_youdao({"input": "zzzqqq"})["translation"], [])
+
+    def test_parse_youdao_phrase_fallbacks(self):
+        # Cleanup duplicated POS tags like "conj. conj. "
+        ec_conj = {"ec": {"word": [{"trs": [{"tr": [{"l": {"i": ["conj. conj. 尽管，虽然"]}}]}]}]}}
+        self.assertEqual(dictionary._parse_youdao(ec_conj, "even though")["translation"], ["conj. 尽管，虽然"])
+
+        # Exact phrs match when ec is missing
+        phrs_sample = {
+            "phrs": {"phrs": [
+                {"phr": {"headword": {"l": {"i": "other phrase"}}, "trs": [{"tr": {"l": {"i": ["错误匹配"]}}}]}},
+                {"phr": {"headword": {"l": {"i": "as soon as"}}, "trs": [{"tr": {"l": {"i": ["一……就……"]}}}]}},
+            ]}
+        }
+        self.assertEqual(dictionary._parse_youdao(phrs_sample, "as soon as")["translation"], ["一……就……"])
+
+        # Exact web_trans key preferred over unrelated first entry
+        wt_sample = {
+            "web_trans": {"web-translation": [
+                {"key": "as long as time", "trans": [{"value": "其他短语"}]},
+                {"key": "As long as", "trans": [{"value": "只要"}, {"value": "既然"}]},
+            ]}
+        }
+        self.assertEqual(dictionary._parse_youdao(wt_sample, "as long as")["translation"], ["只要", "既然"])
+
+        # fanyi fallback
+        fanyi_sample = {"fanyi": {"tran": "在另一方面"}}
+        self.assertEqual(dictionary._parse_youdao(fanyi_sample, "on the other hand")["translation"], ["在另一方面"])
+
+    def test_lookup_and_favorite_multi_word_phrase(self):
+        headers = {"Authorization": f"Bearer {self.token}"}
+        phrase_upstream = {"phonetic": None, "translation": ["一……就……"]}
+        with patch.object(dictionary, "_fetch_youdao", _async_return(phrase_upstream)):
+            r = self.client.get("/api/v1/dict/lookup", params={"word": "As   Soon As"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["word"], "as soon as")
+        self.assertEqual(r.json()["translation"], ["一……就……"])
+
+        # Hyphenated word & phrase favorite cycle
+        with patch.object(dictionary, "_fetch_youdao", _async_return(UPSTREAM)):
+            r_hyp = self.client.get("/api/v1/dict/lookup", params={"word": "check-in"})
+        self.assertEqual(r_hyp.status_code, 200)
+        self.assertEqual(r_hyp.json()["word"], "check-in")
+
+        r_fav = self.client.post("/api/v1/favorites/dict", params={"word": "As soon as"}, headers=headers)
+        self.assertEqual(r_fav.status_code, 200)
+        self.assertTrue(r_fav.json()["favorited"])
+
+        r_ids = self.client.get("/api/v1/favorites/ids", headers=headers)
+        self.assertIn("as soon as", r_ids.json()["dict_words"])
+
+        r_list = self.client.get("/api/v1/favorites", params={"type": "word"}, headers=headers)
+        self.assertEqual(r_list.json()["items"][0]["word"], "as soon as")
+
+        r_del = self.client.delete("/api/v1/favorites/dict/as%20soon%20as", headers=headers)
+        self.assertFalse(r_del.json()["favorited"])
 
     def test_dict_favorite_full_cycle(self):
         headers = {"Authorization": f"Bearer {self.token}"}

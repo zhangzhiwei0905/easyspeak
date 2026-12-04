@@ -1,10 +1,16 @@
-/** 单词查词弹层：含音标、释义、发音与收藏。 */
+/** 单词/短语查词弹层：含音标、释义、发音、左右扩词微调与收藏。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Star, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RotateCcw, Star, X } from 'lucide-react'
 import SpeakButton from './SpeakButton'
 import { useDictFavorite } from '../hooks/useFavorite'
 import { lookupWord } from '../lib/dict'
+import {
+  canExpandRangeLeft,
+  canExpandRangeRight,
+  lookupQueryFromRange,
+  type LookupRange,
+} from '../lib/lookupSelection'
 import { ApiError } from '../lib/api'
 import type { DictLookup } from '../types/api'
 
@@ -14,23 +20,28 @@ export default function DictPopup({
   word,
   x,
   y,
+  context,
   onClose,
 }: {
   word: string
   x: number
   y: number
+  context?: LookupRange
   onClose: () => void
 }) {
+  const [activeRange, setActiveRange] = useState<LookupRange | null>(() => context ?? null)
   const [phase, setPhase] = useState<Phase>('loading')
   const [entry, setEntry] = useState<DictLookup | null>(null)
   const [message, setMessage] = useState('')
   const [pos, setPos] = useState({ left: x, top: y })
   const ref = useRef<HTMLDivElement>(null)
-  const { favorited, toggle } = useDictFavorite(word)
+
+  const activeWord = activeRange ? lookupQueryFromRange(activeRange) : word
+  const { favorited, toggle } = useDictFavorite(activeWord)
 
   useEffect(() => {
     let cancelled = false
-    lookupWord(word)
+    lookupWord(activeWord)
       .then((d) => {
         if (cancelled) return
         setEntry(d)
@@ -44,7 +55,7 @@ export default function DictPopup({
     return () => {
       cancelled = true
     }
-  }, [word])
+  }, [activeWord])
 
   // 点击弹层外 / Esc 关闭
   useEffect(() => {
@@ -73,27 +84,83 @@ export default function DictPopup({
     const left = Math.min(Math.max(8, x - w / 2), Math.max(8, window.innerWidth - w - 8))
     const top = y + h + 14 > window.innerHeight ? Math.max(8, y - h - 14) : y + 14
     setPos({ left, top })
-  }, [x, y, phase])
+  }, [x, y, phase, activeWord])
+
+  const leftNeighbor = activeRange ? canExpandRangeLeft(activeRange) : null
+  const rightNeighbor = activeRange ? canExpandRangeRight(activeRange) : null
+  const isModified = Boolean(
+    context
+    && activeRange
+    && (activeRange.startIndex !== context.startIndex || activeRange.endIndex !== context.endIndex),
+  )
+
+  const updateRange = (next: LookupRange) => {
+    setPhase('loading')
+    setEntry(null)
+    setMessage('')
+    setActiveRange(next)
+  }
 
   return createPortal(
     <div
       ref={ref}
       className="dict-pop"
       role="dialog"
-      aria-label={`词典 ${word}`}
+      aria-label={`词典 ${activeWord}`}
       style={{ left: pos.left, top: pos.top }}
     >
       <div className="dict-pop__head">
-        <span className="dict-pop__word serif">{word}</span>
+        <span className="dict-pop__word serif">{activeWord}</span>
         {entry?.phonetic && <span className="dict-pop__phon">{entry.phonetic}</span>}
         <span className="grow" />
-        <SpeakButton text={word} size={15} />
+        <SpeakButton text={activeWord} size={15} />
         <button className="icon-button dict-pop__close" aria-label="关闭词典" onClick={onClose}>
           <X size={15} />
         </button>
       </div>
+      {(leftNeighbor || rightNeighbor || isModified) && activeRange && (
+        <div className="dict-pop__expand" role="group" aria-label="划词扩展短语">
+          {leftNeighbor && (
+            <button
+              type="button"
+              className="dict-pop__expand-btn"
+              aria-label={`向左扩展 ${leftNeighbor.text}`}
+              onClick={() => updateRange({ ...activeRange, startIndex: activeRange.startIndex - 1 })}
+            >
+              <ArrowLeft size={11} aria-hidden />
+              <span>+ {leftNeighbor.text}</span>
+            </button>
+          )}
+          {rightNeighbor && (
+            <button
+              type="button"
+              className="dict-pop__expand-btn"
+              aria-label={`向右扩展 ${rightNeighbor.text}`}
+              onClick={() => updateRange({ ...activeRange, endIndex: activeRange.endIndex + 1 })}
+            >
+              <span>+ {rightNeighbor.text}</span>
+              <ArrowRight size={11} aria-hidden />
+            </button>
+          )}
+          {isModified && context && (
+            <button
+              type="button"
+              className="dict-pop__expand-reset"
+              aria-label="还原初始查词"
+              onClick={() => updateRange(context)}
+            >
+              <RotateCcw size={11} aria-hidden />
+              <span>还原</span>
+            </button>
+          )}
+        </div>
+      )}
       {phase === 'loading' && <div className="dict-pop__body muted">查询中…</div>}
-      {phase === 'notfound' && <div className="dict-pop__body muted">词典未收录这个单词</div>}
+      {phase === 'notfound' && (
+        <div className="dict-pop__body muted">
+          {activeWord.includes(' ') ? '词典未收录这个短语' : '词典未收录这个单词'}
+        </div>
+      )}
       {phase === 'error' && (
         <div className="dict-pop__body" role="alert">
           {message}

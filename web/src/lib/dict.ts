@@ -7,7 +7,7 @@ export async function lookupWord(word: string): Promise<DictLookup> {
     return await api.get<DictLookup>(`/dict/lookup?word=${encodeURIComponent(word)}`)
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) {
-      throw new ApiError(404, '词典未收录这个单词')
+      throw new ApiError(404, word.includes(' ') ? '词典未收录这个短语' : '词典未收录这个单词')
     }
     throw e
   }

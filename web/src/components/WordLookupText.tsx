@@ -1,6 +1,17 @@
-import { Fragment, type MouseEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react'
+import SelectionLookupBubble from './SelectionLookupBubble'
+import {
+  lookupQueryFromRange,
+  resolveSelectionRange,
+  tokenizeLookupText,
+  type LookupRange,
+} from '../lib/lookupSelection'
 
-const TOKEN_RE = /([A-Za-z][A-Za-z'’-]*)/g
+export type WordLookupHandler = (
+  word: string,
+  anchor: MouseEvent<HTMLButtonElement> | DOMRect,
+  context?: LookupRange,
+) => void
 
 export default function WordLookupText({
   text,
@@ -8,24 +19,127 @@ export default function WordLookupText({
   className,
 }: {
   text: string
-  onLookup: (word: string, event: MouseEvent<HTMLButtonElement>) => void
+  onLookup: WordLookupHandler
   className?: string
 }) {
-  const parts = text.split(TOKEN_RE)
+  const ref = useRef<HTMLSpanElement>(null)
+  const suppressNextClickRef = useRef(false)
+  const [bubble, setBubble] = useState<{
+    query: string
+    rect: DOMRect
+    range: LookupRange
+  } | null>(null)
+
+  const tokens = tokenizeLookupText(text)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.matchMedia('(pointer: fine)').matches) return
+    let timer: number | undefined
+    const onSelectionChange = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const container = ref.current
+        if (!container) return
+        const resolved = resolveSelectionRange(container, text, window.getSelection())
+        if (!resolved || resolved.range.endIndex === resolved.range.startIndex) {
+          setBubble(null)
+          return
+        }
+        setBubble({
+          query: lookupQueryFromRange(resolved.range),
+          rect: resolved.rect,
+          range: resolved.range,
+        })
+      }, 140)
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('selectionchange', onSelectionChange)
+    }
+  }, [text])
+
+  const handleDesktopMouseUp = () => {
+    if (!window.matchMedia('(pointer: fine)').matches) return
+    const container = ref.current
+    if (!container) return
+    const resolved = resolveSelectionRange(container, text, window.getSelection())
+    if (!resolved || resolved.range.endIndex === resolved.range.startIndex) {
+      setBubble(null)
+      return
+    }
+    suppressNextClickRef.current = true
+    window.setTimeout(() => {
+      suppressNextClickRef.current = false
+    }, 0)
+    setBubble({
+      query: lookupQueryFromRange(resolved.range),
+      rect: resolved.rect,
+      range: resolved.range,
+    })
+  }
+
+  const segments: Array<{ key: string; raw: string; tokenIndex?: number; normalized?: string }> = []
+  let cursor = 0
+  tokens.forEach((tok) => {
+    if (tok.start > cursor) {
+      segments.push({ key: `gap-${cursor}`, raw: text.slice(cursor, tok.start) })
+    }
+    segments.push({
+      key: `tok-${tok.index}`,
+      raw: tok.text,
+      tokenIndex: tok.index,
+      normalized: tok.normalized,
+    })
+    cursor = tok.end
+  })
+  if (cursor < text.length) {
+    segments.push({ key: `tail-${cursor}`, raw: text.slice(cursor) })
+  }
+
   return (
-    <span className={className}>
-      {parts.map((part, index) => /^[A-Za-z][A-Za-z'’-]{0,31}$/.test(part)
-        ? (
-          <button
-            key={`${part}-${index}`}
-            type="button"
-            className="word-lookup"
-            onClick={(event) => onLookup(part.toLowerCase().replace(/’/g, "'"), event)}
-          >
-            {part}
-          </button>
-        )
-        : <Fragment key={`${part}-${index}`}>{part}</Fragment>)}
-    </span>
+    <>
+      <span ref={ref} className={className} onMouseUp={handleDesktopMouseUp}>
+        {segments.map((seg) =>
+          seg.tokenIndex !== undefined && seg.normalized ? (
+            <button
+              key={seg.key}
+              type="button"
+              className="word-lookup"
+              onClick={(event) => {
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false
+                  return
+                }
+                setBubble(null)
+                onLookup(seg.normalized!, event, {
+                  sourceText: text,
+                  tokens,
+                  startIndex: seg.tokenIndex!,
+                  endIndex: seg.tokenIndex!,
+                })
+              }}
+            >
+              {seg.raw}
+            </button>
+          ) : (
+            <Fragment key={seg.key}>{seg.raw}</Fragment>
+          ),
+        )}
+      </span>
+      {bubble && (
+        <SelectionLookupBubble
+          query={bubble.query}
+          x={bubble.rect.left + bubble.rect.width / 2}
+          y={bubble.rect.bottom}
+          onLookup={() => {
+            onLookup(bubble.query, bubble.rect, bubble.range)
+            setBubble(null)
+            window.getSelection()?.removeAllRanges()
+          }}
+          onDismiss={() => setBubble(null)}
+        />
+      )}
+    </>
   )
 }

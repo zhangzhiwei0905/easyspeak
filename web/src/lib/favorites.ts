@@ -52,7 +52,7 @@ export async function ensureFavoritesLoaded(): Promise<void> {
   await loadPromise
 }
 
-const normalizeWord = (word: string) => word.trim().toLowerCase().replaceAll('’', "'")
+const normalizeWord = (word: string) => word.trim().replace(/\s+/g, ' ').toLowerCase().replaceAll('’', "'")
 const knownWords = new Map<number, string>()
 const pending = new Map<string, Promise<boolean>>()
 

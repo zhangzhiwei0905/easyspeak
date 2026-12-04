@@ -17,7 +17,7 @@ from app.models.word import Word
 from app.models.user import User
 from app.utils.publication import public_item
 from app.routers.auth import get_current_user
-from app.routers.dictionary import lookup_word_entry, normalize_word
+from app.routers.dictionary import is_valid_lookup_query, lookup_word_entry, normalize_word
 from app.schemas.daily import PhraseOut, WordOut
 
 router = APIRouter()
@@ -63,12 +63,14 @@ def _remove_word_form(db: Session, openid: str, word: str) -> None:
 
 @router.post("/dict")
 async def add_dict_favorite(
-    word: str = Query(..., min_length=1, max_length=40),
+    word: str = Query(..., min_length=1, max_length=64),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """收藏一个查到的单词（按词形幂等；词条不存在时现场查上游并落库）。"""
+    """收藏一个查到的单词或短语（按规范化词形幂等；词条不存在时现场查上游并落库）。"""
     w = normalize_word(word)
+    if not is_valid_lookup_query(w):
+        raise HTTPException(status_code=422, detail="请选择 1–6 个英文单词或短语")
     course_favorite = (
         db.query(Favorite).join(Word, Favorite.word_id == Word.id)
         .filter(Favorite.openid == user.openid, func.lower(func.trim(Word.word)) == w)

@@ -820,6 +820,63 @@
   justify-content: center;
   gap: 6px;
 }
+.dict-pop__expand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.dict-pop__expand-btn,
+.dict-pop__expand-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.dict-pop__expand-btn:hover {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+.dict-pop__expand-reset {
+  color: var(--color-text-hint);
+}
+.dict-pop__expand-reset:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+.dict-selection-bubble {
+  position: fixed;
+  z-index: 215;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  min-height: 34px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-offset);
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dict-hint {
   font-size: 12px;
   color: var(--color-text-hint);
@@ -954,6 +1011,7 @@
   text-underline-offset: 3px;
   cursor: pointer;
   touch-action: manipulation;
+  user-select: text;
 }
 .word-lookup:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .double-click-lookup {

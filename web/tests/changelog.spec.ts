@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe feedback dialogue, performance, independent tabs, and mobile audio fix', () => {
+test('current release notes describe optimistic boot, today cache, weak-network UX, and 401 handling', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.3')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 14:30:42')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.4')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 15:09:59')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['持续多轮对话', '上传图片', '未读通知', '自定义赠送', '路由懒加载', '独立 Tab', '手机端', 'AudioContext']) {
+  for (const change of ['0ms', '手机验证码', '今日学习', '本地快照缓存', '骨架屏', '弱网', '一键重试', '401']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.3 release notes retain feedback dialogue, performance, independent tabs, and mobile audio fix', () => {
+  const v0273 = APP_CHANGELOG.find((entry) => entry.version === '0.27.3')
+  expect(v0273?.date).toBe('2026-12-04 14:30:42')
+  for (const change of ['持续多轮对话', '上传图片', '未读通知', '自定义赠送', '路由懒加载', '独立 Tab', '手机端', 'AudioContext']) {
+    expect(v0273?.summary).toContain(change)
   }
 })
 

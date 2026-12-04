@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.categories import CATEGORY_LABELS, CATEGORY_ORDER
 from app.database import get_db
 from app.models.daily import DailyContent
+from app.models.memory import MemoryPolicy
 from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
 from app.models.user import User
@@ -1157,6 +1158,11 @@ def _balanced_sample(questions: list[QuizQuestion], count: int) -> list[QuizQues
     return _interleave_by_type(phrase_questions[:phrase_target] + word_questions[:word_target], count)
 
 
+def _peek_policy_mode(db: Session) -> str:
+    row = db.query(MemoryPolicy.mode).filter_by(id=1).one_or_none()
+    return row[0] if row else "disabled"
+
+
 @router.post("/generate", response_model=list[QuizQuestion])
 @activity_transaction
 async def generate_quiz(
@@ -1164,16 +1170,14 @@ async def generate_quiz(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Generate quiz questions for the requested mode."""
+    """Generate quiz questions for the requested mode without holding locks across awaits."""
     now = datetime.now(timezone.utc)
-    user = lock_achievement_user(user, db)
-    mode_policy = policy_mode(db)
-    if request.memory_version == 2 and request.activity_id and mode_policy != "disabled":
+    if request.memory_version == 2 and request.activity_id and _peek_policy_mode(db) != "disabled":
         previous = existing_activity(db, user, request.activity_id, "quiz")
         if previous:
             if previous.manifest["context"] != request.model_dump(mode="json", exclude={"activity_id", "memory_version"}):
                 raise ValueError("activity quiz settings changed")
-            db.commit()
+            db.rollback()
             return [QuizQuestion.model_validate(q) for q in previous.response]
     question_types = request.question_types or DEFAULT_QUESTION_TYPES
     question_count = max(1, request.question_count)
@@ -1222,7 +1226,7 @@ async def generate_quiz(
                 break
         selected_wrong = questions[: min(question_count, MAX_WRONG_REVIEW_COUNT)]
         selected_wrong = await _enhance_with_ai(selected_wrong, phrase_pool, word_pool, db)
-        return _issue_quiz(db, user, request, selected_wrong, mode_policy, now)
+        return _issue_quiz(db, user, request, selected_wrong, now)
 
     if mode == "theme" and not request.content_ids and not category_filters:
         raise HTTPException(status_code=422, detail="请选择至少一个类别后再开始主题测验")
@@ -1278,12 +1282,12 @@ async def generate_quiz(
 
     selected = await _enhance_with_ai(selected, phrase_pool, word_pool, db)
 
-    return _issue_quiz(db, user, request, selected, mode_policy, now)
+    return _issue_quiz(db, user, request, selected, now)
 
 
 @router.post("/submit", response_model=QuizResult)
 @activity_transaction
-async def submit_quiz(
+def submit_quiz(
     request: QuizSubmitRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1412,10 +1416,18 @@ async def get_quiz_stats(
     )
 
 
-def _issue_quiz(db, user, request, questions, mode, now):
+def _issue_quiz(db, user, request, questions, now):
+    user = lock_achievement_user(user, db)
+    mode = policy_mode(db)
     if request.memory_version == 2 and mode != "disabled":
         if not request.activity_id:
             raise ValueError("stable activity_id required")
+        previous = existing_activity(db, user, request.activity_id, "quiz")
+        if previous:
+            if previous.manifest["context"] != request.model_dump(mode="json", exclude={"activity_id", "memory_version"}):
+                raise ValueError("activity quiz settings changed")
+            db.commit()
+            return [QuizQuestion.model_validate(q) for q in previous.response]
         if questions:
             checks = []
             context = MemoryActivityContext(activity_id=request.activity_id, source="quiz")

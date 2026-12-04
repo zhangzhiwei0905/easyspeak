@@ -6,7 +6,7 @@ Neither the adapter nor the core commits. No activity percentage is scheduling e
 from dataclasses import asdict
 from datetime import datetime
 from functools import wraps
-from inspect import signature
+from inspect import iscoroutinefunction, signature
 import uuid
 
 from fastapi import HTTPException
@@ -29,13 +29,24 @@ from app.utils.publication import public_item
 
 
 def activity_transaction(handler):
+    if iscoroutinefunction(handler):
+        @wraps(handler)
+        async def async_guarded(*args, **kwargs):
+            try:
+                return await handler(*args, **kwargs)
+            except Exception as error:
+                activity_error(signature(handler).bind(*args, **kwargs).arguments["db"], error)
+
+        return async_guarded
+
     @wraps(handler)
-    async def guarded(*args, **kwargs):
+    def sync_guarded(*args, **kwargs):
         try:
-            return await handler(*args, **kwargs)
+            return handler(*args, **kwargs)
         except Exception as error:
             activity_error(signature(handler).bind(*args, **kwargs).arguments["db"], error)
-    return guarded
+
+    return sync_guarded
 
 
 def policy_mode(db: Session) -> str:

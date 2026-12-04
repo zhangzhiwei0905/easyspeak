@@ -111,7 +111,7 @@ async def skip_onboarding(
 
 
 @router.get("/achievements")
-async def get_achievements(
+def get_achievements(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

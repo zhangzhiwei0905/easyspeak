@@ -13,7 +13,7 @@ router = APIRouter()
 
 
 @router.post("/checkpoint")
-async def checkpoint(payload: MemorySubmission, user: User = Depends(get_current_user),
+def checkpoint(payload: MemorySubmission, user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
     try:

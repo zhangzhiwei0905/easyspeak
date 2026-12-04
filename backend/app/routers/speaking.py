@@ -597,6 +597,7 @@ async def submit_attempt(
     _require_ready(db, settings)
     _rate_or_429(f"speaking-attempt:{user.openid}", 30)
     _validate_duration(duration_ms, settings)
+    audio_bytes, filename, content_type = await _read_audio(audio)
 
     session = (
         db.query(SpeakingSession)
@@ -621,7 +622,6 @@ async def submit_attempt(
     ):
         raise _safe_error(409, "wrong_sequence", "请按当前题号继续练习")
 
-    audio_bytes, filename, content_type = await _read_audio(audio)
     attempt_number = db.query(SpeakingAttempt).filter(
         SpeakingAttempt.session_id == session.session_id,
         SpeakingAttempt.sequence == session.current_sequence,
@@ -798,6 +798,7 @@ async def advance_session(
     if len(best) != ROUND_SIZE:
         db.rollback()
         raise _safe_error(409, "attempt_required", "还有句子没有完成评价")
+    db.commit()
     await _finish_summary(db, session, best)
     db.commit()
     db.refresh(session)
@@ -822,30 +823,40 @@ async def retry_summary(
             SpeakingSession.session_id == session_id,
             SpeakingSession.openid == user.openid,
         )
-        .with_for_update()
         .first()
     )
     if session is None:
         raise HTTPException(status_code=404, detail="practice not found")
     if session.status != "completed":
         raise _safe_error(409, "practice_incomplete", "完成 10 句后才能生成复盘")
+    scene_snapshot = dict(session.scene_snapshot_json or {})
     best = _best_attempts(db, session)
-    deterministic = speaking_evaluator.deterministic_summary(
-        session.scene_snapshot_json or {}, best,
-    )
+    deterministic = speaking_evaluator.deterministic_summary(scene_snapshot, best)
+    db.rollback()
     try:
         summary, model = await speaking_evaluator.generate_summary(
-            db, session.scene_snapshot_json or {}, deterministic, best,
+            db, scene_snapshot, deterministic, best,
         )
     except speaking_evaluator.SpeakingEvaluatorError as exc:
         db.rollback()
         raise _safe_error(502, "summary_failed", "复盘生成失败，请重试") from exc
-    session.summary_json = summary
-    session.summary_model = model
-    session.summary_status = "ready"
+    locked_session = (
+        db.query(SpeakingSession)
+        .filter(
+            SpeakingSession.session_id == session_id,
+            SpeakingSession.openid == user.openid,
+        )
+        .with_for_update()
+        .first()
+    )
+    if locked_session is None:
+        raise HTTPException(status_code=404, detail="practice not found")
+    locked_session.summary_json = summary
+    locked_session.summary_model = model
+    locked_session.summary_status = "ready"
     db.commit()
-    db.refresh(session)
-    return _session_response(db, session)
+    db.refresh(locked_session)
+    return _session_response(db, locked_session)
 
 
 @router.post("/attempts/{attempt_id}/playback")

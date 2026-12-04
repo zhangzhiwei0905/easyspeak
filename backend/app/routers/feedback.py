@@ -156,7 +156,7 @@ async def admin_list_feedback(
 
 
 @admin_router.post("/feedback/{feedback_id}/accept", response_model=AdminFeedbackAcceptResponse)
-async def admin_accept_feedback(
+def admin_accept_feedback(
     feedback_id: int,
     payload: Optional[AdminFeedbackActionRequest] = None,
     db: Session = Depends(get_db),
@@ -212,7 +212,7 @@ async def admin_accept_feedback(
 
 
 @admin_router.post("/feedback/{feedback_id}/reject", response_model=AdminFeedbackRejectResponse)
-async def admin_reject_feedback(
+def admin_reject_feedback(
     feedback_id: int,
     payload: Optional[AdminFeedbackActionRequest] = None,
     db: Session = Depends(get_db),

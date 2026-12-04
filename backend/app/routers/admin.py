@@ -1608,7 +1608,7 @@ async def list_users(
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(
+def delete_user(
     user_id: str,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),

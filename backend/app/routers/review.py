@@ -716,7 +716,7 @@ async def get_memory_queue(
 
 @router.get("/due", response_model=ReviewDueResponse)
 @activity_transaction
-async def get_due_reviews(
+def get_due_reviews(
     activity_id: Optional[str] = None,
     memory_version: Optional[int] = None,
     queue_filter: str = "due",
@@ -770,7 +770,7 @@ async def get_due_reviews(
 
 @router.post("/complete", response_model=ReviewCompleteResponse)
 @activity_transaction
-async def complete_review(
+def complete_review(
     update: MasteryUpdate,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

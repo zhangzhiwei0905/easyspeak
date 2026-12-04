@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe Gemini 4 Live backend relay provider', () => {
+test('current release notes describe admin isolated voice test sandbox and editable Gemini prompt', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.5')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 16:12:10')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.6')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 17:01:13')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['Gemini 4 Live', 'gemini-4-live', 'GEMINI_LIVE_THINKING_LEVEL', '代理', '对话原文复盘', '语音对话']) {
+  for (const change of ['隔离试测', '对线上用户无感知', '不扣减用户额度', '3 分钟', 'Gemini Live 系统提示词', '草稿提示词']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.5 release notes retain Gemini 4 Live backend relay provider', () => {
+  const v0275 = APP_CHANGELOG.find((entry) => entry.version === '0.27.5')
+  expect(v0275?.date).toBe('2026-12-04 16:12:10')
+  for (const change of ['Gemini 4 Live', 'gemini-4-live', 'GEMINI_LIVE_THINKING_LEVEL', '代理', '对话原文复盘', '语音对话']) {
+    expect(v0275?.summary).toContain(change)
   }
 })
 

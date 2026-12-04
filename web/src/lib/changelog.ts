@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.6',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-04 17:01:13',
+    summary: '管理端「语音对话」新增管理员隔离试测工作台与 Gemini Live 系统提示词配置：1. 管理员可在后台直接在线实时试测任意已就绪的语音对话供应商（ElevenLabs、Fish Audio、Qwen、Gemini），全程对线上用户无感知，不修改全局生效供应商、不扣减用户额度、不写入学习者对话记录，单次试测上限 3 分钟；2. 支持在线查看、编辑、保存或一键恢复默认的 Gemini Live 系统提示词，并可在保存前直接用草稿提示词发起试测验证效果。',
+  },
+  {
     version: '0.27.5',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-04 16:12:10',

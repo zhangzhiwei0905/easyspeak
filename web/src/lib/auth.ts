@@ -4,7 +4,9 @@ import {
   getAuthSessionRevision, advanceAuthSession, beginExplicitLogin, isExplicitLoginPending,
 } from './api'
 import type { AuthMeResponse, DifficultyTier } from '../types/api'
+import { activityStorageKey } from './activityStorage'
 import { normalizeDifficultyTier } from './difficulty'
+import { clearHomeSnapshots } from './homeCache'
 
 export interface AuthProfile {
   accountType: string | null
@@ -28,19 +30,102 @@ const DEFAULT_PROFILE: AuthProfile = {
   learningScenarios: [],
 }
 
+function tokenSubject(token: string | null): string | null {
+  if (!token) return null
+  try {
+    const encoded = token.split('.')[1]
+    if (!encoded) return null
+    const sub = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))).sub
+    return sub ? String(sub) : null
+  } catch {
+    return null
+  }
+}
+
+let cachedProfileSubject: string | null = null
+let hydratedToken: string | null = null
+
+function readCachedProfile(): AuthProfile | null {
+  if (!isLoggedIn()) return null
+  try {
+    const raw = localStorage.getItem(activityStorageKey('auth-profile'))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<AuthProfile> | null
+    if (!parsed || typeof parsed !== 'object') return null
+    const pref = normalizeDifficultyTier(parsed.difficultyPreference)
+    return {
+      accountType: typeof parsed.accountType === 'string' ? parsed.accountType : null,
+      email: typeof parsed.email === 'string' ? parsed.email : null,
+      difficultyPreference: pref,
+      effectiveDifficultyToday: parsed.effectiveDifficultyToday
+        ? normalizeDifficultyTier(parsed.effectiveDifficultyToday)
+        : pref,
+      difficultyEffectiveDate: typeof parsed.difficultyEffectiveDate === 'string'
+        ? parsed.difficultyEffectiveDate
+        : null,
+      cefrLevel: typeof parsed.cefrLevel === 'string' ? parsed.cefrLevel : 'B1-B2',
+      needsOnboarding: false,
+      learningScenarios: Array.isArray(parsed.learningScenarios) ? parsed.learningScenarios : [],
+    }
+  } catch {
+    return null
+  }
+}
+
+function clearCachedAuthState() {
+  const hint = cachedProfileSubject ?? tokenSubject(storage.getToken()) ?? undefined
+  clearHomeSnapshots(hint)
+  try {
+    if (hint) {
+      localStorage.removeItem(`easyspeak_activity:v2:${encodeURIComponent(hint)}:auth-profile`)
+    }
+    localStorage.removeItem(activityStorageKey('auth-profile'))
+  } catch {
+    /* ignore */
+  }
+  cachedProfileSubject = null
+  hydratedToken = null
+}
+
 let authProfile: AuthProfile = { ...DEFAULT_PROFILE }
 let profileListeners: Array<(profile: AuthProfile) => void> = []
 
+function hydrateProfileIfNeeded() {
+  const tok = storage.getToken()
+  if (!tok) return
+  if (hydratedToken === tok) return
+  hydratedToken = tok
+  cachedProfileSubject = tokenSubject(tok)
+  const cached = readCachedProfile()
+  if (cached) {
+    authProfile = cached
+  }
+}
+
 function patchAuthProfile(patch: Partial<AuthProfile>) {
   authProfile = { ...authProfile, ...patch }
+  const tok = storage.getToken()
+  if (tok) {
+    hydratedToken = tok
+    cachedProfileSubject = tokenSubject(tok)
+    try {
+      const { needsOnboarding: _omit, ...cacheable } = authProfile
+      void _omit
+      localStorage.setItem(activityStorageKey('auth-profile'), JSON.stringify(cacheable))
+    } catch {
+      /* ignore */
+    }
+  }
   profileListeners.forEach((fn) => fn(authProfile))
 }
 
 export function getAuthProfile(): AuthProfile {
+  hydrateProfileIfNeeded()
   return authProfile
 }
 
 export function onAuthProfileChange(fn: (profile: AuthProfile) => void) {
+  hydrateProfileIfNeeded()
   profileListeners.push(fn)
   fn(authProfile)
   return () => {
@@ -50,16 +135,30 @@ export function onAuthProfileChange(fn: (profile: AuthProfile) => void) {
 
 let gateListeners: Array<(needed: boolean, authenticated: boolean) => void> = []
 let gateNeeded = true
+let gateReason: string | null = null
 let authenticatedRevision: number | null = null
+
+export function getGateReason(): string | null {
+  return gateReason
+}
+
+export function hasOptimisticSession(): boolean {
+  return isLoggedIn() && !isExplicitLoginPending()
+}
 
 function notify(needed: boolean) {
   gateNeeded = needed
   gateListeners.forEach((fn) => fn(needed, authenticatedRevision === getAuthSessionRevision()))
 }
 
-export function onGateChange(fn: (needed: boolean, authenticated: boolean) => void) {
+export function onGateChange(
+  fn: (needed: boolean, authenticated: boolean) => void,
+  options: { emitInitial?: boolean } = {},
+) {
   gateListeners.push(fn)
-  fn(gateNeeded, authenticatedRevision === getAuthSessionRevision())
+  if (options.emitInitial !== false) {
+    fn(gateNeeded, authenticatedRevision === getAuthSessionRevision())
+  }
   return () => {
     gateListeners = gateListeners.filter((l) => l !== fn)
   }
@@ -108,6 +207,7 @@ export async function loginWithCode(code: string) {
     const res = await api.login(code)
     if (revision !== getAuthSessionRevision()) throw new AuthError()
     authenticatedRevision = advanceAuthSession()
+    gateReason = null
     storage.setAccessCode(code)
     storage.setToken(res.token)
     patchAuthProfile({
@@ -133,6 +233,7 @@ export async function loginWithPhone(phone: string, code: string, opts: { closeG
     const res = await api.smsLogin(phone, code)
     if (revision !== getAuthSessionRevision()) throw new AuthError()
     authenticatedRevision = advanceAuthSession()
+    gateReason = null
     storage.clearAccessCode()
     storage.clearEmail()
     storage.setPhone(phone)
@@ -162,6 +263,7 @@ export async function loginWithEmail(email: string, code: string, opts: { closeG
     const res = await api.emailLogin(cleanEmail, code)
     if (revision !== getAuthSessionRevision()) throw new AuthError()
     authenticatedRevision = advanceAuthSession()
+    gateReason = null
     storage.clearAccessCode()
     storage.clearPhone()
     storage.setEmail(cleanEmail)
@@ -227,6 +329,8 @@ export async function skipOnboarding() {
 
 export function logout() {
   advanceAuthSession()
+  clearCachedAuthState()
+  gateReason = null
   storage.clearToken()
   storage.clearAccessCode()
   storage.clearEmail()
@@ -236,18 +340,20 @@ export function logout() {
 
 /** 启动时校验；网络/5xx 保留已存会话，只有当前会话能改变登录门。 */
 export async function ensureAuth(): Promise<boolean> {
+  hydrateProfileIfNeeded()
   const revision = getAuthSessionRevision()
+  const hadToken = isLoggedIn()
   let authenticated = false
   let meData: AuthMeResponse | null = null
   try {
-    if (isLoggedIn()) {
+    if (hadToken) {
       try {
         meData = await api.get<AuthMeResponse>('/auth/me')
         authenticated = true
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 401) authenticated = true
       }
-    } else {
+    } else if (storage.getAccessCode()) {
       authenticated = await silentRelogin()
     }
   } catch {
@@ -257,6 +363,7 @@ export async function ensureAuth(): Promise<boolean> {
   if (revision === getAuthSessionRevision()) {
     if (authenticated) {
       authenticatedRevision = revision
+      gateReason = null
       if (meData) {
         patchAuthProfile({
           accountType: meData.account_type ?? null,
@@ -272,6 +379,12 @@ export async function ensureAuth(): Promise<boolean> {
           learningScenarios: meData.learning_scenarios ?? [],
         })
       }
+    } else if (hadToken) {
+      clearCachedAuthState()
+      storage.clearToken()
+      gateReason = '登录状态已过期，请重新验证'
+    } else {
+      gateReason = null
     }
     notify(!authenticated)
   }
@@ -280,6 +393,8 @@ export async function ensureAuth(): Promise<boolean> {
 
 registerSilentRelogin(silentRelogin)
 registerUnauthorizedHandler(() => {
+  clearCachedAuthState()
+  gateReason = '登录状态已过期，请重新验证'
   patchAuthProfile({ ...DEFAULT_PROFILE })
   notify(true)
 })

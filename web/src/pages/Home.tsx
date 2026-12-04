@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock, RotateCcw, WifiOff } from 'lucide-react'
 import { api } from '../lib/api'
 import { getAuthProfile, onAuthProfileChange } from '../lib/auth'
 import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
@@ -8,7 +8,10 @@ import { useApi } from '../hooks/useApi'
 import type { CheckInStatus, TodayResponse } from '../types/api'
 import { formatDateCn, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
 import { minutesText } from '../lib/quota'
-import { LoadingDots, ErrorState, EmptyState } from '../components/States'
+import { ErrorState, EmptyState } from '../components/States'
+import {
+  readCheckInSnapshot, readTodaySnapshot, writeCheckInSnapshot, writeTodaySnapshot,
+} from '../lib/homeCache'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
 
@@ -17,6 +20,31 @@ import ThemeCover from '../components/ThemeCover'
 import DailyReleaseNotice from '../components/DailyReleaseNotice'
 import WeeklyCheckIn from '../components/WeeklyCheckIn'
 
+function HomeSkeleton() {
+  return (
+    <div className="home-skeleton" role="status" aria-label="正在加载今日学习内容">
+      <span className="sr-only">加载中</span>
+      <div className="home-skeleton__hero">
+        <div className="home-skeleton__cover" />
+        <div className="home-skeleton__line is-sm" />
+        <div className="home-skeleton__line is-lg" />
+        <div className="home-skeleton__line is-md" />
+        <div className="home-skeleton__cta" />
+      </div>
+      <div className="home-skeleton__cards">
+        <div className="home-skeleton__card">
+          <div className="home-skeleton__line is-md" />
+          <div className="home-skeleton__line is-sm" />
+        </div>
+        <div className="home-skeleton__card">
+          <div className="home-skeleton__line is-md" />
+          <div className="home-skeleton__line is-sm" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Home() {
   const navigate = useNavigate()
   const [date, setDate] = useState(todayStr)
@@ -24,21 +52,68 @@ export default function Home() {
     const p = getAuthProfile()
     return p.effectiveDifficultyToday ?? p.difficultyPreference
   })
+  const [slowFlag, setSlowFlag] = useState(false)
   const refreshedRelease = useRef<string | null>(null)
   const today = todayStr()
+  const isTodayView = isToday(date)
 
   useEffect(() => onAuthProfileChange((p) => {
     setDifficultyPref(p.effectiveDifficultyToday ?? p.difficultyPreference)
   }), [])
 
-  const { data, loading, error, refresh } = useApi<TodayResponse>(
+  const todaySeed = useMemo(
+    () => (isTodayView ? readTodaySnapshot(date, difficultyPref) : null),
+    [isTodayView, date, difficultyPref],
+  )
+  const checkInSeed = useMemo(() => readCheckInSnapshot(today), [today])
+
+  const { data, loading, revalidating, error, refresh } = useApi<TodayResponse>(
     () =>
-      isToday(date)
+      isTodayView
         ? api.get<TodayResponse>('/daily/today')
         : api.get<TodayResponse>(`/daily/date/${date}`),
     [date, difficultyPref],
+    { initialData: todaySeed },
   )
-  const checkin = useApi<CheckInStatus>(() => api.get('/checkin/me'), [])
+  const checkin = useApi<CheckInStatus>(
+    () => api.get('/checkin/me'),
+    [],
+    { initialData: checkInSeed },
+  )
+  const refreshCheckIn = checkin.refresh
+
+  useEffect(() => {
+    if (isTodayView && !loading && !revalidating && !error && data) {
+      writeTodaySnapshot(date, difficultyPref, data)
+    }
+  }, [isTodayView, date, difficultyPref, loading, revalidating, error, data])
+
+  useEffect(() => {
+    if (!checkin.loading && !checkin.revalidating && !checkin.error && checkin.data) {
+      writeCheckInSnapshot(today, checkin.data)
+    }
+  }, [today, checkin.loading, checkin.revalidating, checkin.error, checkin.data])
+
+  const syncing = loading || revalidating
+  useEffect(() => {
+    if (!syncing) {
+      const clearTimer = window.setTimeout(() => setSlowFlag(false), 0)
+      return () => window.clearTimeout(clearTimer)
+    }
+    const timer = window.setTimeout(() => setSlowFlag(true), 1000)
+    return () => window.clearTimeout(timer)
+  }, [syncing])
+  const slowSync = syncing && slowFlag
+
+  useEffect(() => {
+    if (!error || error === '__AUTH__') return
+    const onOnline = () => {
+      refresh()
+      refreshCheckIn()
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [error, refresh, refreshCheckIn])
 
   const shiftDate = (delta: number) => {
     const d = parseDate(date)
@@ -50,7 +125,6 @@ export default function Home() {
 
   const { date: dateCn, weekday } = formatDateCn(date)
   const content = data?.content
-  const isTodayView = isToday(date)
   const locked = isTodayView && data?.availability === 'before_release'
   useEffect(() => {
     if (!locked || !data?.release_at) return
@@ -135,9 +209,35 @@ export default function Home() {
         <span className="mono">{date}</span>
       </div>
 
-      {loading && <LoadingDots />}
+      {slowSync && !error && (
+        <div className="home-sync-banner" role="status">
+          <span>网络较慢，正在同步今日最新内容…</span>
+        </div>
+      )}
 
-      {error && error !== '__AUTH__' && <ErrorState message={error} onRetry={refresh} />}
+      {error && error !== '__AUTH__' && content && (
+        <div className="home-sync-banner is-offline" role="status">
+          <span className="home-sync-banner__msg">
+            <WifiOff size={15} />
+            <span>网络连接不稳定，当前展示已缓存内容</span>
+          </span>
+          <button
+            type="button"
+            className="home-sync-banner__retry"
+            onClick={() => {
+              refresh()
+              checkin.refresh()
+            }}
+          >
+            <RotateCcw size={13} />
+            重试
+          </button>
+        </div>
+      )}
+
+      {loading && !content && <HomeSkeleton />}
+
+      {error && error !== '__AUTH__' && !content && <ErrorState message={error} onRetry={refresh} />}
 
       {!loading && !error && !content && checkinStatus && (
         <div className="home-weekly-standalone">
@@ -156,7 +256,7 @@ export default function Home() {
         />
       )}
 
-      {!loading && !error && content && (
+      {content && (
         <div className="home-layout">
           <div className="home-main">
             <section className="push-card anim-in stagger-in" key={content.id}>

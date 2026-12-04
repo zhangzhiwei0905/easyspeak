@@ -1,6 +1,14 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { ensureAuth, getAuthProfile, onAuthProfileChange, onGateChange } from './lib/auth'
+import {
+  ensureAuth,
+  getAuthProfile,
+  getGateReason,
+  hasOptimisticSession,
+  onAuthProfileChange,
+  onGateChange,
+} from './lib/auth'
+import { isExplicitLoginPending, storage } from './lib/api'
 import { ensureFavoritesLoaded } from './lib/favorites'
 import { refreshFeedbackUnread } from './lib/feedbackNotifications'
 import AccessGate from './components/AccessGate'
@@ -64,9 +72,29 @@ function TabLayout() {
   )
 }
 
+function BootSplash() {
+  return (
+    <div className="boot-splash" role="status" aria-label="正在启动 EasySpeak">
+      <img
+        className="gate__logo gate__logo--art"
+        src="/icons/app-20261106-192.png"
+        width="68"
+        height="68"
+        alt=""
+      />
+      <div className="boot-splash__title">EasySpeak</div>
+      <div className="boot-splash__desc">正在恢复学习状态…</div>
+    </div>
+  )
+}
+
 function Shell() {
-  const [gate, setGate] = useState(true)
-  const [authReady, setAuthReady] = useState(false)
+  const initialOptimistic = hasOptimisticSession()
+  const initialLegacyRestoring = !initialOptimistic && !!storage.getAccessCode() && !isExplicitLoginPending()
+  const [gate, setGate] = useState(!initialOptimistic)
+  const [authReady, setAuthReady] = useState(!initialLegacyRestoring)
+  const [authValidating, setAuthValidating] = useState(initialOptimistic || initialLegacyRestoring)
+  const [gateNotice, setGateNotice] = useState<string | null>(() => getGateReason())
   const [needsOnboarding, setNeedsOnboarding] = useState(() => getAuthProfile().needsOnboarding)
   const location = useLocation()
 
@@ -74,14 +102,21 @@ function Shell() {
     let active = true
     const unsubscribe = onGateChange((needed, authenticated) => {
       setGate(needed)
+      setGateNotice(needed ? getGateReason() : null)
       // A current explicit session retires an obsolete, possibly hanging startup check.
-      if (authenticated) setAuthReady(true)
-    })
+      if (authenticated) {
+        setAuthReady(true)
+        setAuthValidating(false)
+      }
+    }, { emitInitial: false })
     const unsubscribeProfile = onAuthProfileChange((profile) => {
       setNeedsOnboarding(profile.needsOnboarding)
     })
     void ensureAuth().finally(() => {
-      if (active) setAuthReady(true)
+      if (active) {
+        setAuthReady(true)
+        setAuthValidating(false)
+      }
     })
     return () => {
       active = false
@@ -91,14 +126,14 @@ function Shell() {
   }, [])
 
   useEffect(() => {
-    if (authReady && !gate) {
+    if (authReady && !authValidating && !gate) {
       void ensureFavoritesLoaded()
       void refreshFeedbackUnread(true)
     }
-  }, [authReady, gate])
+  }, [authReady, authValidating, gate])
 
   useEffect(() => {
-    if (!authReady || gate) return
+    if (!authReady || authValidating || gate) return
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
         void refreshFeedbackUnread(false)
@@ -110,7 +145,7 @@ function Shell() {
       window.removeEventListener('focus', handleResume)
       document.removeEventListener('visibilitychange', handleResume)
     }
-  }, [authReady, gate])
+  }, [authReady, authValidating, gate])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -119,7 +154,8 @@ function Shell() {
 
   // 登录门盖住除 /admin 外的所有路由：管理员后台凭 admin key 直接进入，不要求用户登录
   const isAdminPath = location.pathname.startsWith('/admin')
-  if ((!authReady || gate) && !isAdminPath) return <AccessGate />
+  if (!authReady && !isAdminPath) return <BootSplash />
+  if (gate && !isAdminPath) return <AccessGate notice={gateNotice} />
 
   return (
     <>

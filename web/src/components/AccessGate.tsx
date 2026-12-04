@@ -25,7 +25,7 @@ function formatPhoneDisplay(phone: string): string {
   return `${phone.slice(0, 3)} ${phone.slice(3, 7)} ${phone.slice(7)}`
 }
 
-export default function AccessGate() {
+export default function AccessGate({ notice = null }: { notice?: string | null } = {}) {
   const [mode, setMode] = useState<AuthMode>('phone')
   const [step, setStep] = useState<'input' | 'verify'>('input')
   const [phone, setPhone] = useState(() => normalizeChinaPhone(storage.getPhone() || ''))
@@ -35,10 +35,12 @@ export default function AccessGate() {
   const [digits, setDigits] = useState<string[]>(() => [...EMPTY_DIGITS])
   const [err, setErr] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
+  const [dismissedNotice, setDismissedNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const [countdown, setCountdown] = useState(0)
   const [success, setSuccess] = useState(false)
+  const activeNotice = notice && notice !== dismissedNotice ? notice : null
 
   const successTimer = useRef(0)
   const successRevision = useRef<number | null>(null)
@@ -114,7 +116,6 @@ export default function AccessGate() {
         else setHint(res.registered ? '验证码已发送，请查收邮件（如未收到请留意垃圾箱）' : '验证码已发送，验证后自动注册')
       }
       setStep('verify')
-      window.requestAnimationFrame(() => otpRefs.current[0]?.focus())
     } catch (ex) {
       setErr(ex instanceof Error && ex.message ? ex.message : '发送失败，请重试')
     } finally {
@@ -358,6 +359,7 @@ export default function AccessGate() {
       <div className="gate__desc">
         {mode === 'phone' ? '手机验证码登录，开始今天的口语练习' : '邮箱验证码登录 / 注册，全球通用'}
       </div>
+      {activeNotice && <div className="gate__notice" role="status">{activeNotice}</div>}
 
       <div className="gate-mode" role="tablist" aria-label="登录方式">
         <button
@@ -401,6 +403,7 @@ export default function AccessGate() {
                 value={phone}
                 onChange={(e) => {
                   setErr(null)
+                  setDismissedNotice(notice)
                   setPhone(normalizeChinaPhone(e.target.value))
                 }}
                 autoFocus
@@ -421,6 +424,7 @@ export default function AccessGate() {
               value={email}
               onChange={(e) => {
                 setErr(null)
+                setDismissedNotice(notice)
                 setEmail(e.target.value)
               }}
               autoFocus

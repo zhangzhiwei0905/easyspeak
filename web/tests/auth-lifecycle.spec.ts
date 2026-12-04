@@ -187,21 +187,38 @@ for (const failure of ['network', '503', 'recovery503'] as const) {
 }
 
 for (const path of ['/profile', '/practice/review']) {
-  test(`${path} and favorites stay unmounted until auth validation resolves`, async ({ page }) => {
+  test(`${path} opens optimistically with saved token while deferring favorites until /auth/me settles`, async ({ page }) => {
     const calls = await mockApp(page)
     let pending: Route | undefined
     await page.route('**/api/v1/auth/me', route => { pending = route })
     await page.goto(path)
     await expect.poll(() => !!pending).toBe(true)
-    await expect(page.locator('.gate')).toBeVisible()
-    await page.waitForTimeout(150)
-    expect(calls).toEqual([])
+    // Optimistic boot: never flashes OTP login gate while validating a saved token
+    await expect(page.locator('.gate')).toHaveCount(0)
+    await expect.poll(() => calls.some(c => path === '/profile' ? c.path === '/review/progress/summary' : c.path.startsWith('/review/'))).toBe(true)
+    expect(calls.some(c => c.path === '/favorites/ids')).toBe(false)
     await pending!.fulfill({ json: { authenticated: true } })
     await expect(page.locator('.gate')).toHaveCount(0)
     await expect.poll(() => calls.some(c => c.path === '/favorites/ids')).toBe(true)
-    await expect.poll(() => calls.some(c => path === '/profile' ? c.path === '/review/progress/summary' : c.path.startsWith('/review/'))).toBe(true)
   })
 }
+
+test('legacy code without token shows BootSplash without flashing OTP gate or mounting protected routes', async ({ page }) => {
+  const calls = await mockApp(page, { auth: false })
+  await page.addInitScript(() => localStorage.setItem('easyspeak_access_code', 'legacy-code'))
+  let pending: Route | undefined
+  await page.route('**/api/v1/auth/web-login', route => { pending = route })
+  await page.goto('/profile')
+  await expect.poll(() => !!pending).toBe(true)
+  await expect(page.locator('.boot-splash')).toBeVisible()
+  await expect(page.locator('.gate')).toHaveCount(0)
+  await page.waitForTimeout(150)
+  expect(calls).toEqual([])
+  await pending!.fulfill({ json: { token: 'recovered-token' } })
+  await expect(page.locator('.boot-splash')).toHaveCount(0)
+  await expect(page.locator('.gate')).toHaveCount(0)
+  await expect.poll(() => calls.some(c => c.path === '/favorites/ids')).toBe(true)
+})
 
 test('SMS success animation gates favorites and old closeGate callback cannot unlock logout', async ({ page }) => {
   const calls = await mockApp(page, { auth: false })
@@ -234,15 +251,19 @@ for (const status of [401, 200]) {
     const calls = await mockApp(page)
     let pending: Route | undefined
     await page.route('**/api/v1/auth/me', route => { pending = route })
+    await page.route('**/api/v1/review/progress/summary', route => denied(route))
     await page.goto('/profile')
     await expect.poll(() => !!pending).toBe(true)
+    await expect(page.locator('.gate')).toBeVisible()
     await page.getByLabel('手机号', { exact: true }).fill('13800000000')
     await page.getByRole('button', { name: '获取验证码' }).click()
     await page.getByLabel('第 1 位验证码').fill('123456')
     await expect(page.getByText('登录成功', { exact: true })).toBeVisible()
+    const beforeFavs = calls.filter(c => c.path === '/favorites/ids').length
+    await page.unroute('**/api/v1/review/progress/summary')
     await pending!.fulfill({ status, json: { authenticated: status === 200 } })
     await expect(page.getByText('登录成功', { exact: true })).toBeVisible()
-    expect(calls.filter(c => !c.path.startsWith('/auth/'))).toEqual([])
+    expect(calls.filter(c => c.path === '/favorites/ids').length).toBe(beforeFavs)
     await expect(page.locator('.gate')).toHaveCount(0)
     await expect.poll(() => calls.some(c => c.path === '/favorites/ids')).toBe(true)
     expect(await page.evaluate(() => localStorage.getItem('easyspeak_token'))).toBe('test-token')
@@ -369,23 +390,30 @@ for (const startup of ['token', 'legacy-code'] as const) {
           if (startup === 'legacy-code' && route.request().postDataJSON().access_code !== 'obsolete-code') return route.fallback()
           pending = route
         })
+        if (startup === 'token' && login === 'sms') {
+          await page.route('**/api/v1/review/progress/summary', route => denied(route))
+        }
         const favoriteHeaders: string[] = []
         page.on('request', request => {
           if (request.url().endsWith('/favorites/ids')) favoriteHeaders.push(request.headers().authorization)
         })
         await page.goto('/profile')
         await expect.poll(() => !!pending).toBe(true)
-        if (login === 'sms') {
+        if (login === 'sms' && startup === 'token') {
+          await expect(page.locator('.gate')).toBeVisible()
           await page.getByLabel('手机号', { exact: true }).fill('13800000000')
           await page.getByRole('button', { name: '获取验证码' }).click()
           await page.getByLabel('第 1 位验证码').fill('123456')
           await expect(page.getByText('登录成功', { exact: true })).toBeVisible()
           await page.waitForTimeout(200)
           await expect(page.getByText('登录成功', { exact: true })).toBeVisible()
-          expect(calls.filter(c => !c.path.startsWith('/auth/'))).toEqual([])
+        } else if (login === 'sms') {
+          await page.evaluate(async () => { const path = '/src/lib/auth.ts'; const auth: Auth = await import(path); await auth.loginWithPhone('13800000000', '123456') })
         } else {
           await page.evaluate(async () => { const path = '/src/lib/auth.ts'; const auth: Auth = await import(path); await auth.loginWithCode('new-code') })
         }
+        // Unpin summary 401 so reloaded profile route resolves cleanly after explicit login
+        await page.unroute('**/api/v1/review/progress/summary')
         // The original startup response remains held until AFTER protected mounts/favorites.
         await expect(page.locator('.gate')).toHaveCount(0)
         await expect.poll(() => calls.some(c => c.path === '/review/progress/summary')).toBe(true)

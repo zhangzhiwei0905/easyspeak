@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe feedback counts, staged OTA changelog flow, touch word lookup, and unified navbar', () => {
+test('current release notes describe clickable version OTA release notes from v0.27.7', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.7')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 18:09:09')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.8')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 18:49:19')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['用户反馈', '数字角标', '草稿暂存', '预览弹窗', '长按选词', '左上角返回按钮']) {
+  for (const change of ['当前版本', '版本更新记录', 'v0.27.7', '热更新日志', '/api/v1/app/release-notes', '草稿', '回滚']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.7 release notes retain feedback counts, staged OTA changelog flow, touch word lookup, and unified navbar', () => {
+  const v0277 = APP_CHANGELOG.find((entry) => entry.version === '0.27.7')
+  expect(v0277?.date).toBe('2026-12-04 18:09:09')
+  for (const change of ['用户反馈', '数字角标', '草稿暂存', '预览弹窗', '长按选词', '左上角返回按钮']) {
+    expect(v0277?.summary).toContain(change)
   }
 })
 

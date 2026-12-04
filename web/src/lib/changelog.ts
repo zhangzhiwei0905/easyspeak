@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.5',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-04 16:12:10',
+    summary: '实时口语对话新增 Google Gemini 4 Live（gemini-4-live）后端中继通道：1. 支持原生低延迟语音对话与可配置思考等级（GEMINI_LIVE_THINKING_LEVEL），兼容代理出网与国内用户免梯直连；2. 复用统一会话额度结算、跨端强停与对话原文复盘；3. 管理端「语音对话」支持一键查看就绪状态并切换至 Gemini Live。',
+  },
+  {
     version: '0.27.4',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-04 15:09:59',

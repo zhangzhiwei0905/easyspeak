@@ -146,4 +146,5 @@ class AppUpdateCheckResponse(BaseModel):
 
 class AppReleaseNotesResponse(BaseModel):
     min_version: str = MIN_PUBLIC_RELEASE_NOTE_VERSION
+    current_version: Optional[str] = None
     items: list[OtaReleaseNoteEntry] = Field(default_factory=list)

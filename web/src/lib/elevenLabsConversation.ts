@@ -2,6 +2,7 @@
 import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConversationProvider as SDKProvider, useConversation as useSDK } from '@elevenlabs/react'
 import type { VoiceCallbacks } from './qwenConversation'
+import { acquireIOSCaptureAudioSession } from './audio'
 import { exceptionFrames, reportBrowserException } from './userExceptionReporter'
 
 type Callbacks = Pick<VoiceCallbacks, 'onMessage' | 'onConnect' | 'onDisconnect' | 'onError'>
@@ -40,6 +41,7 @@ function SDKCall({ call, isCurrent, update, registerControls }: {
   useEffect(() => {
     active.current = true
     let disposed = false
+    const releaseCapture = acquireIOSCaptureAudioSession()
     // StrictMode effect replay must not start then cancel the same SDK's pending lock.
     queueMicrotask(() => {
       if (disposed || !isCurrent(call.epoch)) return
@@ -50,7 +52,12 @@ function SDKCall({ call, isCurrent, update, registerControls }: {
         }
       })
     })
-    return () => { disposed = true; active.current = false; sdkRef.current.endSession() }
+    return () => {
+      disposed = true
+      active.current = false
+      sdkRef.current.endSession()
+      releaseCapture()
+    }
   }, [call, isCurrent])
   useEffect(() => {
     if (isCurrent(call.epoch)) update({ status: sdk.status,

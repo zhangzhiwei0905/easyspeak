@@ -146,3 +146,25 @@ test('clicking current version shows empty hint before v0.27.7 OTA notes are pub
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 })
+
+test('settings version stays on last published OTA version when code version is ahead', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/app/release-notes*', (route) => route.fulfill({
+    json: {
+      min_version: '0.27.7',
+      current_version: '0.27.7',
+      items: [
+        {
+          version: '0.27.7',
+          notes: '- 已正式发布的热更新说明',
+          mandatory: false,
+          published_at: '2026-12-04T10:39:33+00:00',
+        },
+      ],
+    },
+  }))
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings')
+  await expect(page.locator('.changelog-current-version')).toHaveText('v0.27.7')
+})

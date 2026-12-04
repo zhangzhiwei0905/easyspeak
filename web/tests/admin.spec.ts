@@ -648,3 +648,71 @@ test('admin can write notes, preview modal, publish pending OTA draft, and rollb
   await expect.poll(() => rollbackCalls).toBe(1)
   await expect(liveCard).toContainText('v0.27.6')
 })
+
+test('admin changelog stays gated on live ota version until pending OTA is published', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  let releaseConfig = {
+    ota: {
+      version: '0.27.7',
+      url: 'https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip',
+      sha256: 'a'.repeat(64),
+      size_bytes: 3709301,
+      min_native_version: '0.26.1',
+      min_native_build: 4,
+      notes: '- v0.27.7 线上说明',
+      mandatory: false,
+      published_at: '2026-12-04T10:39:33+00:00',
+    },
+    pending_ota: {
+      version: '0.27.9',
+      url: 'https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.9.zip',
+      sha256: 'b'.repeat(64),
+      size_bytes: 3715000,
+      min_native_version: '0.26.1',
+      min_native_build: 4,
+      notes: '',
+      mandatory: false,
+      published_at: null,
+    },
+    previous_ota: null,
+    ios: null,
+    android: null,
+  }
+  await page.route('**/api/v1/admin/app-release', async (route) => route.fulfill({ json: releaseConfig }))
+  await page.route('**/api/v1/admin/app-release/ota/publish', async (route) => {
+    const body = JSON.parse(route.request().postData() || '{}') as { notes: string; mandatory?: boolean }
+    releaseConfig = {
+      ...releaseConfig,
+      previous_ota: releaseConfig.ota,
+      ota: {
+        ...releaseConfig.pending_ota,
+        notes: body.notes,
+        mandatory: Boolean(body.mandatory),
+        published_at: '2026-12-04T13:00:00+00:00',
+      },
+      pending_ota: null as unknown as typeof releaseConfig.pending_ota,
+    }
+    return route.fulfill({ json: releaseConfig })
+  })
+
+  await page.goto('/admin')
+  await page.locator('.admin-sidebar__nav').getByRole('tab', { name: '版本日志' }).click()
+
+  const notice = page.locator('.changelog-pending-notice')
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('待发布版本 v0.27.9')
+  await expect(page.locator('.changelog-item__ver').first()).toHaveText('v0.27.7')
+
+  await notice.getByRole('button', { name: '前往热更新发布' }).click()
+  const pendingCard = page.getByRole('region', { name: '待发布热更新草稿' })
+  await expect(pendingCard).toContainText('v0.27.9')
+  await pendingCard.getByLabel(/面向用户的更新日志/).fill('- 修复 iOS 对话麦克风启动失败')
+  await pendingCard.getByRole('button', { name: '正式发布热更新' }).click()
+  await page.getByRole('button', { name: '确认正式发布' }).click()
+  await expect(pendingCard).toHaveCount(0)
+
+  await page.locator('.admin-sidebar__nav').getByRole('tab', { name: '版本日志' }).click()
+  await expect(page.locator('.changelog-pending-notice')).toHaveCount(0)
+  await expect(page.locator('.changelog-item__ver').first()).toHaveText('v0.27.8')
+})

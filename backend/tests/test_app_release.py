@@ -398,6 +398,7 @@ class AppReleaseApiTest(unittest.TestCase):
         initial = self.client.get("/api/v1/app/release-notes")
         self.assertEqual(initial.status_code, 200, initial.text)
         self.assertEqual(initial.json()["min_version"], "0.27.7")
+        self.assertEqual(initial.json()["current_version"], "0.27.6")
         self.assertEqual(initial.json()["items"], [])
 
         # Publish 0.27.7
@@ -407,10 +408,11 @@ class AppReleaseApiTest(unittest.TestCase):
             json={"notes": "- 优化选词体验\n- 修复反馈红点数字", "mandatory": False},
         )
         after_0277 = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual(after_0277["current_version"], "0.27.7")
         self.assertEqual([item["version"] for item in after_0277["items"]], ["0.27.7"])
         self.assertIn("优化选词体验", after_0277["items"][0]["notes"])
 
-        # Stage and publish 0.27.8
+        # Stage 0.27.8 draft -> public current_version and items remain on 0.27.7
         self.client.put(
             "/api/v1/admin/app-release",
             headers=ADMIN_KEY,
@@ -430,6 +432,10 @@ class AppReleaseApiTest(unittest.TestCase):
                 },
             },
         )
+        during_0278_draft = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual(during_0278_draft["current_version"], "0.27.7")
+        self.assertEqual([item["version"] for item in during_0278_draft["items"]], ["0.27.7"])
+
         published_0278 = self.client.post(
             "/api/v1/admin/app-release/ota/publish",
             headers=ADMIN_KEY,
@@ -437,6 +443,7 @@ class AppReleaseApiTest(unittest.TestCase):
         )
         self.assertEqual(published_0278.status_code, 200)
         after_0278 = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual(after_0278["current_version"], "0.27.8")
         self.assertEqual([item["version"] for item in after_0278["items"]], ["0.27.8", "0.27.7"])
         self.assertTrue(after_0278["items"][0]["mandatory"])
 
@@ -465,6 +472,7 @@ class AppReleaseApiTest(unittest.TestCase):
         rb = self.client.post("/api/v1/admin/app-release/ota/rollback", headers=ADMIN_KEY)
         self.assertEqual(rb.status_code, 200)
         after_rb = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual(after_rb["current_version"], "0.27.7")
         self.assertEqual([item["version"] for item in after_rb["items"]], ["0.27.7"])
 
         # Legacy DB JSON without release_notes_history falls back cleanly to live ota (>= 0.27.7)

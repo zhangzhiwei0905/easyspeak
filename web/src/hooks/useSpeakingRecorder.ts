@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { acquireIOSCaptureAudioSession } from '../lib/audio'
 
 export interface SpeakingRecording {
   blob: Blob
@@ -55,6 +56,7 @@ export function useSpeakingRecorder({
   const mountedRef = useRef(true)
   const epochRef = useRef(0)
   const onCompleteRef = useRef(onComplete)
+  const captureReleaseRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     onCompleteRef.current = onComplete
@@ -70,6 +72,9 @@ export function useSpeakingRecorder({
   const stopTracks = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
+    const release = captureReleaseRef.current
+    captureReleaseRef.current = null
+    release?.()
   }, [])
 
   const stop = useCallback(() => {
@@ -98,6 +103,7 @@ export function useSpeakingRecorder({
     setError(null)
     setElapsedMs(0)
     setState('requesting')
+    captureReleaseRef.current ??= acquireIOSCaptureAudioSession()
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('unsupported', 'NotSupportedError')
       const stream = await navigator.mediaDevices.getUserMedia({

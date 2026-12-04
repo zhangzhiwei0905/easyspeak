@@ -8,7 +8,8 @@ import ReleaseNotesSheet from '../components/ReleaseNotesSheet'
 import { Confirm } from '../components/Toast'
 import UserFeedbackSheet from '../components/UserFeedbackSheet'
 import { toast } from '../lib/toast'
-import { storage } from '../lib/api'
+import { api, storage } from '../lib/api'
+import { useApi } from '../hooks/useApi'
 import { logout, onAuthProfileChange, saveDifficultyPreference, type AuthProfile } from '../lib/auth'
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useFeedbackUnread } from '../lib/feedbackNotifications'
@@ -21,6 +22,7 @@ import {
 } from '../lib/mobileUpdater'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
 import { LATEST_CHANGELOG } from '../lib/changelog'
+import type { AppReleaseNotesResponse } from '../types/api'
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: '跟随系统' },
@@ -61,6 +63,14 @@ export default function Settings() {
 
   const { summary: unreadSummary } = useFeedbackUnread()
   const unreadCount = unreadSummary?.unread_count ?? 0
+  const { data: releaseNotes, refresh: refreshReleaseNotes } = useApi(
+    () => api.get<AppReleaseNotesResponse>('/app/release-notes'),
+    [],
+  )
+  const publishedVersion = releaseNotes?.current_version?.trim() || null
+  const displayedVersion = isNativeMobile()
+    ? (mobileUpdate?.bundleVersion || mobileUpdate?.nativeVersion || publishedVersion || LATEST_CHANGELOG.version)
+    : (publishedVersion || LATEST_CHANGELOG.version)
 
   useEffect(() => onAuthProfileChange(setProfile), [])
   useEffect(() => subscribeMobileUpdate(setMobileUpdate), [])
@@ -225,7 +235,7 @@ export default function Settings() {
       >
         <History size={16} color="var(--color-text-secondary)" />
         <span className="grow">当前版本</span>
-        <span className="changelog-current-version">v{LATEST_CHANGELOG.version}</span>
+        <span className="changelog-current-version">v{displayedVersion}</span>
         <ChevronRight size={15} color="var(--color-text-hint)" />
       </button>
 
@@ -297,7 +307,10 @@ export default function Settings() {
         />
       )}
       {releaseNotesOpen && (
-        <ReleaseNotesSheet onClose={() => setReleaseNotesOpen(false)} />
+        <ReleaseNotesSheet onClose={() => {
+          setReleaseNotesOpen(false)
+          refreshReleaseNotes()
+        }} />
       )}
     </div>
   )

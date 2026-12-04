@@ -302,7 +302,7 @@ export default function Admin() {
                   <p className="admin-panel__sub">查看 EasySpeak 全部历史版本发布记录</p>
                 </div>
               </div>
-              <ChangelogList />
+              <ChangelogList onOpenAppRelease={() => setSection('app_release')} />
             </section>
           )}
         </main>

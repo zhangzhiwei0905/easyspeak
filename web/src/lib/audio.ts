@@ -11,7 +11,7 @@
 import { toast } from './toast'
 import { API_BASE } from './api'
 import { reportBrowserException } from './userExceptionReporter'
-import { isDeviceMuted, isIOSAudioEnv, subscribeDeviceMute, subscribeIOSAudioSessionRefresh } from './nativeAudio'
+import { isDeviceMuted, isIOSAudioEnv, restoreAmbientAudioSession, subscribeDeviceMute, subscribeIOSAudioSessionRefresh } from './nativeAudio'
 
 export type Accent = 1 | 2
 /** dict = 有道词典源（单词/短语，重音标准）；fish = Fish Audio 合成（例句，带语气） */
@@ -104,8 +104,10 @@ let iosSafetyTimer: number | null = null
 const iosSfxRawCache = new Map<keyof typeof SFX_SRC, Promise<ArrayBuffer | null>>()
 const iosSfxBufferCache = new Map<keyof typeof SFX_SRC, Promise<AudioBuffer | null>>()
 
+let iosCaptureSessionCount = 0
+
 function setIOSNavigatorAmbient() {
-  if (typeof navigator === 'undefined') return
+  if (typeof navigator === 'undefined' || iosCaptureSessionCount > 0) return
   const nav = navigator as Navigator & { audioSession?: { type: string } }
   try {
     if (nav.audioSession && nav.audioSession.type !== 'ambient') {
@@ -113,6 +115,48 @@ function setIOSNavigatorAmbient() {
     }
   } catch {
     /* ignore */
+  }
+}
+
+function setIOSNavigatorCapture() {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as Navigator & { audioSession?: { type: string } }
+  if (!nav.audioSession) return
+  try {
+    if (nav.audioSession.type !== 'play-and-record') {
+      nav.audioSession.type = 'play-and-record'
+    }
+  } catch {
+    try {
+      if (nav.audioSession.type !== 'auto') {
+        nav.audioSession.type = 'auto'
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * WebKit on iOS rejects `navigator.mediaDevices.getUserMedia` with `InvalidStateError`
+ * whenever `navigator.audioSession.type` is `'ambient'`. Acquire `'play-and-record'`
+ * before opening any voice session or recorder, and restore `'ambient'` on release.
+ */
+export function acquireIOSCaptureAudioSession(): () => void {
+  iosCaptureSessionCount += 1
+  if (isIOSAudioEnv()) {
+    stopIOSTts(false)
+    setIOSNavigatorCapture()
+  }
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    iosCaptureSessionCount = Math.max(0, iosCaptureSessionCount - 1)
+    if (iosCaptureSessionCount === 0 && isIOSAudioEnv()) {
+      setIOSNavigatorAmbient()
+      restoreAmbientAudioSession()
+    }
   }
 }
 
@@ -686,6 +730,7 @@ async function playIOSTts(
 if (typeof document !== 'undefined' && isIOSAudioEnv()) {
   const onIOSGesture = () => {
     iosLastGestureAt = Date.now()
+    if (iosCaptureSessionCount > 0) return
     if (iosAudioCtx && iosCtxState(iosAudioCtx) === 'running') return
     unlockIOSAudioContext(true)
   }
@@ -694,6 +739,7 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
   document.addEventListener('click', onIOSGesture, { capture: true, passive: true })
 
   const onIOSResumeSurface = () => {
+    if (iosCaptureSessionCount > 0) return
     setIOSNavigatorAmbient()
     if (iosAudioCtx && iosCtxState(iosAudioCtx) !== 'running' && iosCtxState(iosAudioCtx) !== 'closed') {
       void kickIOSResume(iosAudioCtx)

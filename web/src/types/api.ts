@@ -913,5 +913,6 @@ export interface OtaReleaseNoteEntry {
 
 export interface AppReleaseNotesResponse {
   min_version: string
+  current_version?: string | null
   items: OtaReleaseNoteEntry[]
 }

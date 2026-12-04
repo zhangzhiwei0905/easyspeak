@@ -1,4 +1,5 @@
 import { API_BASE } from './api'
+import { acquireIOSCaptureAudioSession } from './audio'
 import type { SessionBootstrap } from '../types/api'
 import {
   reportBrowserException,
@@ -23,6 +24,21 @@ const MAX_OUTPUT_FRAME_BYTES = 96000
 const MAX_SCHEDULED_OUTPUT_SECONDS = 30
 const MAX_PLAYBACK_SOURCES = 1024
 
+async function resumeBounded(context: AudioContext, timeoutMs = 600): Promise<void> {
+  if (context.state === 'running') return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      context.resume(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 /** Browser-only transport; export the boundary so tests never need a paid provider. */
 export class QwenConversation {
   private provider: 'qwen' | 'gemini' = 'qwen'
@@ -42,6 +58,7 @@ export class QwenConversation {
   private pendingPlayback = new Map<string, number>()
   private playbackTimer: ReturnType<typeof setTimeout> | null = null
   private muted = false
+  private releaseCaptureSession: (() => void) | null = null
 
   private callbacks: () => VoiceCallbacks
 
@@ -49,23 +66,36 @@ export class QwenConversation {
 
   async start(bootstrap: Extract<SessionBootstrap, { provider: 'qwen' | 'gemini' }>) {
     this.end(false)
+    this.releaseCaptureSession = acquireIOSCaptureAudioSession()
     this.provider = bootstrap.provider
     const generation = ++this.generation
     this.active = true
     this.callbacks().onState({ status: 'connecting', isSpeaking: false })
     let stage: 'context' | 'microphone' | 'worklet' | 'websocket' = 'context'
     try {
-      // Resume before permission work; target-device autoplay policy needs physical validation.
+      // Resume before permission work; bound the wait so async start delays on iOS do not hang capture.
       const context = new AudioContext()
       this.context = context
-      await context.resume()
+      await resumeBounded(context, 600)
       if (generation !== this.generation) return
       stage = 'microphone'
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
-        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-      } })
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: {
+          channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+        } })
+      } catch (err) {
+        if (err instanceof Error && err.name === 'OverconstrainedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        } else {
+          throw err
+        }
+      }
       if (generation !== this.generation) { stream.getTracks().forEach((track) => track.stop()); return }
       this.stream = stream
+      if (context.state !== 'running') {
+        await resumeBounded(context, 600).catch(() => {})
+      }
       stage = 'worklet'
       await context.audioWorklet.addModule('/conversation-pcm.js')
       if (generation !== this.generation) return
@@ -283,6 +313,9 @@ export class QwenConversation {
     this.context = null
     this.played.clear()
     this.epoch = 0
+    const releaseCapture = this.releaseCaptureSession
+    this.releaseCaptureSession = null
+    releaseCapture?.()
     if (notify && active) {
       this.callbacks().onState({ status: 'disconnected', isSpeaking: false })
       this.callbacks().onDisconnect({ reason: 'user' })

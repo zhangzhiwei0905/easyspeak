@@ -5,6 +5,7 @@ import { adminApi, adminStorage } from '../lib/adminApi'
 import { conversationProviderNames as names } from '../lib/conversationProviders'
 import { formatQuotaClock } from '../lib/quota'
 import { restoreAmbientAudioSession } from '../lib/nativeAudio'
+import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import type { ConversationProviderId, SessionBootstrap } from '../types/api'
 
 const ADMIN_TEST_MAX_SECONDS = 180
@@ -113,13 +114,20 @@ function AdminVoiceTestStudioInner({
 
   const { endSession, startSession } = conversation
   const closingRef = useRef(false)
+  const captureReleaseRef = useRef<(() => void) | null>(null)
+  const releaseCaptureSession = useCallback(() => {
+    const release = captureReleaseRef.current
+    captureReleaseRef.current = null
+    if (release) release()
+    else restoreAmbientAudioSession()
+  }, [])
 
   const finishTest = useCallback(async () => {
     if (closingRef.current) return
     closingRef.current = true
     attemptRef.current++
     endSession()
-    restoreAmbientAudioSession()
+    releaseCaptureSession()
     setStarting(false)
     setStartedAt(null)
     setEnded(true)
@@ -135,7 +143,7 @@ function AdminVoiceTestStudioInner({
     } finally {
       if (mountedRef.current) setStopping(false)
     }
-  }, [endSession])
+  }, [endSession, releaseCaptureSession])
 
   useEffect(() => {
     stopRef.current = () => { void finishTest() }
@@ -172,7 +180,7 @@ function AdminVoiceTestStudioInner({
       const sid = sessionIdRef.current
       sessionIdRef.current = null
       endSession()
-      restoreAmbientAudioSession()
+      releaseCaptureSession()
       if (sid) endTestKeepalive(sid)
     }
     window.addEventListener('pagehide', cleanup)
@@ -181,10 +189,11 @@ function AdminVoiceTestStudioInner({
       window.removeEventListener('pagehide', cleanup)
       cleanup()
     }
-  }, [endSession])
+  }, [endSession, releaseCaptureSession])
 
   const startTest = async () => {
     if (!ready || starting || stopping) return
+    captureReleaseRef.current ??= acquireIOSCaptureAudioSession()
     const epoch = ++attemptRef.current
     setStarting(true)
     setEnded(false)
@@ -207,6 +216,7 @@ function AdminVoiceTestStudioInner({
       setLimitSeconds(bootstrap.session_limit_seconds || ADMIN_TEST_MAX_SECONDS)
       startSession(bootstrap)
     } catch (caught) {
+      releaseCaptureSession()
       if (!mountedRef.current || epoch !== attemptRef.current) return
       setStarting(false)
       setError(caught instanceof Error ? caught.message : '无法发起试测，请稍后重试')

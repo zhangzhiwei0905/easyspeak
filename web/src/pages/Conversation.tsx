@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
 import { restoreAmbientAudioSession } from '../lib/nativeAudio'
+import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import { onGateChange } from '../lib/auth'
 import { readConversationProviders } from '../lib/conversationProviders'
 import {
@@ -81,6 +82,13 @@ function ConversationSession() {
   const stopEpoch = useRef(0)
   const stopDeadline = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stopRef = useRef<() => void>(() => {})
+  const captureReleaseRef = useRef<(() => void) | null>(null)
+  const releaseCaptureSession = useCallback(() => {
+    const release = captureReleaseRef.current
+    captureReleaseRef.current = null
+    if (release) release()
+    else restoreAmbientAudioSession()
+  }, [])
   const setTarget = useCallback((target: SessionTerminationTarget | null) => {
     targetRef.current = target
     setHasTarget(target !== null)
@@ -293,7 +301,7 @@ function ConversationSession() {
     closingLocal.current = true
     endSession()
     closingLocal.current = false
-    restoreAmbientAudioSession()
+    releaseCaptureSession()
     setStarting(false)
     setStartedAt(null)
     setEnded(true)
@@ -328,7 +336,7 @@ function ConversationSession() {
         if (isAccountCurrent()) setStopping(false)
       }
     }
-  }, [endSession, isAccountCurrent, reportSessionEnd, setTarget])
+  }, [endSession, isAccountCurrent, releaseCaptureSession, reportSessionEnd, setTarget])
   useEffect(() => { stopRef.current = () => { void endConversation() } }, [endConversation])
   const isActive = conversation.status === 'connecting' || conversation.status === 'connected'
   useEffect(() => {
@@ -444,7 +452,7 @@ function ConversationSession() {
       }
       reportSessionEnd(true)
       endSession()
-      restoreAmbientAudioSession()
+      releaseCaptureSession()
     }
     const onPageHide = () => {
       leave()
@@ -458,10 +466,11 @@ function ConversationSession() {
       window.removeEventListener('pagehide', onPageHide)
       leave()
     }
-  }, [endSession, reportSessionEnd, isAccountCurrent, setTarget])
+  }, [endSession, reportSessionEnd, releaseCaptureSession, isAccountCurrent, setTarget])
 
   const startConversation = async () => {
     if (!canStart || insufficient || targetRef.current || pendingStart.current) return
+    captureReleaseRef.current ??= acquireIOSCaptureAudioSession()
     phaseFocus.current = 'transcript'
     const attempt = ++startAttempt.current
     const attemptId = crypto.randomUUID()
@@ -493,6 +502,7 @@ function ConversationSession() {
       setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
       conversation.startSession(response)
     } catch (caught) {
+      releaseCaptureSession()
       if (!isAccountCurrent() || attempt !== startAttempt.current) return
       pendingStart.current = false
       setStarting(false)

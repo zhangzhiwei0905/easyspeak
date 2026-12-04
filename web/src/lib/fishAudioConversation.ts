@@ -1,6 +1,7 @@
 import { AgentSession } from '@fishaudio/agent-client'
 import type { SessionBootstrap } from '../types/api'
 import type { VoiceCallbacks } from './qwenConversation'
+import { acquireIOSCaptureAudioSession } from './audio'
 import { exceptionFrames, reportBrowserException } from './userExceptionReporter'
 
 /** Official Fish WebRTC boundary. No participant credential is persisted or logged. */
@@ -11,12 +12,14 @@ export class FishAudioConversation {
   private connected = false
   private reconnecting = false
   private muted = false
+  private releaseCaptureSession: (() => void) | null = null
   private callbacks: () => VoiceCallbacks
 
   constructor(callbacks: () => VoiceCallbacks) { this.callbacks = callbacks }
 
   async start(bootstrap: Extract<SessionBootstrap, { provider: 'fish_audio' }>) {
     this.end(false)
+    this.releaseCaptureSession = acquireIOSCaptureAudioSession()
     const generation = ++this.generation
     this.active = true
     this.connected = false
@@ -135,6 +138,9 @@ export class FishAudioConversation {
     this.generation++
     this.session = null
     if (session) void session.end().catch(() => {})
+    const releaseCapture = this.releaseCaptureSession
+    this.releaseCaptureSession = null
+    releaseCapture?.()
     this.callbacks().onState({ status: 'disconnected', isSpeaking: false, isMuted: false })
     if (notify && active) this.callbacks().onDisconnect({ reason: 'user' })
   }

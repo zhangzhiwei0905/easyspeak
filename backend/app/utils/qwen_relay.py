@@ -141,6 +141,11 @@ async def relay_socket(websocket: WebSocket):
     origins = {value.strip() for value in settings.CONVERSATION_ALLOWED_ORIGINS.split(",") if value.strip()}
     ip = websocket.client.host if websocket.client else "unknown"
     if websocket.headers.get("origin") not in origins or _pending[ip] >= 4:
+        logger.warning(
+            "Relay origin/limit rejected: origin=%r pending=%d",
+            websocket.headers.get("origin"),
+            _pending[ip],
+        )
         await websocket.close(code=1008)
         return
     _pending[ip] += 1

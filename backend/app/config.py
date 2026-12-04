@@ -110,7 +110,7 @@ class Settings(BaseSettings):
     QWEN_REALTIME_MODEL: str = "qwen3.8-omni-flash-realtime"
     QWEN_REALTIME_REGION: str = "cn-beijing"
     # Exact web/WebView origins, comma separated; never use wildcard admission.
-    CONVERSATION_ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    CONVERSATION_ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,capacitor://localhost,https://localhost"
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"

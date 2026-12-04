@@ -3414,3 +3414,21 @@ html[data-theme='dark'] .admin-nav-badge--feedback {
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
   font-size: 13px;
 }
+.changelog-pending-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tint-warning) 60%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+}
+.changelog-pending-notice__text {
+  flex: 1 1 260px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-text-primary);
+}

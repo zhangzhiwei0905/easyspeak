@@ -162,6 +162,7 @@ async def list_public_release_notes(
     cfg = _load_release_config(db)
     return AppReleaseNotesResponse(
         min_version=MIN_PUBLIC_RELEASE_NOTE_VERSION,
+        current_version=cfg.ota.version if cfg.ota is not None else None,
         items=_build_release_notes_list(cfg.release_notes_history, cfg.ota),
     )
 

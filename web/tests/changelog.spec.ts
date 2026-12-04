@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe asyncio/PostgreSQL deadlock hardening and lock timeouts', () => {
+test('current release notes describe admin users operational dashboard and 14-day trends', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.26.2')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 09:00:25')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 09:33:57')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['高并发', '自死锁', '线程池执行', '8 秒锁等待超时', '25 秒空闲事务超时']) {
+  for (const change of ['用户运营看板', '新增注册', '完成打卡', '连续学习', '近 14 天趋势']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.26.2 release notes retain asyncio/PostgreSQL deadlock hardening and lock timeouts', () => {
+  const v0262 = APP_CHANGELOG.find((entry) => entry.version === '0.26.2')
+  expect(v0262?.date).toBe('2026-12-04 09:00:25')
+  for (const change of ['高并发', '自死锁', '线程池执行', '8 秒锁等待超时', '25 秒空闲事务超时']) {
+    expect(v0262?.summary).toContain(change)
   }
 })
 

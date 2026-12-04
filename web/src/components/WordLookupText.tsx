@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import SelectionLookupBubble from './SelectionLookupBubble'
+import { useTouchWordSelection } from '../hooks/useTouchWordSelection'
 import {
+  isCoarsePointer,
   lookupQueryFromRange,
   resolveSelectionRange,
   tokenizeLookupText,
@@ -23,17 +25,26 @@ export default function WordLookupText({
   className?: string
 }) {
   const ref = useRef<HTMLSpanElement>(null)
-  const suppressNextClickRef = useRef(false)
+  const desktopSuppressClickRef = useRef(false)
   const [bubble, setBubble] = useState<{
     query: string
     rect: DOMRect
     range: LookupRange
   } | null>(null)
 
-  const tokens = tokenizeLookupText(text)
+  const tokens = useMemo(() => tokenizeLookupText(text), [text])
+  const { selectedRange, suppressNextClickRef, handlers: touchHandlers } = useTouchWordSelection({
+    containerRef: ref,
+    text,
+    tokens,
+    onSelect: (query, rect, range) => {
+      setBubble(null)
+      onLookup(query, rect, range)
+    },
+  })
 
   useEffect(() => {
-    if (typeof window === 'undefined' || window.matchMedia('(pointer: fine)').matches) return
+    if (typeof window === 'undefined' || isCoarsePointer() || window.matchMedia('(pointer: fine)').matches) return
     let timer: number | undefined
     const onSelectionChange = () => {
       window.clearTimeout(timer)
@@ -60,7 +71,7 @@ export default function WordLookupText({
   }, [text])
 
   const handleDesktopMouseUp = () => {
-    if (!window.matchMedia('(pointer: fine)').matches) return
+    if (isCoarsePointer() || !window.matchMedia('(pointer: fine)').matches) return
     const container = ref.current
     if (!container) return
     const resolved = resolveSelectionRange(container, text, window.getSelection())
@@ -68,9 +79,9 @@ export default function WordLookupText({
       setBubble(null)
       return
     }
-    suppressNextClickRef.current = true
+    desktopSuppressClickRef.current = true
     window.setTimeout(() => {
-      suppressNextClickRef.current = false
+      desktopSuppressClickRef.current = false
     }, 0)
     setBubble({
       query: lookupQueryFromRange(resolved.range),
@@ -99,16 +110,23 @@ export default function WordLookupText({
 
   return (
     <>
-      <span ref={ref} className={className} onMouseUp={handleDesktopMouseUp}>
+      <span
+        ref={ref}
+        className={`lookup-touch-surface${className ? ` ${className}` : ''}`}
+        onMouseUp={handleDesktopMouseUp}
+        {...touchHandlers}
+      >
         {segments.map((seg) =>
           seg.tokenIndex !== undefined && seg.normalized ? (
             <button
               key={seg.key}
               type="button"
-              className="word-lookup"
+              data-lookup-idx={seg.tokenIndex}
+              className={`word-lookup${selectedRange && seg.tokenIndex >= selectedRange.startIndex && seg.tokenIndex <= selectedRange.endIndex ? ' is-selecting-word' : ''}`}
               onClick={(event) => {
-                if (suppressNextClickRef.current) {
+                if (suppressNextClickRef.current || desktopSuppressClickRef.current) {
                   suppressNextClickRef.current = false
+                  desktopSuppressClickRef.current = false
                   return
                 }
                 setBubble(null)

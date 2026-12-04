@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, MessageCircle, Trash2 } from 'lucide-react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { safeBack } from '../lib/navigation'
-import PageHeader from '../components/PageHeader'
+import { ChevronLeft, ChevronRight, Clock3, MessageCircle, Trash2 } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import Navbar from '../components/Navbar'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import { api, getAuthSessionRevision } from '../lib/api'
 import { onGateChange } from '../lib/auth'
@@ -39,8 +38,6 @@ export function ConversationHistory() {
 }
 
 function HistoryList() {
-  const navigate = useNavigate()
-  const location = useLocation()
   const [page, setPage] = useState(1)
   const [data, setData] = useState<ConversationHistoryPage | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -73,11 +70,7 @@ function HistoryList() {
   }, [load])
 
   return <div className="page conversation-history-page">
-    <PageHeader title="对话复盘" subtitle="回顾你的英语口语对话原文" action={
-      <button className="icon-button" type="button" aria-label="返回口语对话" title="返回" onClick={() => safeBack(navigate, location, '/conversation')}>
-        <ArrowLeft size={19} aria-hidden />
-      </button>
-    } />
+    <Navbar title="对话复盘" subtitle="回顾你的英语口语对话原文" backLabel="返回口语对话" fallback="/conversation" />
     {loading ? <LoadingDots /> : error ? <ErrorState message={error} onRetry={() => void load()} /> :
       !data?.items.length ? <EmptyState title="还没有对话记录" desc="完成一次英语对话后，可以在这里复盘。" icon={MessageCircle} /> : <>
         <div className="conversation-history-list">
@@ -109,7 +102,6 @@ export function ConversationHistoryDetail() {
 
 function HistoryDetailPage({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate()
-  const location = useLocation()
   const [data, setData] = useState<HistoryDetail | null>(null)
   const historyPath = useRef('')
   const [error, setError] = useState<string | null>(null)
@@ -160,11 +152,12 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
   }
 
   return <div className="page conversation-history-page">
-    <PageHeader title="对话详情" subtitle={data ? `${sessionTime(data.started_at)} · ${showDuration(data.duration_seconds)}` : '对话原文'} action={
-      <button className="icon-button" type="button" aria-label="返回对话复盘" title="返回" onClick={() => safeBack(navigate, location, '/conversation/history')}>
-        <ArrowLeft size={19} aria-hidden />
-      </button>
-    } />
+    <Navbar
+      title="对话详情"
+      subtitle={data ? `${sessionTime(data.started_at)} · ${showDuration(data.duration_seconds)}` : '对话原文'}
+      backLabel="返回对话复盘"
+      fallback="/conversation/history"
+    />
     {loading ? <LoadingDots /> : error && !data ? <ErrorState message={error} onRetry={() => void load()} /> : data && <>
       <div className="conversation-history-detail__meta"><span>{data.message_count} 条原文</span></div>
       {data.messages.length > 0 && data.transcript_status !== 'ready' && <p role="status">{transcriptStatus[data.transcript_status]}</p>}

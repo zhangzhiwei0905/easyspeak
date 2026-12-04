@@ -5,34 +5,39 @@ import { safeBack } from '../lib/navigation'
 
 export default function Navbar({
   title,
+  subtitle,
   right,
   onBack,
   fallback = '/',
-  fixedBack = false,
+  backLabel = '返回',
+  className,
 }: {
   title: string
+  subtitle?: string
   right?: ReactNode
   onBack?: () => void
   fallback?: string
-  /** 返回按钮固定在视口左上角（学习页等沉浸流：内容列居中时按钮仍在熟悉的角落） */
-  fixedBack?: boolean
+  backLabel?: string
+  className?: string
 }) {
   const navigate = useNavigate()
   const location = useLocation()
   return (
-    <div className="navbar">
-      {/* fixed 时按钮脱离文档流，占位元素保住第一列网格，标题仍居中 */}
-      {fixedBack && <span className="navbar__back-slot" aria-hidden="true" />}
+    <header className={`navbar${className ? ` ${className}` : ''}`}>
       <button
-        className={`navbar__back${fixedBack ? ' navbar__back--fixed' : ''}`}
-        aria-label="返回"
-        title="返回"
+        type="button"
+        className="navbar__back"
+        aria-label={backLabel}
+        title={backLabel}
         onClick={() => (onBack ? onBack() : safeBack(navigate, location, fallback))}
       >
-        <ChevronLeft size={19} />
+        <ChevronLeft size={19} aria-hidden />
       </button>
-      <div className="navbar__title">{title}</div>
+      <div className="navbar__heading">
+        <h1 className="navbar__title">{title}</h1>
+        {subtitle && <p className="navbar__subtitle">{subtitle}</p>}
+      </div>
       <div className="navbar__slot">{right}</div>
-    </div>
+    </header>
   )
 }

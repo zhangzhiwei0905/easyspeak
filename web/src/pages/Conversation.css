@@ -12,16 +12,9 @@
 .conversation-page--transcript > :not(.conversation-transcript) {
   flex: none;
 }
-.page.conversation-page .conversation-heading {
-  justify-content: start;
-  gap: 12px;
-}
-.conversation-heading h1 {
+.conversation-heading .navbar__title {
   margin: 0;
-  font-size: 21px;
-}
-.conversation-heading .icon-button:last-child {
-  margin-inline-start: auto;
+  font-size: 20px;
 }
 .conversation-heading .icon-button {
   width: 44px;

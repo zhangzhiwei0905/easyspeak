@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, X, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { AchievementFeedback, ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
@@ -11,6 +11,7 @@ import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { LoadingDots, ErrorState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import { toast } from '../lib/toast'
+import Navbar from '../components/Navbar'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
 import AchievementCelebration from '../components/AchievementCelebration'
@@ -498,13 +499,7 @@ export default function Review() {
     const correctOption = quiz.options.find((o) => o.is_answer)
     return (
       <div className="page page-full focus-page">
-        <div className="navbar">
-          <button className="navbar__back" aria-label="退出复习" onClick={() => setConfirmExit(true)}>
-            <X size={17} />
-          </button>
-          <div className="navbar__title">复习测验</div>
-          <div className="navbar__slot" />
-        </div>
+        <Navbar title="复习测验" backLabel="退出复习" onBack={() => setConfirmExit(true)} />
 
         <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>

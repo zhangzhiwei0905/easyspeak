@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Download, WifiOff, X } from 'lucide-react'
+import MobileUpdateModal from './MobileUpdateModal'
 import {
   applyReadyOtaUpdate,
   dismissMobileUpdate,
@@ -17,6 +18,7 @@ export default function AppStatus() {
   const [online, setOnline] = useState(navigator.onLine)
   const [error, setError] = useState(false)
   const [updating, setUpdating] = useState(false)
+  const [applyingOta, setApplyingOta] = useState(false)
   const [mobileUpdate, setMobileUpdate] = useState<MobileUpdateState | null>(null)
   const { needRefresh: [needsUpdate, setNeedsUpdate], updateServiceWorker } = useRegisterSW()
   useEffect(() => {
@@ -37,14 +39,20 @@ export default function AppStatus() {
   if (isNativeMobile() && mobileUpdate && !mobileUpdate.dismissed && (!practicing || mobileUpdate.mandatory)) {
     if (mobileUpdate.status === 'ota_ready' && mobileUpdate.targetVersion) {
       return (
-        <div className="app-notice" role="status">
-          <Download size={18} />
-          <span>新版本 v{mobileUpdate.targetVersion} 已就绪</span>
-          <button className="text-action" onClick={() => void applyReadyOtaUpdate()}>立即更新</button>
-          {!mobileUpdate.mandatory && (
-            <button className="icon-button" aria-label="稍后更新" onClick={dismissMobileUpdate}><X size={18} /></button>
-          )}
-        </div>
+        <MobileUpdateModal
+          kind="ota"
+          version={mobileUpdate.targetVersion}
+          notes={mobileUpdate.notes}
+          mandatory={mobileUpdate.mandatory}
+          platform={mobileUpdate.platform}
+          busy={applyingOta}
+          onConfirm={() => {
+            if (applyingOta) return
+            setApplyingOta(true)
+            void applyReadyOtaUpdate().finally(() => setApplyingOta(false))
+          }}
+          onDismiss={dismissMobileUpdate}
+        />
       )
     }
     if (
@@ -52,26 +60,18 @@ export default function AppStatus() {
       && (mobileUpdate.status === 'native_available' || mobileUpdate.status === 'downloading' || mobileUpdate.status === 'installing')
     ) {
       const downloading = mobileUpdate.status === 'downloading'
-      const actionLabel = downloading
-        ? `下载中${mobileUpdate.downloadPercent !== null ? ` ${mobileUpdate.downloadPercent}%` : '…'}`
-        : mobileUpdate.platform === 'ios'
-          ? '前往更新'
-          : '下载更新'
       return (
-        <div className="app-notice" role="status">
-          <Download size={18} />
-          <span>发现新版客户端 v{mobileUpdate.targetVersion}</span>
-          <button
-            className="text-action"
-            disabled={downloading}
-            onClick={() => void startNativeUpdate()}
-          >
-            {actionLabel}
-          </button>
-          {!mobileUpdate.mandatory && !downloading && (
-            <button className="icon-button" aria-label="稍后更新" onClick={dismissMobileUpdate}><X size={18} /></button>
-          )}
-        </div>
+        <MobileUpdateModal
+          kind="native"
+          version={mobileUpdate.targetVersion}
+          notes={mobileUpdate.notes}
+          mandatory={mobileUpdate.mandatory}
+          platform={mobileUpdate.platform}
+          downloading={downloading}
+          downloadPercent={mobileUpdate.downloadPercent}
+          onConfirm={() => void startNativeUpdate()}
+          onDismiss={dismissMobileUpdate}
+        />
       )
     }
   }

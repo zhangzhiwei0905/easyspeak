@@ -12,10 +12,9 @@ import { logout, onAuthProfileChange, saveDifficultyPreference, type AuthProfile
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useFeedbackUnread } from '../lib/feedbackNotifications'
 import {
-  applyReadyOtaUpdate,
   checkForMobileUpdate,
   isNativeMobile,
-  startNativeUpdate,
+  reopenMobileUpdateModal,
   subscribeMobileUpdate,
   type MobileUpdateState,
 } from '../lib/mobileUpdater'
@@ -120,21 +119,13 @@ export default function Settings() {
   const showMobileUpdateRow = isNativeMobile()
 
   const handleMobileUpdateAction = async () => {
-    if (mobileUpdate?.status === 'ota_ready') {
-      await applyReadyOtaUpdate()
-      return
-    }
-    if (mobileUpdate?.status === 'native_available') {
-      await startNativeUpdate()
+    if (mobileUpdate?.status === 'ota_ready' || mobileUpdate?.status === 'native_available') {
+      reopenMobileUpdateModal()
       return
     }
     const next = await checkForMobileUpdate({ silent: false, throttled: false })
     if (next.status === 'up_to_date') {
       toast('当前已是最新版本')
-    } else if (next.status === 'ota_ready' && next.targetVersion) {
-      toast(`新版本 v${next.targetVersion} 已下载，再点一次即可生效`)
-    } else if (next.status === 'native_available' && next.targetVersion) {
-      toast(`发现新版客户端 v${next.targetVersion}`)
     } else if (next.status === 'error' && next.error) {
       toast(next.error)
     }

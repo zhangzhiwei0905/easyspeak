@@ -77,7 +77,9 @@ export default function Profile() {
           <button className="icon-button icon-button--badged" aria-label="打开设置" title="设置" onClick={() => navigate('/settings')}>
             <Settings size={20} aria-hidden />
             {unreadFeedbackCount > 0 && (
-              <span className="icon-button__dot" aria-label={`${unreadFeedbackCount} 条未读反馈回复`} />
+              <span className="icon-button__dot" aria-label={`${unreadFeedbackCount} 条未读反馈回复`}>
+                {unreadFeedbackCount > 99 ? '99+' : unreadFeedbackCount}
+              </span>
             )}
           </button>
         </div>

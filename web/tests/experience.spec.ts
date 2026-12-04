@@ -779,23 +779,28 @@ test('completed learn type shows done state instead of restarting', async ({ pag
   await expect(page.locator('.learn-card')).toBeVisible()
 })
 
-test('learn exit button sits fixed at the viewport corner on mobile and desktop', async ({ page }) => {
+test('top-left back buttons are uniformly inline in Navbar across secondary pages', async ({ page }) => {
   await mockApp(page)
-  for (const width of [390, 768, 1280] as const) {
+  const paths = ['/learn/1/word', '/detail/1', '/settings', '/conversation', '/conversation/history', '/recharge']
+  for (const width of [390, 1280] as const) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
-    await page.goto('/learn/1/word')
-    const btn = page.locator('.navbar__back')
-    await expect(btn).toBeVisible()
-    expect(await btn.evaluate((el) => getComputedStyle(el).position)).toBe('fixed')
-    const box = await btn.boundingBox()
-    // 贴近视口左缘，且与标题行垂直对齐（居中于同一行）
-    expect(box!.x).toBeLessThanOrEqual(16)
-    const m = await page.evaluate(() => {
-      const b = document.querySelector('.navbar__back')!.getBoundingClientRect()
-      const t = document.querySelector('.navbar__title')!.getBoundingClientRect()
-      return Math.abs((b.y + b.height / 2) - (t.y + t.height / 2))
-    })
-    expect(m).toBeLessThanOrEqual(2)
+    for (const path of paths) {
+      await page.goto(path)
+      const btn = page.locator('.navbar__back')
+      await expect(btn).toBeVisible()
+      expect(await btn.evaluate((el) => getComputedStyle(el).position)).not.toBe('fixed')
+      const layout = await page.evaluate(() => {
+        const b = document.querySelector('.navbar__back')!.getBoundingClientRect()
+        const h = (document.querySelector('.navbar__heading') ?? document.querySelector('.navbar__title'))!.getBoundingClientRect()
+        return {
+          btnRight: b.right,
+          titleLeft: h.left,
+          dy: Math.abs((b.y + b.height / 2) - (h.y + h.height / 2)),
+        }
+      })
+      expect(layout.btnRight).toBeLessThanOrEqual(layout.titleLeft + 1)
+      expect(layout.dy).toBeLessThanOrEqual(4)
+    }
   }
 })
 

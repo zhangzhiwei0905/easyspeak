@@ -41,7 +41,9 @@ export default function TabBar() {
                     <span
                       className="tabbar__unread-dot"
                       aria-label={`${unreadCount} 条未读反馈回复`}
-                    />
+                    >
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
                   )}
                 </span>
                 <span className="tabbar__label tabbar__label--mobile">{label}</span>

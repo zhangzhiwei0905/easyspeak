@@ -882,6 +882,7 @@ export interface OtaBundleInfo {
   min_native_build: number
   notes: string
   mandatory: boolean
+  size_bytes?: number | null
   published_at?: string | null
 }
 

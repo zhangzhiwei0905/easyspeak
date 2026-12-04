@@ -120,28 +120,70 @@ def cmd_status(args: argparse.Namespace) -> None:
 def cmd_ota(args: argparse.Namespace) -> None:
     zip_path, checksum = build_ota_zip(args.version, args.skip_build)
     filename = zip_path.name
+    size_bytes = zip_path.stat().st_size
     ota_url = f"{args.base_url.rstrip('/')}/downloads/ota/{filename}"
 
     upload_to_server(zip_path, f"{DEFAULT_REMOTE_DOWNLOADS}/ota", filename, args.host)
     verify_https_sha256(ota_url, checksum)
 
     current = admin_request("GET", args.base_url, args.admin_key)
-    current["ota"] = {
+
+    if args.publish_now:
+        existing_ota = current.get("ota") or {}
+        notes = (
+            args.notes
+            if args.notes is not None
+            else (existing_ota.get("notes") or "" if existing_ota.get("version") == args.version else "")
+        ).strip()
+        if not notes:
+            raise RuntimeError("直接正式发布需提供 --notes 用户更新说明，或省略 --publish-now 先上传草稿到后台发布")
+        if existing_ota and existing_ota.get("version") and existing_ota.get("version") != args.version:
+            current["previous_ota"] = existing_ota
+        if (current.get("pending_ota") or {}).get("version") == args.version:
+            current["pending_ota"] = None
+        current["ota"] = {
+            "version": args.version,
+            "url": ota_url,
+            "sha256": checksum,
+            "size_bytes": size_bytes,
+            "min_native_version": args.min_native_version,
+            "min_native_build": args.min_native_build,
+            "notes": notes,
+            "mandatory": bool(args.mandatory),
+            "published_at": None,
+        }
+        updated = admin_request("PUT", args.base_url, args.admin_key, current)
+        print(json.dumps({
+            "published": "ota",
+            "url": ota_url,
+            "sha256": checksum,
+            "size_bytes": size_bytes,
+            "release": updated,
+        }, ensure_ascii=False, indent=2))
+        return
+
+    existing_pending = current.get("pending_ota") or {}
+    draft_notes = args.notes
+    if draft_notes is None:
+        draft_notes = existing_pending.get("notes") or "" if existing_pending.get("version") == args.version else ""
+    current["pending_ota"] = {
         "version": args.version,
         "url": ota_url,
         "sha256": checksum,
+        "size_bytes": size_bytes,
         "min_native_version": args.min_native_version,
         "min_native_build": args.min_native_build,
-        "notes": args.notes,
+        "notes": draft_notes,
         "mandatory": bool(args.mandatory),
         "published_at": None,
     }
     updated = admin_request("PUT", args.base_url, args.admin_key, current)
     print(json.dumps({
-        "published": "ota",
+        "staged": "pending_ota",
         "url": ota_url,
         "sha256": checksum,
-        "size_bytes": zip_path.stat().st_size,
+        "size_bytes": size_bytes,
+        "next_step": "请登录管理后台「热更新发布」填写用户更新日志、预览弹窗并点击「正式发布热更新」",
         "release": updated,
     }, ensure_ascii=False, indent=2))
 
@@ -161,6 +203,10 @@ def cmd_android(args: argparse.Namespace) -> None:
     verify_https_sha256(apk_url, checksum)
 
     current = admin_request("GET", args.base_url, args.admin_key)
+    existing_android = current.get("android") or {}
+    notes = args.notes
+    if notes is None:
+        notes = existing_android.get("notes") or "" if existing_android.get("latest_version") == args.version else ""
     current["android"] = {
         "latest_version": args.version,
         "latest_build": args.build,
@@ -168,7 +214,7 @@ def cmd_android(args: argparse.Namespace) -> None:
         "min_build": args.min_build,
         "url": apk_url,
         "sha256": checksum,
-        "notes": args.notes,
+        "notes": notes,
         "force_update": bool(args.force),
     }
     updated = admin_request("PUT", args.base_url, args.admin_key, current)
@@ -183,6 +229,10 @@ def cmd_android(args: argparse.Namespace) -> None:
 
 def cmd_ios(args: argparse.Namespace) -> None:
     current = admin_request("GET", args.base_url, args.admin_key)
+    existing_ios = current.get("ios") or {}
+    notes = args.notes
+    if notes is None:
+        notes = existing_ios.get("notes") or "" if existing_ios.get("latest_version") == args.version else ""
     current["ios"] = {
         "latest_version": args.version,
         "latest_build": args.build,
@@ -190,7 +240,7 @@ def cmd_ios(args: argparse.Namespace) -> None:
         "min_build": args.min_build,
         "url": args.url,
         "sha256": None,
-        "notes": args.notes,
+        "notes": notes,
         "force_update": bool(args.force),
     }
     updated = admin_request("PUT", args.base_url, args.admin_key, current)
@@ -208,8 +258,9 @@ def main() -> int:
     p_ota.add_argument("--version", required=True, help="Semver bundle version, e.g. 0.26.1")
     p_ota.add_argument("--min-native-version", default="0.26.0")
     p_ota.add_argument("--min-native-build", type=int, default=4)
-    p_ota.add_argument("--notes", default="")
+    p_ota.add_argument("--notes", default=None)
     p_ota.add_argument("--mandatory", action="store_true")
+    p_ota.add_argument("--publish-now", action="store_true", help="Publish live immediately (requires non-empty --notes); default stages into pending_ota")
     p_ota.add_argument("--skip-build", action="store_true", help="Package existing web/dist without rebuilding")
     add_common_args(p_ota)
 
@@ -219,7 +270,7 @@ def main() -> int:
     p_and.add_argument("--build", type=int, required=True, help="Android versionCode, e.g. 4")
     p_and.add_argument("--min-version", default="0.26.0")
     p_and.add_argument("--min-build", type=int, default=1)
-    p_and.add_argument("--notes", default="")
+    p_and.add_argument("--notes", default=None)
     p_and.add_argument("--force", action="store_true")
     add_common_args(p_and)
 
@@ -229,7 +280,7 @@ def main() -> int:
     p_ios.add_argument("--url", required=True, help="HTTPS TestFlight or App Store URL")
     p_ios.add_argument("--min-version", default="0.26.0")
     p_ios.add_argument("--min-build", type=int, default=1)
-    p_ios.add_argument("--notes", default="")
+    p_ios.add_argument("--notes", default=None)
     p_ios.add_argument("--force", action="store_true")
     add_common_args(p_ios)
 

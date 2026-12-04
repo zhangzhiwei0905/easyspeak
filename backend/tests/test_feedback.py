@@ -267,6 +267,44 @@ class FeedbackApiTest(unittest.TestCase):
             finally:
                 settings.DAILY_IMAGE_DIR = old_dir
 
+    def test_admin_feedback_summary_tracks_pending_and_unread_counts(self):
+        self.assertEqual(
+            self.client.get("/api/v1/admin/feedback/summary", headers={"X-API-Key": "wrong"}).status_code,
+            403,
+        )
+        res0 = self.client.get("/api/v1/admin/feedback/summary", headers=ADMIN_HEADERS)
+        self.assertEqual(res0.status_code, 200)
+        self.assertIn("no-store", res0.headers.get("cache-control", ""))
+        self.assertEqual(res0.json(), {"pending_count": 0, "unread_admin_count": 0})
+
+        f1 = self.client.post("/api/v1/feedback", json={"content": "第一条待处理意见反馈"}).json()["id"]
+        f2 = self.client.post("/api/v1/feedback", json={"content": "第二条待处理意见反馈"}).json()["id"]
+        res1 = self.client.get("/api/v1/admin/feedback/summary", headers=ADMIN_HEADERS).json()
+        self.assertEqual(res1, {"pending_count": 2, "unread_admin_count": 2})
+
+        # Admin replies to f1 -> unread drops to 1 while both remain pending
+        self.client.post(
+            f"/api/v1/admin/feedback/{f1}/messages",
+            json={"content": "我们已收到，正在跟进"},
+            headers=ADMIN_HEADERS,
+        )
+        res2 = self.client.get("/api/v1/admin/feedback/summary", headers=ADMIN_HEADERS).json()
+        self.assertEqual(res2, {"pending_count": 2, "unread_admin_count": 1})
+
+        # User sends a follow-up on f1 -> unread returns to 2
+        self.client.post(
+            f"/api/v1/feedback/{f1}/messages",
+            json={"content": "补充一下是在 iOS 复现的"},
+        )
+        res3 = self.client.get("/api/v1/admin/feedback/summary", headers=ADMIN_HEADERS).json()
+        self.assertEqual(res3, {"pending_count": 2, "unread_admin_count": 2})
+
+        # Accept f1 and reject f2 -> both counts return to 0
+        self.client.post(f"/api/v1/admin/feedback/{f1}/accept", json={}, headers=ADMIN_HEADERS)
+        self.client.post(f"/api/v1/admin/feedback/{f2}/reject", json={}, headers=ADMIN_HEADERS)
+        res4 = self.client.get("/api/v1/admin/feedback/summary", headers=ADMIN_HEADERS).json()
+        self.assertEqual(res4, {"pending_count": 0, "unread_admin_count": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

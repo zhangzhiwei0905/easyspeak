@@ -191,6 +191,181 @@ class AppReleaseApiTest(unittest.TestCase):
         self.assertFalse(and_native["mandatory"])
         self.assertEqual(and_native["native"]["latest_version"], "0.27.0")
 
+    def test_multiline_admin_release_notes_persist_and_preserve_published_at(self):
+        long_notes = "\n".join([
+            "- 优化移动端长按查词体验，不再与系统菜单重叠",
+            "- 新增热更新弹窗展示版本更新说明",
+            f"- 补充说明：{'细节优化。' * 120}",
+        ])
+        self.assertGreater(len(long_notes), 500)
+        self.assertLessEqual(len(long_notes), 2000)
+
+        first = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.27.7",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip",
+                    "sha256": VALID_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": long_notes,
+                    "mandatory": False,
+                }
+            },
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        published_at = first.json()["ota"]["published_at"]
+        self.assertTrue(published_at)
+
+        edited_notes = "- 第一条面向用户的优化说明\n- 第二条面向用户的修复说明"
+        second = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.27.7",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip",
+                    "sha256": VALID_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": edited_notes,
+                    "mandatory": False,
+                    "published_at": published_at,
+                }
+            },
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(second.json()["ota"]["published_at"], published_at)
+
+        check = self.client.get(
+            "/api/v1/app/update-check",
+            params={"platform": "ios", "native_version": "0.26.1", "native_build": 5},
+        )
+        self.assertEqual(check.status_code, 200)
+        self.assertEqual(check.json()["ota"]["notes"], edited_notes)
+
+    def test_staged_pending_ota_publish_and_rollback_lifecycle(self):
+        # 1. Stage v0.27.6 as live and v0.27.7 as pending_ota draft
+        stage = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.27.6",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.6.zip",
+                    "sha256": VALID_SHA,
+                    "size_bytes": 3702781,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": "旧版说明",
+                    "mandatory": False,
+                },
+                "pending_ota": {
+                    "version": "0.27.7",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip",
+                    "sha256": VALID_APK_SHA,
+                    "size_bytes": 3710000,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": "",
+                    "mandatory": False,
+                },
+            },
+        )
+        self.assertEqual(stage.status_code, 200, stage.text)
+
+        # Public update-check MUST NOT see pending_ota v0.27.7 yet
+        check_during_draft = self.client.get(
+            "/api/v1/app/update-check",
+            params={
+                "platform": "ios",
+                "native_version": "0.26.1",
+                "native_build": 5,
+                "bundle_version": "0.27.6",
+            },
+        )
+        self.assertEqual(check_during_draft.status_code, 200)
+        self.assertEqual(check_during_draft.json()["action"], "none")
+
+        # Publishing with blank notes is rejected 422
+        empty_pub = self.client.post(
+            "/api/v1/admin/app-release/ota/publish",
+            headers=ADMIN_KEY,
+            json={"notes": "   "},
+        )
+        self.assertEqual(empty_pub.status_code, 422)
+
+        # Publishing with admin-authored notes promotes v0.27.7 to ota and saves v0.27.6 in previous_ota
+        published = self.client.post(
+            "/api/v1/admin/app-release/ota/publish",
+            headers=ADMIN_KEY,
+            json={
+                "notes": "- 修复选词菜单重叠\n- 统一左上角返回按钮",
+                "mandatory": False,
+            },
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+        body = published.json()
+        self.assertIsNone(body["pending_ota"])
+        self.assertEqual(body["ota"]["version"], "0.27.7")
+        self.assertEqual(body["ota"]["notes"], "- 修复选词菜单重叠\n- 统一左上角返回按钮")
+        self.assertEqual(body["ota"]["size_bytes"], 3710000)
+        self.assertEqual(body["previous_ota"]["version"], "0.27.6")
+
+        # Publishing again with no pending_ota returns 409
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/admin/app-release/ota/publish",
+                headers=ADMIN_KEY,
+                json={"notes": "duplicate"},
+            ).status_code,
+            409,
+        )
+
+        # Now public update-check serves v0.27.7 to clients on v0.27.6
+        live_check = self.client.get(
+            "/api/v1/app/update-check",
+            params={
+                "platform": "android",
+                "native_version": "0.26.1",
+                "native_build": 4,
+                "bundle_version": "0.27.6",
+            },
+        ).json()
+        self.assertEqual(live_check["action"], "ota_update")
+        self.assertEqual(live_check["ota"]["version"], "0.27.7")
+
+        # Rollback restores v0.27.6 and clears previous_ota
+        rb = self.client.post("/api/v1/admin/app-release/ota/rollback", headers=ADMIN_KEY)
+        self.assertEqual(rb.status_code, 200)
+        self.assertEqual(rb.json()["ota"]["version"], "0.27.6")
+        self.assertIsNone(rb.json()["previous_ota"])
+        self.assertEqual(
+            self.client.post("/api/v1/admin/app-release/ota/rollback", headers=ADMIN_KEY).status_code,
+            409,
+        )
+
+        # Discard pending endpoint works cleanly
+        self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": rb.json()["ota"],
+                "pending_ota": {
+                    "version": "0.27.8",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.8.zip",
+                    "sha256": VALID_APK_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                },
+            },
+        )
+        discarded = self.client.delete("/api/v1/admin/app-release/ota/pending", headers=ADMIN_KEY)
+        self.assertEqual(discarded.status_code, 200)
+        self.assertIsNone(discarded.json()["pending_ota"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import re
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -11,6 +11,7 @@ from app.routers.admin import verify_admin
 from app.schemas.app_release import (
     AppReleaseConfig,
     AppUpdateCheckResponse,
+    PublishPendingOtaRequest,
 )
 from app.utils.provider import get_setting, set_setting
 
@@ -104,20 +105,92 @@ async def check_app_update(
 
 @admin_router.get("/app-release", response_model=AppReleaseConfig)
 async def get_admin_app_release(
+    response: Response,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
+    response.headers["Cache-Control"] = "no-store"
     return _load_release_config(db)
 
 
 @admin_router.put("/app-release", response_model=AppReleaseConfig)
 async def update_admin_app_release(
     payload: AppReleaseConfig,
+    response: Response,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
+    response.headers["Cache-Control"] = "no-store"
     if payload.ota is not None and not payload.ota.published_at:
         payload.ota.published_at = datetime.now(timezone.utc).isoformat()
     set_setting(db, APP_RELEASE_KEY, payload.model_dump_json())
     db.commit()
     return payload
+
+
+@admin_router.post("/app-release/ota/publish", response_model=AppReleaseConfig)
+async def publish_pending_ota(
+    payload: PublishPendingOtaRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """管理员填写用户向更新日志后，将待发布 OTA 草稿正式上线。"""
+    response.headers["Cache-Control"] = "no-store"
+    cfg = _load_release_config(db)
+    if cfg.pending_ota is None:
+        raise HTTPException(status_code=409, detail="当前没有待发布的热更新草稿包")
+
+    if cfg.ota is not None and cfg.ota.version != cfg.pending_ota.version:
+        cfg.previous_ota = cfg.ota
+
+    updates: dict = {
+        "notes": payload.notes,
+        "published_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if payload.min_native_version is not None:
+        updates["min_native_version"] = payload.min_native_version
+    if payload.min_native_build is not None:
+        updates["min_native_build"] = payload.min_native_build
+    if payload.mandatory is not None:
+        updates["mandatory"] = payload.mandatory
+
+    cfg.ota = cfg.pending_ota.model_copy(update=updates)
+    cfg.pending_ota = None
+    set_setting(db, APP_RELEASE_KEY, cfg.model_dump_json())
+    db.commit()
+    return cfg
+
+
+@admin_router.delete("/app-release/ota/pending", response_model=AppReleaseConfig)
+async def discard_pending_ota(
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """丢弃未发布的 OTA 草稿包，不影响当前线上生效版本。"""
+    response.headers["Cache-Control"] = "no-store"
+    cfg = _load_release_config(db)
+    cfg.pending_ota = None
+    set_setting(db, APP_RELEASE_KEY, cfg.model_dump_json())
+    db.commit()
+    return cfg
+
+
+@admin_router.post("/app-release/ota/rollback", response_model=AppReleaseConfig)
+async def rollback_ota_release(
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """一键将线上热更新版本回退至上一已发布版本。"""
+    response.headers["Cache-Control"] = "no-store"
+    cfg = _load_release_config(db)
+    if cfg.previous_ota is None:
+        raise HTTPException(status_code=409, detail="没有可回滚的上一版热更新")
+
+    cfg.ota = cfg.previous_ota
+    cfg.previous_ota = None
+    set_setting(db, APP_RELEASE_KEY, cfg.model_dump_json())
+    db.commit()
+    return cfg

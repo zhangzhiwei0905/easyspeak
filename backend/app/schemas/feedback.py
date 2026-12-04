@@ -79,6 +79,11 @@ class AdminFeedbackListResponse(BaseModel):
     reward_minutes: int
 
 
+class AdminFeedbackSummary(BaseModel):
+    pending_count: int = 0
+    unread_admin_count: int = 0
+
+
 class AdminFeedbackActionRequest(BaseModel):
     note: Optional[str] = Field(default=None, max_length=1000)
     reward_minutes: Optional[int] = Field(default=None, ge=1, le=120)

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { Fragment, useMemo, useRef, useState, type MouseEvent } from 'react'
 import DictPopup from './DictPopup'
 import SelectionLookupBubble from './SelectionLookupBubble'
+import { useTouchWordSelection } from '../hooks/useTouchWordSelection'
 import {
+  isCoarsePointer,
   lookupQueryFromRange,
   normalizeLookupQuery,
   resolveSelectionRange,
+  tokenizeLookupText,
   type LookupRange,
 } from '../lib/lookupSelection'
 
@@ -29,38 +32,26 @@ export default function DoubleClickLookupText({
   const ref = useRef<HTMLSpanElement>(null)
   const [lookup, setLookup] = useState<LookupTarget | null>(null)
   const [bubble, setBubble] = useState<LookupTarget | null>(null)
+  const coarse = isCoarsePointer()
+  const tokens = useMemo(() => (coarse ? tokenizeLookupText(text) : []), [coarse, text])
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || window.matchMedia('(pointer: fine)').matches) return
-    let timer: number | undefined
-    const onSelectionChange = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        const container = ref.current
-        if (!container) return
-        const resolved = resolveSelectionRange(container, text, window.getSelection())
-        if (!resolved) {
-          setBubble(null)
-          return
-        }
-        const { range, rect } = resolved
-        setBubble({
-          word: lookupQueryFromRange(range),
-          x: rect.left + rect.width / 2,
-          y: rect.bottom,
-          context: range,
-        })
-      }, 140)
-    }
-    document.addEventListener('selectionchange', onSelectionChange)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('selectionchange', onSelectionChange)
-    }
-  }, [text])
+  const { selectedRange, suppressNextClickRef, handlers: touchHandlers } = useTouchWordSelection({
+    containerRef: ref,
+    text,
+    tokens,
+    onSelect: (query, rect, range) => {
+      setBubble(null)
+      setLookup({
+        word: query,
+        x: rect.left + rect.width / 2,
+        y: rect.bottom,
+        context: range,
+      })
+    },
+  })
 
   const openFromDoubleClick = (event: MouseEvent<HTMLSpanElement>) => {
-    if (!window.matchMedia('(pointer: fine)').matches) return
+    if (coarse || !window.matchMedia('(pointer: fine)').matches) return
     const container = ref.current
     const selection = window.getSelection()
     const resolved = container ? resolveSelectionRange(container, text, selection) : null
@@ -80,7 +71,7 @@ export default function DoubleClickLookupText({
   }
 
   const checkDesktopDragSelection = (event: MouseEvent<HTMLSpanElement>) => {
-    if (!window.matchMedia('(pointer: fine)').matches) return
+    if (coarse || !window.matchMedia('(pointer: fine)').matches) return
     if (event.detail >= 2) return
     const container = ref.current
     if (!container) return
@@ -98,16 +89,87 @@ export default function DoubleClickLookupText({
     })
   }
 
+  const segments: Array<{ key: string; raw: string; tokenIndex?: number; normalized?: string }> = []
+  if (coarse) {
+    let cursor = 0
+    tokens.forEach((tok) => {
+      if (tok.start > cursor) {
+        segments.push({ key: `gap-${cursor}`, raw: text.slice(cursor, tok.start) })
+      }
+      segments.push({
+        key: `tok-${tok.index}`,
+        raw: tok.text,
+        tokenIndex: tok.index,
+        normalized: tok.normalized,
+      })
+      cursor = tok.end
+    })
+    if (cursor < text.length) {
+      segments.push({ key: `tail-${cursor}`, raw: text.slice(cursor) })
+    }
+  }
+
   return (
     <>
       <span
         ref={ref}
-        className={`double-click-lookup${className ? ` ${className}` : ''}`}
+        className={`double-click-lookup${coarse ? ' lookup-touch-surface' : ''}${className ? ` ${className}` : ''}`}
         tabIndex={-1}
         onDoubleClick={openFromDoubleClick}
         onMouseUp={checkDesktopDragSelection}
+        {...touchHandlers}
       >
-        {text}
+        {coarse ? segments.map((seg) =>
+          seg.tokenIndex !== undefined && seg.normalized ? (
+            <span
+              key={seg.key}
+              role="button"
+              tabIndex={0}
+              data-lookup-idx={seg.tokenIndex}
+              className={`double-click-lookup__word${selectedRange && seg.tokenIndex >= selectedRange.startIndex && seg.tokenIndex <= selectedRange.endIndex ? ' is-selecting-word' : ''}`}
+              onClick={(event) => {
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false
+                  return
+                }
+                const rect = event.currentTarget.getBoundingClientRect()
+                setBubble(null)
+                setLookup({
+                  word: seg.normalized!,
+                  x: rect.left + rect.width / 2,
+                  y: rect.bottom,
+                  context: {
+                    sourceText: text,
+                    tokens,
+                    startIndex: seg.tokenIndex!,
+                    endIndex: seg.tokenIndex!,
+                  },
+                })
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setLookup({
+                    word: seg.normalized!,
+                    x: rect.left + rect.width / 2,
+                    y: rect.bottom,
+                    context: {
+                      sourceText: text,
+                      tokens,
+                      startIndex: seg.tokenIndex!,
+                      endIndex: seg.tokenIndex!,
+                    },
+                  })
+                }
+              }}
+            >
+              {seg.raw}
+            </span>
+          ) : (
+            <Fragment key={seg.key}>{seg.raw}</Fragment>
+          ),
+        ) : text}
       </span>
       {bubble && (
         <SelectionLookupBubble

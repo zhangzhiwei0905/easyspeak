@@ -599,7 +599,7 @@ export default function LearnSession() {
   if (loadErr)
     return (
         <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fixedBack />
+        <Navbar title="沉浸学习" />
         <ErrorState message={loadErr} onRetry={() => location.reload()} />
       </div>
     )
@@ -612,7 +612,7 @@ export default function LearnSession() {
   if (historical)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/', { replace: true })} />
+        <Navbar title="沉浸学习" onBack={() => navigate('/', { replace: true })} />
         <EmptyState
           title="历史内容不能重复学习"
           desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
@@ -627,7 +627,7 @@ export default function LearnSession() {
   if (alreadyDone)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fixedBack onBack={() => navigate('/', { replace: true })} />
+        <Navbar title="沉浸学习" onBack={() => navigate('/', { replace: true })} />
         <EmptyState
           title={`今天已学完${learnType === 'phrase' ? '短语' : '单词'}`}
           desc="这部分今天已经学习过了，去学剩下的内容吧。"
@@ -655,7 +655,6 @@ export default function LearnSession() {
   const header = (
     <Navbar
       title={`${session.theme_zh} · ${learnType === 'phrase' ? '短语' : '单词'}`}
-      fixedBack
       onBack={() => setConfirmExit(true)}
     />
   )

@@ -329,3 +329,9 @@ export function dismissMobileUpdate(): void {
   if (state.mandatory) return
   patchState({ dismissed: true })
 }
+
+export function reopenMobileUpdateModal(): void {
+  if (state.status === 'ota_ready' || state.status === 'native_available') {
+    patchState({ dismissed: false })
+  }
+}

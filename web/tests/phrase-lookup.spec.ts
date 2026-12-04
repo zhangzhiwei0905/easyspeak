@@ -116,7 +116,7 @@ test.describe('mobile touch phrase lookup', () => {
     expect((box?.x || 0) + (box?.width || 0)).toBeLessThanOrEqual(390)
     await phraseDialog.getByRole('button', { name: '关闭词典' }).tap()
 
-    // Touch selectionchange lookup on LearnSession example
+    // Custom touch lookup in LearnSession disables OS callout/selection and supports tap + touch drag
     await page.route('**/api/v1/learn/session', (route) => route.fulfill({
       json: {
         session_id: 'test-session-mobile',
@@ -141,28 +141,86 @@ test.describe('mobile touch phrase lookup', () => {
     await page.goto('/learn/1/phrase')
     const exEl = page.locator('.learn-card__ex .double-click-lookup')
     await expect(exEl).toHaveText('Call me as soon as you land.')
-    await exEl.evaluate(() => {
-      const node = document.querySelector('.learn-card__ex .double-click-lookup')!.firstChild as Text
-      const text = node.textContent!
-      const start = text.indexOf('as soon as')
-      const range = document.createRange()
-      range.setStart(node, start)
-      range.setEnd(node, start + 'as soon as'.length)
-      const sel = window.getSelection()!
-      sel.removeAllRanges()
-      sel.addRange(range)
-      document.dispatchEvent(new Event('selectionchange'))
+    const cssGuards = await exEl.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return {
+        userSelect: style.userSelect || (style as unknown as { webkitUserSelect?: string }).webkitUserSelect,
+      }
     })
+    expect(cssGuards.userSelect).toBe('none')
 
-    const bubble = page.getByRole('button', { name: '查询释义 as soon as', exact: true })
-    await expect(bubble).toBeVisible()
-    const bubbleBox = await bubble.boundingBox()
-    expect(bubbleBox?.x).toBeGreaterThanOrEqual(0)
-    expect((bubbleBox?.x || 0) + (bubbleBox?.width || 0)).toBeLessThanOrEqual(390)
-    await bubble.tap()
+    // Single tap opens DictPopup cleanly without triggering native selection
+    await exEl.locator('[data-lookup-idx="3"]').tap()
+    const tapDialog = page.getByRole('dialog', { name: '词典 soon', exact: true })
+    await expect(tapDialog).toBeVisible()
+    await tapDialog.getByRole('button', { name: '关闭词典' }).tap()
+
+    // Long-press on "as" + drag to second "as" selects "as soon as" via custom highlight without OS selection
+    const points = await exEl.evaluate(() => {
+      const start = document.querySelector('.learn-card__ex [data-lookup-idx="2"]')!.getBoundingClientRect()
+      const end = document.querySelector('.learn-card__ex [data-lookup-idx="4"]')!.getBoundingClientRect()
+      return {
+        sx: start.left + start.width / 2,
+        sy: start.top + start.height / 2,
+        ex: end.left + end.width / 2,
+        ey: end.top + end.height / 2,
+      }
+    })
+    await exEl.evaluate((el, p) => {
+      const startTarget = document.elementFromPoint(p.sx, p.sy)!
+      const mkTouch = (x: number, y: number, target: Element) => new Touch({
+        identifier: 1,
+        target,
+        clientX: x,
+        clientY: y,
+        pageX: x,
+        pageY: y,
+      })
+      startTarget.dispatchEvent(new TouchEvent('touchstart', {
+        bubbles: true,
+        cancelable: true,
+        touches: [mkTouch(p.sx, p.sy, startTarget)],
+        targetTouches: [mkTouch(p.sx, p.sy, startTarget)],
+        changedTouches: [mkTouch(p.sx, p.sy, startTarget)],
+      }))
+      ;(window as typeof window & { __touchSelectionTarget?: unknown }).__touchSelectionTarget = { startTarget, el, p }
+    }, points)
+
+    await page.waitForTimeout(280)
+    await expect(exEl.locator('[data-lookup-idx="2"].is-selecting-word')).toHaveCount(1)
+
+    await page.evaluate(() => {
+      const { startTarget, p } = (window as typeof window & {
+        __touchSelectionTarget: { startTarget: Element; p: { sx: number; sy: number; ex: number; ey: number } }
+      }).__touchSelectionTarget
+      const mkTouch = (x: number, y: number, target: Element) => new Touch({
+        identifier: 1,
+        target,
+        clientX: x,
+        clientY: y,
+        pageX: x,
+        pageY: y,
+      })
+      startTarget.dispatchEvent(new TouchEvent('touchmove', {
+        bubbles: true,
+        cancelable: true,
+        touches: [mkTouch(p.ex, p.ey, startTarget)],
+        targetTouches: [mkTouch(p.ex, p.ey, startTarget)],
+        changedTouches: [mkTouch(p.ex, p.ey, startTarget)],
+      }))
+      startTarget.dispatchEvent(new TouchEvent('touchend', {
+        bubbles: true,
+        cancelable: true,
+        touches: [],
+        targetTouches: [],
+        changedTouches: [mkTouch(p.ex, p.ey, startTarget)],
+      }))
+    })
 
     const learnDialog = page.getByRole('dialog', { name: '词典 as soon as', exact: true })
     await expect(learnDialog).toBeVisible()
+    const nativeSelectedText = await page.evaluate(() => window.getSelection()?.toString() ?? '')
+    expect(nativeSelectedText).toBe('')
     const learnBox = await learnDialog.boundingBox()
     expect(learnBox?.x).toBeGreaterThanOrEqual(0)
     expect((learnBox?.x || 0) + (learnBox?.width || 0)).toBeLessThanOrEqual(390)

@@ -877,6 +877,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.dict-selection-bubble--mobile {
+  left: 50%;
+  bottom: calc(var(--sab, 0px) + 88px);
+  transform: translateX(-50%);
+}
 .dict-hint {
   font-size: 12px;
   color: var(--color-text-hint);
@@ -1020,6 +1025,31 @@
   user-select: text;
 }
 .double-click-lookup:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.double-click-lookup__word {
+  cursor: pointer;
+  border-radius: 4px;
+  -webkit-tap-highlight-color: transparent;
+}
+.double-click-lookup__word:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.word-lookup.is-selecting-word,
+.double-click-lookup__word.is-selecting-word {
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  border-radius: 4px;
+}
+@media (pointer: coarse) {
+  .word-lookup,
+  .double-click-lookup,
+  .lookup-touch-surface,
+  .lookup-touch-surface * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
 
 /* ===== 登录方式切换与邮箱输入 ===== */
 .gate-mode {

@@ -24,6 +24,7 @@ from app.schemas.feedback import (
     AdminFeedbackItem,
     AdminFeedbackListResponse,
     AdminFeedbackRejectResponse,
+    AdminFeedbackSummary,
     FeedbackCreateRequest,
     FeedbackImageUploadResponse,
     FeedbackMessageCreateRequest,
@@ -472,6 +473,26 @@ def user_mark_feedback_read(
         "ok": True,
         "unread_count": sum((r.user_unread_count or 0) for r in remaining),
     }
+
+
+@admin_router.get("/feedback/summary", response_model=AdminFeedbackSummary)
+def admin_feedback_summary(
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """管理员侧栏轻量统计：待处理反馈总数与含用户未读新消息的反馈条数。"""
+    response.headers["Cache-Control"] = "no-store"
+    pending_count = db.query(UserFeedback).filter(UserFeedback.status == "pending").count()
+    unread_admin_count = (
+        db.query(UserFeedback)
+        .filter(UserFeedback.status == "pending", UserFeedback.admin_unread_count > 0)
+        .count()
+    )
+    return AdminFeedbackSummary(
+        pending_count=pending_count,
+        unread_admin_count=unread_admin_count,
+    )
 
 
 @admin_router.get("/feedback", response_model=AdminFeedbackListResponse)

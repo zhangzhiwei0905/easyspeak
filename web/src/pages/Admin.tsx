@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Copy, Eye, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
+  Copy, Download, Eye, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
   Pencil, Plus, Radio, RefreshCw, Search, Sliders, Ticket, Trash2, Upload, Users, X, ZoomIn,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
@@ -16,6 +16,7 @@ import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
 import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
+import AdminAppReleasePanel from '../components/AdminAppReleasePanel'
 import AdminUsersDashboardPanel, { type UserQuickFilter } from '../components/AdminUsersDashboard'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
@@ -25,7 +26,7 @@ import type { DifficultyTier } from '../types/api'
 import type {
   AIConfig, AdminDay, AdminPhrase, AdminWord, AITestResult, ApplyResult,
   AdminQuotaAdjustMode, AdminQuotaAdjustResponse,
-  AdminUser, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
+  AdminFeedbackSummary, AdminUser, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
   RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
@@ -69,6 +70,7 @@ type AdminSection =
   | 'exceptions'
   | 'voice'
   | 'ai'
+  | 'app_release'
   | 'changelog'
 
 const NAV_GROUPS: Array<{
@@ -97,6 +99,7 @@ const NAV_GROUPS: Array<{
     items: [
       { id: 'voice', label: '语音对话', icon: Radio },
       { id: 'ai', label: 'AI 模型与提示词', icon: Sliders },
+      { id: 'app_release', label: '热更新发布', icon: Download },
       { id: 'changelog', label: '版本日志', icon: FileClock },
     ],
   },
@@ -110,6 +113,10 @@ export default function Admin() {
   const [section, setSection] = useState<AdminSection>('courses')
   const [selectedDay, setSelectedDay] = useState<{ date: string; difficulty?: DifficultyTier } | null>(null)
   const [newUsersCount, setNewUsersCount] = useState(0)
+  const [feedbackSummary, setFeedbackSummary] = useState<AdminFeedbackSummary>({
+    pending_count: 0,
+    unread_admin_count: 0,
+  })
 
   useEffect(() => {
     if (!hasKey) {
@@ -118,11 +125,19 @@ export default function Admin() {
     }
     let cancelled = false
     const loadSummary = async () => {
-      try {
-        const res = await adminApi.get<AdminUsersNewSummary>('/admin/users/new-summary')
-        if (!cancelled) setNewUsersCount(Math.max(0, res.new_count ?? 0))
-      } catch {
-        /* 统计接口不可用时静默忽略，不阻塞后台主界面 */
+      const [usersRes, feedbackRes] = await Promise.allSettled([
+        adminApi.get<AdminUsersNewSummary>('/admin/users/new-summary'),
+        adminApi.get<AdminFeedbackSummary>('/admin/feedback/summary'),
+      ])
+      if (cancelled) return
+      if (usersRes.status === 'fulfilled') {
+        setNewUsersCount(Math.max(0, usersRes.value.new_count ?? 0))
+      }
+      if (feedbackRes.status === 'fulfilled') {
+        setFeedbackSummary({
+          pending_count: Math.max(0, feedbackRes.value.pending_count ?? 0),
+          unread_admin_count: Math.max(0, feedbackRes.value.unread_admin_count ?? 0),
+        })
       }
     }
     void loadSummary()
@@ -226,6 +241,19 @@ export default function Admin() {
                           +{newUsersCount}
                         </span>
                       )}
+                      {id === 'feedback' && feedbackSummary.pending_count > 0 && (
+                        <span
+                          className="admin-nav-badge admin-nav-badge--feedback"
+                          title={
+                            feedbackSummary.unread_admin_count > 0
+                              ? `待处理反馈 ${feedbackSummary.pending_count} 条，其中 ${feedbackSummary.unread_admin_count} 条有用户新消息`
+                              : `待处理反馈 ${feedbackSummary.pending_count} 条`
+                          }
+                          aria-label={`待处理反馈 ${feedbackSummary.pending_count} 条`}
+                        >
+                          {feedbackSummary.pending_count > 99 ? '99+' : feedbackSummary.pending_count}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -237,7 +265,11 @@ export default function Admin() {
             <button
               type="button"
               className="admin-nav-item admin-nav-item--logout"
-              onClick={() => { adminStorage.clear(); setHasKey(false) }}
+              onClick={() => {
+                adminStorage.clear()
+                setFeedbackSummary({ pending_count: 0, unread_admin_count: 0 })
+                setHasKey(false)
+              }}
             >
               <LogOut size={15} aria-hidden />
               <span>退出管理</span>
@@ -256,11 +288,12 @@ export default function Admin() {
           {section === 'speaking' && <AdminSpeakingWorkspace />}
           {section === 'covers' && <AdminCoversPanel />}
           {section === 'users' && <UsersPanel onUsersSeen={() => setNewUsersCount(0)} />}
-          {section === 'feedback' && <AdminFeedbackPanel />}
+          {section === 'feedback' && <AdminFeedbackPanel onSummaryChange={setFeedbackSummary} />}
           {section === 'redeem' && <RedeemCodesPanel />}
           {section === 'exceptions' && <AdminUserExceptions />}
           {section === 'voice' && <ConversationSettingsPanel />}
           {section === 'ai' && <AISettingsPanel />}
+          {section === 'app_release' && <AdminAppReleasePanel />}
           {section === 'changelog' && (
             <section className="admin-panel" aria-label="版本日志">
               <div className="admin-panel__head">

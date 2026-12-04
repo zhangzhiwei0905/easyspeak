@@ -109,7 +109,7 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
     '每日课程', '口语题库', '大类封面',
     '用户管理', '用户反馈', '兑换码', '异常监控',
-    '语音对话', 'AI 模型与提示词', '版本日志',
+    '语音对话', 'AI 模型与提示词', '热更新发布', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
 
@@ -452,4 +452,199 @@ test('admin users dashboard displays KPIs, switches 14-day trend tabs, filters u
   await page.setViewportSize({ width: 360, height: 800 })
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('admin sidebar displays pending feedback count badge and updates when handled', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  let pendingCount = 2
+  let unreadCount = 1
+
+  await page.route('**/api/v1/admin/feedback/summary', (route) => route.fulfill({
+    json: { pending_count: pendingCount, unread_admin_count: unreadCount },
+  }))
+  await page.route('**/api/v1/admin/feedback?*', (route) => route.fulfill({
+    json: {
+      items: pendingCount ? [{
+        id: 11,
+        openid: 'sms:13800138000',
+        account_type: 'sms',
+        account_label: '138****8000',
+        phone: '13800138000',
+        content: '希望能提示反馈数量',
+        image_urls: [],
+        status: 'pending',
+        reward_seconds: 0,
+        admin_note: null,
+        messages: [],
+        user_unread_count: 0,
+        admin_unread_count: unreadCount,
+        last_sender_role: 'user',
+        last_message_at: '2026-12-04T09:00:00Z',
+        created_at: '2026-12-04T09:00:00Z',
+        reviewed_at: null,
+      }] : [],
+      total: pendingCount,
+      pending_count: pendingCount,
+      unread_admin_count: unreadCount,
+      page: 1,
+      page_size: 20,
+      reward_minutes: 10,
+    },
+  }))
+  await page.route('**/api/v1/admin/feedback/11/accept', (route) => {
+    pendingCount = 0
+    unreadCount = 0
+    return route.fulfill({
+      json: {
+        added_seconds: 600,
+        balance_seconds: 1200,
+        item: {
+          id: 11,
+          openid: 'sms:13800138000',
+          account_type: 'sms',
+          account_label: '138****8000',
+          phone: '13800138000',
+          content: '希望能提示反馈数量',
+          image_urls: [],
+          status: 'accepted',
+          reward_seconds: 600,
+          admin_note: null,
+          messages: [],
+          user_unread_count: 1,
+          admin_unread_count: 0,
+          last_sender_role: 'admin',
+          last_message_at: '2026-12-04T09:05:00Z',
+          created_at: '2026-12-04T09:00:00Z',
+          reviewed_at: '2026-12-04T09:05:00Z',
+        },
+      },
+    })
+  })
+
+  await page.goto('/admin')
+  const feedbackTab = page.locator('.admin-sidebar__nav').getByRole('tab', { name: /用户反馈/ })
+  await expect(feedbackTab.locator('.admin-nav-badge--feedback')).toHaveText('2')
+
+  await feedbackTab.click()
+  await expect(page.getByText('希望能提示反馈数量')).toBeVisible()
+  await page.getByRole('button', { name: '采纳并赠送 10 分钟' }).click()
+  await expect(feedbackTab.locator('.admin-nav-badge--feedback')).toHaveCount(0)
+})
+
+test('admin can write notes, preview modal, publish pending OTA draft, and rollback', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  let releaseState: {
+    ota: Record<string, unknown> | null
+    pending_ota: Record<string, unknown> | null
+    previous_ota: Record<string, unknown> | null
+    android: null
+    ios: Record<string, unknown>
+  } = {
+    ota: {
+      version: '0.27.6',
+      url: 'https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.6.zip',
+      sha256: 'b'.repeat(64),
+      size_bytes: 3702781,
+      min_native_version: '0.26.1',
+      min_native_build: 4,
+      notes: '0.27.6 说明',
+      mandatory: false,
+      published_at: '2026-12-04T09:10:00+00:00',
+    },
+    pending_ota: {
+      version: '0.27.7',
+      url: 'https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip',
+      sha256: 'a'.repeat(64),
+      size_bytes: 3712000,
+      min_native_version: '0.26.1',
+      min_native_build: 4,
+      notes: '',
+      mandatory: false,
+      published_at: null,
+    },
+    previous_ota: null,
+    android: null,
+    ios: {
+      latest_version: '0.26.1',
+      latest_build: 4,
+      min_version: '0.26.1',
+      min_build: 4,
+      url: 'https://testflight.apple.com/join/Cn6PTJf7',
+      sha256: null,
+      notes: 'TestFlight 原生底座',
+      force_update: false,
+    },
+  }
+  let publishedPayload: Record<string, unknown> | null = null
+  let rollbackCalls = 0
+
+  await page.route('**/api/v1/admin/app-release', async (route) => {
+    if (route.request().method() === 'PUT') {
+      releaseState = route.request().postDataJSON() as typeof releaseState
+      return route.fulfill({ json: releaseState })
+    }
+    return route.fulfill({ json: releaseState })
+  })
+  await page.route('**/api/v1/admin/app-release/ota/publish', async (route) => {
+    publishedPayload = route.request().postDataJSON() as Record<string, unknown>
+    const promoted = {
+      ...(releaseState.pending_ota ?? {}),
+      ...publishedPayload,
+      published_at: '2026-12-04T10:15:00+00:00',
+    }
+    releaseState = {
+      ...releaseState,
+      previous_ota: releaseState.ota,
+      ota: promoted,
+      pending_ota: null,
+    }
+    return route.fulfill({ json: releaseState })
+  })
+  await page.route('**/api/v1/admin/app-release/ota/rollback', async (route) => {
+    rollbackCalls += 1
+    releaseState = {
+      ...releaseState,
+      ota: releaseState.previous_ota,
+      previous_ota: null,
+    }
+    return route.fulfill({ json: releaseState })
+  })
+
+  await page.goto('/admin')
+  await page.locator('.admin-sidebar__nav').getByRole('tab', { name: '热更新发布' }).click()
+
+  const pendingCard = page.getByRole('region', { name: '待发布热更新草稿' })
+  await expect(pendingCard).toBeVisible()
+  await expect(pendingCard).toContainText('v0.27.7')
+  // 没填用户日志前不能直接发布
+  await expect(pendingCard.getByRole('button', { name: '正式发布热更新' })).toBeDisabled()
+
+  const notesArea = pendingCard.getByLabel(/面向用户的更新日志/)
+  await notesArea.fill('- 优化移动端长按选词体验\n- 统一各页面左上角返回按钮')
+
+  await pendingCard.getByRole('button', { name: '预览用户弹窗' }).click()
+  const previewDialog = page.getByRole('dialog', { name: '发现新版本' })
+  await expect(previewDialog).toBeVisible()
+  await expect(previewDialog).toContainText('v0.27.7')
+  await expect(previewDialog).toContainText('优化移动端长按选词体验')
+  await expect(previewDialog).toContainText('统一各页面左上角返回按钮')
+  await previewDialog.getByRole('button', { name: '关闭预览' }).first().click()
+  await expect(previewDialog).toHaveCount(0)
+
+  await pendingCard.getByRole('button', { name: '正式发布热更新' }).click()
+  await page.getByRole('button', { name: '确认正式发布' }).click()
+  await expect.poll(() => Boolean(publishedPayload)).toBe(true)
+  expect(publishedPayload?.notes).toBe('- 优化移动端长按选词体验\n- 统一各页面左上角返回按钮')
+
+  // 草稿卡片消失，当前线上变为 v0.27.7，并出现回滚 v0.27.6 按钮
+  await expect(pendingCard).toHaveCount(0)
+  const liveCard = page.getByRole('region', { name: '当前线上生效热更新' })
+  await expect(liveCard).toContainText('v0.27.7')
+  await liveCard.getByRole('button', { name: '回滚至 v0.27.6' }).click()
+  await page.getByRole('button', { name: '确认回滚' }).click()
+  await expect.poll(() => rollbackCalls).toBe(1)
+  await expect(liveCard).toContainText('v0.27.6')
 })

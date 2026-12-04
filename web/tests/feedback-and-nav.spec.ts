@@ -106,7 +106,11 @@ test('feedback supports image upload, admin multi-turn reply notification, and q
   await expect(banner).toBeVisible()
   await expect(banner).toContainText('管理员回复了你的反馈')
   await expect(banner).toContainText('能具体说说哪一句提示不够清晰吗')
-  await expect(page.locator('.tabbar__unread-dot')).toBeVisible()
+  await expect(page.locator('.tabbar__unread-dot')).toHaveText('1')
+
+  // Profile gear also shows exact unread feedback count before opening Settings
+  await page.getByRole('link', { name: '我的' }).click()
+  await expect(page.locator('.icon-button__dot')).toHaveText('1')
 
   // Clicking the banner opens Settings -> feedback dialog -> auto-expands & marks read
   await banner.getByRole('button', { name: /管理员回复/ }).click()

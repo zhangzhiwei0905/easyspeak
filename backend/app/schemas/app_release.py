@@ -27,8 +27,9 @@ class OtaBundleConfig(BaseModel):
     sha256: str = Field(..., min_length=64, max_length=64)
     min_native_version: str = Field(default="0.26.0", min_length=1, max_length=32)
     min_native_build: int = Field(default=1, ge=1)
-    notes: str = Field(default="", max_length=500)
+    notes: str = Field(default="", max_length=2000)
     mandatory: bool = False
+    size_bytes: Optional[int] = Field(default=None, ge=0)
     published_at: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("version", "min_native_version")
@@ -57,7 +58,7 @@ class NativePlatformConfig(BaseModel):
     min_build: int = Field(default=1, ge=1)
     url: str = Field(..., max_length=500)
     sha256: Optional[str] = Field(default=None, max_length=64)
-    notes: str = Field(default="", max_length=500)
+    notes: str = Field(default="", max_length=2000)
     force_update: bool = False
 
     @field_validator("latest_version", "min_version")
@@ -81,8 +82,35 @@ class NativePlatformConfig(BaseModel):
         return _validate_sha256(value)
 
 
+class PublishPendingOtaRequest(BaseModel):
+    notes: str = Field(..., min_length=1, max_length=2000)
+    min_native_version: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    min_native_build: Optional[int] = Field(default=None, ge=1)
+    mandatory: Optional[bool] = None
+
+    @field_validator("notes")
+    @classmethod
+    def _clean_notes(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise ValueError("请填写面向用户的更新日志后再正式发布")
+        return cleaned
+
+    @field_validator("min_native_version")
+    @classmethod
+    def _clean_optional_version(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("版本号不能为空")
+        return cleaned
+
+
 class AppReleaseConfig(BaseModel):
     ota: Optional[OtaBundleConfig] = None
+    pending_ota: Optional[OtaBundleConfig] = None
+    previous_ota: Optional[OtaBundleConfig] = None
     android: Optional[NativePlatformConfig] = None
     ios: Optional[NativePlatformConfig] = None
 

@@ -2693,6 +2693,16 @@ html[data-theme='dark'] .admin-nav-badge {
   color: #0f291c;
 }
 
+.admin-nav-badge--feedback {
+  min-width: 22px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+html[data-theme='dark'] .admin-nav-badge--feedback {
+  color: var(--color-on-primary);
+}
+
 /* ===== 管理员直接调整用户额度弹窗 ===== */
 
 .admin-quota-dialog {
@@ -3259,4 +3269,148 @@ html[data-theme='dark'] .admin-nav-badge {
   .admin-users-kpi-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ===== 管理员热更新发布说明 ===== */
+.admin-release-stack {
+  display: grid;
+  gap: 16px;
+}
+.admin-release-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+.admin-release-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-release-card__head .admin-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+.admin-release-version {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  white-space: nowrap;
+}
+.admin-release-empty {
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--color-card);
+}
+.admin-release-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-card);
+  font-size: 12.5px;
+}
+.admin-release-facts dt {
+  color: var(--color-text-secondary);
+  margin-bottom: 2px;
+}
+.admin-release-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.admin-release-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.admin-release-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-release-field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin-release-textarea {
+  width: 100%;
+  resize: vertical;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.admin-release-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.admin-release-actions--split {
+  justify-content: space-between;
+  align-items: center;
+}
+.admin-release-actions__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.admin-release-card--pending {
+  border-color: var(--color-primary);
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+.admin-release-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-release-status {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--tint-warning);
+  color: var(--color-text-primary);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+  white-space: nowrap;
+}
+.admin-release-status.is-live {
+  background: var(--tint-success);
+  color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
+}
+.admin-release-rollback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tint-warning) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+  font-size: 13px;
 }

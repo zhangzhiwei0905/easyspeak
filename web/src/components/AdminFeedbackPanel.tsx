@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Check, ChevronLeft, ChevronRight, ImagePlus, Loader2, RefreshCw, Send, X,
 } from 'lucide-react'
@@ -46,7 +46,11 @@ function userLabel(item: AdminFeedbackItem) {
   return item.phone || item.account_label || item.openid
 }
 
-export default function AdminFeedbackPanel() {
+export default function AdminFeedbackPanel({
+  onSummaryChange,
+}: {
+  onSummaryChange?: (summary: { pending_count: number; unread_admin_count: number }) => void
+}) {
   const [status, setStatus] = useState<StatusFilter>('pending')
   const [page, setPage] = useState(1)
   const [replyText, setReplyText] = useState<Record<number, string>>({})
@@ -63,6 +67,14 @@ export default function AdminFeedbackPanel() {
     () => adminApi.get<AdminFeedbackListResponse>(`/admin/feedback?status=${status}&page=${page}&page_size=${pageSize}`),
     [status, page],
   )
+
+  useEffect(() => {
+    if (!data || !onSummaryChange) return
+    onSummaryChange({
+      pending_count: data.pending_count,
+      unread_admin_count: data.unread_admin_count,
+    })
+  }, [data, onSummaryChange])
 
   const defaultRewardMinutes = data?.reward_minutes ?? 10
 

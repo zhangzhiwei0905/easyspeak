@@ -1,6 +1,6 @@
 /** 后台管理页数据类型（对应 backend/app/schemas/admin.py） */
 
-import type { DifficultyTier } from './api'
+import type { DifficultyTier, NativeReleaseInfo, OtaBundleInfo } from './api'
 
 export interface InventoryDay {
   date: string
@@ -672,4 +672,17 @@ export interface AdminFeedbackAcceptResponse {
 
 export interface AdminFeedbackRejectResponse {
   item: AdminFeedbackItem
+}
+
+export interface AdminFeedbackSummary {
+  pending_count: number
+  unread_admin_count: number
+}
+
+export interface AdminAppReleaseConfig {
+  ota: OtaBundleInfo | null
+  pending_ota?: OtaBundleInfo | null
+  previous_ota?: OtaBundleInfo | null
+  android: NativeReleaseInfo | null
+  ios: NativeReleaseInfo | null
 }

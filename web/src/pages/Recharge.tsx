@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Ticket, Zap } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { safeBack } from '../lib/navigation'
+import { Ticket, Zap } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
 import { toast } from '../lib/toast'
 import { formatQuotaClock, formatSignedClock, minutesText, quotaKindLabel } from '../lib/quota'
 import { formatDateTime } from '../lib/format'
 import type { QuotaMe, QuotaRedeemResult } from '../types/api'
-import PageHeader from '../components/PageHeader'
+import Navbar from '../components/Navbar'
 import './Recharge.css'
 
 /** 第一期静态套餐展示：不做在线支付，购买走客服 → 兑换码 */
@@ -18,8 +16,6 @@ const PACKAGES = [
 ]
 
 export default function Recharge() {
-  const navigate = useNavigate()
-  const location = useLocation()
   const [quota, setQuota] = useState<QuotaMe | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -68,14 +64,7 @@ export default function Recharge() {
 
   return (
     <div className="page recharge-page">
-      <PageHeader
-        title="充值对话额度"
-        action={
-          <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => safeBack(navigate, location, '/conversation')}>
-            <ArrowLeft size={19} aria-hidden />
-          </button>
-        }
-      />
+      <Navbar title="充值对话额度" fallback="/conversation" />
 
       <div className="recharge-balance">
         <span className="recharge-balance__label"><Zap size={15} aria-hidden />当前剩余额度</span>

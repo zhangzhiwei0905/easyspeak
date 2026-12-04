@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Search } from 'lucide-react'
+import { isCoarsePointer } from '../lib/lookupSelection'
 
 /** Floating "查释义" bubble anchored below a text selection (Desktop & Mobile). */
 export default function SelectionLookupBubble({
@@ -17,9 +18,11 @@ export default function SelectionLookupBubble({
   onDismiss: () => void
 }) {
   const ref = useRef<HTMLButtonElement>(null)
+  const mobile = isCoarsePointer()
   const [pos, setPos] = useState({ left: x, top: y })
 
   useLayoutEffect(() => {
+    if (mobile) return
     const el = ref.current
     if (!el) return
     const w = el.offsetWidth
@@ -28,7 +31,7 @@ export default function SelectionLookupBubble({
     // Prefer below selection so native iOS/Android callout above selection stays unobstructed.
     const top = y + h + 12 > window.innerHeight ? Math.max(8, y - h - 14) : y + 10
     setPos({ left, top })
-  }, [x, y, query])
+  }, [mobile, x, y, query])
 
   useEffect(() => {
     const onDown = (ev: MouseEvent | TouchEvent) => {
@@ -53,9 +56,9 @@ export default function SelectionLookupBubble({
     <button
       ref={ref}
       type="button"
-      className="dict-selection-bubble"
+      className={`dict-selection-bubble${mobile ? ' dict-selection-bubble--mobile' : ''}`}
       aria-label={`查询释义 ${query}`}
-      style={{ left: pos.left, top: pos.top }}
+      style={mobile ? undefined : { left: pos.left, top: pos.top }}
       onMouseDown={(ev) => ev.preventDefault()}
       onClick={onLookup}
     >

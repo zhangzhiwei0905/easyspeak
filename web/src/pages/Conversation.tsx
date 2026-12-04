@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, ArrowLeft, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
+import { AlertCircle, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
-import { useNavigate, useLocation } from 'react-router-dom'
-import { safeBack } from '../lib/navigation'
+import { useNavigate } from 'react-router-dom'
+import Navbar from '../components/Navbar'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
 import { restoreAmbientAudioSession } from '../lib/nativeAudio'
 import { onGateChange } from '../lib/auth'
@@ -51,7 +51,6 @@ function readActiveSession(signal: AbortSignal): Promise<SessionControl> {
 
 function ConversationSession() {
   const navigate = useNavigate()
-  const location = useLocation()
   const [transcript, setTranscript] = useState<TranscriptLine[]>([])
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -533,15 +532,16 @@ function ConversationSession() {
 
   return (
     <div className={`page page-full conversation-page${showTranscript ? ' conversation-page--transcript' : ''}`}>
-      <header className="page-heading conversation-heading">
-        <button className="icon-button" type="button" aria-label="返回" title="返回" onClick={() => safeBack(navigate, location, '/profile')}>
-          <ArrowLeft size={19} aria-hidden />
-        </button>
-        <h1>口语对话</h1>
-        <button className="icon-button" type="button" aria-label="对话历史" title="对话历史" onClick={() => navigate('/conversation/history')}>
-          <History size={19} aria-hidden />
-        </button>
-      </header>
+      <Navbar
+        className="page-heading conversation-heading"
+        title="口语对话"
+        fallback="/profile"
+        right={(
+          <button className="icon-button" type="button" aria-label="对话历史" title="对话历史" onClick={() => navigate('/conversation/history')}>
+            <History size={19} aria-hidden />
+          </button>
+        )}
+      />
 
       <span className="sr-only" role="status">{statusLabel}</span>
       {showTranscript ? (

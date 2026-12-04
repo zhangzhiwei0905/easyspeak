@@ -58,6 +58,54 @@ export function lookupQueryFromRange(range: LookupRange): string {
     .join(' ')
 }
 
+export function isCoarsePointer(): boolean {
+  return (
+    typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(pointer: coarse)').matches
+  )
+}
+
+export function buildTokenRange(
+  sourceText: string,
+  tokens: LookupToken[],
+  anchorIndex: number,
+  targetIndex: number,
+): LookupRange | null {
+  if (anchorIndex < 0 || anchorIndex >= tokens.length) return null
+  const clampedTarget = Math.max(0, Math.min(tokens.length - 1, targetIndex))
+  let startIndex = Math.min(anchorIndex, clampedTarget)
+  let endIndex = Math.max(anchorIndex, clampedTarget)
+
+  if (endIndex - startIndex + 1 > MAX_LOOKUP_WORDS) {
+    if (clampedTarget >= anchorIndex) {
+      endIndex = startIndex + MAX_LOOKUP_WORDS - 1
+    } else {
+      startIndex = endIndex - MAX_LOOKUP_WORDS + 1
+    }
+  }
+
+  const singleFallback: LookupRange = {
+    sourceText,
+    tokens,
+    startIndex: anchorIndex,
+    endIndex: anchorIndex,
+  }
+
+  for (let i = startIndex; i < endIndex; i++) {
+    if (!isContiguousWhitespace(sourceText, tokens[i], tokens[i + 1])) {
+      return singleFallback
+    }
+  }
+
+  const candidate: LookupRange = { sourceText, tokens, startIndex, endIndex }
+  const query = lookupQueryFromRange(candidate)
+  if (query.length > MAX_LOOKUP_LENGTH || !LOOKUP_QUERY_RE.test(query)) {
+    return singleFallback
+  }
+  return candidate
+}
+
 function isContiguousWhitespace(sourceText: string, left: LookupToken, right: LookupToken): boolean {
   if (right.start <= left.end) return false
   return /^\s+$/.test(sourceText.slice(left.end, right.start))

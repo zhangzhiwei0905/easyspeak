@@ -1,13 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Sparkles, X } from 'lucide-react'
-
-function parseReleaseNoteLines(notes: string): string[] {
-  return notes
-    .split(/\r?\n/)
-    .map((line) => line.trim().replace(/^[-•*·]\s+/, '').trim())
-    .filter(Boolean)
-}
+import { parseReleaseNoteLines } from '../lib/releaseNotes'
 
 export default function MobileUpdateModal({
   kind,

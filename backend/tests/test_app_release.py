@@ -366,6 +366,122 @@ class AppReleaseApiTest(unittest.TestCase):
         self.assertEqual(discarded.status_code, 200)
         self.assertIsNone(discarded.json()["pending_ota"])
 
+    def test_public_release_notes_filter_from_0277_and_track_publish_edit_rollback(self):
+        # Pre-0.27.7 version + 0.27.7 pending_ota draft should yield empty public release notes
+        self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.27.6",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.6.zip",
+                    "sha256": VALID_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": "历史 0.27.6 版本",
+                    "mandatory": False,
+                },
+                "pending_ota": {
+                    "version": "0.27.7",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip",
+                    "sha256": VALID_APK_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": "草稿不应公开",
+                    "mandatory": False,
+                },
+                "release_notes_history": [
+                    {"version": "0.27.5", "notes": "更早历史"},
+                ],
+            },
+        )
+        initial = self.client.get("/api/v1/app/release-notes")
+        self.assertEqual(initial.status_code, 200, initial.text)
+        self.assertEqual(initial.json()["min_version"], "0.27.7")
+        self.assertEqual(initial.json()["items"], [])
+
+        # Publish 0.27.7
+        self.client.post(
+            "/api/v1/admin/app-release/ota/publish",
+            headers=ADMIN_KEY,
+            json={"notes": "- 优化选词体验\n- 修复反馈红点数字", "mandatory": False},
+        )
+        after_0277 = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual([item["version"] for item in after_0277["items"]], ["0.27.7"])
+        self.assertIn("优化选词体验", after_0277["items"][0]["notes"])
+
+        # Stage and publish 0.27.8
+        self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": after_0277["items"][0] | {
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip",
+                    "sha256": VALID_APK_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                },
+                "pending_ota": {
+                    "version": "0.27.8",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.8.zip",
+                    "sha256": VALID_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                },
+            },
+        )
+        published_0278 = self.client.post(
+            "/api/v1/admin/app-release/ota/publish",
+            headers=ADMIN_KEY,
+            json={"notes": "- 点击版本号可查看历史热更新说明", "mandatory": True},
+        )
+        self.assertEqual(published_0278.status_code, 200)
+        after_0278 = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual([item["version"] for item in after_0278["items"]], ["0.27.8", "0.27.7"])
+        self.assertTrue(after_0278["items"][0]["mandatory"])
+
+        # Admin edits live 0.27.8 notes via PUT without sending release_notes_history -> preserves 0.27.7 & previous_ota
+        self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "ota": {
+                    "version": "0.27.8",
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.8.zip",
+                    "sha256": VALID_SHA,
+                    "min_native_version": "0.26.1",
+                    "min_native_build": 4,
+                    "notes": "- 管理员修订后的 0.27.8 说明",
+                    "mandatory": False,
+                },
+                "previous_ota": published_0278.json()["previous_ota"],
+            },
+        )
+        after_edit = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual([item["version"] for item in after_edit["items"]], ["0.27.8", "0.27.7"])
+        self.assertEqual(after_edit["items"][0]["notes"], "- 管理员修订后的 0.27.8 说明")
+
+        # Rollback removes 0.27.8 from history and keeps 0.27.7
+        rb = self.client.post("/api/v1/admin/app-release/ota/rollback", headers=ADMIN_KEY)
+        self.assertEqual(rb.status_code, 200)
+        after_rb = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual([item["version"] for item in after_rb["items"]], ["0.27.7"])
+
+        # Legacy DB JSON without release_notes_history falls back cleanly to live ota (>= 0.27.7)
+        from app.utils.provider import set_setting
+        with self.SessionLocal() as db:
+            set_setting(
+                db,
+                app_release.APP_RELEASE_KEY,
+                '{"ota":{"version":"0.27.7","url":"https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.27.7.zip","sha256":"'
+                + VALID_SHA
+                + '","min_native_version":"0.26.1","min_native_build":4,"notes":"旧字段兼容说明","mandatory":false}}',
+            )
+            db.commit()
+        legacy = self.client.get("/api/v1/app/release-notes").json()
+        self.assertEqual([item["version"] for item in legacy["items"]], ["0.27.7"])
+        self.assertEqual(legacy["items"][0]["notes"], "旧字段兼容说明")
+
 
 if __name__ == "__main__":
     unittest.main()

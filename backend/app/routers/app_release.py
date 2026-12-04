@@ -10,7 +10,11 @@ from app.database import get_db
 from app.routers.admin import verify_admin
 from app.schemas.app_release import (
     AppReleaseConfig,
+    AppReleaseNotesResponse,
     AppUpdateCheckResponse,
+    MIN_PUBLIC_RELEASE_NOTE_VERSION,
+    OtaBundleConfig,
+    OtaReleaseNoteEntry,
     PublishPendingOtaRequest,
 )
 from app.utils.provider import get_setting, set_setting
@@ -31,6 +35,51 @@ def _parse_semver(version: str) -> tuple[int, int, int]:
 
 def _semver_lt(left: str, right: str) -> bool:
     return _parse_semver(left) < _parse_semver(right)
+
+
+def _semver_gte(left: str, right: str) -> bool:
+    return _parse_semver(left) >= _parse_semver(right)
+
+
+def _build_release_notes_list(
+    entries: Optional[list[OtaReleaseNoteEntry]],
+    live_ota: Optional[OtaBundleConfig],
+    drop_version: Optional[str] = None,
+) -> list[OtaReleaseNoteEntry]:
+    by_version: dict[str, OtaReleaseNoteEntry] = {}
+    for item in entries or []:
+        if drop_version and item.version == drop_version:
+            continue
+        cleaned_notes = (item.notes or "").strip()
+        if not cleaned_notes or not _semver_gte(item.version, MIN_PUBLIC_RELEASE_NOTE_VERSION):
+            continue
+        by_version[item.version] = OtaReleaseNoteEntry(
+            version=item.version,
+            notes=cleaned_notes,
+            mandatory=bool(item.mandatory),
+            published_at=item.published_at,
+        )
+
+    if live_ota is not None:
+        cleaned_live = (live_ota.notes or "").strip()
+        if (
+            cleaned_live
+            and _semver_gte(live_ota.version, MIN_PUBLIC_RELEASE_NOTE_VERSION)
+            and (not drop_version or live_ota.version != drop_version)
+        ):
+            by_version[live_ota.version] = OtaReleaseNoteEntry(
+                version=live_ota.version,
+                notes=cleaned_live,
+                mandatory=bool(live_ota.mandatory),
+                published_at=live_ota.published_at,
+            )
+
+    ordered = sorted(
+        by_version.values(),
+        key=lambda entry: (_parse_semver(entry.version), entry.published_at or ""),
+        reverse=True,
+    )
+    return ordered[:50]
 
 
 def _load_release_config(db: Session) -> AppReleaseConfig:
@@ -103,6 +152,20 @@ async def check_app_update(
     return AppUpdateCheckResponse(action="none")
 
 
+@router.get("/release-notes", response_model=AppReleaseNotesResponse)
+async def list_public_release_notes(
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Return admin-authored OTA release notes starting from v0.27.7 (newest first)."""
+    response.headers["Cache-Control"] = "no-store"
+    cfg = _load_release_config(db)
+    return AppReleaseNotesResponse(
+        min_version=MIN_PUBLIC_RELEASE_NOTE_VERSION,
+        items=_build_release_notes_list(cfg.release_notes_history, cfg.ota),
+    )
+
+
 @admin_router.get("/app-release", response_model=AppReleaseConfig)
 async def get_admin_app_release(
     response: Response,
@@ -121,8 +184,15 @@ async def update_admin_app_release(
     _: str = Depends(verify_admin),
 ):
     response.headers["Cache-Control"] = "no-store"
+    existing = _load_release_config(db)
     if payload.ota is not None and not payload.ota.published_at:
         payload.ota.published_at = datetime.now(timezone.utc).isoformat()
+    base_history = (
+        existing.release_notes_history
+        if payload.release_notes_history is None
+        else payload.release_notes_history
+    )
+    payload.release_notes_history = _build_release_notes_list(base_history, payload.ota)
     set_setting(db, APP_RELEASE_KEY, payload.model_dump_json())
     db.commit()
     return payload
@@ -157,6 +227,7 @@ async def publish_pending_ota(
 
     cfg.ota = cfg.pending_ota.model_copy(update=updates)
     cfg.pending_ota = None
+    cfg.release_notes_history = _build_release_notes_list(cfg.release_notes_history, cfg.ota)
     set_setting(db, APP_RELEASE_KEY, cfg.model_dump_json())
     db.commit()
     return cfg
@@ -189,8 +260,14 @@ async def rollback_ota_release(
     if cfg.previous_ota is None:
         raise HTTPException(status_code=409, detail="没有可回滚的上一版热更新")
 
+    rolled_back_version = cfg.ota.version if cfg.ota is not None else None
     cfg.ota = cfg.previous_ota
     cfg.previous_ota = None
+    cfg.release_notes_history = _build_release_notes_list(
+        cfg.release_notes_history,
+        cfg.ota,
+        drop_version=rolled_back_version,
+    )
     set_setting(db, APP_RELEASE_KEY, cfg.model_dump_json())
     db.commit()
     return cfg

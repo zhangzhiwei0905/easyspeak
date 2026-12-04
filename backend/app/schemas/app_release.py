@@ -5,6 +5,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+MIN_PUBLIC_RELEASE_NOTE_VERSION = "0.27.7"
 
 
 def _validate_https_url(value: str) -> str:
@@ -107,10 +108,31 @@ class PublishPendingOtaRequest(BaseModel):
         return cleaned
 
 
+class OtaReleaseNoteEntry(BaseModel):
+    version: str = Field(..., min_length=1, max_length=32)
+    notes: str = Field(default="", max_length=2000)
+    mandatory: bool = False
+    published_at: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("version")
+    @classmethod
+    def _clean_version(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise ValueError("版本号不能为空")
+        return cleaned
+
+    @field_validator("notes")
+    @classmethod
+    def _clean_notes(cls, value: str) -> str:
+        return (value or "").strip()
+
+
 class AppReleaseConfig(BaseModel):
     ota: Optional[OtaBundleConfig] = None
     pending_ota: Optional[OtaBundleConfig] = None
     previous_ota: Optional[OtaBundleConfig] = None
+    release_notes_history: Optional[list[OtaReleaseNoteEntry]] = None
     android: Optional[NativePlatformConfig] = None
     ios: Optional[NativePlatformConfig] = None
 
@@ -120,3 +142,8 @@ class AppUpdateCheckResponse(BaseModel):
     mandatory: bool = False
     ota: Optional[OtaBundleConfig] = None
     native: Optional[NativePlatformConfig] = None
+
+
+class AppReleaseNotesResponse(BaseModel):
+    min_version: str = MIN_PUBLIC_RELEASE_NOTE_VERSION
+    items: list[OtaReleaseNoteEntry] = Field(default_factory=list)

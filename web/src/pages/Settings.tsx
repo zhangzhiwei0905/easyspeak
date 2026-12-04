@@ -4,6 +4,7 @@ import {
   ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import ReleaseNotesSheet from '../components/ReleaseNotesSheet'
 import { Confirm } from '../components/Toast'
 import UserFeedbackSheet from '../components/UserFeedbackSheet'
 import { toast } from '../lib/toast'
@@ -48,6 +49,7 @@ export default function Settings() {
 
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const [theme, setTheme] = useState<ThemePreference>(() => getThemePreference())
   const [profile, setProfile] = useState<AuthProfile | null>(null)
   const [savingTier, setSavingTier] = useState(false)
@@ -215,11 +217,17 @@ export default function Settings() {
         <span className="grow" style={{ color: 'var(--color-error)' }}>退出登录</span>
       </button>
 
-      <div className="setting-row">
+      <button
+        type="button"
+        className="setting-row"
+        aria-haspopup="dialog"
+        onClick={() => setReleaseNotesOpen(true)}
+      >
         <History size={16} color="var(--color-text-secondary)" />
         <span className="grow">当前版本</span>
         <span className="changelog-current-version">v{LATEST_CHANGELOG.version}</span>
-      </div>
+        <ChevronRight size={15} color="var(--color-text-hint)" />
+      </button>
 
       {showMobileUpdateRow && (
         <button
@@ -287,6 +295,9 @@ export default function Settings() {
           onConfirm={() => void clearCache()}
           onCancel={() => setConfirmClear(false)}
         />
+      )}
+      {releaseNotesOpen && (
+        <ReleaseNotesSheet onClose={() => setReleaseNotesOpen(false)} />
       )}
     </div>
   )

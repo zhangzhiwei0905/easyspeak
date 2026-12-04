@@ -903,3 +903,15 @@ export interface AppUpdateCheckResponse {
   ota?: OtaBundleInfo | null
   native?: NativeReleaseInfo | null
 }
+
+export interface OtaReleaseNoteEntry {
+  version: string
+  notes: string
+  mandatory: boolean
+  published_at?: string | null
+}
+
+export interface AppReleaseNotesResponse {
+  min_version: string
+  items: OtaReleaseNoteEntry[]
+}

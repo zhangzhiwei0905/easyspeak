@@ -90,3 +90,59 @@ test('native mobile shell shows OTA modal with admin release notes and can reope
   await page.getByRole('button', { name: '立即重启更新' }).click()
   await expect.poll(() => page.evaluate(() => (window as typeof window & { __otaCalls: string[] }).__otaCalls.includes('CapacitorUpdater.set'))).toBe(true)
 })
+
+test('clicking current version on settings opens admin OTA release notes from v0.27.7', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/app/release-notes*', (route) => route.fulfill({
+    json: {
+      min_version: '0.27.7',
+      items: [
+        {
+          version: '0.27.8',
+          notes: '- 点击版本号可查看热更新说明\n- 优化更新记录排版',
+          mandatory: true,
+          published_at: '2026-12-04T11:20:00+00:00',
+        },
+        {
+          version: '0.27.7',
+          notes: '- 移动端长按查词不再与系统菜单重叠\n- 个人中心反馈入口新增未读数字提示',
+          mandatory: false,
+          published_at: '2026-12-04T09:30:00+00:00',
+        },
+      ],
+    },
+  }))
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings')
+
+  await page.getByRole('button', { name: /当前版本/ }).click()
+  const dialog = page.getByRole('dialog', { name: '版本更新记录' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('展示 v0.27.7 起的热更新日志')
+
+  const cards = dialog.locator('.release-notes-item')
+  await expect(cards).toHaveCount(2)
+  await expect(cards.nth(0)).toContainText('v0.27.8')
+  await expect(cards.nth(0)).toContainText('重要更新')
+  await expect(cards.nth(0)).toContainText('点击版本号可查看热更新说明')
+  await expect(cards.nth(1)).toContainText('v0.27.7')
+  await expect(cards.nth(1)).toContainText('移动端长按查词不再与系统菜单重叠')
+
+  await dialog.getByRole('button', { name: '我知道了' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('clicking current version shows empty hint before v0.27.7 OTA notes are published', async ({ page }) => {
+  await mockApp(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings')
+
+  await page.getByRole('button', { name: /当前版本/ }).click()
+  const dialog = page.getByRole('dialog', { name: '版本更新记录' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('暂未发布 v0.27.7 及以后的热更新日志')
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})

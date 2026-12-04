@@ -1563,3 +1563,56 @@ html[data-theme='dark'] .conversation-line {
 html[data-theme='dark'] .update-modal {
   box-shadow: none;
 }
+.release-notes-modal {
+  width: min(480px, 100%);
+}
+.release-notes-modal__title-wrap {
+  display: grid;
+  gap: 4px;
+}
+.release-notes-modal__body {
+  min-height: 80px;
+}
+.release-notes-list {
+  display: grid;
+  gap: 12px;
+}
+.release-notes-item {
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  padding: 13px 14px;
+  background: var(--color-card);
+  display: grid;
+  gap: 10px;
+}
+.release-notes-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.release-notes-item__date {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+.release-notes-item__list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-text-primary);
+}
+.release-notes-empty {
+  border: 1.5px dashed var(--color-border-strong);
+  border-radius: 12px;
+  padding: 20px 16px;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  background: var(--color-card);
+}

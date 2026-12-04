@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe admin isolated voice test sandbox and editable Gemini prompt', () => {
+test('current release notes describe feedback counts, staged OTA changelog flow, touch word lookup, and unified navbar', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.6')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 17:01:13')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.7')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 18:09:09')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['隔离试测', '对线上用户无感知', '不扣减用户额度', '3 分钟', 'Gemini Live 系统提示词', '草稿提示词']) {
+  for (const change of ['用户反馈', '数字角标', '草稿暂存', '预览弹窗', '长按选词', '左上角返回按钮']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.6 release notes retain admin isolated voice test sandbox and editable Gemini prompt', () => {
+  const v0276 = APP_CHANGELOG.find((entry) => entry.version === '0.27.6')
+  expect(v0276?.date).toBe('2026-12-04 17:01:13')
+  for (const change of ['隔离试测', '对线上用户无感知', '不扣减用户额度', '3 分钟', 'Gemini Live 系统提示词', '草稿提示词']) {
+    expect(v0276?.summary).toContain(change)
   }
 })
 

@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe admin users operational dashboard and 14-day trends', () => {
+test('current release notes describe admin users API performance optimization', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 09:33:57')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 10:39:52')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['用户运营看板', '新增注册', '完成打卡', '连续学习', '近 14 天趋势']) {
+  for (const change of ['用户管理', 'N+1 查询', '批量分组聚合 SQL', '线程池执行']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.0 release notes retain admin users operational dashboard and 14-day trends', () => {
+  const v0270 = APP_CHANGELOG.find((entry) => entry.version === '0.27.0')
+  expect(v0270?.date).toBe('2026-12-04 09:33:57')
+  for (const change of ['用户运营看板', '新增注册', '完成打卡', '连续学习', '近 14 天趋势']) {
+    expect(v0270?.summary).toContain(change)
   }
 })
 

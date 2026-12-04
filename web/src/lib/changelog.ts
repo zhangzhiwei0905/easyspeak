@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.26.2',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-04 09:00:25',
+    summary: '修复高并发下测验出题与口语评价接口持锁等待外部 AI 响应可能触发单进程事件循环自死锁的问题：延迟加锁至 AI 返回后再短事务落库，将纯同步行锁接口切换至线程池执行，并为 PostgreSQL 连接增加 8 秒锁等待超时与 25 秒空闲事务超时保护。',
+  },
+  {
     version: '0.26.1',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-03 21:03:49',

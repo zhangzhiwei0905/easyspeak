@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe self-hosted mobile OTA updater and native update check', () => {
+test('current release notes describe asyncio/PostgreSQL deadlock hardening and lock timeouts', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.26.1')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-03 21:03:49')
+  expect(LATEST_CHANGELOG.version).toBe('0.26.2')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 09:00:25')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['自托管热更新', 'SHA-256 校验', '自动回退', 'Android 应用内 APK', '检查更新', 'update-check']) {
+  for (const change of ['高并发', '自死锁', '线程池执行', '8 秒锁等待超时', '25 秒空闲事务超时']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.26.1 release notes retain self-hosted mobile OTA updater and native update check', () => {
+  const v0261 = APP_CHANGELOG.find((entry) => entry.version === '0.26.1')
+  expect(v0261?.date).toBe('2026-12-03 21:03:49')
+  for (const change of ['自托管热更新', 'SHA-256 校验', '自动回退', 'Android 应用内 APK', '检查更新', 'update-check']) {
+    expect(v0261?.summary).toContain(change)
   }
 })
 

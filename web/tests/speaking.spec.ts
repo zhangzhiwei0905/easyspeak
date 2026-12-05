@@ -109,11 +109,18 @@ const attempt = {
 
 async function mockSpeaking(
   page: Page,
-  options: { accessCode?: string; recoverAttempt?: boolean } = {},
+  options: {
+    accessCode?: string
+    recoverAttempt?: boolean
+    chunkDelayMs?: number
+    emitEmptyAudio?: boolean
+    attemptStatus?: number
+    attemptDetail?: { code: string; message: string }
+  } = {},
 ) {
   const calls: string[] = []
   let attemptRequests = 0
-  await page.addInitScript(({ accessCode }) => {
+  await page.addInitScript(({ accessCode, chunkDelayMs, emitEmptyAudio }) => {
     localStorage.setItem('easyspeak_token', 'speaking-test-token')
     if (accessCode) localStorage.setItem('easyspeak_access_code', accessCode)
     const fakeGetUserMedia = async () => ({
@@ -139,7 +146,9 @@ async function mockSpeaking(
       constructor() {}
       start() {
         this.state = 'recording'
-        setTimeout(() => this.ondataavailable?.({ data: new Blob(['voice'], { type: 'audio/webm' }) }), 20)
+        if (!emitEmptyAudio) {
+          setTimeout(() => this.ondataavailable?.({ data: new Blob(['voice'], { type: 'audio/webm' }) }), chunkDelayMs)
+        }
       }
       stop() {
         if (this.state === 'inactive') return
@@ -148,7 +157,11 @@ async function mockSpeaking(
       }
     }
     Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: FakeMediaRecorder })
-  }, { accessCode: options.accessCode ?? '' })
+  }, {
+    accessCode: options.accessCode ?? '',
+    chunkDelayMs: options.chunkDelayMs ?? 20,
+    emitEmptyAudio: options.emitEmptyAudio ?? false,
+  })
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url())
     const path = url.pathname.replace('/api/v1', '')
@@ -163,6 +176,9 @@ async function mockSpeaking(
       attemptRequests += 1
       if (options.recoverAttempt && attemptRequests === 1) {
         return json({ detail: 'expired token' }, 401)
+      }
+      if (options.attemptStatus && options.attemptStatus >= 400) {
+        return json({ detail: options.attemptDetail ?? 'failed' }, options.attemptStatus)
       }
       return json(attempt)
     }
@@ -329,4 +345,49 @@ test('speaking pages have no horizontal overflow at supported widths', async ({ 
       })
     }
   }
+})
+
+test('waits for microphone readiness, handles empty chunks, and scopes retry button', async ({ page }) => {
+  await mockSpeaking(page, { chunkDelayMs: 220 })
+  await page.goto(`/practice/speaking/${session.session_id}`)
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByText('正在准备麦克风')).toBeVisible()
+  await expect(page.getByRole('button', { name: '停止录音' })).toBeVisible()
+  await page.getByRole('button', { name: '停止录音' }).click()
+  await expect(page.getByText('91', { exact: true })).toBeVisible()
+})
+
+test('reports empty audio instead of silently dropping chunks', async ({ page }) => {
+  const calls = await mockSpeaking(page, { emitEmptyAudio: true })
+  await page.goto(`/practice/speaking/${session.session_id}`)
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByRole('button', { name: '停止录音' })).toBeVisible({ timeout: 2500 })
+  await page.getByRole('button', { name: '停止录音' }).click()
+  await expect(page.getByRole('alert')).toContainText('没有录到声音')
+  expect(calls.some((call) => call.endsWith('/attempts'))).toBe(false)
+})
+
+test('hides retry evaluation button on 422 empty_transcript and keeps it on 502', async ({ page }) => {
+  await mockSpeaking(page, {
+    attemptStatus: 422,
+    attemptDetail: { code: 'empty_transcript', message: '没有识别到英文内容，请重录' },
+  })
+  await page.goto(`/practice/speaking/${session.session_id}`)
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByRole('button', { name: '停止录音' })).toBeVisible()
+  await page.getByRole('button', { name: '停止录音' }).click()
+  await expect(page.getByRole('alert')).toContainText('没有识别到英文内容，请重录')
+  await expect(page.getByRole('button', { name: '重试评价' })).toHaveCount(0)
+
+  await page.unrouteAll()
+  await mockSpeaking(page, {
+    attemptStatus: 502,
+    attemptDetail: { code: 'stt_failed', message: '语音转写失败，请重试' },
+  })
+  await page.goto(`/practice/speaking/${session.session_id}`)
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByRole('button', { name: '停止录音' })).toBeVisible()
+  await page.getByRole('button', { name: '停止录音' }).click()
+  await expect(page.getByRole('alert')).toContainText('语音转写失败，请重试')
+  await expect(page.getByRole('button', { name: '重试评价' })).toBeVisible()
 })

@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.11',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-05 12:38:36',
+    summary: '修复「口语翻译」英文识别拒收与短录音丢帧问题：1. 兼容 ElevenLabs Scribe v3 返回 ISO 639-3 语言码 "eng" 并拦截提示词下回显的纯非英文文本，同时清理带编解码后缀的上传 MIME 类型与调用外部语音/评审前的空闲事务回滚；2. 录音前增加麦克风实际采样就绪等待，停止时保留尾音缓冲并在音频分片为空时明确报错提示，iOS Safari mp4 改用整段录制，同时补充实时音量条与非可重试错误状态清理。',
+  },
+  {
     version: '0.27.10',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-05 12:12:40',

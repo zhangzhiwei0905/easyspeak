@@ -1,5 +1,7 @@
 """Authenticated category-translation practice APIs."""
 from datetime import datetime, timedelta, timezone
+import logging
+from types import SimpleNamespace
 from typing import Optional
 from uuid import UUID
 
@@ -33,6 +35,7 @@ from app.utils.speaking_text import REQUIRED_QUESTIONS, ROUND_SIZE
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 2 * 1024 * 1024
 MIN_AUDIO_BYTES = 64
 MIN_AUDIO_MS = 100
@@ -676,6 +679,8 @@ async def submit_attempt(
     )
     if already_ready:
         return _attempt_response(attempt)
+    attempt_id = attempt.attempt_id
+    db.rollback()
 
     try:
         transcript = await speaking_audio.transcribe_audio(
@@ -685,7 +690,11 @@ async def submit_attempt(
             content_type=content_type,
         )
     except speaking_audio.SpeakingAudioError as exc:
-        _mark_attempt_failed(db, attempt.attempt_id)
+        logger.warning(
+            "speaking attempt stt failed attempt_id=%s code=%s duration_ms=%s bytes=%d mime=%s",
+            attempt_id, exc.code, duration_ms, len(audio_bytes), content_type,
+        )
+        _mark_attempt_failed(db, attempt_id)
         if exc.code == "empty_transcript":
             raise _safe_error(422, "empty_transcript", "没有识别到英文内容，请重录") from exc
         if exc.code == "transcript_too_long":
@@ -696,7 +705,7 @@ async def submit_attempt(
 
     max_seconds = int(getattr(settings, "SPEAKING_MAX_AUDIO_SECONDS", 30) or 30)
     if transcript.audio_duration_seconds is not None and transcript.audio_duration_seconds > max_seconds + 0.75:
-        _mark_attempt_failed(db, attempt.attempt_id)
+        _mark_attempt_failed(db, attempt_id)
         raise _safe_error(413, "audio_too_long", "单句录音不能超过 30 秒")
 
     try:
@@ -704,11 +713,16 @@ async def submit_attempt(
             db, snapshot, prompt, transcript.text,
         )
     except speaking_evaluator.SpeakingEvaluatorError as exc:
-        _mark_attempt_failed(db, attempt.attempt_id)
+        _mark_attempt_failed(db, attempt_id)
         if exc.code == "evaluator_unavailable":
             raise _safe_error(503, "speaking_unavailable", "口语练习暂不可用") from exc
         raise _safe_error(502, "evaluator_failed", "评价生成失败，请重试") from exc
 
+    attempt = db.query(SpeakingAttempt).filter(
+        SpeakingAttempt.attempt_id == attempt_id,
+    ).first()
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="attempt not found")
     attempt.status = "ready"
     attempt.transcript = transcript.text
     attempt.stt_language = transcript.language_code
@@ -726,7 +740,7 @@ async def submit_attempt(
     try:
         db.commit()
     except Exception:
-        _mark_attempt_failed(db, attempt.attempt_id)
+        _mark_attempt_failed(db, attempt_id)
         raise
     db.refresh(attempt)
     return _attempt_response(attempt)
@@ -760,11 +774,21 @@ async def _finish_summary(
     session: SpeakingSession,
     best: dict[int, SpeakingAttempt],
 ) -> None:
-    scene = session.scene_snapshot_json or {}
+    scene = dict(session.scene_snapshot_json or {})
     deterministic = speaking_evaluator.deterministic_summary(scene, best)
+    best_stubs = {
+        seq: SimpleNamespace(
+            score=att.score,
+            id=att.id,
+            sequence=att.sequence,
+            feedback_json=dict(att.feedback_json or {}),
+        )
+        for seq, att in best.items()
+    }
+    db.rollback()
     try:
         summary, model = await speaking_evaluator.generate_summary(
-            db, scene, deterministic, best,
+            db, scene, deterministic, best_stubs,
         )
         session.summary_json = summary
         session.summary_model = model
@@ -926,6 +950,7 @@ async def playback_attempt(
         text = alternatives[index] if index is not None and index < len(alternatives) else None
     if not isinstance(text, str) or not text.strip():
         raise _safe_error(422, "invalid_playback_variant", "暂无可播放的表达")
+    db.rollback()
     try:
         content = await speaking_audio.synthesize_speech(settings, text)
     except speaking_audio.SpeakingAudioError as exc:

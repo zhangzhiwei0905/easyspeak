@@ -1,6 +1,7 @@
 """ElevenLabs-only STT and TTS adapter for scenario translation practice."""
 from collections import OrderedDict
 from dataclasses import dataclass
+import logging
 import re
 from typing import Optional
 from urllib.parse import urlparse
@@ -8,6 +9,8 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import Settings
+
+logger = logging.getLogger(__name__)
 
 
 class SpeakingAudioError(RuntimeError):
@@ -33,6 +36,9 @@ TTS_MODEL_IDS = frozenset({
     "eleven_flash_v2_5",
 })
 _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_HAS_ENGLISH_LETTER_RE = re.compile(r"[A-Za-z]")
+_HAS_WORD_CHAR_RE = re.compile(r"\w")
+_HAS_ASCII_DIGIT_RE = re.compile(r"[0-9]")
 
 
 def api_base(settings: Settings) -> str:
@@ -65,6 +71,17 @@ def _number(value) -> Optional[float]:
     return None
 
 
+def _normalize_english_language(language: object) -> Optional[str]:
+    if language is None:
+        return None
+    if not isinstance(language, str):
+        raise SpeakingAudioError("unsupported_language")
+    normalized = language.strip().lower().replace("_", "-")
+    if normalized in {"en", "eng"} or normalized.startswith("en-"):
+        return "en"
+    raise SpeakingAudioError("unsupported_language")
+
+
 async def transcribe_audio(
     settings: Settings,
     audio: bytes,
@@ -79,12 +96,13 @@ async def transcribe_audio(
         or model not in STT_MODEL_IDS
     ):
         raise SpeakingAudioError("elevenlabs_unavailable")
+    upload_mime = (content_type or "audio/webm").split(";", 1)[0].strip() or "audio/webm"
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{base}/v1/speech-to-text",
                 headers={"xi-api-key": settings.ELEVENLABS_API_KEY},
-                files={"file": (filename or "speech.webm", audio, content_type)},
+                files={"file": (filename or "speech.webm", audio, upload_mime)},
                 data={
                     "model_id": model,
                     "language_code": "en",
@@ -94,32 +112,68 @@ async def transcribe_audio(
                 },
             )
     except httpx.HTTPError as exc:
+        logger.warning(
+            "speaking STT transport error model=%s bytes=%d mime=%s err=%s",
+            model, len(audio), upload_mime, type(exc).__name__,
+        )
         raise SpeakingAudioError("stt_failed") from exc
     if response.status_code != 200:
+        logger.warning(
+            "speaking STT non-200 model=%s status=%d bytes=%d mime=%s",
+            model, response.status_code, len(audio), upload_mime,
+        )
         raise SpeakingAudioError("stt_failed")
     try:
         payload = response.json()
     except ValueError as exc:
+        logger.warning(
+            "speaking STT invalid JSON model=%s status=%d bytes=%d mime=%s",
+            model, response.status_code, len(audio), upload_mime,
+        )
         raise SpeakingAudioError("stt_failed") from exc
     if not isinstance(payload, dict):
         raise SpeakingAudioError("stt_failed")
-    text = payload.get("text")
-    if not isinstance(text, str) or not text.strip():
+    raw_text = payload.get("text")
+    raw_language = payload.get("language_code")
+    probability = _number(payload.get("language_probability"))
+    audio_secs = _number(payload.get("audio_duration_secs"))
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        logger.warning(
+            "speaking STT empty_transcript model=%s bytes=%d mime=%s lang=%s prob=%s stt_secs=%s",
+            model, len(audio), upload_mime, raw_language, probability, audio_secs,
+        )
         raise SpeakingAudioError("empty_transcript")
-    text = text.strip()
+    text = raw_text.strip()
     if len(text) > 2000:
         raise SpeakingAudioError("transcript_too_long")
-    language = payload.get("language_code")
-    if language is not None and (not isinstance(language, str) or language.lower() != "en"):
-        raise SpeakingAudioError("unsupported_language")
-    probability = _number(payload.get("language_probability"))
+    try:
+        normalized_lang = _normalize_english_language(raw_language)
+    except SpeakingAudioError:
+        logger.warning(
+            "speaking STT unsupported_language model=%s bytes=%d mime=%s lang=%s prob=%s stt_secs=%s text_len=%d",
+            model, len(audio), upload_mime, raw_language, probability, audio_secs, len(text),
+        )
+        raise
+    if not _HAS_ENGLISH_LETTER_RE.search(text):
+        if not _HAS_WORD_CHAR_RE.search(text):
+            logger.warning(
+                "speaking STT punctuation_only model=%s bytes=%d mime=%s lang=%s stt_secs=%s text_len=%d",
+                model, len(audio), upload_mime, raw_language, audio_secs, len(text),
+            )
+            raise SpeakingAudioError("empty_transcript")
+        if not _HAS_ASCII_DIGIT_RE.search(text):
+            logger.warning(
+                "speaking STT non_english_text model=%s bytes=%d mime=%s lang=%s prob=%s stt_secs=%s text_len=%d",
+                model, len(audio), upload_mime, raw_language, probability, audio_secs, len(text),
+            )
+            raise SpeakingAudioError("unsupported_language")
     if probability is not None and not 0 <= probability <= 1:
         raise SpeakingAudioError("stt_failed")
     return TranscriptResult(
         text=text,
-        language_code=language.lower() if isinstance(language, str) else None,
+        language_code=normalized_lang,
         language_probability=probability,
-        audio_duration_seconds=_number(payload.get("audio_duration_secs")),
+        audio_duration_seconds=audio_secs,
     )
 
 

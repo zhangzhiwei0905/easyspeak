@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe speaking practice enablement and generation idle-tx fix', () => {
+test('current release notes describe speaking STT eng normalization and recorder readiness fix', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.10')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-05 12:12:40')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.11')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-05 12:38:36')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['口语翻译', '__SPEAKING_ENABLED__', '自动补货', 'idle_in_transaction_session_timeout', '只读事务', '口语题库']) {
+  for (const change of ['口语翻译', 'Scribe v3', 'eng', '就绪等待', '尾音缓冲', '音量条']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.10 release notes retain speaking practice enablement and generation idle-tx fix', () => {
+  const v02710 = APP_CHANGELOG.find((entry) => entry.version === '0.27.10')
+  expect(v02710?.date).toBe('2026-12-05 12:12:40')
+  for (const change of ['口语翻译', '__SPEAKING_ENABLED__', '自动补货', 'idle_in_transaction_session_timeout', '只读事务', '口语题库']) {
+    expect(v02710?.summary).toContain(change)
   }
 })
 

@@ -1,6 +1,7 @@
 """Server-owned evaluator prompt, strict validation and deterministic summary."""
-import json
 from collections import Counter
+import json
+from types import SimpleNamespace
 from typing import Any, Optional
 
 from pydantic import ValidationError
@@ -153,6 +154,7 @@ async def evaluate_transcript(
     cfg = resolve_provider(db)
     if not cfg.api_key:
         raise SpeakingEvaluatorError("evaluator_unavailable")
+    db.rollback()
     user_prompt = build_user_prompt(scene, prompt, transcript)
     messages = [
         {"role": "system", "content": EVALUATOR_SYSTEM_PROMPT},
@@ -317,6 +319,11 @@ async def generate_summary(
     if not cfg.api_key:
         raise SpeakingEvaluatorError("evaluator_unavailable")
     prompt = build_summary_prompt(scene, deterministic, attempts_by_sequence)
+    attempt_stubs = {
+        seq: SimpleNamespace(score=att.score)
+        for seq, att in attempts_by_sequence.items()
+    }
+    db.rollback()
     try:
         raw = await chat_completion(
             cfg,
@@ -336,7 +343,7 @@ async def generate_summary(
             deterministic,
             payload,
             scene=scene,
-            attempts_by_sequence=attempts_by_sequence,
+            attempts_by_sequence=attempt_stubs,
         ),
         cfg.model,
     )

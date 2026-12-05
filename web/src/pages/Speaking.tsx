@@ -382,6 +382,13 @@ export function SpeakingSessionPage() {
       setAttempt(result)
       setPendingRecording(null)
     } catch (caught) {
+      const retryable = !(caught instanceof ApiError)
+        || caught.status === 0
+        || caught.status >= 500
+        || caught.status === 429
+        || caught.status === 408
+        || caught.status === 409
+      if (!retryable) setPendingRecording(null)
       setError(errorMessage(caught, '评价生成失败，请重试'))
     } finally {
       setSubmitting(false)
@@ -529,6 +536,7 @@ export function SpeakingSessionPage() {
   if (!prompt) return null
   const isRecording = recorder.state === 'recording'
   const isRequesting = recorder.state === 'requesting'
+  const isStopping = recorder.state === 'stopping'
   const progress = Math.max(0, Math.min(100, (session.current_sequence / session.total_sequences) * 100))
   const visibleError = error || recorder.error
 
@@ -562,15 +570,15 @@ export function SpeakingSessionPage() {
             <button
               type="button"
               className="speaking-recorder__button"
-              aria-label={isRecording ? '停止录音' : isRequesting ? '正在请求麦克风' : '开始录音'}
-              title={isRecording ? '停止录音' : '开始录音'}
-              disabled={submitting || advancing || isRequesting}
+              aria-label={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
+              title={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
+              disabled={submitting || advancing || isRequesting || isStopping}
               onClick={() => {
                 if (isRecording) recorder.stop()
                 else void beginRecording()
               }}
             >
-              {isRequesting || submitting ? (
+              {isRequesting || isStopping || submitting ? (
                 <LoaderCircle size={34} className="speaking-spin" aria-hidden />
               ) : isRecording ? (
                 <Square size={28} fill="currentColor" aria-hidden />
@@ -581,10 +589,25 @@ export function SpeakingSessionPage() {
             <div className="speaking-recorder__status" role="status">
               {submitting ? (
                 <><strong>正在转写并评价</strong><span>通常几秒内完成</span></>
+              ) : isStopping ? (
+                <><strong>正在整理录音</strong><span>即将开始转写</span></>
               ) : isRequesting ? (
-                <><strong>正在打开麦克风</strong><span>请在浏览器提示中允许访问</span></>
+                <><strong>正在准备麦克风</strong><span>请稍候，开始计时后再说英文</span></>
               ) : isRecording ? (
-                <><strong>{Math.floor(recorder.elapsedMs / 1000)}.{Math.floor(recorder.elapsedMs % 1000 / 100)} 秒</strong><span>最长 30 秒，点击方框结束</span></>
+                <>
+                  <div className="speaking-recorder__timer">
+                    <strong>{Math.floor(recorder.elapsedMs / 1000)}.{Math.floor(recorder.elapsedMs % 1000 / 100)} 秒</strong>
+                    <span className="speaking-mic-meter" aria-hidden="true">
+                      {[0.2, 0.42, 0.65, 0.88].map((threshold, idx) => (
+                        <i
+                          key={idx}
+                          className={recorder.level >= threshold ? 'is-active' : undefined}
+                        />
+                      ))}
+                    </span>
+                  </div>
+                  <span>最长 30 秒，说完点击方框结束</span>
+                </>
               ) : (
                 <><strong>录下这句英文</strong><span>点击麦克风开始</span></>
               )}

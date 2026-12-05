@@ -736,6 +736,130 @@ class SpeakingApiTest(unittest.TestCase):
         self.assertEqual(stt_calls, 1)
         self.assertEqual(llm_calls, 1)
 
+    def test_elevenlabs_stt_accepts_iso639_3_eng_and_strips_mime_params(self):
+        captured = {}
+
+        class FakeResponse:
+            status_code = 200
+            def json(self):
+                return {
+                    "text": "Thank you.",
+                    "language_code": "eng",
+                    "language_probability": 0.99,
+                    "audio_duration_secs": 0.65,
+                }
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, **kwargs):
+                captured["url"] = url
+                captured.update(kwargs)
+                return FakeResponse()
+
+        with patch.object(speaking.speaking_audio.httpx, "AsyncClient", FakeClient):
+            result = asyncio.run(speaking.speaking_audio.transcribe_audio(
+                self.settings,
+                WEBM,
+                filename="speech.webm",
+                content_type="audio/webm;codecs=opus",
+            ))
+        self.assertEqual(result.text, "Thank you.")
+        self.assertEqual(result.language_code, "en")
+        self.assertEqual(captured["files"]["file"][2], "audio/webm")
+
+    def test_elevenlabs_stt_rejects_chinese_echo_and_empty_punctuation(self):
+        cases = [
+            ({"text": "你好，请问附近有地铁站吗？", "language_code": "eng", "language_probability": 1.0}, "unsupported_language"),
+            ({"text": "Thank you.", "language_code": "zho", "language_probability": 0.95}, "unsupported_language"),
+            ({"text": " ... 。 ", "language_code": "eng", "language_probability": 0.2}, "empty_transcript"),
+        ]
+        for payload, expected_code in cases:
+            with self.subTest(expected_code=expected_code, payload=payload):
+                class FakeResponse:
+                    status_code = 200
+                    def json(self):
+                        return payload
+
+                class FakeClient:
+                    def __init__(self, *args, **kwargs):
+                        pass
+                    async def __aenter__(self):
+                        return self
+                    async def __aexit__(self, *args):
+                        return False
+                    async def post(self, url, **kwargs):
+                        return FakeResponse()
+
+                with patch.object(speaking.speaking_audio.httpx, "AsyncClient", FakeClient):
+                    with self.assertRaises(speaking.speaking_audio.SpeakingAudioError) as ctx:
+                        asyncio.run(speaking.speaking_audio.transcribe_audio(
+                            self.settings,
+                            WEBM,
+                            filename="speech.webm",
+                            content_type="audio/webm",
+                        ))
+                self.assertEqual(ctx.exception.code, expected_code)
+
+    def test_submit_attempt_and_evaluator_release_idle_transactions_before_await(self):
+        session = self.start()
+        rollbacks_before_stt = []
+        rollbacks_before_llm = []
+        orig_evaluate = speaking.speaking_evaluator.evaluate_transcript
+
+        async def spying_stt(*_args, **_kwargs):
+            return TranscriptResult(
+                text="Excuse me, where is the restroom?",
+                language_code="en",
+                language_probability=0.99,
+                audio_duration_seconds=1.1,
+            )
+
+        async def spying_chat(_cfg, _messages, **_kwargs):
+            return json.dumps(payload_for(modal=False).model_dump())
+
+        with self.Session() as db:
+            rollback_calls = {"n": 0}
+            orig_rollback = db.rollback
+
+            def spy_rollback():
+                rollback_calls["n"] += 1
+                return orig_rollback()
+
+            db.rollback = spy_rollback
+
+            async def wrapped_stt(*args, **kwargs):
+                rollbacks_before_stt.append(rollback_calls["n"])
+                return await spying_stt(*args, **kwargs)
+
+            async def wrapped_chat(*args, **kwargs):
+                rollbacks_before_llm.append(rollback_calls["n"])
+                return await spying_chat(*args, **kwargs)
+
+            self.app.dependency_overrides[get_db] = lambda: db
+            with patch.object(
+                speaking.speaking_audio, "transcribe_audio", side_effect=wrapped_stt,
+            ), patch.object(
+                speaking.speaking_evaluator, "chat_completion", side_effect=wrapped_chat,
+            ):
+                response = self.client.post(
+                    f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                    data={
+                        "prompt_id": str(session["prompt"]["prompt_id"]),
+                        "client_attempt_id": "55555555-5555-4555-8555-555555555555",
+                        "duration_ms": "950",
+                    },
+                    files={"audio": ("speech.webm", WEBM, "audio/webm")},
+                )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(rollbacks_before_stt, [1])
+        self.assertEqual(rollbacks_before_llm, [2])
+        self.assertIsNotNone(orig_evaluate)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -319,9 +319,40 @@
   background: var(--color-error);
 }
 
-.speaking-recorder.is-requesting .speaking-recorder__button {
+.speaking-recorder.is-requesting .speaking-recorder__button,
+.speaking-recorder.is-stopping .speaking-recorder__button {
   background: var(--color-surface);
   color: var(--color-primary);
+}
+
+.speaking-recorder__timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.speaking-mic-meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 16px;
+}
+
+.speaking-mic-meter i {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--color-border);
+  transition: background-color 80ms ease;
+}
+
+.speaking-mic-meter i:nth-child(1) { height: 6px; }
+.speaking-mic-meter i:nth-child(2) { height: 9px; }
+.speaking-mic-meter i:nth-child(3) { height: 12px; }
+.speaking-mic-meter i:nth-child(4) { height: 16px; }
+
+.speaking-mic-meter i.is-active {
+  background: var(--color-primary);
 }
 
 .speaking-recorder__status {

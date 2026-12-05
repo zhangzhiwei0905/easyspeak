@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe iOS capture audioSession fix and publish-gated release logs', () => {
+test('current release notes describe speaking practice enablement and generation idle-tx fix', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.9')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-04 21:00:54')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.10')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-05 12:12:40')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['InvalidStateError', 'play-and-record', 'capacitor://localhost', '当前版本', '版本日志', '正式发布']) {
+  for (const change of ['口语翻译', '__SPEAKING_ENABLED__', '自动补货', 'idle_in_transaction_session_timeout', '只读事务', '口语题库']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.9 release notes retain iOS capture audioSession fix and publish-gated release logs', () => {
+  const v0279 = APP_CHANGELOG.find((entry) => entry.version === '0.27.9')
+  expect(v0279?.date).toBe('2026-12-04 21:00:54')
+  for (const change of ['InvalidStateError', 'play-and-record', 'capacitor://localhost', '当前版本', '版本日志', '正式发布']) {
+    expect(v0279?.summary).toContain(change)
   }
 })
 

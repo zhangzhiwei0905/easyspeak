@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.10',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-05 12:12:40',
+    summary: '开放学员端「口语翻译」练习并修复 AI 生成长任务事务超时：1. 将前端 __SPEAKING_ENABLED__ 调整为默认开启，Web 与移动端 OTA 包构建后均可在测验练习栏看到并使用「口语翻译」；2. 修复每日内容自动补货、课程重生成、口语题库生成及封面生图在调用大模型前未结束只读事务的问题——等待外部响应超过 PostgreSQL 25 秒 idle_in_transaction_session_timeout 后连接不再被强杀。',
+  },
+  {
     version: '0.27.9',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-04 21:00:54',

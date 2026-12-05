@@ -229,6 +229,10 @@ async def _pass_async(db) -> dict:
         db.commit()
         return result
     finally:
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
         _release_lock(db)
         _running = False
 

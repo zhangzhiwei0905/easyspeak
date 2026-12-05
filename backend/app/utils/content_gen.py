@@ -532,6 +532,9 @@ async def generate_day_content(
         existing_themes=existing_themes,
         difficulty=diff,
     )
+    if db is not None:
+        # Release read-only transaction before long LLM wait (PG 25s idle_in_transaction_session_timeout).
+        db.rollback()
 
     messages: list[dict] = [{"role": "user", "content": prompt}]
     last_error = "未知错误"

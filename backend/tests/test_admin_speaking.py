@@ -500,6 +500,34 @@ class AdminSpeakingApiTest(unittest.TestCase):
             "text_llm_unavailable",
         )
 
+    def test_speaking_generation_ends_transaction_before_llm_wait(self):
+        payload = generation_payload(20).model_dump_json()
+        rollback_count_during_llm = []
+
+        with self.Session() as db:
+            category = db.query(SpeakingScene).first()
+            orig_rollback = db.rollback
+            calls = {"n": 0}
+
+            def spy_rollback():
+                calls["n"] += 1
+                return orig_rollback()
+
+            db.rollback = spy_rollback
+
+            async def fake_chat(*args, **kwargs):
+                rollback_count_during_llm.append(calls["n"])
+                return payload
+
+            with patch.object(speaking_gen_jobs, "chat_completion", new=fake_chat):
+                result, model = asyncio.run(
+                    speaking_gen_jobs._generate_questions(db, category, [], "点餐"),
+                )
+
+        self.assertGreaterEqual(rollback_count_during_llm[0], 1)
+        self.assertEqual(len(result.questions), 20)
+        self.assertEqual(model, "deepseek-chat")
+
 
 if __name__ == "__main__":
     unittest.main()

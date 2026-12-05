@@ -15,7 +15,7 @@ export default defineConfig({
   define: {
     __MOBILE_BUILD__: JSON.stringify(mobile),
     __CONVERSATION_ENABLED__: JSON.stringify(process.env.EASYSPEAK_CONVERSATION !== '0'),
-    __SPEAKING_ENABLED__: JSON.stringify(process.env.EASYSPEAK_SPEAKING === '1'),
+    __SPEAKING_ENABLED__: JSON.stringify(process.env.EASYSPEAK_SPEAKING !== '0'),
     // 构建时间戳：设置页展示，用户可自行核对线上版本
     __APP_BUILD__: JSON.stringify(new Date().toISOString().replace('T', ' ').slice(0, 16)),
   },
@@ -47,9 +47,9 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        // 纯静态页（如 /privacy）不能被 SPA 兜底接管：SW 会直接返回 index.html，
-        // React Router 的 * 路由再把用户弹回首页 —— 必须放行给网络
-        navigateFallbackDenylist: [/^\/privacy/],
+        // 纯静态页（如 /privacy）与静态文件下载（如 /downloads/*.apk）不能被 SPA 兜底接管：
+        // 否则 SW 会直接返回 index.html，React Router 的 * 路由再把用户弹回首页 —— 必须放行给网络
+        navigateFallbackDenylist: [/^\/privacy/, /^\/downloads\//, /^\/api\//],
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,woff2,ttf}'],
         runtimeCaching: [
           {

@@ -725,6 +725,8 @@ async def generate_category_image(
     if not (cfg.enabled and cfg.api_key):
         raise ImageGenerationError("图像生成未启用：请在后台「AI 设置」打开图像生成开关（或设置 IMAGE_ENABLED）")
     prompt = build_prompt("", "", category, fallback=True)
+    if db is not None:
+        db.rollback()  # Do not hold a transaction while waiting for the image provider.
     data, media_type = await generate_image(prompt, cfg)
     store_image(data, media_type, kind="category", name=category)
     return True

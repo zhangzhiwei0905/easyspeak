@@ -1022,6 +1022,68 @@ class ContentGenChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(day["words"]), 10)
         self.assertEqual(seen, [10, 40, 80])
 
+    async def test_generate_day_content_ends_transaction_before_llm_wait(self):
+        from app.utils.content_gen import generate_day_content
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        Base.metadata.create_all(bind=engine)
+        target = date.today() + timedelta(days=26)
+        payload = json.dumps(make_day_payload(target), ensure_ascii=False)
+        rollback_count_during_chat = []
+
+        with SessionLocal() as db:
+            orig_rollback = db.rollback
+            calls = {"n": 0}
+
+            def spy_rollback():
+                calls["n"] += 1
+                return orig_rollback()
+
+            db.rollback = spy_rollback
+
+            async def fake_chat(cfg, messages, on_progress=None):
+                rollback_count_during_chat.append(calls["n"])
+                return payload
+
+            with patch("app.utils.content_gen._chat", new=fake_chat):
+                day = await generate_day_content(db, target, difficulty="beginner")
+
+        engine.dispose()
+        self.assertGreaterEqual(rollback_count_during_chat[0], 1)
+        self.assertEqual(day["difficulty"], "beginner")
+
+    async def test_generate_category_image_ends_transaction_before_provider_wait(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+            SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+            Base.metadata.create_all(bind=engine)
+            rollback_count_during_gen = []
+            cfg = type("ImgCfg", (), {"enabled": True, "api_key": "k", "base_url": "https://img.example", "model": "wan", "size": ""})()
+
+            with SessionLocal() as db:
+                orig_rollback = db.rollback
+                calls = {"n": 0}
+
+                def spy_rollback():
+                    calls["n"] += 1
+                    return orig_rollback()
+
+                db.rollback = spy_rollback
+
+                async def fake_generate_image(prompt, provider_cfg):
+                    rollback_count_during_gen.append(calls["n"])
+                    return PNG_BYTES, "image/png"
+
+                with patch.object(image_gen, "resolve_image_provider", return_value=cfg), \
+                     patch.object(image_gen, "generate_image", new=fake_generate_image), \
+                     patch.object(image_gen, "store_image", return_value="cat-life.png"):
+                    ok = await image_gen.generate_category_image(db, "life", force=True)
+
+            engine.dispose()
+            self.assertTrue(ok)
+            self.assertGreaterEqual(rollback_count_during_gen[0], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

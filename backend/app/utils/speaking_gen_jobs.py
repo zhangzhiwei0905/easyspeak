@@ -166,6 +166,9 @@ async def _generate_questions(
     if not cfg.api_key:
         raise RuntimeError("文本 LLM 未配置")
     system, user = _job_prompt(category, existing, focus)
+    if db is not None:
+        # Release read-only transaction before waiting on the LLM provider.
+        db.rollback()
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": user},

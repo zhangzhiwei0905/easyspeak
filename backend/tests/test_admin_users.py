@@ -370,6 +370,135 @@ class AdminUsersTest(unittest.TestCase):
         )
         self.assertEqual(wrong_key.status_code, 403)
 
+    def test_platform_tracking_and_conversation_duration_aggregation(self):
+        from fastapi import Depends, Request
+        from app.routers import auth, email_auth, sms_auth
+        from app.utils.client_platform import detect_client_platform
+        from unittest.mock import AsyncMock, patch
+
+        # Mount auth routers on a test app sharing the same in-memory SQLite DB.
+        test_app = FastAPI()
+        test_app.include_router(admin.router, prefix="/api/v1/admin")
+        test_app.include_router(auth.router, prefix="/api/v1/auth")
+        test_app.include_router(sms_auth.router, prefix="/api/v1/auth")
+        test_app.include_router(email_auth.router, prefix="/api/v1/auth")
+
+        @test_app.post("/api/v1/learn/report")
+        def fake_learn_report(
+            _req: Request,
+            user: User = Depends(auth.get_current_user),
+        ):
+            return {"ok": True, "last": user.last_study_platform}
+
+        def override_get_db():
+            db = self.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        test_app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(test_app)
+
+        # 1) SMS registration with Capacitor iOS Origin fallback (no explicit header)
+        with patch("app.routers.sms_auth.aliyun_sms.verify_otp_sms", AsyncMock(return_value=True)):
+            sms_resp = client.post(
+                "/api/v1/auth/sms/login",
+                headers={"Origin": "capacitor://localhost"},
+                json={"phone": "13811112222", "code": "123456"},
+            )
+        self.assertEqual(sms_resp.status_code, 200, sms_resp.text)
+        sms_token = sms_resp.json()["token"]
+
+        # 2) Email registration with Android Origin + Android UA fallback
+        with patch("app.routers.email_auth.email_otp.verify_otp_email", return_value=True):
+            email_resp = client.post(
+                "/api/v1/auth/email/login",
+                headers={
+                    "Origin": "https://localhost",
+                    "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36",
+                },
+                json={"email": "learner@example.com", "code": "654321"},
+            )
+        self.assertEqual(email_resp.status_code, 200, email_resp.text)
+        email_token = email_resp.json()["token"]
+
+        # 3) GET /auth/me must NOT set study platform, while POST /learn/report DOES.
+        me_resp = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {sms_token}", "X-Client-Platform": "web"},
+        )
+        self.assertEqual(me_resp.status_code, 200, me_resp.text)
+
+        # SMS user studies on Web first, then on iOS -> study_platforms must be ["ios", "web"]
+        r1 = client.post(
+            "/api/v1/learn/report",
+            headers={"Authorization": f"Bearer {sms_token}", "X-Client-Platform": "web"},
+        )
+        self.assertEqual(r1.status_code, 200)
+        r2 = client.post(
+            "/api/v1/learn/report",
+            headers={"Authorization": f"Bearer {sms_token}", "X-Client-Platform": "ios"},
+        )
+        self.assertEqual(r2.status_code, 200)
+
+        # Email user studies on Android
+        r3 = client.post(
+            "/api/v1/learn/report",
+            headers={"Authorization": f"Bearer {email_token}", "X-Client-Platform": "android"},
+        )
+        self.assertEqual(r3.status_code, 200)
+
+        # 4) Seed quota consumption + settled/pending conversation sessions
+        db = self.SessionLocal()
+        db.add(UserQuota(openid="sms:13811112222", balance_seconds=450, gifted_seconds=900, consumed_seconds=450))
+        email_user = db.query(User).filter(User.email == "learner@example.com").one()
+        email_openid = email_user.openid
+        db.add(UserQuota(openid=email_openid, balance_seconds=780, gifted_seconds=900, consumed_seconds=120))
+        db.add_all([
+            ConversationSession(openid="sms:13811112222", session_id="cs-1", status="settled", accounted_seconds=300),
+            ConversationSession(openid="sms:13811112222", session_id="cs-2", status="settled_unverified", accounted_seconds=150),
+            ConversationSession(openid="sms:13811112222", session_id="cs-pending", status="pending", accounted_seconds=0),
+            ConversationSession(openid=email_openid, session_id="cs-3", status="settled", accounted_seconds=120),
+        ])
+        db.commit()
+        db.close()
+
+        # Check explicit X-Client-Platform overrides Origin/UA
+        users_resp = client.get("/api/v1/admin/users", headers=ADMIN_KEY)
+        self.assertEqual(users_resp.status_code, 200, users_resp.text)
+        data = users_resp.json()
+        by_id = {item["user_id"]: item for item in data["items"]}
+
+        sms_item = by_id["sms:13811112222"]
+        self.assertEqual(sms_item["register_platform"], "ios")
+        self.assertEqual(sms_item["last_study_platform"], "ios")
+        self.assertEqual(sms_item["study_platforms"], ["ios", "web"])
+        self.assertEqual(sms_item["conversation_seconds"], 450)
+        self.assertEqual(sms_item["conversation_sessions"], 2)
+
+        email_item = by_id[email_openid]
+        self.assertEqual(email_item["register_platform"], "android")
+        self.assertEqual(email_item["last_study_platform"], "android")
+        self.assertEqual(email_item["study_platforms"], ["android"])
+        self.assertEqual(email_item["conversation_seconds"], 120)
+        self.assertEqual(email_item["conversation_sessions"], 1)
+
+        # Legacy seeded accounts in setUp: sms:18162628678 unknown, web_owner inferred as web
+        legacy_sms = by_id["sms:18162628678"]
+        self.assertIsNone(legacy_sms["register_platform"])
+        self.assertIsNone(legacy_sms["last_study_platform"])
+        self.assertEqual(legacy_sms["study_platforms"], [])
+        self.assertEqual(legacy_sms["conversation_seconds"], 0)
+        self.assertEqual(by_id["web_owner"]["register_platform"], "web")
+
+        dash = data["dashboard"]
+        self.assertEqual(dash["register_platform_counts"], {"ios": 1, "android": 1, "web": 1, "unknown": 1})
+        self.assertEqual(dash["study_platform_counts"], {"ios": 1, "android": 1, "web": 1})
+        self.assertEqual(dash["total_conversation_seconds"], 570)
+        self.assertEqual(dash["conversation_users"], 2)
+        self.assertIsNotNone(detect_client_platform)
+
 
 if __name__ == "__main__":
     unittest.main()

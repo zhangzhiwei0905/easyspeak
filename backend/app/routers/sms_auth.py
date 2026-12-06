@@ -20,6 +20,7 @@ from app.schemas.user import (
     SmsSendResponse,
 )
 from app.utils import aliyun_sms
+from app.utils.client_platform import detect_client_platform
 from app.utils.difficulty import needs_level_survey, normalize_difficulty
 from app.utils.ratelimit import rate_limited
 from app.utils.user_identity import identity_from_preauth_phone
@@ -116,7 +117,7 @@ async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depen
                 status_code=403,
                 detail="万能验证码只能登录已注册的账号，这个手机号还没注册",
             )
-        user = User(openid=openid)
+        user = User(openid=openid, register_platform=detect_client_platform(request))
         db.add(user)
         db.commit()
         db.refresh(user)

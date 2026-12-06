@@ -137,8 +137,9 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await page.getByRole('textbox', { name: '搜索用户' }).fill('web_owner')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('web_owner')
-  await expect(rows.first().locator('td').nth(1)).toHaveText('0 分 0 秒')
-  await expect(rows.first().locator('td').nth(3)).toContainText('—')
+  await expect(rows.first().locator('td').nth(1)).toContainText('历史未知')
+  await expect(rows.first().locator('td').nth(2)).toContainText('0 分 0 秒')
+  await expect(rows.first().locator('td').nth(4)).toContainText('—')
 })
 
 test('admin users tab handles empty list', async ({ page }) => {
@@ -716,4 +717,124 @@ test('admin changelog stays gated on live ota version until pending OTA is publi
   await page.locator('.admin-sidebar__nav').getByRole('tab', { name: '版本日志' }).click()
   await expect(page.locator('.changelog-pending-notice')).toHaveCount(0)
   await expect(page.locator('.changelog-item__ver').first()).toHaveText(`v${LATEST_CHANGELOG.version}`)
+})
+
+test('admin users shows registration/study platforms, AI conversation duration, and platform filters', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: {
+      total: 3,
+      dashboard: {
+        as_of_date: '2026-12-06',
+        checkin_date: '2026-12-06',
+        total_users: 3,
+        new_today: 1,
+        new_yesterday: 0,
+        new_7d: 2,
+        new_30d: 3,
+        checked_in_today: 1,
+        checked_in_yesterday: 1,
+        checked_in_7d_users: 2,
+        total_checkin_users: 2,
+        active_today: 2,
+        active_yesterday: 1,
+        active_7d: 3,
+        streak_2_plus_users: 1,
+        streak_3_plus_users: 1,
+        streak_7_plus_users: 0,
+        max_active_streak: 4,
+        register_platform_counts: { ios: 1, android: 1, web: 0, unknown: 1 },
+        study_platform_counts: { ios: 1, android: 1, web: 1 },
+        total_conversation_seconds: 570,
+        conversation_users: 2,
+        daily_trend: [],
+      },
+      items: [
+        {
+          ...usersPayload.items[0],
+          register_platform: 'ios',
+          last_study_platform: 'ios',
+          study_platforms: ['ios', 'web'],
+          conversation_seconds: 450,
+          conversation_sessions: 3,
+        },
+        {
+          ...usersPayload.items[1],
+          user_id: 'email:abc123',
+          openid: 'email:abc123',
+          email: 'a@example.com',
+          account_type: 'email',
+          account_label: 'a@example.com',
+          balance_seconds: 780,
+          register_platform: 'android',
+          last_study_platform: 'android',
+          study_platforms: ['android'],
+          conversation_seconds: 120,
+          conversation_sessions: 1,
+        },
+        {
+          ...usersPayload.items[1],
+          user_id: 'sms:13900000000',
+          openid: 'sms:139****0000',
+          phone: '13900000000',
+          register_platform: null,
+          last_study_platform: null,
+          study_platforms: [],
+          conversation_seconds: 0,
+          conversation_sessions: 0,
+        },
+      ],
+    },
+  }))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+
+  const strip = page.getByLabel('端来源与 AI 对话统计')
+  await expect(strip).toBeVisible()
+  await expect(strip).toContainText('注册来源端')
+  await expect(strip).toContainText('iOS 1')
+  await expect(strip).toContainText('Android 1')
+  await expect(strip).toContainText('历史未知 1')
+  await expect(strip).toContainText('9 分 30 秒')
+  await expect(strip).toContainText('2 人使用')
+
+  const rows = page.locator('.admin-users__table tbody tr')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0).locator('td').nth(1)).toContainText('iOS')
+  await expect(rows.nth(0).locator('td').nth(1)).toContainText('Web')
+  await expect(rows.nth(0).locator('td').nth(2)).toContainText('已用 7 分 30 秒 · 3 次')
+  await expect(rows.nth(2).locator('td').nth(1)).toContainText('历史未知')
+  await expect(rows.nth(2).locator('td').nth(1)).toContainText('暂无记录')
+
+  // Quick filter by platform and AI conversation
+  const filterGroup = page.getByRole('group', { name: '用户状态筛选' })
+  await filterGroup.getByRole('button', { name: 'Web', exact: true }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('18162628678')
+
+  await filterGroup.getByRole('button', { name: '用过 AI 对话', exact: true }).click()
+  await expect(rows).toHaveCount(2)
+
+  await filterGroup.getByRole('button', { name: '全部', exact: true }).click()
+  await expect(rows).toHaveCount(3)
+
+  // Detail modal displays registration/study platforms & AI conversation duration
+  await rows.first().getByRole('button', { name: /查看用户 18162628678 详情/ }).click()
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await expect(detailDialog).toContainText('注册来源端')
+  await expect(detailDialog).toContainText('最近学习端')
+  await expect(detailDialog).toContainText('学习使用端')
+  await expect(detailDialog).toContainText('iOS、Web')
+  await expect(detailDialog).toContainText('AI 对话使用时长')
+  await expect(detailDialog).toContainText('7 分 30 秒（3 次）')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  // Mobile 360px has no horizontal overflow
+  await page.setViewportSize({ width: 360, height: 800 })
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
 })

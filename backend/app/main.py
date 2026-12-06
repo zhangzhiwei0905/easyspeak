@@ -109,6 +109,9 @@ def _ensure_user_email_and_preference_columns():
         ("survey_version", "VARCHAR(16)"),
         ("survey_completed_at", ts_type),
         ("survey_skipped", "BOOLEAN"),
+        ("register_platform", "VARCHAR(16)"),
+        ("last_study_platform", "VARCHAR(16)"),
+        ("study_platforms", "TEXT"),
     ]
     for column, ddl in additions:
         if column in existing:
@@ -124,6 +127,10 @@ def _ensure_user_email_and_preference_columns():
     with engine.begin() as conn:
         conn.execute(text(
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"
+        ))
+        conn.execute(text(
+            "UPDATE users SET register_platform = 'web' "
+            "WHERE openid = 'web_owner' AND register_platform IS NULL"
         ))
         if added_onboarding:
             conn.execute(text(

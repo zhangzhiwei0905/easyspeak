@@ -148,6 +148,11 @@ class AdminUserOut(BaseModel):
     account_label: str
     difficulty_preference: Optional[str] = None
     balance_seconds: int = 0
+    conversation_seconds: int = 0
+    conversation_sessions: int = 0
+    register_platform: Optional[str] = None
+    last_study_platform: Optional[str] = None
+    study_platforms: list[str] = Field(default_factory=list)
     nickname: str = ""
     created_at: Optional[str] = None
     study_streak: int = 0
@@ -201,6 +206,14 @@ class AdminUsersDashboard(BaseModel):
     streak_3_plus_users: int = 0
     streak_7_plus_users: int = 0
     max_active_streak: int = 0
+    register_platform_counts: dict[str, int] = Field(
+        default_factory=lambda: {"ios": 0, "android": 0, "web": 0, "unknown": 0}
+    )
+    study_platform_counts: dict[str, int] = Field(
+        default_factory=lambda: {"ios": 0, "android": 0, "web": 0}
+    )
+    total_conversation_seconds: int = 0
+    conversation_users: int = 0
     daily_trend: list[AdminDailyMetricPoint] = Field(default_factory=list)
 
 

@@ -426,6 +426,7 @@ export interface BatchRevisionReviewResponse {
 
 /** 用户记录：注册用户 + 使用情况聚合（完整手机号仅管理员可见） */
 export type AdminAccountType = 'sms' | 'email' | 'web' | 'wechat' | 'other'
+export type AdminClientPlatform = 'ios' | 'android' | 'web' | 'wechat'
 
 export interface AdminUser {
   user_id: string
@@ -436,6 +437,11 @@ export interface AdminUser {
   account_label: string
   difficulty_preference?: DifficultyTier | null
   balance_seconds: number
+  conversation_seconds?: number
+  conversation_sessions?: number
+  register_platform?: AdminClientPlatform | null
+  last_study_platform?: AdminClientPlatform | null
+  study_platforms?: AdminClientPlatform[]
   nickname: string
   created_at?: string | null
   study_streak: number
@@ -489,6 +495,10 @@ export interface AdminUsersDashboard {
   streak_3_plus_users: number
   streak_7_plus_users: number
   max_active_streak: number
+  register_platform_counts?: Record<string, number>
+  study_platform_counts?: Record<string, number>
+  total_conversation_seconds?: number
+  conversation_users?: number
   daily_trend: AdminDailyMetricPoint[]
 }
 

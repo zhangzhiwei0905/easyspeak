@@ -2689,6 +2689,123 @@
   background: color-mix(in srgb, var(--tint-success) 55%, transparent);
 }
 
+.admin-users-platform-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.admin-platform-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  text-align: left;
+  color: var(--color-text-primary);
+}
+
+button.admin-platform-stat.is-interactive {
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+button.admin-platform-stat.is-interactive:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 50%, var(--color-border));
+}
+
+button.admin-platform-stat.is-interactive.is-active {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.admin-platform-stat__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.admin-platform-stat__values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.admin-platform-stat__values strong {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users__platform-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-users__platform-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.admin-users__platform-key {
+  font-size: 11px;
+  color: var(--color-text-hint);
+}
+
+.admin-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.admin-platform-pill.is-ios {
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+
+.admin-platform-pill.is-android {
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+
+.admin-platform-pill.is-web {
+  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
+  color: var(--color-warning);
+}
+
+.admin-platform-pill.is-wechat {
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+
+.admin-platform-pill.is-unknown {
+  background: var(--color-surface);
+  color: var(--color-text-hint);
+  border: 1px solid var(--color-border);
+}
+
+@media (max-width: 900px) {
+  .admin-users-platform-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 html[data-theme='dark'] .admin-nav-badge {
   color: #0f291c;
 }

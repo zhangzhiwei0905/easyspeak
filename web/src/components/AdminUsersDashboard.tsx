@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { CalendarCheck2, Flame, TrendingUp, UserPlus } from 'lucide-react'
+import { CalendarCheck2, Flame, Mic, MonitorSmartphone, Smartphone, TrendingUp, UserPlus } from 'lucide-react'
+import { durationText } from '../lib/format'
 import type { AdminDailyMetricPoint, AdminUsersDashboard } from '../types/admin'
 
 export type UserQuickFilter =
@@ -10,6 +11,10 @@ export type UserQuickFilter =
   | 'streak_7_plus'
   | 'active_today'
   | 'active_7d'
+  | 'platform_ios'
+  | 'platform_android'
+  | 'platform_web'
+  | 'has_conversation'
 
 type TrendMetricKey = 'new_users' | 'checkins' | 'active_users'
 
@@ -152,6 +157,53 @@ export default function AdminUsersDashboardPanel({
           )
         })}
       </div>
+
+      {(dashboard.register_platform_counts !== undefined
+        || dashboard.study_platform_counts !== undefined
+        || dashboard.total_conversation_seconds !== undefined) && (
+        <div className="admin-users-platform-strip" aria-label="端来源与 AI 对话统计">
+          <div className="admin-platform-stat">
+            <span className="admin-platform-stat__label">
+              <Smartphone size={14} aria-hidden />
+              注册来源端
+            </span>
+            <div className="admin-platform-stat__values">
+              <span>iOS <strong>{dashboard.register_platform_counts?.ios ?? 0}</strong></span>
+              <span>Android <strong>{dashboard.register_platform_counts?.android ?? 0}</strong></span>
+              <span>Web <strong>{dashboard.register_platform_counts?.web ?? 0}</strong></span>
+              <span>历史未知 <strong>{dashboard.register_platform_counts?.unknown ?? 0}</strong></span>
+            </div>
+          </div>
+
+          <div className="admin-platform-stat">
+            <span className="admin-platform-stat__label">
+              <MonitorSmartphone size={14} aria-hidden />
+              学习使用端
+            </span>
+            <div className="admin-platform-stat__values">
+              <span>iOS <strong>{dashboard.study_platform_counts?.ios ?? 0}</strong></span>
+              <span>Android <strong>{dashboard.study_platform_counts?.android ?? 0}</strong></span>
+              <span>Web <strong>{dashboard.study_platform_counts?.web ?? 0}</strong></span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={`admin-platform-stat is-interactive${activeFilter === 'has_conversation' ? ' is-active' : ''}`}
+            aria-pressed={activeFilter === 'has_conversation'}
+            onClick={() => onSelectFilter(activeFilter === 'has_conversation' ? 'all' : 'has_conversation')}
+          >
+            <span className="admin-platform-stat__label">
+              <Mic size={14} aria-hidden />
+              AI 对话累计时长
+            </span>
+            <div className="admin-platform-stat__values mono">
+              <strong>{durationText(dashboard.total_conversation_seconds ?? 0)}</strong>
+              <span>{dashboard.conversation_users ?? 0} 人使用</span>
+            </div>
+          </button>
+        </div>
+      )}
 
       {trend.length > 0 && (
         <div className="admin-users-trend">

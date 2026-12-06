@@ -86,6 +86,9 @@ export const storage = {
 /** 原生壳里把凭证镜像到原生存储：iOS 会回收长期未用 WebView 的 localStorage，
  * UserDefaults/SharedPreferences 不会。Web 端为 no-op。 */
 const NATIVE_SHELL = Capacitor.isNativePlatform()
+const CLIENT_PLATFORM: 'ios' | 'android' | 'web' = NATIVE_SHELL
+  ? (Capacitor.getPlatform() === 'ios' ? 'ios' : 'android')
+  : 'web'
 function mirrorNative(key: string, value: string | null) {
   if (!NATIVE_SHELL) return
   if (value === null) void Preferences.remove({ key })
@@ -124,6 +127,9 @@ async function authorizedRequest<T>(
 ): Promise<T> {
   const revision = getAuthSessionRevision()
   const headers = new Headers(init.headers)
+  if (!headers.has('X-Client-Platform')) {
+    headers.set('X-Client-Platform', CLIENT_PLATFORM)
+  }
   const token = storage.getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
 

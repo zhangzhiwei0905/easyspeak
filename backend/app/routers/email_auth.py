@@ -21,6 +21,7 @@ from app.schemas.user import (
     EmailSendResponse,
 )
 from app.utils import email_otp
+from app.utils.client_platform import detect_client_platform
 from app.utils.difficulty import needs_level_survey, normalize_difficulty
 from app.utils.ratelimit import rate_limited
 from app.utils.user_identity import identity_from_preauth_email, mask_email
@@ -101,7 +102,11 @@ async def email_login(request: Request, body: EmailLoginRequest, db: Session = D
                 status_code=403,
                 detail="万能验证码只能登录已注册的账号，这个邮箱还没注册",
             )
-        user = User(openid=f"email:{uuid.uuid4().hex[:24]}", email=email)
+        user = User(
+            openid=f"email:{uuid.uuid4().hex[:24]}",
+            email=email,
+            register_platform=detect_client_platform(request),
+        )
         db.add(user)
         db.commit()
         db.refresh(user)

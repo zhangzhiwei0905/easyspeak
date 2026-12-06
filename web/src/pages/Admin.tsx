@@ -1801,6 +1801,28 @@ function accountTypeLabel(type: AdminUser['account_type']) {
         : type === 'wechat' ? '微信账号' : '其他账号'
 }
 
+function platformLabel(platform?: AdminUser['register_platform']) {
+  if (platform === 'ios') return 'iOS'
+  if (platform === 'android') return 'Android'
+  if (platform === 'web') return 'Web'
+  if (platform === 'wechat') return '小程序'
+  return '历史未知'
+}
+
+function platformTone(platform?: AdminUser['register_platform']) {
+  if (platform === 'ios' || platform === 'android' || platform === 'web' || platform === 'wechat') {
+    return platform
+  }
+  return 'unknown'
+}
+
+function studyPlatformsSummary(user: AdminUser): string {
+  const list = user.study_platforms && user.study_platforms.length > 0
+    ? user.study_platforms
+    : (user.last_study_platform ? [user.last_study_platform] : [])
+  return list.length > 0 ? list.map((p) => platformLabel(p)).join('、') : '暂无记录'
+}
+
 function userIdentity(user: AdminUser) {
   return user.phone ?? user.email ?? user.account_label
 }
@@ -1827,11 +1849,20 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
   const scenarioText = user.learning_scenarios && user.learning_scenarios.length > 0
     ? user.learning_scenarios.map(scenarioLabel).join('、')
     : '—'
+  const conversationSecs = user.conversation_seconds ?? 0
+  const conversationCnt = user.conversation_sessions ?? 0
+  const conversationDurationText = conversationCnt > 0
+    ? `${durationText(conversationSecs)}（${conversationCnt} 次）`
+    : durationText(conversationSecs)
 
   const stats: Array<[string, string | number]> = [
+    ['注册来源端', platformLabel(user.register_platform)],
+    ['最近学习端', user.last_study_platform ? platformLabel(user.last_study_platform) : '暂无记录'],
+    ['学习使用端', studyPlatformsSummary(user)],
     ['推送难度', difficultyMeta(user.difficulty_preference).badgeText],
     ['问卷状态', surveyStatus],
     ['学习场景', scenarioText],
+    ['AI 对话使用时长', conversationDurationText],
     ['AI 语音余额', user.quota_initialized === false
       ? `${durationText(user.balance_seconds)}（未激活）`
       : durationText(user.balance_seconds)],
@@ -2126,9 +2157,18 @@ const USER_QUICK_FILTERS: Array<{ key: UserQuickFilter; label: string }> = [
   { key: 'streak_7_plus', label: '连续 ≥7 天' },
   { key: 'active_today', label: '今日活跃' },
   { key: 'active_7d', label: '近 7 日活跃' },
+  { key: 'platform_ios', label: 'iOS' },
+  { key: 'platform_android', label: 'Android' },
+  { key: 'platform_web', label: 'Web' },
+  { key: 'has_conversation', label: '用过 AI 对话' },
 ]
 
 function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boolean {
+  const usesPlatform = (target: 'ios' | 'android' | 'web') => (
+    user.register_platform === target
+    || user.last_study_platform === target
+    || (user.study_platforms ?? []).includes(target)
+  )
   switch (filter) {
     case 'registered_today':
       return Boolean(user.registered_today)
@@ -2142,6 +2182,14 @@ function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boole
       return Boolean(user.active_today)
     case 'active_7d':
       return Boolean(user.active_7d)
+    case 'platform_ios':
+      return usesPlatform('ios')
+    case 'platform_android':
+      return usesPlatform('android')
+    case 'platform_web':
+      return usesPlatform('web')
+    case 'has_conversation':
+      return (user.conversation_seconds ?? 0) > 0
     default:
       return true
   }
@@ -2195,12 +2243,15 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
       if (onlyNew && !u.is_new) return false
       if (!matchesUserQuickFilter(u, quickFilter)) return false
       if (!normalized) return true
+      const studyLabels = (u.study_platforms ?? []).map((p) => platformLabel(p)).join(' ')
       return (
         (u.phone ?? '').toLowerCase().includes(normalized)
         || (u.email ?? '').toLowerCase().includes(normalized)
         || u.account_label.toLowerCase().includes(normalized)
         || u.openid.toLowerCase().includes(normalized)
         || (u.nickname ?? '').toLowerCase().includes(normalized)
+        || platformLabel(u.register_platform).toLowerCase().includes(normalized)
+        || studyLabels.toLowerCase().includes(normalized)
       )
     })
   }, [userItems, onlyNew, quickFilter, normalized])
@@ -2372,7 +2423,8 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
             <thead>
               <tr>
                 <th>手机号 / 账号</th>
-                <th>AI 语音余额</th>
+                <th>端来源</th>
+                <th>AI 对话额度 / 时长</th>
                 <th>学习进度</th>
                 <th>最近活跃</th>
                 <th>注册时间</th>
@@ -2383,6 +2435,11 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
               {filtered.map((u: AdminUser) => {
                 const identity = userIdentity(u)
                 const diffMeta = difficultyMeta(u.difficulty_preference)
+                const studyList = u.study_platforms && u.study_platforms.length > 0
+                  ? u.study_platforms
+                  : (u.last_study_platform ? [u.last_study_platform] : [])
+                const convSecs = u.conversation_seconds ?? 0
+                const convCnt = u.conversation_sessions ?? 0
                 return (
                 <tr key={u.user_id} className={u.is_new ? 'is-new-user' : undefined}>
                   <td title={u.nickname || undefined}>
@@ -2397,11 +2454,36 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                       {u.nickname ? ` · ${u.nickname}` : ''}
                     </div>
                   </td>
+                  <td>
+                    <div className="admin-users__platform-cell">
+                      <div className="admin-users__platform-line">
+                        <span className="admin-users__platform-key">注册</span>
+                        <span className={`admin-platform-pill is-${platformTone(u.register_platform)}`}>
+                          {platformLabel(u.register_platform)}
+                        </span>
+                      </div>
+                      <div className="admin-users__platform-line">
+                        <span className="admin-users__platform-key">学习</span>
+                        {studyList.length > 0 ? (
+                          studyList.map((p) => (
+                            <span key={p} className={`admin-platform-pill is-${platformTone(p)}`}>
+                              {platformLabel(p)}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="admin-users__account-meta">暂无记录</span>
+                        )}
+                      </div>
+                    </div>
+                  </td>
                   <td
                     className="mono"
                     title={u.quota_initialized === false ? '未激活新手 15 分钟懒赠送' : undefined}
                   >
-                    {durationText(u.balance_seconds)}
+                    <div>{durationText(u.balance_seconds)}</div>
+                    <div className="admin-users__account-meta">
+                      已用 {durationText(convSecs)}{convCnt > 0 ? ` · ${convCnt} 次` : ''}
+                    </div>
                   </td>
                   <td>
                     <div className="admin-users__progress">

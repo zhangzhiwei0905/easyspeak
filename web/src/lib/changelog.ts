@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.12',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-06 21:38:32',
+    summary: '管理端「用户管理」新增账号端来源与 AI 对话使用时长统计：1. 前端请求统一注入 X-Client-Platform 并兼容旧版 App 的 Capacitor Origin/UA 兜底识别，支持区分 iOS、Android、Web 新账号注册来源端与所有用户的学习使用端（含跨多端轨迹）；2. 复用额度账本与会话记录展示每位用户的 AI 对话已用总时长与次数，并在看板顶部汇总各端分布、AI 对话累计时长及按端/按对话筛选能力（历史注册账号注册端如实标记为「历史未知」）。',
+  },
+  {
     version: '0.27.11',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-05 12:38:36',

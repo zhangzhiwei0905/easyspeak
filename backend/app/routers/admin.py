@@ -1627,11 +1627,12 @@ def list_users(
     from sqlalchemy import func
 
     from app.models.checkin import LearningCheckIn
-    from app.models.quota import UserQuota
+    from app.models.quota import ConversationSession, UserQuota
     from app.models.user import User, UserAchievement, UserProgress
     from app.utils.activity import (
         _as_utc_datetime, _calculate_active_streak_days, _shanghai_date, _shanghai_day_range,
     )
+    from app.utils.client_platform import normalize_platform, parse_study_platforms
     from app.utils.memory_projection import memory_enabled, public_memory_summaries
     from app.utils.publication import visible_before
 
@@ -1696,7 +1697,23 @@ def list_users(
         .group_by(UserAchievement.openid)
         .all()
     )
-    quota_balances = dict(db.query(UserQuota.openid, UserQuota.balance_seconds).all())
+    quota_balances: dict[str, int] = {}
+    quota_consumed: dict[str, int] = {}
+    for openid, balance_seconds, consumed_seconds in (
+        db.query(UserQuota.openid, UserQuota.balance_seconds, UserQuota.consumed_seconds).all()
+    ):
+        quota_balances[openid] = int(balance_seconds or 0)
+        quota_consumed[openid] = int(consumed_seconds or 0)
+
+    conv_sessions = {
+        openid: int(cnt or 0)
+        for openid, cnt in (
+            db.query(ConversationSession.openid, func.count(ConversationSession.id))
+            .filter(ConversationSession.status.in_(("settled", "settled_unverified")))
+            .group_by(ConversationSession.openid)
+            .all()
+        )
+    }
 
     checkin_dates_by_user: dict[str, set[date]] = defaultdict(set)
     checkins_by_date: Counter[date] = Counter()
@@ -1739,6 +1756,10 @@ def list_users(
     completed_count = 0
     skipped_count = 0
     pending_count = 0
+    register_platform_counts = {"ios": 0, "android": 0, "web": 0, "unknown": 0}
+    study_platform_counts = {"ios": 0, "android": 0, "web": 0}
+    total_conversation_seconds = 0
+    conversation_users = 0
     for user in users:
         identity = admin_user_identity(user.openid, email=user.email)
         created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
@@ -1807,6 +1828,29 @@ def list_users(
             skipped_count += 1
         else:
             pending_count += 1
+
+        reg_platform = normalize_platform(user.register_platform)
+        if reg_platform is None and user.openid == "web_owner":
+            reg_platform = "web"
+        if reg_platform in register_platform_counts:
+            register_platform_counts[reg_platform] += 1
+        elif reg_platform is not None:
+            register_platform_counts[reg_platform] = register_platform_counts.get(reg_platform, 0) + 1
+        else:
+            register_platform_counts["unknown"] += 1
+
+        last_study = normalize_platform(user.last_study_platform)
+        study_list = parse_study_platforms(user.study_platforms, last_platform=last_study)
+        for sp in study_list:
+            if sp in study_platform_counts:
+                study_platform_counts[sp] += 1
+
+        conv_secs = quota_consumed.get(user.openid, 0)
+        conv_cnt = conv_sessions.get(user.openid, 0)
+        total_conversation_seconds += conv_secs
+        if conv_secs > 0:
+            conversation_users += 1
+
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),
@@ -1816,6 +1860,11 @@ def list_users(
             account_label=identity["account_label"],
             difficulty_preference=user.difficulty_preference,
             balance_seconds=quota_balances.get(user.openid, 0),
+            conversation_seconds=conv_secs,
+            conversation_sessions=conv_cnt,
+            register_platform=reg_platform,
+            last_study_platform=last_study,
+            study_platforms=study_list,
             nickname=user.nickname or "",
             created_at=_iso(user.created_at),
             study_streak=user.study_streak or 0,
@@ -1887,6 +1936,10 @@ def list_users(
             streak_3_plus_users=streak_3_plus_users,
             streak_7_plus_users=streak_7_plus_users,
             max_active_streak=max_active_streak,
+            register_platform_counts=register_platform_counts,
+            study_platform_counts=study_platform_counts,
+            total_conversation_seconds=total_conversation_seconds,
+            conversation_users=conversation_users,
             daily_trend=daily_trend,
         ),
         items=items,

@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe speaking STT eng normalization and recorder readiness fix', () => {
+test('current release notes describe user platform tracking and AI conversation duration', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.11')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-05 12:38:36')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.12')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-06 21:38:32')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['口语翻译', 'Scribe v3', 'eng', '就绪等待', '尾音缓冲', '音量条']) {
+  for (const change of ['用户管理', 'X-Client-Platform', '注册来源端', '学习使用端', 'AI 对话', '历史未知']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.11 release notes retain speaking STT eng normalization and recorder readiness fix', () => {
+  const v02711 = APP_CHANGELOG.find((entry) => entry.version === '0.27.11')
+  expect(v02711?.date).toBe('2026-12-05 12:38:36')
+  for (const change of ['口语翻译', 'Scribe v3', 'eng', '就绪等待', '尾音缓冲', '音量条']) {
+    expect(v02711?.summary).toContain(change)
   }
 })
 

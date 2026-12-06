@@ -23,6 +23,9 @@ class User(Base):
     study_streak = Column(Integer, default=0)
     total_study_days = Column(Integer, default=0)
     last_study_date = Column(Date)
+    register_platform = Column(String(16), nullable=True)
+    last_study_platform = Column(String(16), nullable=True)
+    study_platforms = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     progress_records = relationship("UserProgress", back_populates="user")

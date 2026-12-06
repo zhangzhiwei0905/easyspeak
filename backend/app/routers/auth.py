@@ -13,6 +13,7 @@ from app.utils.difficulty import (
     parse_learning_scenarios,
 )
 from app.utils.publication import visible_before
+from app.utils.client_platform import detect_client_platform, record_study_platform
 from app.utils.user_identity import identity_from_openid, mask_email, mask_openid
 from jose import jwt
 
@@ -43,6 +44,7 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     request.state.identity = identity_from_openid(user.openid)
+    record_study_platform(db, user, request)
     return user
 
 
@@ -82,7 +84,7 @@ def me(user: User = Depends(get_current_user)):
 
 
 @router.post("/login", response_model=WxLoginResponse)
-async def wx_login(request: WxLoginRequest, db: Session = Depends(get_db)):
+async def wx_login(request: WxLoginRequest, http_request: Request, db: Session = Depends(get_db)):
     """
     WeChat mini program login.
     Exchange code for openid via WeChat API, create user if new.
@@ -115,7 +117,10 @@ async def wx_login(request: WxLoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.openid == openid).first()
     is_new = user is None
     if is_new:
-        user = User(openid=openid)
+        user = User(
+            openid=openid,
+            register_platform=detect_client_platform(http_request, default="wechat"),
+        )
         db.add(user)
         db.commit()
         db.refresh(user)
@@ -125,7 +130,7 @@ async def wx_login(request: WxLoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/web-login", response_model=WxLoginResponse)
-def web_login(request: WebLoginRequest, db: Session = Depends(get_db)):
+def web_login(request: WebLoginRequest, http_request: Request, db: Session = Depends(get_db)):
     """
     Access-code login for the web/PWA client (personal use).
     Disabled (404) unless WEB_ACCESS_CODE is configured.
@@ -139,7 +144,10 @@ def web_login(request: WebLoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.openid == openid).first()
     is_new = user is None
     if is_new:
-        user = User(openid=openid)
+        user = User(
+            openid=openid,
+            register_platform=detect_client_platform(http_request, default="web"),
+        )
         db.add(user)
         db.commit()
         db.refresh(user)

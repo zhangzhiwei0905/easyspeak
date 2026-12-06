@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe user platform tracking and AI conversation duration', () => {
+test('current release notes describe cross-model content audit workflow and UI', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.12')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-06 21:38:32')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.13')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-06 22:18:32')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['用户管理', 'X-Client-Platform', '注册来源端', '学习使用端', 'AI 对话', '历史未知']) {
+  for (const change of ['内容审核', '跨模型内容交叉审计', 'content_revision_audits', 'prompt.content_audit', '五维评分', '恢复替换前原稿']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.12 release notes retain user platform tracking and AI conversation duration', () => {
+  const v02712 = APP_CHANGELOG.find((entry) => entry.version === '0.27.12')
+  expect(v02712?.date).toBe('2026-12-06 21:38:32')
+  for (const change of ['用户管理', 'X-Client-Platform', '注册来源端', '学习使用端', 'AI 对话', '历史未知']) {
+    expect(v02712?.summary).toContain(change)
   }
 })
 

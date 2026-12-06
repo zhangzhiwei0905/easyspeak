@@ -1741,6 +1741,7 @@ function AISettingsPanel() {
         const PROMPT_LABELS: Record<string, string> = {
           'prompt.daily_content': '每日内容主提示词',
           'prompt.distractors': '干扰项生成提示词',
+          'prompt.content_audit': '跨模型内容审计提示词',
           'prompt.difficulty.beginner': '初级难度指南（A1–A2）',
           'prompt.difficulty.intermediate': '中级难度指南（B1–B2）',
           'prompt.difficulty.advanced': '高级难度指南（C1–C2）',
@@ -1761,6 +1762,10 @@ function AISettingsPanel() {
               {p.key === 'prompt.daily_content' ? (
                 <div className="hint" style={{ fontSize: 12 }}>
                   可用占位符：{'{sub_zh}'} {'{sub_en}'} {'{big}'} {'{date_str}'} {'{cat}'} {'{cat_zh}'} {'{variation}'} {'{min_words}'} {'{max_words}'} {'{difficulty_label}'} {'{cefr_level}'} {'{difficulty_guide}'}
+                </div>
+              ) : p.key === 'prompt.content_audit' ? (
+                <div className="hint" style={{ fontSize: 12 }}>
+                  可用占位符：{'{guide_beginner}'} {'{guide_intermediate}'} {'{guide_advanced}'}
                 </div>
               ) : <span />}
               {!p.is_default && (

@@ -261,3 +261,55 @@ class AdminQuotaAdjustResponse(BaseModel):
     balance_seconds: int
     gifted_seconds: int
     transaction_id: int
+
+
+class AuditDimensionScores(BaseModel):
+    topic_relevance: int = Field(..., ge=0, le=100)
+    difficulty_fit: int = Field(..., ge=0, le=100)
+    authenticity: int = Field(..., ge=0, le=100)
+    quiz_readiness: int = Field(..., ge=0, le=100)
+    accuracy: int = Field(..., ge=0, le=100)
+
+
+class AuditPhraseReviewItem(BaseModel):
+    index: int = Field(..., ge=0)
+    original_text: str = ""
+    action: Literal["keep", "replace"]
+    score: int = Field(..., ge=0, le=100)
+    estimated_cefr: str = Field("", max_length=24)
+    issues: list[str] = Field(default_factory=list)
+    comment: str = Field("", max_length=500)
+    replace_reason: str = Field("", max_length=500)
+    replacement: Optional[PhraseCreate] = None
+
+
+class AuditWordReviewItem(BaseModel):
+    index: int = Field(..., ge=0)
+    original_text: str = ""
+    action: Literal["keep", "replace"]
+    score: int = Field(..., ge=0, le=100)
+    estimated_cefr: str = Field("", max_length=24)
+    issues: list[str] = Field(default_factory=list)
+    comment: str = Field("", max_length=500)
+    replace_reason: str = Field("", max_length=500)
+    replacement: Optional[WordCreate] = None
+
+
+class AuditMetaUpdates(BaseModel):
+    introduction: Optional[str] = None
+    practice_tips: Optional[str] = None
+
+
+class RevisionAuditSubmitRequest(BaseModel):
+    auditor_model: str = Field(..., min_length=1, max_length=120)
+    expected_payload_hash: str = Field(..., min_length=8, max_length=64)
+    verdict: Literal["pass", "revised", "flag"]
+    overall_score: int = Field(..., ge=0, le=100)
+    post_revision_score: Optional[int] = Field(None, ge=0, le=100)
+    dimension_scores: AuditDimensionScores
+    summary: str = Field(..., min_length=1, max_length=2000)
+    cross_tier_note: str = Field("", max_length=1000)
+    phrase_reviews: list[AuditPhraseReviewItem] = Field(default_factory=list)
+    word_reviews: list[AuditWordReviewItem] = Field(default_factory=list)
+    meta_updates: Optional[AuditMetaUpdates] = None
+    run_id: Optional[str] = Field(None, max_length=64)

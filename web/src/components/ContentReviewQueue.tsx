@@ -1,12 +1,18 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Eye, Loader2, RefreshCw, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Eye, Loader2, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { DIFFICULTY_OPTIONS, difficultyMeta } from '../lib/difficulty'
 import { formatDateTime } from '../lib/format'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import { toast } from '../lib/toast'
 import { useAdminApi } from '../hooks/useAdminApi'
-import type { BatchRevisionReviewResponse, ContentRevision } from '../types/admin'
+import type {
+  AuditDimensionScores,
+  AuditItemReview,
+  AuditStatus,
+  BatchRevisionReviewResponse,
+  ContentRevision,
+} from '../types/admin'
 import ThemeCover from './ThemeCover'
 
 const STATUS: Record<ContentRevision['status'], string> = {
@@ -27,6 +33,49 @@ const COVER_STATUS: Record<NonNullable<ContentRevision['cover_status']>, string>
   done: '已生成',
   failed: '生成失败',
   not_generated: '未生成',
+}
+
+const AUDIT_DIMENSIONS: Array<{ key: keyof AuditDimensionScores; label: string }> = [
+  { key: 'topic_relevance', label: '主题贴合' },
+  { key: 'difficulty_fit', label: '难度匹配' },
+  { key: 'authenticity', label: '地道价值' },
+  { key: 'quiz_readiness', label: '出题适配' },
+  { key: 'accuracy', label: '严谨准确' },
+]
+
+function getAuditBadge(item: ContentRevision): { label: string; className: string } {
+  const state: AuditStatus = item.audit_status ?? 'unaudited'
+  const audit = item.audit
+  if (state === 'pass') {
+    return {
+      label: `AI 复审通过 · ${audit?.overall_score ?? '-'}分`,
+      className: 'admin-pill is-published',
+    }
+  }
+  if (state === 'revised') {
+    const replaced = (audit?.replaced_phrase_count ?? 0) + (audit?.replaced_word_count ?? 0)
+    const score = audit?.post_revision_score ?? audit?.overall_score ?? '-'
+    return {
+      label: `AI 已精修（换 ${replaced} 条）· ${score}分`,
+      className: 'admin-pill is-pending',
+    }
+  }
+  if (state === 'flag') {
+    return {
+      label: `AI 预警 · ${audit?.overall_score ?? '-'}分`,
+      className: 'admin-pill is-rejected',
+    }
+  }
+  if (state === 'reverted') {
+    return {
+      label: '已恢复原稿',
+      className: 'admin-pill is-neutral',
+    }
+  }
+  return {
+    label: '待 AI 复审',
+    className: 'admin-pill is-neutral',
+  }
 }
 
 function coverStatus(item: ContentRevision) {
@@ -70,6 +119,7 @@ export default function ContentReviewQueue() {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('active')
   const [difficulty, setDifficulty] = useState('')
+  const [auditState, setAuditState] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [batchRejectOpen, setBatchRejectOpen] = useState(false)
@@ -79,14 +129,16 @@ export default function ContentReviewQueue() {
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
+  const [revertBusy, setRevertBusy] = useState(false)
+  const [onlyReplaced, setOnlyReplaced] = useState(false)
   const [reason, setReason] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
 
   const list = useAdminApi<{ items: ContentRevision[]; total: number }>(
     () => adminApi.get(
-      `/admin/content/revisions?page=${page}&limit=20${status ? `&status=${status}` : ''}${difficulty ? `&difficulty=${difficulty}` : ''}`,
+      `/admin/content/revisions?page=${page}&limit=20${status ? `&status=${status}` : ''}${difficulty ? `&difficulty=${difficulty}` : ''}${auditState ? `&audit_state=${auditState}` : ''}`,
     ),
-    [page, status, difficulty],
+    [page, status, difficulty, auditState],
   )
   const detail = useAdminApi<ContentRevision | null>(
     () => (selected ? adminApi.get(`/admin/content/revisions/${selected}`) : Promise.resolve(null)),
@@ -109,7 +161,11 @@ export default function ContentReviewQueue() {
     setSelectedIds([])
     setBatchRejectOpen(false)
     setBatchError(null)
-  }, [page, status, difficulty])
+  }, [page, status, difficulty, auditState])
+
+  useEffect(() => {
+    setOnlyReplaced(false)
+  }, [selected])
 
   useEffect(() => {
     const valid = new Set(pendingIds)
@@ -259,6 +315,22 @@ export default function ContentReviewQueue() {
     }
   }
 
+  const revertAudit = async () => {
+    if (!selected || revertBusy) return
+    setRevertBusy(true)
+    try {
+      await adminApi.post<ContentRevision>(`/admin/content/revisions/${selected}/audit/revert`, {})
+      toast('已恢复替换前原稿')
+      setOnlyReplaced(false)
+      detail.refresh()
+      list.refresh()
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '恢复原稿失败，请重试')
+    } finally {
+      setRevertBusy(false)
+    }
+  }
+
   return (
     <section className="admin-panel admin-review-panel admin-review" aria-label="内容审核">
       <div className="admin-review__head">
@@ -267,6 +339,19 @@ export default function ContentReviewQueue() {
           {list.data && <span className="admin-pill is-neutral">共 {list.data.total} 篇</span>}
         </div>
         <div className="admin-review__controls">
+          <select
+            aria-label="AI 审计筛选"
+            className="admin-input"
+            value={auditState}
+            onChange={(event) => { setAuditState(event.target.value); setPage(1) }}
+          >
+            <option value="">全部审计状态</option>
+            <option value="unaudited">待 AI 复审</option>
+            <option value="pass">AI 复审通过</option>
+            <option value="revised">AI 已精修</option>
+            <option value="flag">AI 预警</option>
+            <option value="reverted">已恢复原稿</option>
+          </select>
           <select
             aria-label="难度筛选"
             className="admin-input"
@@ -402,6 +487,7 @@ export default function ContentReviewQueue() {
               const isChecked = selectedIds.includes(item.id)
               const cStatus = coverStatus(item)
               const diffMeta = difficultyMeta(item.difficulty, item.cefr_level)
+              const auditPill = getAuditBadge(item)
               const dateTotal = totalByDate.get(item.date) ?? 1
               const datePendingIds = pendingByDate.get(item.date) ?? []
               const showDateHeader = item.date !== lastDate
@@ -456,6 +542,7 @@ export default function ContentReviewQueue() {
                         <span className={`admin-difficulty-pill is-${diffMeta.tier}`}>{diffMeta.badgeText}</span>
                         <strong>{item.theme_zh || '未命名主题'}</strong>
                         <span className={statusPillClass(item.status)}>{STATUS[item.status]}</span>
+                        <span className={auditPill.className}>{auditPill.label}</span>
                         {item.category_zh && <span className="admin-pill is-neutral">{item.category_zh}</span>}
                       </div>
                       <div className="admin-review__meta-line">
@@ -465,7 +552,13 @@ export default function ContentReviewQueue() {
                         <span>定时开放：{formatDateTime(item.release_at)}（上海时间）</span>
                         <span>{revisionTime(item)}</span>
                         <span>{coverTime(item)}</span>
+                        {item.audit && (
+                          <span>审计模型：{item.audit.auditor_model}</span>
+                        )}
                       </div>
+                      {item.audit?.summary && (
+                        <div className="admin-review__audit-note">AI 评价：{item.audit.summary}</div>
+                      )}
                       {item.rejection_reason && (
                         <div className="admin-review__reject-note">驳回原因：{item.rejection_reason}</div>
                       )}
@@ -616,34 +709,212 @@ export default function ContentReviewQueue() {
               <dt>实际发布时间</dt><dd>{formatDateTime(row.released_at)}</dd>
               <dt>状态</dt><dd>{STATUS[row.status]}</dd>
             </dl>
+            {(() => {
+              const audit = row.audit
+              const auditPill = getAuditBadge(row)
+              const replacedTotal = (audit?.replaced_phrase_count ?? 0) + (audit?.replaced_word_count ?? 0)
+              return (
+                <section className="admin-audit-card" aria-label="跨模型交叉审计报告">
+                  <div className="admin-audit-card__head">
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <Sparkles size={16} aria-hidden />
+                      <strong>跨模型交叉审计报告</strong>
+                      <span className={auditPill.className}>{auditPill.label}</span>
+                    </div>
+                    {audit && row.status === 'pending' && audit.can_revert && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={revertBusy || busy}
+                        onClick={() => void revertAudit()}
+                      >
+                        {revertBusy ? <Loader2 size={14} className="spin" /> : <RotateCcw size={14} />}
+                        恢复替换前原稿
+                      </button>
+                    )}
+                  </div>
+                  {!audit ? (
+                    <p className="hint" style={{ margin: 0 }}>
+                      该草稿尚未完成跨模型自动审计（每 3 小时由 Gemini 4 Neon 自动巡检），你仍可直接审阅并决定是否通过。
+                    </p>
+                  ) : (
+                    <>
+                      <div className="admin-audit-card__models">
+                        <span>生成模型：<b>{audit.generator_model || row.generation_model || '未知'}</b></span>
+                        <span>审计模型：<b>{audit.auditor_model}</b></span>
+                        <span>
+                          评分：<b>原稿 {audit.overall_score} 分</b>
+                          {audit.verdict === 'revised' && audit.post_revision_score != null && (
+                            <> → <b>精修 {audit.post_revision_score} 分</b></>
+                          )}
+                        </span>
+                        {audit.created_at && <span>审计时间：{formatDateTime(audit.created_at)}</span>}
+                      </div>
+                      <div className="admin-audit-dims">
+                        {AUDIT_DIMENSIONS.map(({ key, label }) => {
+                          const val = audit.dimension_scores?.[key] ?? 0
+                          return (
+                            <div key={key} className="admin-audit-dim">
+                              <div className="admin-audit-dim__top">
+                                <span>{label}</span>
+                                <b className="mono">{val}</b>
+                              </div>
+                              <div className="admin-audit-dim__bar" aria-hidden>
+                                <span style={{ width: `${Math.max(0, Math.min(100, val))}%` }} />
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                      <p className="admin-audit-card__summary">{audit.summary}</p>
+                      {audit.cross_tier_note && (
+                        <p className="hint" style={{ margin: 0 }}>梯度对照：{audit.cross_tier_note}</p>
+                      )}
+                      {audit.meta_before && audit.meta_after && (
+                        <details className="admin-audit-diff">
+                          <summary>导语 / 练习建议已精修（点击对比）</summary>
+                          <div className="admin-audit-diff__body">
+                            <p><b>原导语：</b>{audit.meta_before.introduction || '—'}</p>
+                            <p><b>新导语：</b>{audit.meta_after.introduction || '—'}</p>
+                            <p><b>原练习建议：</b>{audit.meta_before.practice_tips || '—'}</p>
+                            <p><b>新练习建议：</b>{audit.meta_after.practice_tips || '—'}</p>
+                          </div>
+                        </details>
+                      )}
+                      {replacedTotal > 0 && (
+                        <div className="admin-audit-card__filter">
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${!onlyReplaced ? 'btn-primary' : 'btn-outline'}`}
+                            onClick={() => setOnlyReplaced(false)}
+                          >
+                            全部条目
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${onlyReplaced ? 'btn-primary' : 'btn-outline'}`}
+                            onClick={() => setOnlyReplaced(true)}
+                          >
+                            仅看被替换条目 ({replacedTotal})
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              )
+            })()}
             {row.content.introduction && <p>{row.content.introduction}</p>}
             {row.content.practice_tips && <p>{row.content.practice_tips}</p>}
-            <h3>短语 · {row.content.phrases.length}</h3>
-            {row.content.phrases.map((phrase, i) => (
-              <article className="admin-review__entry" key={i}>
-                <strong>{phrase.phrase}</strong>
-                <p>{phrase.meaning}</p>
-                <p>{phrase.explanation}</p>
-                {phrase.examples.map((example, j) => (
-                  <div key={j}><p>{example.en}</p><p className="muted">{example.cn}</p></div>
-                ))}
-                {phrase.source && <p className="hint">{phrase.source}</p>}
-              </article>
-            ))}
-            <h3>单词 · {row.content.words.length}</h3>
-            {row.content.words.map((word, i) => (
-              <article className="admin-review__entry" key={i}>
-                <strong>{word.word}</strong>
-                <p>{word.phonetic} {word.part_of_speech}</p>
-                <p>{word.meaning}</p>
-                <p>{word.example}</p>
-                <p className="muted">{word.example_cn}</p>
-                <p>{word.usage_note}</p>
-                {word.context_meanings?.map((context, j) => (
-                  <p key={j}>{context.context}：{context.meaning} {context.example}</p>
-                ))}
-              </article>
-            ))}
+            {(() => {
+              const phraseReviews = new Map<number, AuditItemReview>(
+                (row.audit?.phrase_reviews ?? []).map((rev) => [rev.index, rev]),
+              )
+              const wordReviews = new Map<number, AuditItemReview>(
+                (row.audit?.word_reviews ?? []).map((rev) => [rev.index, rev]),
+              )
+              const visiblePhrases = row.content.phrases
+                .map((phrase, index) => ({ phrase, index, review: phraseReviews.get(index) }))
+                .filter(({ review }) => !onlyReplaced || review?.action === 'replace')
+              const visibleWords = row.content.words
+                .map((word, index) => ({ word, index, review: wordReviews.get(index) }))
+                .filter(({ review }) => !onlyReplaced || review?.action === 'replace')
+              return (
+                <>
+                  <h3>短语 · {row.content.phrases.length}</h3>
+                  {visiblePhrases.length === 0 && <p className="hint">无被替换短语</p>}
+                  {visiblePhrases.map(({ phrase, index, review }) => {
+                    const replaced = review?.action === 'replace'
+                    const before = replaced ? (review?.before as { phrase?: string; meaning?: string; explanation?: string; examples?: { en: string; cn: string }[]; source?: string } | undefined) : undefined
+                    return (
+                      <article className={`admin-review__entry${replaced ? ' is-replaced' : ''}`} key={index}>
+                        <strong>{phrase.phrase}</strong>
+                        <p>{phrase.meaning}</p>
+                        <p>{phrase.explanation}</p>
+                        {phrase.examples.map((example, j) => (
+                          <div key={j}><p>{example.en}</p><p className="muted">{example.cn}</p></div>
+                        ))}
+                        {phrase.source && <p className="hint">{phrase.source}</p>}
+                        {review && (
+                          <div className="admin-audit-entry">
+                            <div className="admin-audit-entry__meta">
+                              <span className={`admin-pill ${replaced ? 'is-pending' : 'is-neutral'}`}>
+                                {replaced ? `已由 ${row.audit?.auditor_model} 替换` : '保留'}
+                              </span>
+                              {review.estimated_cefr && <span className="admin-pill is-neutral">{review.estimated_cefr}</span>}
+                              <span className="mono">{review.score} 分</span>
+                              <span>{review.comment}</span>
+                            </div>
+                            {replaced && review.replace_reason && (
+                              <p className="admin-audit-entry__reason">替换理由：{review.replace_reason}</p>
+                            )}
+                            {replaced && before && (
+                              <details className="admin-audit-diff">
+                                <summary>查看替换前原内容</summary>
+                                <div className="admin-audit-diff__body">
+                                  <p><b>原短语：</b>{before.phrase || '—'}</p>
+                                  <p><b>原释义：</b>{before.meaning || '—'}</p>
+                                  <p><b>原解析：</b>{before.explanation || '—'}</p>
+                                  {(before.examples ?? []).map((ex, idx) => (
+                                    <p key={idx}><b>原例句：</b>{ex.en} {ex.cn ? `（${ex.cn}）` : ''}</p>
+                                  ))}
+                                  {before.source && <p><b>原出处：</b>{before.source}</p>}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+                  <h3>单词 · {row.content.words.length}</h3>
+                  {visibleWords.length === 0 && <p className="hint">无被替换单词</p>}
+                  {visibleWords.map(({ word, index, review }) => {
+                    const replaced = review?.action === 'replace'
+                    const before = replaced ? (review?.before as { word?: string; phonetic?: string; part_of_speech?: string; meaning?: string; example?: string; example_cn?: string; usage_note?: string } | undefined) : undefined
+                    return (
+                      <article className={`admin-review__entry${replaced ? ' is-replaced' : ''}`} key={index}>
+                        <strong>{word.word}</strong>
+                        <p>{word.phonetic} {word.part_of_speech}</p>
+                        <p>{word.meaning}</p>
+                        <p>{word.example}</p>
+                        <p className="muted">{word.example_cn}</p>
+                        <p>{word.usage_note}</p>
+                        {word.context_meanings?.map((context, j) => (
+                          <p key={j}>{context.context}：{context.meaning} {context.example}</p>
+                        ))}
+                        {review && (
+                          <div className="admin-audit-entry">
+                            <div className="admin-audit-entry__meta">
+                              <span className={`admin-pill ${replaced ? 'is-pending' : 'is-neutral'}`}>
+                                {replaced ? `已由 ${row.audit?.auditor_model} 替换` : '保留'}
+                              </span>
+                              {review.estimated_cefr && <span className="admin-pill is-neutral">{review.estimated_cefr}</span>}
+                              <span className="mono">{review.score} 分</span>
+                              <span>{review.comment}</span>
+                            </div>
+                            {replaced && review.replace_reason && (
+                              <p className="admin-audit-entry__reason">替换理由：{review.replace_reason}</p>
+                            )}
+                            {replaced && before && (
+                              <details className="admin-audit-diff">
+                                <summary>查看替换前原内容</summary>
+                                <div className="admin-audit-diff__body">
+                                  <p><b>原单词：</b>{before.word || '—'} {before.phonetic || ''} {before.part_of_speech || ''}</p>
+                                  <p><b>原释义：</b>{before.meaning || '—'}</p>
+                                  <p><b>原例句：</b>{before.example || '—'} {before.example_cn ? `（${before.example_cn}）` : ''}</p>
+                                  {before.usage_note && <p><b>原用法：</b>{before.usage_note}</p>}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+                </>
+              )
+            })()}
             {row.rejection_reason && <p role="status">驳回原因：{row.rejection_reason}</p>}
             {(row.status === 'pending' || row.status === 'approved') && (
               <div className="admin-review__actions">

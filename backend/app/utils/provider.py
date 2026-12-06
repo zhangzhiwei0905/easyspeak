@@ -199,6 +199,7 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
 def prompt_defaults() -> dict[str, str]:
     """可编辑提示词注册表：key → 内置默认模板（延迟导入避免环）。"""
     from app.utils.ai_client import HARD_DISTRACTOR_PROMPT_KEY, _HARD_DISTRACTOR_SYSTEM_PROMPT
+    from app.utils.content_audit import AUDIT_PROMPT_KEY, DEFAULT_AUDIT_PROMPT
     from app.utils.content_gen import (
         DEFAULT_DAILY_PROMPT,
         DIFFICULTY_PROMPT_DEFAULTS,
@@ -209,6 +210,7 @@ def prompt_defaults() -> dict[str, str]:
     defaults = {
         PROMPT_KEY: DEFAULT_DAILY_PROMPT,
         HARD_DISTRACTOR_PROMPT_KEY: _HARD_DISTRACTOR_SYSTEM_PROMPT,
+        AUDIT_PROMPT_KEY: DEFAULT_AUDIT_PROMPT,
     }
     for tier, key in DIFFICULTY_PROMPT_KEYS.items():
         defaults[key] = DIFFICULTY_PROMPT_DEFAULTS[tier]

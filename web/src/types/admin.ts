@@ -375,6 +375,68 @@ export interface GenJob {
   retry_of?: string | null
 }
 
+export type AuditStatus = 'unaudited' | 'pass' | 'revised' | 'flag' | 'reverted'
+
+export interface AuditDimensionScores {
+  topic_relevance: number
+  difficulty_fit: number
+  authenticity: number
+  quiz_readiness: number
+  accuracy: number
+}
+
+export interface AuditPhraseBefore {
+  phrase: string
+  meaning?: string | null
+  explanation?: string | null
+  examples?: AdminExample[]
+  source?: string | null
+}
+
+export interface AuditWordBefore {
+  word: string
+  phonetic?: string | null
+  part_of_speech?: string | null
+  meaning?: string | null
+  example?: string | null
+  example_cn?: string | null
+  usage_note?: string | null
+  context_meanings?: AdminContextMeaning[]
+}
+
+export interface AuditItemReview<TBefore = AuditPhraseBefore | AuditWordBefore> {
+  index: number
+  original_text: string
+  action: 'keep' | 'replace'
+  score: number
+  estimated_cefr: string
+  issues: string[]
+  comment: string
+  replace_reason: string
+  before?: TBefore
+}
+
+export interface ContentRevisionAudit {
+  id: string
+  revision_id: string
+  auditor_model: string
+  generator_model: string | null
+  verdict: 'pass' | 'revised' | 'flag' | 'reverted'
+  overall_score: number
+  post_revision_score: number | null
+  dimension_scores: AuditDimensionScores
+  summary: string
+  cross_tier_note: string
+  replaced_phrase_count: number
+  replaced_word_count: number
+  can_revert: boolean
+  created_at: string | null
+  phrase_reviews?: AuditItemReview<AuditPhraseBefore>[]
+  word_reviews?: AuditItemReview<AuditWordBefore>[]
+  meta_before?: { introduction?: string | null; practice_tips?: string | null } | null
+  meta_after?: { introduction?: string | null; practice_tips?: string | null } | null
+}
+
 export interface ContentRevision {
   id: string
   date: string
@@ -409,6 +471,9 @@ export interface ContentRevision {
   cover_error?: string | null
   cover_image_url?: string | null
   effective_cover_url?: string | null
+  payload_hash?: string
+  audit_status?: AuditStatus
+  audit?: ContentRevisionAudit | null
   content?: Omit<DraftDay, 'model'>
 }
 

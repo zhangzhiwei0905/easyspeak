@@ -35,3 +35,27 @@ class GenerationJob(Base):
     revision_id = Column(String(32), nullable=True, index=True)
     started_at = Column(DateTime(timezone=True), nullable=False, index=True)
     snapshot_json = Column(Text, nullable=False)
+
+
+class ContentRevisionAudit(Base):
+    """Cross-model blind audit report and optional pre-replacement snapshot."""
+    __tablename__ = "content_revision_audits"
+
+    id = Column(String(32), primary_key=True)
+    revision_id = Column(String(32), nullable=False, index=True)
+    auditor_model = Column(String(120), nullable=False)
+    generator_model = Column(String(120), nullable=True)
+    verdict = Column(String(20), nullable=False, index=True)  # pass | revised | flag | reverted
+    overall_score = Column(Integer, nullable=False)
+    post_revision_score = Column(Integer, nullable=True)
+    dimension_scores_json = Column(Text, nullable=False)
+    summary = Column(Text, nullable=False)
+    cross_tier_note = Column(Text, nullable=True)
+    replaced_phrase_count = Column(Integer, nullable=False, default=0)
+    replaced_word_count = Column(Integer, nullable=False, default=0)
+    report_json = Column(Text, nullable=False)
+    payload_before_json = Column(Text, nullable=True)
+    payload_hash_before = Column(String(64), nullable=False)
+    payload_hash_after = Column(String(64), nullable=False)
+    run_id = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)

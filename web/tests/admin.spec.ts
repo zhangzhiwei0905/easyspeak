@@ -101,6 +101,214 @@ test('admin content review supports batch approve and batch reject', async ({ pa
   await expect(page.getByText('暂无审核记录')).toBeVisible()
 })
 
+test('admin content review displays cross-model audit report, replacement diff, and revert', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  let reverted = false
+  const makeRevisedItem = () => ({
+    id: 'rev-rev',
+    date: '2026-12-08',
+    difficulty: 'intermediate',
+    cefr_level: 'B1-B2',
+    status: 'pending',
+    theme_zh: '机场安检',
+    theme_en: 'Airport Security',
+    category: 'travel',
+    category_zh: '旅行出行',
+    phrase_count: 1,
+    word_count: 1,
+    created_at: '2026-12-07T08:00:00Z',
+    reviewed_at: null,
+    released_at: null,
+    release_at: '2026-12-08T01:00:00Z',
+    rejection_reason: null,
+    content_id: null,
+    generation_model: 'qwen3.5-plus',
+    audit_status: reverted ? 'reverted' : 'revised',
+    audit: {
+      id: 'audit-1',
+      revision_id: 'rev-rev',
+      auditor_model: 'gemini-4-neon-high',
+      generator_model: 'qwen3.5-plus',
+      verdict: reverted ? 'reverted' : 'revised',
+      overall_score: 72,
+      post_revision_score: reverted ? null : 93,
+      dimension_scores: {
+        topic_relevance: 80,
+        difficulty_fit: 65,
+        authenticity: 74,
+        quiz_readiness: 70,
+        accuracy: 71,
+      },
+      summary: reverted ? '管理员已恢复替换前原稿' : '原稿第1条短语偏基础，已替换为地道B2表达。',
+      cross_tier_note: '中级与初级层次清晰。',
+      replaced_phrase_count: reverted ? 0 : 1,
+      replaced_word_count: 0,
+      can_revert: !reverted,
+      created_at: '2026-12-07T09:00:00Z',
+      phrase_reviews: [
+        {
+          index: 0,
+          original_text: 'take off shoes',
+          action: 'replace',
+          score: 62,
+          estimated_cefr: 'A2',
+          issues: ['difficulty_too_low'],
+          comment: '偏基础且缺少交际语境',
+          replace_reason: '替换为更贴合 B2 安检沟通的高频表达',
+          before: {
+            phrase: 'take off shoes',
+            meaning: '脱鞋',
+            explanation: '过安检脱鞋',
+            examples: [{ en: 'Please take off shoes here.', cn: '请在这里脱鞋。' }],
+            source: '场景编写',
+          },
+        },
+      ],
+      word_reviews: [
+        {
+          index: 0,
+          original_text: 'confiscate',
+          action: 'keep',
+          score: 90,
+          estimated_cefr: 'B2',
+          issues: [],
+          comment: '精准贴合安检语境',
+          replace_reason: '',
+        },
+      ],
+    },
+    content: {
+      date: '2026-12-08',
+      difficulty: 'intermediate',
+      cefr_level: 'B1-B2',
+      theme_zh: '机场安检',
+      theme_en: 'Airport Security',
+      category: 'travel',
+      category_zh: '旅行出行',
+      introduction: 'Intro',
+      practice_tips: 'Tips',
+      phrases: [
+        reverted
+          ? {
+            phrase: 'take off shoes',
+            meaning: '脱鞋',
+            explanation: '过安检脱鞋',
+            examples: [{ en: 'Please take off shoes here.', cn: '请在这里脱鞋。' }],
+            source: '场景编写',
+          }
+          : {
+            phrase: 'declare at customs',
+            meaning: '向海关申报',
+            explanation: '入境申报携带物品的地道表达。',
+            examples: [{ en: 'Remember to declare at customs if you carry gifts.', cn: '携带礼物记得向海关申报。' }],
+            source: '场景编写',
+          },
+      ],
+      words: [
+        {
+          word: 'confiscate',
+          phonetic: '/ˈkɒnfɪskeɪt/',
+          part_of_speech: 'v.',
+          meaning: '没收',
+          example: 'Officers may confiscate prohibited liquids.',
+          example_cn: '安检员可能会没收违禁液体。',
+          usage_note: '常用于安检与官方场景',
+          context_meanings: [{ context: '机场安检', meaning: '依法扣留违禁品' }],
+        },
+      ],
+    },
+  })
+
+  const makeFlagItem = () => ({
+    id: 'rev-flag',
+    date: '2026-12-09',
+    difficulty: 'advanced',
+    cefr_level: 'C1-C2',
+    status: 'pending',
+    theme_zh: '商业谈判',
+    theme_en: 'Business Negotiation',
+    category: 'work',
+    category_zh: '职场商务',
+    phrase_count: 10,
+    word_count: 10,
+    created_at: '2026-12-07T08:10:00Z',
+    reviewed_at: null,
+    released_at: null,
+    release_at: '2026-12-09T01:00:00Z',
+    rejection_reason: null,
+    content_id: null,
+    audit_status: 'flag',
+    audit: {
+      id: 'audit-2',
+      revision_id: 'rev-flag',
+      auditor_model: 'gemini-4-neon-high',
+      generator_model: 'qwen3.5-plus',
+      verdict: 'flag',
+      overall_score: 51,
+      post_revision_score: null,
+      dimension_scores: {
+        topic_relevance: 55,
+        difficulty_fit: 45,
+        authenticity: 52,
+        quiz_readiness: 50,
+        accuracy: 53,
+      },
+      summary: '严重偏离 C1-C2 定位，建议驳回重生成。',
+      cross_tier_note: '',
+      replaced_phrase_count: 0,
+      replaced_word_count: 0,
+      can_revert: false,
+      created_at: '2026-12-07T09:05:00Z',
+    },
+  })
+
+  let revertCalls = 0
+  await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } }))
+  await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/rev-rev/audit/revert')) {
+      revertCalls += 1
+      reverted = true
+      return route.fulfill({ json: makeRevisedItem() })
+    }
+    if (url.pathname.endsWith('/rev-rev')) {
+      return route.fulfill({ json: makeRevisedItem() })
+    }
+    const filterAudit = url.searchParams.get('audit_state')
+    const all = [makeRevisedItem(), makeFlagItem()]
+    const filtered = filterAudit ? all.filter((item) => item.audit_status === filterAudit) : all
+    return route.fulfill({ json: { items: filtered, total: filtered.length, page: 1 } })
+  })
+
+  await page.goto('/admin')
+  await expect(page.getByText('AI 已精修（换 1 条）· 93分')).toBeVisible()
+  await expect(page.getByText('AI 预警 · 51分')).toBeVisible()
+
+  await page.getByLabel('AI 审计筛选').selectOption('flag')
+  await expect(page.getByText('商业谈判')).toBeVisible()
+  await expect(page.getByText('机场安检')).toHaveCount(0)
+
+  await page.getByLabel('AI 审计筛选').selectOption('revised')
+  await expect(page.getByText('机场安检')).toBeVisible()
+  await page.getByRole('button', { name: '查看并审核' }).click()
+
+  const dlg = page.getByRole('dialog', { name: '审核生成内容' })
+  await expect(dlg).toBeVisible()
+  await expect(dlg.getByText('跨模型交叉审计报告')).toBeVisible()
+  await expect(dlg.getByText('qwen3.5-plus')).toBeVisible()
+  await expect(dlg.getByText('gemini-4-neon-high').first()).toBeVisible()
+  await expect(dlg.getByText('declare at customs', { exact: true })).toBeVisible()
+  await dlg.getByText('查看替换前原内容').click()
+  await expect(dlg.getByText('原短语：take off shoes')).toBeVisible()
+
+  await dlg.getByRole('button', { name: '恢复替换前原稿' }).click()
+  await expect.poll(() => revertCalls).toBe(1)
+  await expect(dlg.getByText('take off shoes').first()).toBeVisible()
+})
+
 test('admin sidebar lists grouped sections and users tab supports search and detail drawer', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))

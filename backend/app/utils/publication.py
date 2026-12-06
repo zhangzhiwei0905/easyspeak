@@ -6,6 +6,7 @@ import threading
 import time as py_time
 import uuid
 from datetime import datetime, time, timedelta, timezone
+from typing import Optional
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import and_, case, or_, select
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.models.content_revision import ContentRevision, GenerationJob
+from app.models.content_revision import ContentRevision, ContentRevisionAudit, GenerationJob
 from app.models.daily import DailyContent
 from app.models.favorite import Favorite
 from app.models.phrase import Phrase
@@ -158,9 +159,18 @@ def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRe
 
 
 def revision_out(
-    revision: ContentRevision, *, include_payload=False, job=None, cover_job=None, original_stored_at=None,
+    revision: ContentRevision,
+    *,
+    include_payload=False,
+    job=None,
+    cover_job=None,
+    original_stored_at=None,
+    audit: Optional[ContentRevisionAudit] = None,
 ) -> dict:
+    from app.utils.content_audit import audit_out, compute_payload_hash
+
     payload = json.loads(revision.payload_json)
+    payload_hash = compute_payload_hash(payload)
     diff = normalize_difficulty(getattr(revision, "difficulty", None) or payload.get("difficulty"))
     cefr = (getattr(revision, "cefr_level", None) or payload.get("cefr_level") or "").strip() or cefr_for_difficulty(diff)
     category = payload.get("category", "")
@@ -168,6 +178,7 @@ def revision_out(
         f"/api/v1/daily/revision-image/{revision.id}/{revision.image_path}"
         if revision.image_path else None
     )
+    active_audit = audit if (audit is not None and audit.payload_hash_after == payload_hash) else None
     result = {
         "id": revision.id, "date": str(revision.target_date), "status": revision.status,
         "difficulty": diff,
@@ -204,6 +215,9 @@ def revision_out(
         ),
         "original_stored_at": utc_iso(original_stored_at),
         "generation_time_source": "generation_job" if job else "legacy_content" if original_stored_at else "unknown",
+        "payload_hash": payload_hash,
+        "audit_status": active_audit.verdict if active_audit is not None else "unaudited",
+        "audit": audit_out(active_audit, include_report=include_payload) if active_audit is not None else None,
     }
     if include_payload:
         payload.setdefault("difficulty", diff)
@@ -227,6 +241,12 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
             cover_jobs.setdefault(row.revision_id, job)
         elif job.get("kind") in ("preview", "regenerate", "autofill"):
             jobs.setdefault(row.revision_id, job)
+    audits: dict[str, ContentRevisionAudit] = {}
+    for row in db.query(ContentRevisionAudit).filter(ContentRevisionAudit.revision_id.in_(ids)).order_by(
+        ContentRevisionAudit.created_at.desc(),
+        ContentRevisionAudit.id.desc(),
+    ).all():
+        audits.setdefault(row.revision_id, row)
     original_ids = {revision.content_id for revision in revisions if revision.content_id and revision.id not in jobs}
     originals = dict(db.query(DailyContent.id, DailyContent.created_at).filter(
         DailyContent.id.in_(original_ids),
@@ -236,6 +256,7 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
             revision, include_payload=include_payload, job=jobs.get(revision.id),
             cover_job=cover_jobs.get(revision.id),
             original_stored_at=originals.get(revision.content_id) if revision.id not in jobs else None,
+            audit=audits.get(revision.id),
         )
         for revision in revisions
     ]

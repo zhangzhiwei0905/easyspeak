@@ -12,14 +12,15 @@ from fastapi import Response, APIRouter, Depends, File, HTTPException, Header, Q
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, case, cast, func, or_, String
+from sqlalchemy import and_, case, cast, func, or_, select, String
 from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.distractor_cache import DistractorCache
 from app.models.phrase import Phrase
 from app.models.word import Word
-from app.models.content_revision import ContentRevision
+from app.models.content_revision import ContentRevision, ContentRevisionAudit
 from app.models.quota import RedeemCode
+from app.utils.content_audit import apply_revision_audit, build_audit_queue, revert_revision_audit
 from app.utils.publication import content_payload, stage_content, revision_outputs, review_revision, release_due_content
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
@@ -27,7 +28,7 @@ from app.schemas.admin import (
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
     WordCreate, WordUpdate, AdminDailyMetricPoint, AdminSurveySummary,
     AdminUserList, AdminUserOut, AdminUsersDashboard, AdminUsersNewSummary,
-    AdminQuotaAdjustRequest, AdminQuotaAdjustResponse,
+    AdminQuotaAdjustRequest, AdminQuotaAdjustResponse, RevisionAuditSubmitRequest,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
@@ -820,6 +821,7 @@ def list_content_revisions(
     page: int = Query(1, ge=1),
     status: str = Query(None, pattern="^(active|pending|approved|released|rejected)$"),
     difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
+    audit_state: Optional[str] = Query(None, pattern="^(unaudited|pass|revised|flag|reverted)$"),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     release_due_content(db)
@@ -830,6 +832,19 @@ def list_content_revisions(
         query = query.filter(ContentRevision.status == status)
     if difficulty:
         query = query.filter(ContentRevision.difficulty == difficulty)
+    if audit_state:
+        latest_verdict = (
+            select(ContentRevisionAudit.verdict)
+            .where(ContentRevisionAudit.revision_id == ContentRevision.id)
+            .order_by(ContentRevisionAudit.created_at.desc(), ContentRevisionAudit.id.desc())
+            .limit(1)
+            .correlate(ContentRevision)
+            .scalar_subquery()
+        )
+        if audit_state == "unaudited":
+            query = query.filter(latest_verdict.is_(None))
+        else:
+            query = query.filter(latest_verdict == audit_state)
     total = query.count()
     pages = max(1, (total + limit - 1) // limit)
     page = min(page, pages)
@@ -848,6 +863,16 @@ def list_content_revisions(
     return {"items": revision_outputs(db, rows), "total": total, "page": page}
 
 
+@router.get("/content/revisions/audit-queue")
+def get_content_audit_queue(
+    limit: int = Query(3, ge=1, le=9),
+    revision_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    return build_audit_queue(db, limit=limit, revision_id=revision_id)
+
+
 @router.get("/content/revisions/{revision_id}")
 def get_content_revision(
     revision_id: str, db: Session = Depends(get_db), _: str = Depends(verify_admin),
@@ -856,6 +881,25 @@ def get_content_revision(
     if row is None:
         raise HTTPException(404, "草稿不存在")
     return revision_outputs(db, [row], include_payload=True)[0]
+
+
+@router.post("/content/revisions/{revision_id}/audit")
+def submit_content_revision_audit(
+    revision_id: str,
+    payload: RevisionAuditSubmitRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    return apply_revision_audit(db, revision_id, payload)
+
+
+@router.post("/content/revisions/{revision_id}/audit/revert")
+def revert_content_revision_audit(
+    revision_id: str,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    return revert_revision_audit(db, revision_id)
 
 
 @router.post("/content/revisions/{revision_id}/image/retry")

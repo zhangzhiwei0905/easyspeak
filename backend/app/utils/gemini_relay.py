@@ -202,8 +202,10 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
             thinking_level = gemini_thinking_level(settings)
             voice = (getattr(settings, "GEMINI_LIVE_VOICE", "Aoede") or "Aoede").strip()
             instructions = (admin_test.system_prompt or GEMINI_TUTOR_INSTRUCTIONS).strip()
+            opening_prompt = GEMINI_OPENING_PROMPT
             limit = admin_test.limit_seconds
         else:
+            from app.utils.conversation_scenario import parse_session_scenario
             with SessionLocal() as db:
                 session = db.query(ConversationSession).filter_by(session_id=sid).one()
                 identity = identity_from_openid(session.openid)
@@ -213,7 +215,16 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                 proxy = gemini_proxy(settings)
                 thinking_level = gemini_thinking_level(settings)
                 voice = (getattr(settings, "GEMINI_LIVE_VOICE", "Aoede") or "Aoede").strip()
-                instructions, _ = get_gemini_system_prompt(db)
+                scenario = parse_session_scenario(getattr(session, "scenario_snapshot_json", None))
+                if scenario and isinstance(scenario.get("system_prompt"), str) and scenario["system_prompt"].strip():
+                    instructions = scenario["system_prompt"].strip()
+                    if getattr(session, "mode", "free") == "topic" and isinstance(scenario.get("opening_prompt"), str) and scenario["opening_prompt"].strip():
+                        opening_prompt = scenario["opening_prompt"].strip()
+                    else:
+                        opening_prompt = GEMINI_OPENING_PROMPT
+                else:
+                    instructions, _ = get_gemini_system_prompt(db)
+                    opening_prompt = GEMINI_OPENING_PROMPT
                 limit = session.session_limit_seconds
 
         async with connect(
@@ -365,7 +376,7 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                 await emit({"type": "ready", "session_limit_seconds": limit})
                 await send_upstream({
                     "clientContent": {
-                        "turns": [{"role": "user", "parts": [{"text": GEMINI_OPENING_PROMPT}]}],
+                        "turns": [{"role": "user", "parts": [{"text": opening_prompt}]}],
                         "turnComplete": True,
                     }
                 })

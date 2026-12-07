@@ -19,6 +19,7 @@ import { resolveLearnEntry } from '../lib/learningPersistence'
 import ThemeCover from '../components/ThemeCover'
 import DailyReleaseNotice from '../components/DailyReleaseNotice'
 import WeeklyCheckIn from '../components/WeeklyCheckIn'
+import { InAppStreakNudge } from '../components/CheckInReminderCard'
 
 function HomeSkeleton() {
   return (
@@ -257,7 +258,19 @@ export default function Home() {
       )}
 
       {content && (
-        <div className="home-layout">
+        <>
+          {isTodayView && !todayDone && checkinStatus && !checkinStatus.checked_in && (
+            <InAppStreakNudge
+              status={checkinStatus}
+              onStart={() =>
+                navigate(
+                  nextReview ? '/practice/review' : `/learn/${content.id}/${nextLearnType}`,
+                  nextReview ? { replace: true } : undefined,
+                )
+              }
+            />
+          )}
+          <div className="home-layout">
           <div className="home-main">
             <section className="push-card anim-in stagger-in" key={content.id}>
               <ThemeCover className="theme-cover" theme={content.theme_zh} category={content.category} imageUrl={content.image_url} />
@@ -308,8 +321,12 @@ export default function Home() {
                   <span>本轮第 {checkinStatus.streak_day}/{checkinStatus.reward_days} 天</span>
                   <span className="daily-reward__next">明天 +{minutesText(checkinStatus.next_reward_seconds)} 分钟</span>
                   {__CONVERSATION_ENABLED__ && (
-                    <button className="daily-reward__link" type="button" onClick={() => navigate('/conversation')}>
-                      去对话<ArrowRight size={13} aria-hidden />
+                    <button
+                      className="daily-reward__link"
+                      type="button"
+                      onClick={() => navigate(`/conversation?mode=topic&contentId=${content.id}`)}
+                    >
+                      场景实战<ArrowRight size={13} aria-hidden />
                     </button>
                   )}
                 </div>
@@ -454,6 +471,7 @@ export default function Home() {
             </aside>
           )}
         </div>
+        </>
       )}
     </div>
   )

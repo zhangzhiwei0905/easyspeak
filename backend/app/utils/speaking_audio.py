@@ -49,6 +49,11 @@ def api_base(settings: Settings) -> str:
     return base
 
 
+def _http_proxy(settings: Settings) -> Optional[str]:
+    proxy = (getattr(settings, "ELEVENLABS_PROXY", "") or "").strip()
+    return proxy or None
+
+
 def provider_ready(settings: Settings) -> bool:
     try:
         api_base(settings)
@@ -98,7 +103,7 @@ async def transcribe_audio(
         raise SpeakingAudioError("elevenlabs_unavailable")
     upload_mime = (content_type or "audio/webm").split(";", 1)[0].strip() or "audio/webm"
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, proxy=_http_proxy(settings)) as client:
             response = await client.post(
                 f"{base}/v1/speech-to-text",
                 headers={"xi-api-key": settings.ELEVENLABS_API_KEY},
@@ -196,7 +201,7 @@ async def synthesize_speech(settings: Settings, text: str) -> bytes:
         _tts_cache.move_to_end(cache_key)
         return cached
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, proxy=_http_proxy(settings)) as client:
             response = await client.post(
                 f"{base}/v1/text-to-speech/{voice_id}",
                 params={"output_format": "mp3_44100_128"},

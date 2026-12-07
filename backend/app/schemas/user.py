@@ -86,6 +86,20 @@ class UserPreferencesResponse(BaseModel):
     survey_version: Optional[str] = None
 
 
+class ReminderSettingsOut(BaseModel):
+    reminder_enabled: bool = False
+    reminder_time: str = "09:00"
+    evening_nudge_enabled: bool = True
+    evening_nudge_time: str = "20:30"
+
+
+class ReminderSettingsUpdate(BaseModel):
+    reminder_enabled: bool
+    reminder_time: str = Field(default="09:00", max_length=5)
+    evening_nudge_enabled: bool = True
+    evening_nudge_time: str = Field(default="20:30", max_length=5)
+
+
 class TodayActivity(BaseModel):
     learn_sessions: int = 0
     review_items: int = 0

@@ -77,7 +77,14 @@ def _validate_token(data):
         "session_id", "expires_at", "max_duration_seconds", "transport", "livekit_url", "token")}
 
 
-async def create_agent_session(settings, openid, app_session_id):
+async def create_agent_session(
+    settings,
+    openid,
+    app_session_id,
+    *,
+    system_prompt=None,
+    first_message_prompt=None,
+):
     base = fish_audio_ready(settings)
     payload = {
         "agent_id": settings.FISH_AGENT_ID,
@@ -87,11 +94,12 @@ async def create_agent_session(settings, openid, app_session_id):
         "metadata": {"easyspeak_session_id": app_session_id},
         "overrides": {
             "language": "en",
-            "system_prompt": TUTOR_INSTRUCTIONS,
+            "system_prompt": (system_prompt or TUTOR_INSTRUCTIONS).strip(),
             "first_message_prompt": (
-                "Greet the learner briefly in English and ask one easy, specific question "
+                first_message_prompt
+                or "Greet the learner briefly in English and ask one easy, specific question "
                 "to begin a natural conversation."
-            ),
+            ).strip(),
         },
     }
     try:

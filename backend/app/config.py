@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.27.15"
+    APP_VERSION: str = "0.28.0"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)
@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_AGENT_ID: str = ""
     ELEVENLABS_API_BASE: str = "https://api.elevenlabs.io"
+    ELEVENLABS_PROXY: str = ""  # 可选 HTTP/HTTPS 代理；国内服务器可直连时留空
 
     # Gemini Live API（Google AI Studio API Key + Ultra/Developer Program Credit；经后端中继）
     GEMINI_API_KEY: str = ""

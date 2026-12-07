@@ -128,7 +128,18 @@ def recover_orphans(db, openid=None):
         finalize_relay(db, session.session_id, seconds, "relay_recovery")
 
 
-def admit_session(db, openid, provider, model, region, start_attempt_id=None):
+def admit_session(
+    db,
+    openid,
+    provider,
+    model,
+    region,
+    start_attempt_id=None,
+    *,
+    mode="free",
+    content_id=None,
+    scenario_snapshot_json=None,
+):
     settings = get_settings()
     ensure_quota(db, openid)
     recover_orphans(db, openid)
@@ -161,7 +172,9 @@ def admit_session(db, openid, provider, model, region, start_attempt_id=None):
             ticket = secrets.token_urlsafe(32) if provider in RELAY_PROVIDERS else None
             session = ConversationSession(
                 session_id=sid, openid=openid, provider=provider, provider_model=model,
-                provider_region=region, session_limit_seconds=limit,
+                provider_region=region, mode=mode, content_id=content_id,
+                scenario_snapshot_json=scenario_snapshot_json,
+                session_limit_seconds=limit,
                 ticket_hash=hashlib.sha256(ticket.encode()).hexdigest() if ticket else None,
                 ticket_expires_at=stamp + timedelta(seconds=30) if ticket else None,
                 transcript_status="pending",

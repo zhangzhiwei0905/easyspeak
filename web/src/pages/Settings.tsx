@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2,
+  Bell, ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import ReleaseNotesSheet from '../components/ReleaseNotesSheet'
@@ -21,8 +21,19 @@ import {
   type MobileUpdateState,
 } from '../lib/mobileUpdater'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
+import {
+  REMINDER_TIME_PRESETS,
+  getCachedReminderPlan,
+  getNotificationPermissionState,
+  isLegacyNativeShell,
+  requestNotificationPermission,
+  saveReminderSettings,
+  sendTestReminder,
+  syncReminderSchedule,
+  type NotificationPermissionState,
+} from '../lib/reminders'
 import { LATEST_CHANGELOG } from '../lib/changelog'
-import type { AppReleaseNotesResponse } from '../types/api'
+import type { AppReleaseNotesResponse, ReminderSettings } from '../types/api'
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: '跟随系统' },
@@ -60,6 +71,17 @@ export default function Settings() {
   const [dismissedQueryOpen, setDismissedQueryOpen] = useState(false)
   const [rewardMinutes, setRewardMinutes] = useState(10)
   const [mobileUpdate, setMobileUpdate] = useState<MobileUpdateState | null>(null)
+  const [reminder, setReminder] = useState<ReminderSettings>(() => (
+    getCachedReminderPlan()?.settings ?? {
+      reminder_enabled: false,
+      reminder_time: '09:00',
+      evening_nudge_enabled: true,
+      evening_nudge_time: '20:30',
+    }
+  ))
+  const [reminderPerm, setReminderPerm] = useState<NotificationPermissionState>('prompt')
+  const [savingReminder, setSavingReminder] = useState(false)
+  const [testingReminder, setTestingReminder] = useState(false)
 
   const { summary: unreadSummary } = useFeedbackUnread()
   const unreadCount = unreadSummary?.unread_count ?? 0
@@ -74,6 +96,16 @@ export default function Settings() {
 
   useEffect(() => onAuthProfileChange(setProfile), [])
   useEffect(() => subscribeMobileUpdate(setMobileUpdate), [])
+  useEffect(() => {
+    let active = true
+    void getNotificationPermissionState().then((perm) => {
+      if (active) setReminderPerm(perm)
+    })
+    void syncReminderSchedule().then((plan) => {
+      if (active && plan?.settings) setReminder(plan.settings)
+    })
+    return () => { active = false }
+  }, [])
 
   const feedbackOpen = manualFeedbackOpen || (Boolean(feedbackParam) && !dismissedQueryOpen)
 
@@ -129,6 +161,52 @@ export default function Settings() {
   const isEmailAccount = profile?.accountType === 'email' || (!phone && Boolean(emailDisplay))
   const currentTier = profile?.difficultyPreference ?? 'intermediate'
   const showMobileUpdateRow = isNativeMobile()
+  const legacyNative = isLegacyNativeShell()
+
+  const applyReminderChange = async (next: ReminderSettings) => {
+    if (savingReminder) return
+    setSavingReminder(true)
+    try {
+      if (next.reminder_enabled && !legacyNative) {
+        const perm = reminderPerm === 'granted' ? 'granted' : await requestNotificationPermission()
+        setReminderPerm(perm)
+        if (perm === 'denied') {
+          toast('通知权限已被系统关闭，请在手机设置中允许通知')
+          return
+        }
+      }
+      const plan = await saveReminderSettings(next)
+      setReminder(plan?.settings ?? next)
+      toast(next.reminder_enabled ? `已保存，每天 ${next.reminder_time} 提醒打卡` : '已关闭每日打卡提醒')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '提醒设置保存失败，请重试')
+    } finally {
+      setSavingReminder(false)
+    }
+  }
+
+  const triggerTestReminder = async () => {
+    if (testingReminder) return
+    setTestingReminder(true)
+    try {
+      const outcome = await sendTestReminder()
+      const nextPerm = await getNotificationPermissionState()
+      setReminderPerm(nextPerm)
+      if (outcome === 'scheduled') {
+        toast('已安排测试通知，3 秒后将在系统通知栏弹出')
+      } else if (outcome === 'shown') {
+        toast('已发送浏览器测试通知')
+      } else if (outcome === 'denied') {
+        toast('通知权限未开启，请在系统设置中允许通知')
+      } else {
+        toast('当前环境暂不支持原生系统通知，请使用最新版 App')
+      }
+    } catch {
+      toast('测试通知发送失败，请检查系统通知权限')
+    } finally {
+      setTestingReminder(false)
+    }
+  }
 
   const handleMobileUpdateAction = async () => {
     if (mobileUpdate?.status === 'ota_ready' || mobileUpdate?.status === 'native_available') {
@@ -203,6 +281,125 @@ export default function Settings() {
           ))}
         </div>
       </div>
+
+      <section className="setting-row setting-row--stack setting-reminder" aria-label="打卡提醒">
+        <div className="setting-reminder__top">
+          <div className="setting-reminder__head">
+            <Bell size={16} color="var(--color-text-secondary)" aria-hidden />
+            <div className="grow">
+              <div>打卡提醒</div>
+              <div className="setting-row__hint">
+                {legacyNative
+                  ? '当前客户端版本暂不支持锁屏定时提醒，更新到最新版 App 即可开启'
+                  : reminder.reminder_enabled
+                    ? `每天 ${reminder.reminder_time} 提醒，当天打卡后晚间自动静音`
+                    : '每天 09:00 新内容上线时发原生通知喊你打卡'}
+              </div>
+            </div>
+          </div>
+          <div className="appearance-options" role="radiogroup" aria-label="每日打卡提醒开关">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={reminder.reminder_enabled}
+              disabled={savingReminder || legacyNative}
+              className={`appearance-option${reminder.reminder_enabled ? ' is-active' : ''}`}
+              onClick={() => {
+                if (!reminder.reminder_enabled) void applyReminderChange({ ...reminder, reminder_enabled: true })
+              }}
+            >
+              开启
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!reminder.reminder_enabled}
+              disabled={savingReminder || legacyNative}
+              className={`appearance-option${!reminder.reminder_enabled ? ' is-active' : ''}`}
+              onClick={() => {
+                if (reminder.reminder_enabled) void applyReminderChange({ ...reminder, reminder_enabled: false })
+              }}
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+
+        {!legacyNative && reminder.reminder_enabled && (
+          <div className="setting-reminder__details">
+            <div className="setting-reminder__row">
+              <span className="setting-reminder__label">提醒时间</span>
+              <div className="setting-reminder__presets">
+                {REMINDER_TIME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    disabled={savingReminder}
+                    className={`setting-time-chip${reminder.reminder_time === preset.value ? ' is-active' : ''}`}
+                    onClick={() => void applyReminderChange({ ...reminder, reminder_time: preset.value })}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <label className="setting-time-custom">
+                  <span>自定义</span>
+                  <input
+                    type="time"
+                    aria-label="自定义提醒时间"
+                    value={reminder.reminder_time}
+                    disabled={savingReminder}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        void applyReminderChange({ ...reminder, reminder_time: e.target.value })
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              {reminder.reminder_time < '09:00' && (
+                <div className="setting-row__hint">当日新内容将于 09:00 解锁，提前可先复习昨日内容。</div>
+              )}
+            </div>
+
+            <div className="setting-reminder__nudge">
+              <div className="grow">
+                <div className="setting-reminder__label">晚间连胜守护（{reminder.evening_nudge_time}）</div>
+                <div className="setting-row__hint">只有当天还没打卡才会提醒，打完卡自动静音。</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reminder.evening_nudge_enabled}
+                disabled={savingReminder}
+                className={`setting-time-chip${reminder.evening_nudge_enabled ? ' is-active' : ''}`}
+                onClick={() => void applyReminderChange({
+                  ...reminder,
+                  evening_nudge_enabled: !reminder.evening_nudge_enabled,
+                })}
+              >
+                {reminder.evening_nudge_enabled ? '已开启' : '已关闭'}
+              </button>
+            </div>
+
+            {reminderPerm === 'denied' && (
+              <div className="setting-reminder__warn" role="status">
+                系统通知权限未开启，请前往系统设置允许 EasySpeak 发送通知。
+              </div>
+            )}
+
+            <div className="setting-reminder__footer">
+              <button
+                type="button"
+                className="btn btn-outline setting-reminder__test"
+                disabled={testingReminder}
+                onClick={() => void triggerTestReminder()}
+              >
+                {testingReminder ? '发送中…' : '发送测试通知'}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       <button type="button" className="setting-row" onClick={openFeedback}>
         <MessageSquarePlus size={16} color="var(--color-text-secondary)" />

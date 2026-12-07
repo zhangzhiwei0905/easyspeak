@@ -8,6 +8,9 @@ SESSION_COLUMNS = {
     "session_id": "VARCHAR(36)", "provider": "VARCHAR(16) NOT NULL DEFAULT 'elevenlabs'",
     "provider_session_id": "TEXT", "provider_model": "VARCHAR(128)",
     "provider_region": "VARCHAR(32)", "session_limit_seconds": "INTEGER NOT NULL DEFAULT 600",
+    "mode": "VARCHAR(16) NOT NULL DEFAULT 'free'",
+    "content_id": "INTEGER",
+    "scenario_snapshot_json": "TEXT",
     **{name: "TIMESTAMP" for name in (
         "started_at", "ended_at", "deadline_at", "last_activity_at", "stop_requested_at",
         "ticket_expires_at", "ticket_consumed_at", "transport_expires_at", "transport_closed_at")},
@@ -58,5 +61,6 @@ def ensure_conversation_schema(engine):
                           "WHERE provider='elevenlabs' AND transcript_status='pending'"))
         if "openid" in session_columns:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_owner_history ON conversation_sessions(openid, provider, ended_at)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversation_sessions_content_id ON conversation_sessions(content_id)"))
         # Old settlements keep their existing ledger; accounting snapshot is informational for ElevenLabs.
         conn.execute(text("UPDATE conversation_sessions SET duration_source='provider_reported' WHERE provider='elevenlabs' AND status='settled' AND duration_source IS NULL"))

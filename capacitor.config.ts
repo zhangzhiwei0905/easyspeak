@@ -21,6 +21,10 @@ const config: CapacitorConfig = {
       resetWhenUpdate: true,
       statsUrl: '',
     },
+    LocalNotifications: {
+      iconColor: '#6434DF',
+      presentationOptions: ['badge', 'sound', 'banner', 'list'],
+    },
   },
 }
 

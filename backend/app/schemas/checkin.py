@@ -1,5 +1,7 @@
 """API payloads for learning-completion check-ins."""
+from typing import Optional
 from pydantic import BaseModel, Field
+from app.schemas.user import ReminderSettingsOut
 
 
 class CheckInFeedback(BaseModel):
@@ -33,3 +35,20 @@ class CheckInStatus(BaseModel):
     next_reward_seconds: int
     reward_days: int = 7
     checked_in_days: list[CheckedInDay] = Field(default_factory=list)
+
+
+class ReminderDayPreview(BaseModel):
+    date: str
+    theme_zh: Optional[str] = None
+    category_zh: Optional[str] = None
+    is_today: bool = False
+
+
+class ReminderPlanResponse(BaseModel):
+    settings: ReminderSettingsOut
+    today: str
+    checked_in_today: bool
+    streak_day: int
+    reward_seconds: int
+    next_reward_seconds: int
+    days: list[ReminderDayPreview] = Field(default_factory=list)

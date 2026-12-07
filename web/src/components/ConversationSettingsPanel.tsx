@@ -188,7 +188,7 @@ export default function ConversationSettingsPanel() {
             <div>
               <h3 className="admin-voice-prompt__title">Gemini Live 系统提示词</h3>
               <p className="hint" style={{ margin: '2px 0 0', fontSize: 12 }}>
-                支持直接在上方“在线试测 Gemini Live”中体验未保存的草稿提示词；保存后对新发起的 Gemini 对话生效。
+                此处提示词用于「自由对话」并自动附加用户难度等级；「场景实战」会自动结合当日主题、短语与用户水平生成角色扮演提示词。
               </p>
             </div>
             <span className={`admin-pill ${config.gemini_system_prompt_is_custom ? 'is-published' : 'is-neutral'}`}>

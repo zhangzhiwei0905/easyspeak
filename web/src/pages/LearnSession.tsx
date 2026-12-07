@@ -14,8 +14,10 @@ import { Confirm } from '../components/Toast'
 import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import AchievementCelebration from '../components/AchievementCelebration'
+import { ReminderPrePromptCard } from '../components/CheckInReminderCard'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
+import { cancelTodayEveningReminder } from '../lib/reminders'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 import { activityRequest, archiveActivity, beginMemoryActivity, markMemoryAssisted, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryActivity, type MemoryActivityDraft } from '../lib/memoryActivity'
 import DoubleClickLookupText from '../components/DoubleClickLookupText'
@@ -531,6 +533,9 @@ export default function LearnSession() {
       if (!persistLearningResult(pendingSave.current)) throw new Error('本地结果无法保存')
       await submitLearningResult(pendingSave.current, api.post)
       setSaved(true)
+      if (pendingSave.current.checkIn?.checked_in) {
+        void cancelTodayEveningReminder()
+      }
       void playCompletion()
       try {
         const current = pendingSave.current.report
@@ -951,18 +956,25 @@ export default function LearnSession() {
           </div>
           {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
           {saved && dailyCompleted && completionCheckIn?.checked_in && (
-            <section className="learning-checkin-receipt" aria-label="学习签到奖励">
-              <span className="learning-checkin-receipt__icon"><Clock size={20} aria-hidden /></span>
-              <div className="learning-checkin-receipt__copy">
-                <strong>签到奖励 +{minutesText(completionCheckIn.reward_seconds)} 分钟</strong>
-                <span>本轮第 {completionCheckIn.streak_day}/{completionCheckIn.reward_days} 天，明天 +{minutesText(completionCheckIn.next_reward_seconds)} 分钟</span>
-              </div>
-              {__CONVERSATION_ENABLED__ && (
-                <button className="learning-checkin-receipt__action" type="button" onClick={() => navigate('/conversation')}>
-                  去对话<ArrowRight size={14} aria-hidden />
-                </button>
-              )}
-            </section>
+            <>
+              <section className="learning-checkin-receipt" aria-label="学习签到奖励">
+                <span className="learning-checkin-receipt__icon"><Clock size={20} aria-hidden /></span>
+                <div className="learning-checkin-receipt__copy">
+                  <strong>签到奖励 +{minutesText(completionCheckIn.reward_seconds)} 分钟</strong>
+                  <span>本轮第 {completionCheckIn.streak_day}/{completionCheckIn.reward_days} 天，明天 +{minutesText(completionCheckIn.next_reward_seconds)} 分钟</span>
+                </div>
+                {__CONVERSATION_ENABLED__ && (
+                  <button
+                    className="learning-checkin-receipt__action"
+                    type="button"
+                    onClick={() => navigate(`/conversation?mode=topic&contentId=${contentId}`)}
+                  >
+                    练今日场景实战<ArrowRight size={14} aria-hidden />
+                  </button>
+                )}
+              </section>
+              <ReminderPrePromptCard variant="post-checkin" previewTheme={session.theme_zh} />
+            </>
           )}
           {singleTypeCompleted ? (
             <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`, { replace: true })}>

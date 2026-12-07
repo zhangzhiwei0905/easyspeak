@@ -251,8 +251,11 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
             provider_model = admin_test.model
             provider_region = admin_test.region
             url = qwen_url(settings, provider_model, provider_region)
+            session_config = TUTOR_SESSION
+            opening_prompt = None
             limit = admin_test.limit_seconds
         else:
+            from app.utils.conversation_scenario import parse_session_scenario
             with SessionLocal() as db:
                 session = db.query(ConversationSession).filter_by(session_id=sid).one()
                 identity = identity_from_openid(session.openid)
@@ -260,6 +263,19 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                 provider_model = session.provider_model
                 provider_region = session.provider_region
                 url = qwen_url(settings, session.provider_model, session.provider_region)
+                scenario = parse_session_scenario(getattr(session, "scenario_snapshot_json", None))
+                if scenario and isinstance(scenario.get("system_prompt"), str) and scenario["system_prompt"].strip():
+                    session_config = {**TUTOR_SESSION, "instructions": scenario["system_prompt"].strip()}
+                    opening_prompt = (
+                        scenario["opening_prompt"].strip()
+                        if getattr(session, "mode", "free") == "topic"
+                        and isinstance(scenario.get("opening_prompt"), str)
+                        and scenario["opening_prompt"].strip()
+                        else None
+                    )
+                else:
+                    session_config = TUTOR_SESSION
+                    opening_prompt = None
                 limit = session.session_limit_seconds
         async with connect(url, additional_headers={"Authorization": f"Bearer {settings.QWEN_REALTIME_API_KEY}"},
                            open_timeout=5, close_timeout=1, max_size=160_000, max_queue=4,
@@ -347,7 +363,7 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                             with SessionLocal() as db:
                                 db.query(ConversationSession).filter_by(session_id=sid).update({"provider_session_id": provider_id})
                                 db.commit()
-                        await send_upstream({"type": "session.update", "session": TUTOR_SESSION})
+                        await send_upstream({"type": "session.update", "session": session_config})
                         break
                     if event["type"] == "error":
                         raise RelayProtocolError("Upstream initialization rejected")
@@ -377,6 +393,16 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                 ready = True
                 phase = "active"
                 await emit({"type": "ready", "session_limit_seconds": limit})
+                if opening_prompt:
+                    await send_upstream({
+                        "type": "conversation.item.create",
+                        "item": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [{"type": "input_text", "text": opening_prompt}],
+                        },
+                    })
+                    await send_upstream({"type": "response.create"})
 
             async def read_upstream():
                 nonlocal epoch, active_response, missing_usage, capture_failed, user_speech_pending

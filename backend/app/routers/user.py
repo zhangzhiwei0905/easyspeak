@@ -2,13 +2,19 @@
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.schemas.user import UserPreferencesResponse, UserPreferencesUpdate
+from app.schemas.user import (
+    ReminderSettingsOut,
+    ReminderSettingsUpdate,
+    UserPreferencesResponse,
+    UserPreferencesUpdate,
+)
+from app.utils.reminder_plan import get_user_reminder_settings, normalize_hhmm
 from app.utils.achievements import collect_achievements, lock_achievement_user
 from app.utils.activity import activity_snapshot
 from app.utils.difficulty import (
@@ -123,3 +129,28 @@ def get_achievements(
     )
     db.commit()
     return {"achievements": achievements}
+
+
+@router.get("/reminder-settings", response_model=ReminderSettingsOut)
+def get_reminder_settings(user: User = Depends(get_current_user)):
+    return get_user_reminder_settings(user)
+
+
+@router.put("/reminder-settings", response_model=ReminderSettingsOut)
+def update_reminder_settings(
+    payload: ReminderSettingsUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        morning_time = normalize_hhmm(payload.reminder_time)
+        evening_time = normalize_hhmm(payload.evening_nudge_time)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    user.reminder_enabled = bool(payload.reminder_enabled)
+    user.reminder_time = morning_time
+    user.evening_nudge_enabled = bool(payload.evening_nudge_enabled)
+    user.evening_nudge_time = evening_time
+    db.commit()
+    db.refresh(user)
+    return get_user_reminder_settings(user)

@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe multi-protocol AI providers, prompt model binding, and day-level AI audit', () => {
+test('current release notes describe v0.28.0 scenario conversation, native check-in reminders, and LA fallback', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.15')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 09:38:48')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 11:09:42')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['AI 模型与提示词', 'ai_providers', 'openai_responses', 'prompt.content_audit', '按天粒度', 'Antigravity']) {
+  for (const change of ['场景实战', '自由对话', '打卡提醒', '晚间连胜守护', '09:00', '洛杉矶']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.15 release notes retain multi-protocol AI providers, prompt model binding, and day-level AI audit', () => {
+  const v02715 = APP_CHANGELOG.find((entry) => entry.version === '0.27.15')
+  expect(v02715?.date).toBe('2026-12-07 09:38:48')
+  for (const change of ['AI 模型与提示词', 'ai_providers', 'openai_responses', 'prompt.content_audit', '按天粒度', 'Antigravity']) {
+    expect(v02715?.summary).toContain(change)
   }
 })
 

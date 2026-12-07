@@ -1,5 +1,5 @@
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Mic } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { DailyContent } from '../types/api'
@@ -55,6 +55,15 @@ export default function Detail() {
               <button className="push-card__btn" onClick={() => navigate('/', { replace: true })}>
                 回今天学习
               </button>
+              {__CONVERSATION_ENABLED__ && (
+                <button
+                  className="push-card__btn push-card__btn--ghost"
+                  onClick={() => navigate(`/conversation?mode=topic&contentId=${data.id}`)}
+                >
+                  <Mic size={15} aria-hidden />
+                  场景实战
+                </button>
+              )}
             </div>
           </>
         ) : (
@@ -67,6 +76,15 @@ export default function Detail() {
               开始学习
               <ArrowRight size={15} />
             </button>
+            {__CONVERSATION_ENABLED__ && (
+              <button
+                className="push-card__btn push-card__btn--ghost"
+                onClick={() => navigate(`/conversation?mode=topic&contentId=${data.id}`)}
+              >
+                <Mic size={15} aria-hidden />
+                场景实战
+              </button>
+            )}
           </div>
         )}
       </section>

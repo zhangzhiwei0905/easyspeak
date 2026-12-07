@@ -1,18 +1,33 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, ChevronRight, Clock, History, Mic, MicOff, PhoneOff, RotateCcw } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle, ChevronRight, Clock, History, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Sparkles } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import Navbar from '../components/Navbar'
+import ScenarioBriefingCard from '../components/ScenarioBriefingCard'
+import ScenarioPhraseBar from '../components/ScenarioPhraseBar'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
 import { restoreAmbientAudioSession } from '../lib/nativeAudio'
 import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import { onGateChange } from '../lib/auth'
 import { readConversationProviders } from '../lib/conversationProviders'
+import { difficultyMeta } from '../lib/difficulty'
+import { matchHitPhrases } from '../lib/scenarioMatch'
 import {
   LOW_QUOTA_SECONDS, MAX_SESSION_SECONDS, MIN_START_SECONDS,
   formatQuotaClock, resolveSessionLimit,
 } from '../lib/quota'
-import type { ConversationProviderChoices, SessionBootstrap, SessionControl, SessionTerminationTarget, QuotaExhaustedDetail, QuotaMe, SessionEndResult } from '../types/api'
+import type {
+  ConversationMode,
+  ConversationProviderChoices,
+  ConversationScenarioPreview,
+  ConversationScenariosResponse,
+  QuotaExhaustedDetail,
+  QuotaMe,
+  SessionBootstrap,
+  SessionControl,
+  SessionEndResult,
+  SessionTerminationTarget,
+} from '../types/api'
 import './Conversation.css'
 
 type TranscriptLine = {
@@ -52,6 +67,13 @@ function readActiveSession(signal: AbortSignal): Promise<SessionControl> {
 
 function ConversationSession() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedModeParam = searchParams.get('mode')
+  const requestedContentIdRaw = searchParams.get('contentId')
+  const requestedContentId = requestedContentIdRaw && /^\d+$/.test(requestedContentIdRaw)
+    ? Number(requestedContentIdRaw)
+    : null
+
   const [transcript, setTranscript] = useState<TranscriptLine[]>([])
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -67,6 +89,10 @@ function ConversationSession() {
   const [settlementNotice, setSettlementNotice] = useState<string | null>(null)
   const [choices, setChoices] = useState<ConversationProviderChoices | null>(null)
   const [choicesStatus, setChoicesStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [scenariosData, setScenariosData] = useState<ConversationScenariosResponse | null>(null)
+  const [manualMode, setManualMode] = useState<ConversationMode | null>(null)
+  const [manualScenario, setManualScenario] = useState<ConversationScenarioPreview | null>(null)
+  const [activeScenario, setActiveScenario] = useState<ConversationScenarioPreview | null>(null)
   const choicesRequest = useRef(0)
   const startAttempt = useRef(0)
   const mounted = useRef(true)
@@ -167,9 +193,13 @@ function ConversationSession() {
     const request = ++choicesRequest.current
     setChoicesStatus('loading')
     try {
-      const data = await readConversationProviders()
+      const [data, scenariosRes] = await Promise.all([
+        readConversationProviders(),
+        api.get<ConversationScenariosResponse>('/conversation/scenarios').catch(() => null),
+      ])
       if (!isAccountCurrent() || request !== choicesRequest.current) return
       setChoices(data)
+      if (scenariosRes) setScenariosData(scenariosRes)
       setChoicesStatus('ready')
     } catch {
       if (isAccountCurrent() && request === choicesRequest.current) setChoicesStatus('failed')
@@ -393,6 +423,11 @@ function ConversationSession() {
   }, [showTranscript])
 
   useLayoutEffect(() => {
+    if (!showTranscript || !transcriptRef.current) return
+    transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
+  }, [showTranscript, transcript])
+
+  useLayoutEffect(() => {
     if (!showTranscript) return
     const region = transcriptRef.current
     const content = transcriptContentRef.current
@@ -468,6 +503,30 @@ function ConversationSession() {
     }
   }, [endSession, reportSessionEnd, releaseCaptureSession, isAccountCurrent, setTarget])
 
+  const recentScenarios = useMemo(() => scenariosData?.recent ?? [], [scenariosData])
+  const defaultScenario = useMemo(() => {
+    if (requestedContentId !== null) {
+      const matched = recentScenarios.find((item) => item.content_id === requestedContentId)
+      if (matched) return matched
+    }
+    return scenariosData?.today ?? recentScenarios[0] ?? null
+  }, [recentScenarios, requestedContentId, scenariosData])
+  const selectedScenario = manualScenario ?? defaultScenario
+  const topicSupported = Boolean(scenariosData?.supports_topic_mode)
+  const canUseTopic = topicSupported && selectedScenario !== null
+  const mode: ConversationMode = canUseTopic
+    ? (manualMode ?? (requestedModeParam === 'free' ? 'free' : 'topic'))
+    : 'free'
+  const topicUnsupportedNotice = requestedModeParam === 'topic' && choicesStatus === 'ready' && scenariosData !== null && !topicSupported
+  const learnerLevelMeta = scenariosData
+    ? difficultyMeta(scenariosData.learner_difficulty, scenariosData.learner_cefr)
+    : null
+  const activePhraseTargetCount = Math.min(5, activeScenario?.target_phrases.length ?? 0)
+  const activeHitCount = useMemo(() => {
+    if (!activeScenario || !activeScenario.target_phrases.length) return 0
+    return matchHitPhrases(transcript, activeScenario.target_phrases.slice(0, 5)).size
+  }, [activeScenario, transcript])
+
   const startConversation = async () => {
     if (!canStart || insufficient || targetRef.current || pendingStart.current) return
     captureReleaseRef.current ??= acquireIOSCaptureAudioSession()
@@ -490,15 +549,24 @@ function ConversationSession() {
     setTranscript([])
     setElapsedSeconds(0)
     elapsedRef.current = 0
+    const nextScenario = mode === 'topic' ? selectedScenario : null
+    setActiveScenario(nextScenario)
     try {
-      const response = await api.post<SessionBootstrap>('/conversation/sessions', {
+      const startBody: Record<string, unknown> = {
         start_attempt_id: attemptId,
-      })
+        mode,
+      }
+      if (mode === 'topic' && nextScenario) {
+        startBody.content_id = nextScenario.content_id
+      }
+      const response = await api.post<SessionBootstrap>('/conversation/sessions', startBody)
       if (!isAccountCurrent() || attempt !== startAttempt.current) return
       setTarget({ session_id: response.session_id })
       conversationIdRef.current = response.session_id
       connectedRef.current = false
       endStateRef.current = 'active'
+      if (response.scenario) setActiveScenario(response.scenario)
+      else if (response.mode === 'free') setActiveScenario(null)
       setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
       conversation.startSession(response)
     } catch (caught) {
@@ -589,11 +657,15 @@ function ConversationSession() {
       {summary && !isActive && (
         <p className="conversation-summary" aria-live="polite">
           本次消耗 {formatQuotaClock(summary.consumed)}，剩余额度 {formatQuotaClock(summary.balance)}
+          {activeScenario && activePhraseTargetCount > 0 && `，用出 ${activeHitCount}/${activePhraseTargetCount} 个今日表达`}
         </p>
       )}
 
       {showTranscript ? (
         <>
+          {activeScenario && (
+            <ScenarioPhraseBar scenario={activeScenario} transcript={transcript} />
+          )}
           <section ref={transcriptRef} className="conversation-transcript" aria-label="对话记录" tabIndex={0}>
             <div ref={transcriptContentRef} className="conversation-transcript__content">
               <h2>对话原文</h2>
@@ -635,6 +707,58 @@ function ConversationSession() {
         </>
       ) : (
         <section className="conversation-setup" aria-label="开始前设置" ref={setupRef} tabIndex={-1}>
+          {canUseTopic && (
+            <div className="conversation-mode-tabs" role="tablist" aria-label="对话模式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'topic'}
+                className={`conversation-mode-tab${mode === 'topic' ? ' is-active' : ''}`}
+                onClick={() => setManualMode('topic')}
+              >
+                <Sparkles size={15} aria-hidden />
+                场景实战
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'free'}
+                className={`conversation-mode-tab${mode === 'free' ? ' is-active' : ''}`}
+                onClick={() => setManualMode('free')}
+              >
+                <MessageCircle size={15} aria-hidden />
+                自由对话
+              </button>
+            </div>
+          )}
+
+          {topicUnsupportedNotice && (
+            <p className="conversation-notice" role="status">
+              当前对话服务暂不支持场景实战，已为你准备自由对话模式。
+            </p>
+          )}
+
+          {mode === 'topic' && selectedScenario ? (
+            <ScenarioBriefingCard
+              scenario={selectedScenario}
+              recentScenarios={recentScenarios}
+              onSelectScenario={(item) => setManualScenario(item)}
+              disabled={selectionLocked}
+            />
+          ) : (
+            learnerLevelMeta && (
+              <section className="conversation-free-card" aria-label="自由对话模式">
+                <div className="conversation-free-card__head">
+                  <strong>自由对话</strong>
+                  <span className={learnerLevelMeta.pillClass}>
+                    按{learnerLevelMeta.label} {scenariosData?.learner_cefr} 适配
+                  </span>
+                </div>
+                <p>围绕任意日常话题自由交流，语速和用词自动贴合你当前的学习水平。</p>
+              </section>
+            )
+          )}
+
           <section className={`conversation-quota${lowQuota ? ' is-low' : ''}`} aria-labelledby="conversation-quota-label">
             <h2 className="conversation-quota__label" id="conversation-quota-label"><Clock size={16} aria-hidden />剩余对话额度</h2>
             <p className="conversation-quota__value" data-testid="quota-balance">

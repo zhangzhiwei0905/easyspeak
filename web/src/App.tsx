@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ensureAuth,
   getAuthProfile,
@@ -19,6 +19,7 @@ import { LoadingDots } from './components/States'
 import Home from './pages/Home'
 import { stopAudio } from './lib/audio'
 import { initMobileUpdater } from './lib/mobileUpdater'
+import { syncReminderSchedule } from './lib/reminders'
 import AppStatus from './components/AppStatus'
 
 const Library = lazy(() => import('./pages/Library'))
@@ -97,6 +98,16 @@ function Shell() {
   const [gateNotice, setGateNotice] = useState<string | null>(() => getGateReason())
   const [needsOnboarding, setNeedsOnboarding] = useState(() => getAuthProfile().needsOnboarding)
   const location = useLocation()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    const onNativeNav = (event: Event) => {
+      const route = (event as CustomEvent<{ route?: string }>).detail?.route
+      if (route) navigate(route)
+    }
+    window.addEventListener('easyspeak:navigate', onNativeNav)
+    return () => window.removeEventListener('easyspeak:navigate', onNativeNav)
+  }, [navigate])
 
   useEffect(() => {
     let active = true
@@ -129,6 +140,7 @@ function Shell() {
     if (authReady && !authValidating && !gate) {
       void ensureFavoritesLoaded()
       void refreshFeedbackUnread(true)
+      void syncReminderSchedule()
     }
   }, [authReady, authValidating, gate])
 
@@ -137,6 +149,7 @@ function Shell() {
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
         void refreshFeedbackUnread(false)
+        void syncReminderSchedule()
       }
     }
     window.addEventListener('focus', handleResume)

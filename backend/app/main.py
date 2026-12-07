@@ -112,6 +112,10 @@ def _ensure_user_email_and_preference_columns():
         ("register_platform", "VARCHAR(16)"),
         ("last_study_platform", "VARCHAR(16)"),
         ("study_platforms", "TEXT"),
+        ("reminder_enabled", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("reminder_time", "VARCHAR(5) NOT NULL DEFAULT '09:00'"),
+        ("evening_nudge_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("evening_nudge_time", "VARCHAR(5) NOT NULL DEFAULT '20:30'"),
     ]
     for column, ddl in additions:
         if column in existing:

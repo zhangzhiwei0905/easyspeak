@@ -1028,6 +1028,118 @@
   font-size: 12px;
   font-weight: 700;
 }
+
+.setting-reminder {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.setting-reminder__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.setting-reminder__head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.setting-reminder__details {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.setting-reminder__row {
+  display: grid;
+  gap: 8px;
+}
+
+.setting-reminder__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.setting-reminder__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.setting-time-chip {
+  min-height: 36px;
+  padding: 5px 11px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--r-sm);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.setting-time-chip.is-active {
+  border-color: var(--color-outline);
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+
+.setting-time-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 9px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--r-sm);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.setting-time-custom input {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.setting-reminder__nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.setting-reminder__warn {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-sm);
+  background: var(--tint-error);
+  color: var(--color-error);
+  font-size: 12.5px;
+}
+
+.setting-reminder__footer {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.setting-reminder__test {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+}
 .changelog-list {
   display: flex;
   flex-direction: column;

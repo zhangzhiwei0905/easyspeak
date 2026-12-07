@@ -26,6 +26,10 @@ class User(Base):
     register_platform = Column(String(16), nullable=True)
     last_study_platform = Column(String(16), nullable=True)
     study_platforms = Column(Text, nullable=True)
+    reminder_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    reminder_time = Column(String(5), nullable=False, default="09:00", server_default="09:00")
+    evening_nudge_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    evening_nudge_time = Column(String(5), nullable=False, default="20:30", server_default="20:30")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     progress_records = relationship("UserProgress", back_populates="user")

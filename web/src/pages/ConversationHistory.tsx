@@ -76,6 +76,13 @@ function HistoryList() {
         <div className="conversation-history-list">
           {data.items.map((item) => <Link className="conversation-history-row" key={item.session_id} to={`/conversation/history/${item.session_id}`}>
             <div className="conversation-history-row__meta">
+              <span className={`conversation-history-mode${item.mode === 'topic' ? ' is-topic' : ''}`}>
+                {item.mode === 'topic' && item.scenario?.theme_zh
+                  ? `场景实战 · ${item.scenario.theme_zh}`
+                  : item.mode === 'topic'
+                    ? '场景实战'
+                    : '自由对话'}
+              </span>
               <span>{sessionTime(item.started_at)}</span>
               <span><Clock3 size={14} aria-hidden />{showDuration(item.duration_seconds)}</span>
             </div>
@@ -159,7 +166,16 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
       fallback="/conversation/history"
     />
     {loading ? <LoadingDots /> : error && !data ? <ErrorState message={error} onRetry={() => void load()} /> : data && <>
-      <div className="conversation-history-detail__meta"><span>{data.message_count} 条原文</span></div>
+      <div className="conversation-history-detail__meta">
+        <span className={`conversation-history-mode${data.mode === 'topic' ? ' is-topic' : ''}`}>
+          {data.mode === 'topic' && data.scenario?.theme_zh
+            ? `场景实战 · ${data.scenario.theme_zh}`
+            : data.mode === 'topic'
+              ? '场景实战'
+              : '自由对话'}
+        </span>
+        <span>{data.message_count} 条原文</span>
+      </div>
       {data.messages.length > 0 && data.transcript_status !== 'ready' && <p role="status">{transcriptStatus[data.transcript_status]}</p>}
       <section className="conversation-history-messages" aria-label="对话原文">
         {data.messages.length ? data.messages.map((message, index) => <div key={message.sequence ?? index} className={`conversation-history-message conversation-history-message--${message.role}`}>

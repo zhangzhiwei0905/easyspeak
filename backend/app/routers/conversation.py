@@ -71,10 +71,13 @@ async def _request_conversation_token(
     api_key: str,
     agent_id: str,
     participant_name: str,
+    *,
+    proxy: Optional[str] = None,
 ) -> dict:
     """Request one short-lived WebRTC token without exposing the API key."""
     url = f"{api_base.rstrip('/')}/v1/convai/conversation/token"
-    async with httpx.AsyncClient(timeout=8.0) as client:
+    resolved_proxy = proxy if proxy is not None else ((getattr(get_settings(), "ELEVENLABS_PROXY", "") or "").strip() or None)
+    async with httpx.AsyncClient(timeout=8.0, proxy=resolved_proxy) as client:
         response = await client.get(
             url,
             params={"agent_id": agent_id, "participant_name": participant_name},
@@ -214,6 +217,76 @@ class ProviderSessionEndRequest(BaseModel):
 class SessionStartRequest(BaseModel):
     start_attempt_id: Optional[UUID] = None
     provider: Optional[ConversationProvider] = None
+    mode: Literal["free", "topic"] = "free"
+    content_id: Optional[int] = Field(default=None, ge=1)
+
+
+TOPIC_MODE_PROVIDERS = ("gemini", "qwen", "fish_audio")
+
+
+def _learner_difficulty(user: User) -> tuple[str, bool]:
+    """Return (effective_difficulty, has_explicit_preference) for conversation prompting."""
+    from app.utils.difficulty import DEFAULT_DIFFICULTY, effective_difficulty_for_date
+    from app.utils.publication import visible_before
+
+    raw_pref = getattr(user, "difficulty_preference", None)
+    has_pref = bool(isinstance(raw_pref, str) and raw_pref.strip())
+    if not has_pref:
+        return DEFAULT_DIFFICULTY, False
+    try:
+        return effective_difficulty_for_date(user, visible_before()), True
+    except ValueError:
+        return DEFAULT_DIFFICULTY, False
+
+
+@router.get("/scenarios")
+def list_conversation_scenarios(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from sqlalchemy.orm import joinedload
+    from app.models.daily import DailyContent
+    from app.routers.daily import _fetch_date_content, _preferred_with_fallback_filter, _visible_content_filter
+    from app.utils.conversation_scenario import resolve_learner_difficulty, scenario_preview_from_content
+    from app.utils.conversation_sessions import NO_STORE
+    from app.utils.publication import visible_before
+
+    response.headers.update(NO_STORE)
+    config = provider_config(db)
+    active = config["provider"]
+    supports_topic_mode = active in TOPIC_MODE_PROVIDERS and bool(config["providers"].get(active, {}).get("ready"))
+
+    effective_diff, _ = _learner_difficulty(user)
+    tier, cefr, label_zh = resolve_learner_difficulty(effective_diff)
+    cutoff = visible_before()
+    today_content, _ = _fetch_date_content(db, cutoff, tier, eager=True)
+    if today_content is None:
+        today_content = (
+            _visible_content_filter(
+                db.query(DailyContent).options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
+            )
+            .filter(_preferred_with_fallback_filter(tier))
+            .order_by(DailyContent.date.desc(), DailyContent.id.desc())
+            .first()
+        )
+    recent_rows = (
+        _visible_content_filter(
+            db.query(DailyContent).options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
+        )
+        .filter(_preferred_with_fallback_filter(tier))
+        .order_by(DailyContent.date.desc(), DailyContent.id.desc())
+        .limit(14)
+        .all()
+    )
+    return {
+        "supports_topic_mode": supports_topic_mode,
+        "learner_difficulty": tier,
+        "learner_cefr": cefr,
+        "learner_difficulty_label": label_zh,
+        "today": scenario_preview_from_content(today_content, learner_difficulty=tier) if today_content else None,
+        "recent": [scenario_preview_from_content(row, learner_difficulty=tier) for row in recent_rows],
+    }
 
 
 @router.get("/providers")
@@ -278,16 +351,75 @@ async def terminate_account_session(payload: SessionTerminateRequest, response: 
 @router.post("/sessions")
 async def create_conversation_session(response: Response, payload: Optional[SessionStartRequest] = None,
                                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from sqlalchemy.orm import joinedload
+    from app.models.daily import DailyContent
+    from app.routers.daily import _fetch_date_content, _preferred_with_fallback_filter, _visible_content_filter
+    from app.utils.conversation_provider import get_gemini_system_prompt
+    from app.utils.conversation_scenario import (
+        build_free_session_context,
+        build_topic_scenario,
+        public_scenario_view,
+    )
     from app.utils.conversation_sessions import admit_session, NO_STORE
+    from app.utils.publication import public_filters, visible_before
+
     response.headers.update(NO_STORE)
     start_attempt_id = str(payload.start_attempt_id) if payload and payload.start_attempt_id else None
+    mode = payload.mode if payload else "free"
+    requested_content_id = payload.content_id if payload else None
     config = provider_config(db)
     provider = config["provider"]
     if not config["providers"].get(provider, {}).get("ready"):
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
+
+    learner_diff, has_explicit_diff = _learner_difficulty(user)
+    snapshot: Optional[dict] = None
+    bound_content_id: Optional[int] = None
+    if mode == "topic":
+        if provider not in TOPIC_MODE_PROVIDERS:
+            raise HTTPException(409, "当前语音服务暂不支持场景实战，请先使用自由对话", headers=NO_STORE)
+        if requested_content_id is not None:
+            content = (
+                db.query(DailyContent)
+                .options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
+                .filter(*public_filters(), DailyContent.id == requested_content_id)
+                .first()
+            )
+            if content is None:
+                raise HTTPException(404, "未找到可用的学习主题", headers=NO_STORE)
+        else:
+            content, _ = _fetch_date_content(db, visible_before(), learner_diff, eager=True)
+            if content is None:
+                content = (
+                    _visible_content_filter(
+                        db.query(DailyContent).options(joinedload(DailyContent.phrases), joinedload(DailyContent.words))
+                    )
+                    .filter(_preferred_with_fallback_filter(learner_diff))
+                    .order_by(DailyContent.date.desc(), DailyContent.id.desc())
+                    .first()
+                )
+            if content is None:
+                raise HTTPException(404, "暂无可用的学习主题", headers=NO_STORE)
+        bound_content_id = content.id
+        snapshot = build_topic_scenario(content, learner_difficulty=learner_diff)
+    elif has_explicit_diff and provider in TOPIC_MODE_PROVIDERS:
+        if provider == "gemini":
+            base_prompt, _ = get_gemini_system_prompt(db)
+        elif provider == "qwen":
+            from app.utils.qwen_relay import TUTOR_INSTRUCTIONS
+            base_prompt = TUTOR_INSTRUCTIONS
+        else:
+            from app.utils.fish_audio import TUTOR_INSTRUCTIONS
+            base_prompt = TUTOR_INSTRUCTIONS
+        snapshot = build_free_session_context(base_prompt, learner_difficulty=learner_diff)
+
+    snapshot_json = json.dumps(snapshot, ensure_ascii=False) if snapshot is not None else None
+    public_scenario = public_scenario_view(snapshot)
+
     if provider == "elevenlabs":
         token, session = await _issue_elevenlabs_token(response, user, db, start_attempt_id)
         return {"version": 1, "session_id": session.session_id, "provider": provider,
+                "mode": mode, "scenario": None,
                 "balance_seconds": token.balance_seconds, "session_limit_seconds": token.session_limit_seconds,
                 "connection": {"type": "elevenlabs_webrtc", "token": token.token,
                                "conversation_id": session.conversation_id}}
@@ -302,12 +434,22 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         )
         if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
             raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
-        snapshot = config["providers"][provider]
+        snapshot_cfg = config["providers"][provider]
         await prepare_fish_admission(db, user.openid)
         session, _, balance = admit_session(
-            db, user.openid, provider, snapshot["model"], None, start_attempt_id)
+            db, user.openid, provider, snapshot_cfg["model"], None, start_attempt_id,
+            mode=mode, content_id=bound_content_id, scenario_snapshot_json=snapshot_json)
         try:
-            token = await create_agent_session(get_settings(), user.openid, session.session_id)
+            if snapshot is not None:
+                token = await create_agent_session(
+                    get_settings(),
+                    user.openid,
+                    session.session_id,
+                    system_prompt=snapshot.get("system_prompt"),
+                    first_message_prompt=snapshot.get("opening_prompt"),
+                )
+            else:
+                token = await create_agent_session(get_settings(), user.openid, session.session_id)
         except FishUpstreamError as exc:
             fail_setup(db, session)
             logger.warning("Fish session creation failed: kind=%s status=%s", exc.kind, exc.status)
@@ -324,17 +466,21 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         quota.active_session_expires_at = now() + timedelta(seconds=session.session_limit_seconds + 60)
         db.commit()
         return {"version": 1, "session_id": session.session_id, "provider": provider,
+                "mode": mode, "scenario": public_scenario,
                 "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
                 "connection": {"type": "fish_audio_webrtc", "session_token": token}}
     if provider not in ("qwen", "gemini"):
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
         raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
-    snapshot = config["providers"][provider]
-    session, ticket, balance = admit_session(db, user.openid, provider, snapshot["model"], snapshot["region"],
-                                            start_attempt_id)
+    snapshot_cfg = config["providers"][provider]
+    session, ticket, balance = admit_session(
+        db, user.openid, provider, snapshot_cfg["model"], snapshot_cfg["region"], start_attempt_id,
+        mode=mode, content_id=bound_content_id, scenario_snapshot_json=snapshot_json,
+    )
     connection_type = "gemini_relay" if provider == "gemini" else "qwen_relay"
     return {"version": 1, "session_id": session.session_id, "provider": provider,
+            "mode": mode, "scenario": public_scenario,
             "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
             "connection": {"type": connection_type, "path": "/api/v1/conversation/relay",
                            "ticket": ticket, "expires_at": session.ticket_expires_at.isoformat() + "Z"}}
@@ -399,6 +545,8 @@ def _transcript(session):
 
 
 def _history_summary(session):
+    from app.utils.conversation_scenario import history_scenario_summary
+
     transcript = _transcript(session)
     messages = transcript["messages"]
     first = next((item.get("text") for item in messages
@@ -406,6 +554,8 @@ def _history_summary(session):
     return {
         "session_id": session.session_id,
         "provider": "fish_audio",
+        "mode": getattr(session, "mode", None) or "free",
+        "scenario": history_scenario_summary(session),
         "started_at": _iso(session.started_at),
         "ended_at": _iso(session.ended_at),
         "duration_seconds": session.server_duration_seconds,
@@ -435,6 +585,7 @@ def _history_query(db, openid, view):
 
 
 def _unified_history_summary(session):
+    from app.utils.conversation_scenario import history_scenario_summary
     from app.utils.conversation_sessions import now
     status = session.transcript_status or "unavailable"
     models = [session.provider_model] if session.provider_model and session.provider != "elevenlabs" else []
@@ -458,6 +609,8 @@ def _unified_history_summary(session):
     if message_count is None and session.provider == "fish_audio":
         message_count = len(_transcript(session)["messages"])
     return {"session_id": session.session_id, "provider": session.provider,
+            "mode": getattr(session, "mode", None) or "free",
+            "scenario": history_scenario_summary(session),
             "started_at": _iso(session.started_at), "ended_at": _iso(session.ended_at),
             "duration_seconds": duration, "transcript_status": status, "message_count": message_count or 0,
             "model_ids": models, "model_attribution_complete": models_complete}

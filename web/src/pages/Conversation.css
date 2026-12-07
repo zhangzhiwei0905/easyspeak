@@ -291,6 +291,366 @@
   }
 }
 
+/* ===== 双模式切换、场景简报卡与实时表达进度 ===== */
+.conversation-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.conversation-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 2px solid var(--color-outline);
+  border-radius: var(--r-md);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  font-weight: 650;
+  transition: transform 0.14s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.14s ease;
+}
+
+.conversation-mode-tab:active {
+  transform: translateY(1px);
+}
+
+.conversation-mode-tab.is-active {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  box-shadow: var(--shadow-offset);
+}
+
+.conversation-free-card,
+.scenario-briefing {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 2px solid var(--color-outline);
+  border-radius: var(--r-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-offset);
+}
+
+.conversation-free-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.conversation-free-card p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+}
+
+.scenario-briefing__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scenario-briefing__badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scenario-briefing__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--r-sm);
+  background: var(--color-amber);
+  color: #253044;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.scenario-briefing__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--r-sm);
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.scenario-briefing__switch svg.is-rotated,
+.scenario-bar__toggle svg.is-rotated {
+  transform: rotate(180deg);
+}
+
+.scenario-briefing__title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.scenario-briefing__zh {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.scenario-briefing__en {
+  margin: 2px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.scenario-briefing__date {
+  flex: none;
+  color: var(--color-text-hint);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.scenario-briefing__intro {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+}
+
+.scenario-briefing__phrases {
+  display: grid;
+  gap: 6px;
+}
+
+.scenario-briefing__phrases-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--color-text-secondary);
+}
+
+.scenario-briefing__hint {
+  color: var(--color-text-hint);
+  font-weight: 500;
+}
+
+.scenario-briefing__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scenario-phrase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 5px 10px;
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--r-sm);
+  background: var(--tint-primary);
+  color: var(--color-text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  transition: transform 0.12s ease;
+}
+
+.scenario-phrase-chip:active {
+  transform: scale(0.98);
+}
+
+.scenario-phrase-chip svg {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.scenario-phrase-chip__en {
+  font-weight: 650;
+}
+
+.scenario-phrase-chip__cn {
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+}
+
+.scenario-picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--r-md);
+  background: var(--color-card);
+}
+
+.scenario-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.scenario-picker__close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--color-text-secondary);
+}
+
+.scenario-picker__list {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.scenario-picker__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-sm);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.scenario-picker__item.is-active {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+}
+
+.scenario-picker__item-main {
+  display: grid;
+  min-width: 0;
+}
+
+.scenario-picker__item-main strong {
+  font-size: 13px;
+}
+
+.scenario-picker__item-main span {
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-picker__item-date {
+  flex: none;
+  color: var(--color-text-hint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.scenario-bar {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--r-md);
+  background: var(--color-card);
+}
+
+.scenario-bar__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.scenario-bar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.scenario-bar__title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-bar__count {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--tint-primary);
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.scenario-bar__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scenario-bar__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-sm);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.3), background 0.2s ease, border-color 0.2s ease;
+}
+
+.scenario-bar__pill small {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.scenario-bar__pill.is-hit {
+  border-color: var(--color-outline);
+  background: var(--color-success-surface);
+  color: var(--color-success);
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-mode-tab,
+  .scenario-phrase-chip,
+  .scenario-bar__pill {
+    transition: none;
+  }
+}
+
 /* The existing learning preview imports these presentation classes. */
 :where(.preview-conversation) .conversation-card {
   display: flex;

@@ -572,6 +572,45 @@ export interface QuotaExhaustedDetail {
 }
 
 export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio' | 'gemini'
+export type ConversationMode = 'topic' | 'free'
+
+export interface ConversationPhraseTarget {
+  id?: number
+  phrase: string
+  meaning: string
+}
+
+export interface ConversationWordTarget {
+  id?: number
+  word: string
+  meaning: string
+}
+
+export interface ConversationScenarioPreview {
+  content_id: number
+  date: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  difficulty: DifficultyTier
+  cefr_level: string
+  learner_difficulty: DifficultyTier
+  learner_cefr: string
+  learner_difficulty_label: string
+  introduction: string
+  target_phrases: ConversationPhraseTarget[]
+  target_words: ConversationWordTarget[]
+}
+
+export interface ConversationScenariosResponse {
+  supports_topic_mode: boolean
+  learner_difficulty: DifficultyTier
+  learner_cefr: string
+  learner_difficulty_label: string
+  today: ConversationScenarioPreview | null
+  recent: ConversationScenarioPreview[]
+}
 
 export interface ConversationProviderChoices {
   default_provider: ConversationProviderId
@@ -582,6 +621,8 @@ export interface ConversationProviderChoices {
 export type SessionBootstrap = {
   version: 1
   session_id: string
+  mode?: ConversationMode
+  scenario?: ConversationScenarioPreview | null
   balance_seconds: number
   session_limit_seconds: number
 } & ({
@@ -637,6 +678,15 @@ export interface ConversationConfig {
 export interface ConversationHistorySummary {
   session_id: string
   provider: ConversationProviderId
+  mode?: ConversationMode
+  scenario?: {
+    content_id?: number | null
+    date?: string | null
+    theme_zh?: string | null
+    theme_en?: string | null
+    learner_difficulty?: DifficultyTier
+    learner_cefr?: string | null
+  } | null
   started_at: string | null
   ended_at: string | null
   duration_seconds: number | null
@@ -915,4 +965,30 @@ export interface AppReleaseNotesResponse {
   min_version: string
   current_version?: string | null
   items: OtaReleaseNoteEntry[]
+}
+
+/* ===== Check-in Reminders ===== */
+
+export interface ReminderSettings {
+  reminder_enabled: boolean
+  reminder_time: string
+  evening_nudge_enabled: boolean
+  evening_nudge_time: string
+}
+
+export interface ReminderDayPreview {
+  date: string
+  theme_zh: string | null
+  category_zh: string | null
+  is_today: boolean
+}
+
+export interface ReminderPlanResponse {
+  settings: ReminderSettings
+  today: string
+  checked_in_today: boolean
+  streak_day: number
+  reward_seconds: number
+  next_reward_seconds: number
+  days: ReminderDayPreview[]
 }

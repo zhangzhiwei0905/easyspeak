@@ -7,8 +7,10 @@
  */
 import { Capacitor } from '@capacitor/core'
 import { App as CapApp } from '@capacitor/app'
+import { LocalNotifications } from '@capacitor/local-notifications'
 import { Preferences } from '@capacitor/preferences'
 import { storage } from './api'
+import { syncReminderSchedule } from './reminders'
 
 async function restoreCredentials() {
   if (!storage.getToken()) {
@@ -29,6 +31,21 @@ async function restoreCredentials() {
 export async function initNative(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
   await restoreCredentials()
+
+  if (Capacitor.isPluginAvailable('LocalNotifications')) {
+    void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      const route = typeof event.notification?.extra?.route === 'string'
+        ? event.notification.extra.route
+        : '/'
+      window.dispatchEvent(new CustomEvent('easyspeak:navigate', { detail: { route } }))
+    })
+  }
+
+  CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (isActive && storage.getToken()) {
+      void syncReminderSchedule()
+    }
+  })
 
   CapApp.addListener('backButton', () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx

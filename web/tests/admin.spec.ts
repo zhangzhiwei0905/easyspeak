@@ -145,6 +145,9 @@ test('admin content review displays cross-model audit report, replacement diff, 
       cross_tier_note: '中级与初级层次清晰。',
       replaced_phrase_count: reverted ? 0 : 1,
       replaced_word_count: 0,
+      replacements_preview: reverted ? [] : [
+        { kind: 'phrase', index: 0, before: 'take off shoes', after: 'declare at customs' },
+      ],
       can_revert: !reverted,
       created_at: '2026-12-07T09:00:00Z',
       phrase_reviews: [
@@ -284,29 +287,87 @@ test('admin content review displays cross-model audit report, replacement diff, 
   })
 
   await page.goto('/admin')
-  await expect(page.getByText('AI 已精修（换 1 条）· 93分')).toBeVisible()
+  await expect(page.getByText('AI 已精修（换 1 条）· 72 → 93分')).toBeVisible()
   await expect(page.getByText('AI 预警 · 51分')).toBeVisible()
+  // Direct inline AI summary and replacement preview chip are visible without expanding
+  await expect(page.getByText('原稿第1条短语偏基础，已替换为地道B2表达。')).toBeVisible()
+  await expect(page.getByRole('button', { name: /take off shoes.*declare at customs/ })).toBeVisible()
 
-  await page.getByLabel('AI 审计筛选').selectOption('flag')
+  // Pill bar filters by audit_state
+  const auditBar = page.getByRole('group', { name: 'AI 审计筛选' })
+  await auditBar.getByRole('button', { name: 'AI 预警' }).click()
   await expect(page.getByText('商业谈判')).toBeVisible()
   await expect(page.getByText('机场安检')).toHaveCount(0)
 
-  await page.getByLabel('AI 审计筛选').selectOption('revised')
+  await auditBar.getByRole('button', { name: 'AI 已精修' }).click()
   await expect(page.getByText('机场安检')).toBeVisible()
-  await page.getByRole('button', { name: '查看并审核' }).click()
 
-  const dlg = page.getByRole('dialog', { name: '审核生成内容' })
-  await expect(dlg).toBeVisible()
-  await expect(dlg.getByText('跨模型交叉审计报告')).toBeVisible()
-  await expect(dlg.getByText('qwen3.5-plus')).toBeVisible()
-  await expect(dlg.getByText('gemini-4-neon-high').first()).toBeVisible()
-  await expect(dlg.getByText('declare at customs', { exact: true })).toBeVisible()
-  await dlg.getByText('查看替换前原内容').click()
-  await expect(dlg.getByText('原短语：take off shoes')).toBeVisible()
+  // Click replacement quick chip -> opens inline drawer directly to 替换对比 tab
+  await page.getByRole('button', { name: /take off shoes.*declare at customs/ }).click()
+  const drawer = page.getByRole('region', { name: '草稿详情与替换对比' })
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByRole('tab', { name: '替换对比 (1)' })).toHaveAttribute('aria-selected', 'true')
+  await expect(drawer.getByText('替换前原稿', { exact: true })).toBeVisible()
+  await expect(drawer.getByText('declare at customs', { exact: true })).toBeVisible()
 
-  await dlg.getByRole('button', { name: '恢复替换前原稿' }).click()
+  // Switch to 短语 tab and check inline AI comment
+  await drawer.getByRole('tab', { name: '短语 (1)' }).click()
+  await expect(drawer.getByText('AI 评语：偏基础且缺少交际语境')).toBeVisible()
+
+  await drawer.getByRole('button', { name: '恢复替换前原稿' }).click()
   await expect.poll(() => revertCalls).toBe(1)
-  await expect(dlg.getByText('take off shoes').first()).toBeVisible()
+  await expect(drawer.getByText('1. take off shoes')).toBeVisible()
+})
+
+test('admin courses workspace has zero horizontal overflow on 375px mobile viewport', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 4, missing_count: 0, last_run: null, last_result: null } }))
+  await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
+  await page.route('**/api/v1/admin/content/categories', (route) => route.fulfill({ json: [{ key: 'travel', label: '旅行出行' }] }))
+  await page.route('**/api/v1/admin/content/library**', (route) => route.fulfill({
+    json: {
+      items: [{
+        id: 1, date: '2026-12-07', difficulty: 'intermediate', cefr_level: 'B1-B2',
+        theme_zh: '机场安检与行李申报沟通', theme_en: 'Airport Security & Customs',
+        category: 'travel', category_zh: '旅行出行', state: 'public',
+        publication_state: 'published', release_at: '2026-12-07T01:00:00Z',
+        reviewed_at: '2026-12-06T12:00:00Z', phrase_count: 10, word_count: 10,
+      }],
+      total: 1, page: 1, size: 10, pages: 1,
+    },
+  }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => route.fulfill({
+    json: {
+      items: [{
+        id: 'rev-mob', date: '2026-12-09', difficulty: 'intermediate', cefr_level: 'B1-B2',
+        status: 'pending', theme_zh: '机场安检', theme_en: 'Airport Security',
+        category: 'travel', category_zh: '旅行出行', phrase_count: 10, word_count: 10,
+        created_at: '2026-12-07T00:00:00Z', reviewed_at: null, released_at: null,
+        release_at: '2026-12-09T01:00:00Z', rejection_reason: null, content_id: null,
+        generation_model: 'qwen3.5-plus', audit_status: 'revised',
+        audit: {
+          id: 'a1', revision_id: 'rev-mob', auditor_model: 'gemini-4-neon-high',
+          generator_model: 'qwen3.5-plus', verdict: 'revised', overall_score: 76, post_revision_score: 92,
+          dimension_scores: { topic_relevance: 80, difficulty_fit: 72, authenticity: 78, quiz_readiness: 74, accuracy: 76 },
+          summary: '已优化一条低质表达并对齐难度。', cross_tier_note: '',
+          replaced_phrase_count: 1, replaced_word_count: 0,
+          replacements_preview: [{ kind: 'phrase', index: 0, before: 'take off shoes', after: 'declare at customs' }],
+          can_revert: true, created_at: '2026-12-07T01:00:00Z',
+        },
+      }],
+      total: 1, page: 1,
+    },
+  }))
+
+  await page.goto('/admin')
+  await expect(page.getByText('已优化一条低质表达并对齐难度。')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  await page.getByRole('tab', { name: '内容库' }).click()
+  await expect(page.getByText('机场安检与行李申报沟通')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
 
 test('admin sidebar lists grouped sections and users tab supports search and detail drawer', async ({ page }) => {

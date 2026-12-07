@@ -369,6 +369,13 @@ class ContentAuditTest(unittest.TestCase):
         f_rev = self.client.get("/api/v1/admin/content/revisions?audit_state=revised", headers=ADMIN_KEY)
         self.assertEqual(f_rev.status_code, 200)
         self.assertEqual([i["id"] for i in f_rev.json()["items"]], [rev_rev.id])
+        self.assertEqual(
+            f_rev.json()["items"][0]["audit"]["replacements_preview"],
+            [
+                {"kind": "phrase", "index": 0, "before": "clear security r0", "after": "declare at customs"},
+                {"kind": "word", "index": 0, "before": "luggage_r0", "after": "confiscate"},
+            ],
+        )
 
         # Revert rev_rev back to original
         reverted = self.client.post(
@@ -378,6 +385,7 @@ class ContentAuditTest(unittest.TestCase):
         self.assertEqual(reverted.status_code, 200, reverted.text)
         rb = reverted.json()
         self.assertEqual(rb["audit_status"], "reverted")
+        self.assertEqual(rb["audit"]["replacements_preview"], [])
         self.assertFalse(rb["audit"]["can_revert"])
         self.assertEqual(rb["content"]["phrases"][0]["phrase"], "clear security r0")
         self.assertEqual(rb["content"]["words"][0]["word"], "luggage_r0")

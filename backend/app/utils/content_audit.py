@@ -192,6 +192,34 @@ def audit_out(audit: ContentRevisionAudit, *, include_report: bool = False) -> d
     except (TypeError, ValueError):
         dimension_scores = {}
 
+    try:
+        report = json.loads(audit.report_json)
+    except (TypeError, ValueError):
+        report = {}
+
+    if audit.verdict == "reverted":
+        replacements_preview: list[dict] = []
+    else:
+        replacements_preview = [
+            {
+                "kind": "phrase",
+                "index": item.get("index"),
+                "before": (item.get("before") or {}).get("phrase") or item.get("original_text") or "",
+                "after": (item.get("after") or {}).get("phrase") or "",
+            }
+            for item in (report.get("phrase_reviews") or [])
+            if isinstance(item, dict) and item.get("action") == "replace"
+        ] + [
+            {
+                "kind": "word",
+                "index": item.get("index"),
+                "before": (item.get("before") or {}).get("word") or item.get("original_text") or "",
+                "after": (item.get("after") or {}).get("word") or "",
+            }
+            for item in (report.get("word_reviews") or [])
+            if isinstance(item, dict) and item.get("action") == "replace"
+        ]
+
     result = {
         "id": audit.id,
         "revision_id": audit.revision_id,
@@ -205,14 +233,11 @@ def audit_out(audit: ContentRevisionAudit, *, include_report: bool = False) -> d
         "cross_tier_note": audit.cross_tier_note or "",
         "replaced_phrase_count": audit.replaced_phrase_count,
         "replaced_word_count": audit.replaced_word_count,
+        "replacements_preview": replacements_preview,
         "can_revert": bool(audit.verdict == "revised" and audit.payload_before_json),
         "created_at": utc_iso(audit.created_at),
     }
     if include_report:
-        try:
-            report = json.loads(audit.report_json)
-        except (TypeError, ValueError):
-            report = {}
         result["phrase_reviews"] = report.get("phrase_reviews") or []
         result["word_reviews"] = report.get("word_reviews") or []
         result["meta_before"] = report.get("meta_before")

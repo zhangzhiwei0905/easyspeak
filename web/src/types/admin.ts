@@ -404,6 +404,13 @@ export interface AuditWordBefore {
   context_meanings?: AdminContextMeaning[]
 }
 
+export interface AuditReplacementPreview {
+  kind: 'phrase' | 'word'
+  index: number
+  before: string
+  after: string
+}
+
 export interface AuditItemReview<TBefore = AuditPhraseBefore | AuditWordBefore> {
   index: number
   original_text: string
@@ -429,6 +436,7 @@ export interface ContentRevisionAudit {
   cross_tier_note: string
   replaced_phrase_count: number
   replaced_word_count: number
+  replacements_preview?: AuditReplacementPreview[]
   can_revert: boolean
   created_at: string | null
   phrase_reviews?: AuditItemReview<AuditPhraseBefore>[]

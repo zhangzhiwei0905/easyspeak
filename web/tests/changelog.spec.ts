@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe cross-model content audit workflow and UI', () => {
+test('current release notes describe redesigned admin content review and mobile overflow fix', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.13')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-06 22:18:32')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.14')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 08:40:10')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['内容审核', '跨模型内容交叉审计', 'content_revision_audits', 'prompt.content_audit', '五维评分', '恢复替换前原稿']) {
+  for (const change of ['内容审核', '横向溢出', 'AI 审计状态胶囊', '替换速览芯片', '行内展开', '移动端 OTA']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.13 release notes retain cross-model content audit workflow and UI', () => {
+  const v02713 = APP_CHANGELOG.find((entry) => entry.version === '0.27.13')
+  expect(v02713?.date).toBe('2026-12-06 22:18:32')
+  for (const change of ['内容审核', '跨模型内容交叉审计', 'content_revision_audits', 'prompt.content_audit', '五维评分', '恢复替换前原稿']) {
+    expect(v02713?.summary).toContain(change)
   }
 })
 

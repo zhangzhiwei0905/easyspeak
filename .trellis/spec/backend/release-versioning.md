@@ -98,6 +98,13 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 - **Every release bumps `APP_VERSION`. No exceptions.** Goal: live
   `GET /api/v1/health` uniquely identifies which release is running, so every
   deployment is auditable from the version alone against its record.
+- **Every production deployment also builds, uploads, and publishes the matching
+  mobile OTA bundle (`easyspeak-ota-<APP_VERSION>.zip`)** — regardless of
+  whether the release only touches backend or admin UI — so
+  `GET /api/v1/app/release-notes`, mobile clients, and Admin「版本日志」stay
+  strictly synchronized on every version. Always pack the Web/PWA bundle
+  (`cd web && npm run build`) BEFORE running `npm run build:mobile` (since
+  `build:mobile` overwrites `web/dist` with mobile-specific env flags).
 - **Default on every release: PATCH +1 (last digit only)**: increment only the last digit (`0.27.1 → 0.27.2`) regardless of whether the release adds new user-facing features, optimizations, refactors, or fixes.
 - Bump higher digits ONLY when explicitly directed by the user:
   - MINOR +1 (PATCH reset to 0, e.g. `0.13.0 → 0.14.0`) — **ONLY when the user explicitly requests a major/minor upgrade** (e.g.「大版本升级」) or specifies the target version; never auto-bump MINOR solely because a release adds a feature.

@@ -232,11 +232,37 @@ export interface CoversResponse {
 
 export type PublicationState = 'pending' | 'approved' | 'published' | 'rejected' | 'hidden'
 
+export type AIProtocol = 'openai_compatible' | 'openai_responses' | 'anthropic' | 'gemini'
+
+export interface PromptModelBinding {
+  provider_id: string
+  provider_name: string
+  protocol: AIProtocol | string
+  model: string
+}
+
+export interface AIProviderItem {
+  id: string
+  name: string
+  protocol: AIProtocol | string
+  base_url: string
+  models: string[]
+  default_model: string
+  temperature: number
+  enabled: boolean
+  is_default: boolean
+  api_key_set: boolean
+  api_key_preview: string
+  created_at: string | null
+  updated_at: string | null
+}
+
 export interface PromptInfo {
   key: string
   value: string
   default: string
   is_default: boolean
+  model_binding?: PromptModelBinding | null
 }
 
 export interface AIImageConfig {
@@ -258,12 +284,15 @@ export interface AIConfig {
   sources: Record<string, string>
   prompts: PromptInfo[]
   image: AIImageConfig
+  providers?: AIProviderItem[]
+  default_provider_id?: string | null
 }
 
 export interface AITestResult {
   ok: boolean
   latency_ms: number
   model: string
+  protocol?: string
   reply: string
   error: string
 }
@@ -357,7 +386,7 @@ export interface ApplyResult {
 /** 生成任务（预览/重新生成/自动补货），POST 后轮询 GET /admin/generate/job/{id} */
 export interface GenJob {
   id: string
-  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image'
+  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image' | 'content_audit'
   date: string
   difficulty?: DifficultyTier
   cefr_level?: string
@@ -443,6 +472,74 @@ export interface ContentRevisionAudit {
   word_reviews?: AuditItemReview<AuditWordBefore>[]
   meta_before?: { introduction?: string | null; practice_tips?: string | null } | null
   meta_after?: { introduction?: string | null; practice_tips?: string | null } | null
+}
+
+export interface DayAuditTierPreview {
+  difficulty: DifficultyTier
+  cefr_level: string
+  exists: boolean
+  source_kind: 'pending_revision' | 'published_content' | 'missing'
+  status: string
+  target_id: string | null
+  revision_id: string | null
+  content_id: number | null
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  phrase_count: number
+  word_count: number
+  audit_status: AuditStatus
+  audit: ContentRevisionAudit | null
+}
+
+export interface DayAuditResolvedProvider {
+  provider_id: string
+  provider_name: string
+  protocol: AIProtocol | string
+  model: string
+  api_key_set: boolean
+  source: string
+  error?: string
+}
+
+export interface DayAuditPreview {
+  date: string
+  theme_zh: string
+  theme_en: string
+  category_zh: string
+  available_count: number
+  tiers: DayAuditTierPreview[]
+  resolved_provider: DayAuditResolvedProvider
+}
+
+export interface DayAuditResultItem {
+  revision_id: string | null
+  difficulty: DifficultyTier
+  cefr_level: string
+  source_kind: 'pending_revision' | 'published_content'
+  staged_new_draft: boolean
+  verdict: 'pass' | 'revised' | 'flag'
+  overall_score: number
+  post_revision_score: number | null
+  dimension_scores: AuditDimensionScores
+  summary: string
+  cross_tier_note: string
+  replaced_phrase_count: number
+  replaced_word_count: number
+  replacements_preview: AuditReplacementPreview[]
+}
+
+export interface DayAuditJobResult {
+  date: string
+  run_id: string
+  auditor_model: string
+  provider_id: string
+  provider_name: string
+  protocol: string
+  audited_count: number
+  staged_draft_count: number
+  items: DayAuditResultItem[]
 }
 
 export interface ContentRevision {

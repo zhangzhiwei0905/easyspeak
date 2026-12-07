@@ -5,6 +5,7 @@ import hmac
 import logging
 import re
 import secrets
+import uuid
 from typing import Literal, Optional
 from datetime import date, datetime, timedelta, timezone
 from app.utils.activity import shanghai_today, utc_iso
@@ -19,13 +20,21 @@ from app.models.distractor_cache import DistractorCache
 from app.models.phrase import Phrase
 from app.models.word import Word
 from app.models.content_revision import ContentRevision, ContentRevisionAudit
+from app.models.ai_provider import AIProvider
 from app.models.quota import RedeemCode
-from app.utils.content_audit import apply_revision_audit, build_audit_queue, revert_revision_audit
+from app.utils.content_audit import (
+    apply_revision_audit,
+    build_audit_queue,
+    build_day_audit_batch,
+    get_day_audit_preview,
+    revert_revision_audit,
+)
 from app.utils.publication import content_payload, stage_content, revision_outputs, review_revision, release_due_content
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
-    AutofillUpdate, DayApplyRequest,
-    DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptOut,
+    AIProviderCreate, AIProviderOut, AIProviderTestRequest, AIProviderUpdate,
+    AutofillUpdate, DayAIAuditRequest, DayApplyRequest,
+    DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptModelBindingOut, PromptOut,
     WordCreate, WordUpdate, AdminDailyMetricPoint, AdminSurveySummary,
     AdminUserList, AdminUserOut, AdminUsersDashboard, AdminUsersNewSummary,
     AdminQuotaAdjustRequest, AdminQuotaAdjustResponse, RevisionAuditSubmitRequest,
@@ -34,8 +43,11 @@ from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
 from app.utils.conversation_provider import ConversationProvider, MAX_GEMINI_PROMPT_CHARS
 from app.utils.provider import (
-    ProviderConfig, ImageProviderConfig, chat_completion, mask_secret, normalize_base_url,
-    prompt_defaults, resolve_provider, resolve_image_provider, set_setting,
+    ProviderConfig, ProviderError, ImageProviderConfig, all_provider_secrets, chat_completion,
+    list_ai_providers, mask_secret, normalize_base_url, normalize_models_list,
+    parse_provider_models, prompt_defaults, remove_provider_from_prompt_bindings,
+    resolve_image_provider, resolve_prompt_binding_info, resolve_provider,
+    save_prompt_model_bindings, serialize_ai_provider, set_setting,
     API_KEY_KEY, BASE_URL_KEY, MODEL_KEY, TEMPERATURE_KEY,
     IMAGE_API_KEY_KEY, IMAGE_BASE_URL_KEY, IMAGE_ENABLED_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY,
 )
@@ -372,8 +384,16 @@ def get_ai_config(
     prompts = []
     for key, default in defaults.items():
         stored = stored_map.get(key, "")
-        prompts.append(PromptOut(key=key, value=stored or default, default=default,
-                                 is_default=not stored))
+        binding = resolve_prompt_binding_info(db, key)
+        prompts.append(PromptOut(
+            key=key,
+            value=stored or default,
+            default=default,
+            is_default=not stored,
+            model_binding=PromptModelBindingOut(**binding) if binding else None,
+        ))
+    providers = [AIProviderOut(**serialize_ai_provider(row)) for row in list_ai_providers(db)]
+    default_provider_id = next((p.id for p in providers if p.is_default and p.enabled), None)
     return AIConfigOut(
         base_url=cfg.base_url,
         model=cfg.model,
@@ -391,6 +411,8 @@ def get_ai_config(
             enabled=img.enabled,
             sources=img.sources,
         ),
+        providers=providers,
+        default_provider_id=default_provider_id,
     )
 
 
@@ -425,9 +447,194 @@ def update_ai_config(
             if key not in known:
                 raise HTTPException(status_code=400, detail=f"未知提示词 key：{key}")
             set_setting(db, key, value)
+    if payload.prompt_models is not None:
+        updates = {
+            key: (binding.model_dump() if binding is not None else None)
+            for key, binding in payload.prompt_models.items()
+        }
+        try:
+            save_prompt_model_bindings(db, updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.commit()
     reset_config_cache()
     return get_ai_config(db=db, _=_)
+
+
+@router.get("/ai/providers")
+def list_admin_ai_providers(
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """列出已配置的模型供应商（Key 打码）。"""
+    return {"items": [AIProviderOut(**serialize_ai_provider(row)) for row in list_ai_providers(db)]}
+
+
+@router.post("/ai/providers", response_model=AIProviderOut)
+def create_admin_ai_provider(
+    payload: AIProviderCreate,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """新增模型供应商配置。"""
+    models, default_model = normalize_models_list(payload.models, payload.default_model)
+    if payload.is_default:
+        db.query(AIProvider).update({"is_default": False})
+    now = datetime.now(timezone.utc)
+    row = AIProvider(
+        id=uuid.uuid4().hex[:16],
+        name=payload.name.strip(),
+        protocol=payload.protocol,
+        base_url=normalize_base_url(payload.base_url, payload.protocol).rstrip("/"),
+        api_key=(payload.api_key or "").strip(),
+        models_json=json.dumps(models, ensure_ascii=False),
+        default_model=default_model,
+        temperature=payload.temperature,
+        enabled=payload.enabled,
+        is_default=payload.is_default,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    reset_config_cache()
+    return AIProviderOut(**serialize_ai_provider(row))
+
+
+@router.put("/ai/providers/{provider_id}", response_model=AIProviderOut)
+def update_admin_ai_provider(
+    provider_id: str,
+    payload: AIProviderUpdate,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """更新模型供应商配置；api_key 留空则保留原 Key。"""
+    row = db.get(AIProvider, provider_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="模型供应商不存在")
+
+    protocol = payload.protocol or row.protocol or "openai_compatible"
+    if payload.name is not None:
+        row.name = payload.name.strip()
+    if payload.protocol is not None:
+        row.protocol = payload.protocol
+    if payload.base_url is not None:
+        row.base_url = normalize_base_url(payload.base_url, protocol).rstrip("/")
+    else:
+        row.base_url = normalize_base_url(row.base_url, protocol).rstrip("/")
+    if payload.api_key is not None and payload.api_key.strip():
+        row.api_key = payload.api_key.strip()
+
+    existing_models = parse_provider_models(row.models_json)
+    next_models = payload.models if payload.models is not None else existing_models
+    next_default = payload.default_model if payload.default_model is not None else row.default_model
+    models, default_model = normalize_models_list(next_models, next_default)
+    row.models_json = json.dumps(models, ensure_ascii=False)
+    row.default_model = default_model
+
+    if payload.temperature is not None:
+        row.temperature = payload.temperature
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    if payload.is_default is True:
+        db.query(AIProvider).filter(AIProvider.id != provider_id).update({"is_default": False})
+        row.is_default = True
+    elif payload.is_default is False:
+        row.is_default = False
+
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    reset_config_cache()
+    return AIProviderOut(**serialize_ai_provider(row))
+
+
+@router.delete("/ai/providers/{provider_id}")
+def delete_admin_ai_provider(
+    provider_id: str,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """删除模型供应商并自动清理关联的提示词绑定。"""
+    row = db.get(AIProvider, provider_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="模型供应商不存在")
+    remove_provider_from_prompt_bindings(db, provider_id)
+    db.delete(row)
+    db.commit()
+    reset_config_cache()
+    return {"status": "deleted", "id": provider_id}
+
+
+@router.post("/ai/providers/test", response_model=AITestResult)
+async def test_admin_ai_provider(
+    payload: AIProviderTestRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """按指定协议测试任意已保存或表单临时编辑的供应商与模型。"""
+    base_cfg: Optional[ProviderConfig] = None
+    if payload.provider_id:
+        try:
+            base_cfg = resolve_provider(db, provider_id=payload.provider_id, model=payload.model)
+        except ProviderError as exc:
+            return AITestResult(
+                ok=False,
+                latency_ms=0,
+                model=(payload.model or "").strip(),
+                protocol=payload.protocol or "openai_compatible",
+                error=str(exc),
+            )
+    protocol = payload.protocol or (getattr(base_cfg, "protocol", "openai_compatible") if base_cfg else "openai_compatible")
+    base_url = normalize_base_url(
+        payload.base_url if payload.base_url is not None else (base_cfg.base_url if base_cfg else ""),
+        protocol,
+    ).rstrip("/")
+    api_key = (payload.api_key or "").strip() or (base_cfg.api_key if base_cfg else "")
+    model = (payload.model or (base_cfg.model if base_cfg else "")).strip()
+    temperature = (
+        payload.temperature
+        if payload.temperature is not None
+        else (base_cfg.temperature if base_cfg else 0.8)
+    )
+    if not base_url:
+        return AITestResult(ok=False, latency_ms=0, model=model, protocol=protocol, error="请填写 Base URL")
+    if not api_key:
+        return AITestResult(ok=False, latency_ms=0, model=model, protocol=protocol, error="请填写 API Key")
+    if not model:
+        return AITestResult(ok=False, latency_ms=0, model=model, protocol=protocol, error="请填写待测试的模型名")
+
+    cfg = ProviderConfig(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        temperature=temperature,
+        protocol=protocol,
+    )
+    started = datetime.now()
+    try:
+        reply = await chat_completion(
+            cfg,
+            [{"role": "user", "content": "Reply with exactly: pong"}],
+            max_tokens=None,
+            timeout=60.0,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return AITestResult(
+            ok=False,
+            latency_ms=int((datetime.now() - started).total_seconds() * 1000),
+            model=model,
+            protocol=protocol,
+            error=str(exc),
+        )
+    return AITestResult(
+        ok=True,
+        latency_ms=int((datetime.now() - started).total_seconds() * 1000),
+        model=model,
+        protocol=protocol,
+        reply=reply[:120],
+    )
 
 
 @router.post("/ai/image-test", response_model=AITestResult)
@@ -468,12 +675,30 @@ async def test_ai_connection(
     _: str = Depends(verify_admin),
 ):
     """用已保存（或请求里临时指定）的配置发一条最小消息，验证连通性。"""
-    saved = resolve_provider(db)
-    base_url = normalize_base_url(payload.base_url or saved.base_url)
+    if payload.provider_id:
+        try:
+            saved = resolve_provider(db, provider_id=payload.provider_id, model=payload.model)
+        except ProviderError as exc:
+            return AITestResult(
+                ok=False,
+                latency_ms=0,
+                model=(payload.model or "").strip(),
+                protocol=payload.protocol or "openai_compatible",
+                error=str(exc),
+            )
+    else:
+        saved = resolve_provider(db)
+    protocol = payload.protocol or getattr(saved, "protocol", "openai_compatible") or "openai_compatible"
+    base_url = normalize_base_url(payload.base_url or saved.base_url, protocol)
     model = (payload.model or saved.model).strip()
     api_key = (payload.api_key or "").strip() or saved.api_key
-    cfg = ProviderConfig(base_url=base_url, api_key=api_key, model=model,
-                         temperature=saved.temperature)
+    cfg = ProviderConfig(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        temperature=saved.temperature,
+        protocol=protocol,
+    )
     started = datetime.now()
     try:
         reply = await chat_completion(
@@ -483,10 +708,20 @@ async def test_ai_connection(
             max_tokens=None, timeout=60.0,
         )
     except Exception as exc:  # noqa: BLE001 — 测试接口把错误原样带给管理页
-        return AITestResult(ok=False, latency_ms=int((datetime.now() - started).total_seconds() * 1000),
-                            model=model, error=str(exc))
-    return AITestResult(ok=True, latency_ms=int((datetime.now() - started).total_seconds() * 1000),
-                        model=model, reply=reply[:120])
+        return AITestResult(
+            ok=False,
+            latency_ms=int((datetime.now() - started).total_seconds() * 1000),
+            model=model,
+            protocol=protocol,
+            error=str(exc),
+        )
+    return AITestResult(
+        ok=True,
+        latency_ms=int((datetime.now() - started).total_seconds() * 1000),
+        model=model,
+        protocol=protocol,
+        reply=reply[:120],
+    )
 
 
 # ==================== AI 按日生成 ====================
@@ -763,7 +998,7 @@ def generation_issues(
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     result = gen_jobs.list_issues(db, page=page, size=size)
-    secrets = [resolve_provider(db).api_key, settings.ADMIN_API_KEY, settings.JWT_SECRET_KEY]
+    secrets = [*all_provider_secrets(db), settings.ADMIN_API_KEY, settings.JWT_SECRET_KEY]
     for item in result["items"]:
         for secret in secrets:
             if secret and len(secret) > 6 and item.get("error"):
@@ -900,6 +1135,44 @@ def revert_content_revision_audit(
     _: str = Depends(verify_admin),
 ):
     return revert_revision_audit(db, revision_id)
+
+
+@router.get("/content/day/{target}/audit-preview")
+def preview_day_ai_audit(
+    target: date,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """获取指定日期三档课程的当前审计状态与默认审核模型配置。"""
+    return get_day_audit_preview(db, target)
+
+
+@router.post("/content/day/{target}/ai-audit")
+def trigger_day_ai_audit(
+    target: date,
+    payload: DayAIAuditRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """在后台启动指定日期三档联合 AI 审计，立即返回 job_id 供前端轮询进度与报告。"""
+    build_day_audit_batch(db, target, difficulties=payload.difficulties)
+    try:
+        job = gen_jobs.start_day_audit_job(
+            target,
+            provider_id=payload.provider_id,
+            model=payload.model,
+            difficulties=payload.difficulties,
+        )
+    except (ProviderError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "job_id": job["id"],
+        "status": job["status"],
+        "date": target.isoformat(),
+        "model": job.get("model") or "",
+        "provider_name": job.get("provider_name") or "",
+        "protocol": job.get("protocol") or "openai_compatible",
+    }
 
 
 @router.post("/content/revisions/{revision_id}/image/retry")

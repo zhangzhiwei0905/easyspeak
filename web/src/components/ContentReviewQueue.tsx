@@ -129,7 +129,13 @@ function getAuditBadge(item: ContentRevision): { label: string; className: strin
   }
 }
 
-export default function ContentReviewQueue() {
+export default function ContentReviewQueue({
+  onAuditDay,
+  refreshSignal = 0,
+}: {
+  onAuditDay?: (dateStr: string) => void
+  refreshSignal?: number
+} = {}) {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('active')
   const [difficulty, setDifficulty] = useState('')
@@ -152,7 +158,7 @@ export default function ContentReviewQueue() {
     () => adminApi.get(
       `/admin/content/revisions?page=${page}&limit=20${status ? `&status=${status}` : ''}${difficulty ? `&difficulty=${difficulty}` : ''}${auditState ? `&audit_state=${auditState}` : ''}`,
     ),
-    [page, status, difficulty, auditState],
+    [page, status, difficulty, auditState, refreshSignal],
   )
   const detail = useAdminApi<ContentRevision | null>(
     () => (expandedId ? adminApi.get(`/admin/content/revisions/${expandedId}`) : Promise.resolve(null)),
@@ -539,16 +545,28 @@ export default function ContentReviewQueue() {
                         </span>
                         <span>定时开放：{formatDateTime(item.release_at)}（上海）</span>
                       </div>
-                      {datePendingIds.length >= 2 && (
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          disabled={Boolean(batchBusy || quickBusyId)}
-                          onClick={() => void batchPublishDate(item.date, datePendingIds)}
-                        >
-                          <Check size={14} />该日全部通过
-                        </button>
-                      )}
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        {onAuditDay && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={Boolean(batchBusy || quickBusyId)}
+                            onClick={() => onAuditDay(item.date)}
+                          >
+                            <Sparkles size={14} />AI 审核本日
+                          </button>
+                        )}
+                        {datePendingIds.length >= 2 && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={Boolean(batchBusy || quickBusyId)}
+                            onClick={() => void batchPublishDate(item.date, datePendingIds)}
+                          >
+                            <Check size={14} />该日全部通过
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -674,7 +692,7 @@ export default function ContentReviewQueue() {
                       </div>
                     ) : (
                       <div className="admin-review__ai-pending">
-                        尚未触发跨模型自动审计（Gemini 4 Neon 每 3 小时自动巡检）；你也可直接展开内容并提前通过。
+                        尚未触发跨模型自动审计（每天 09:00 / 18:00 自动巡检）；你也可点击「AI 审核本日」立即分析，或直接展开内容提前通过。
                       </div>
                     )}
 

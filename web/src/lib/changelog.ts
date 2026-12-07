@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.27.15',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-07 09:38:48',
+    summary: '管理端新增多协议 AI 模型供应商管理、按提示词粒度独立绑模与按天三档联合 AI 审核：1. 「AI 模型与提示词」新增供应商管理（ai_providers），支持维护多个模型供应商、选择调用协议（openai_compatible / openai_responses / anthropic / gemini）并在线测试连通性；2. 提示词管理支持为不同提示词（如内容生成、跨模型内容审计 prompt.content_audit、测验干扰项等）独立绑定供应商与模型，且完全不影响本地 Antigravity 定时审计任务所使用的模型；3. 「每日课程」新增按天粒度的三档联合 AI 审核（含预览、异步任务与自动纠错重试），对已发布课程需修改时安全生成待审核替代草稿，管理员始终保有最终发布决策权。',
+  },
+  {
     version: '0.27.14',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-07 08:40:10',

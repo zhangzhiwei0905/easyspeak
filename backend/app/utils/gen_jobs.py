@@ -37,6 +37,7 @@ _image_running: dict[int, dict] = {}
 _revision_image_running: dict[str, dict] = {}
 _category_running: dict[str, dict] = {}
 _prewarm_running: dict[int, dict] = {}
+_audit_running: dict[str, dict] = {}
 
 
 def _now_iso() -> str:
@@ -66,6 +67,7 @@ def reset() -> None:
         _revision_image_running.clear()
         _category_running.clear()
         _prewarm_running.clear()
+        _audit_running.clear()
 
 
 def find_running(date_str: str, kind: str, difficulty: str = "intermediate") -> Optional[dict]:
@@ -91,13 +93,18 @@ def new_job(
     revision_id=None,
     difficulty: str = "intermediate",
 ) -> dict:
-    diff = normalize_difficulty(difficulty) or "intermediate"
+    if kind == "content_audit":
+        diff = "all"
+        cefr = "A1-C2"
+    else:
+        diff = normalize_difficulty(difficulty) or "intermediate"
+        cefr = cefr_for_difficulty(diff)
     job = {
         "id": uuid.uuid4().hex[:12],
-        "kind": kind,  # preview 预览草稿 / regenerate 覆盖生成 / autofill 自动补货
+        "kind": kind,  # preview 预览草稿 / regenerate 覆盖生成 / autofill 自动补货 / content_audit 按日审计
         "date": date_str,
         "difficulty": diff,
-        "cefr_level": cefr_for_difficulty(diff),
+        "cefr_level": cefr,
         "model": model,
         "status": "running",
         "progress": 0,  # 0-95 由流式输出估算，100 = 完成
@@ -114,10 +121,12 @@ def new_job(
         own_session = db is None
         session = db or SessionLocal()
         try:
-            if kind not in ("image", "revision_image"):
+            if kind not in ("image", "revision_image", "content_audit"):
                 job["base_hash"] = content_hash(session, date.fromisoformat(date_str), diff)
                 if not job["model"]:
-                    job["model"] = resolve_provider(session).model
+                    from app.utils.content_gen import resolve_content_provider
+
+                    job["model"] = resolve_content_provider(session, diff).model
             _persist(job, session)
         finally:
             if own_session:
@@ -391,8 +400,10 @@ def start_distractor_prewarm_job(content_id: int, target_date: Optional[date] = 
 
     已缓存的组合在任务内秒查跳过，不重复付费调用；部分失败可重跑补齐。
     """
+    from app.utils.ai_client import HARD_DISTRACTOR_PROMPT_KEY
+
     with SessionLocal() as db:
-        provider = resolve_provider(db)
+        provider = resolve_provider(db, prompt_key=HARD_DISTRACTOR_PROMPT_KEY)
     if not provider.api_key:
         # 没有文本模型 Key 时预热必然全失败，不建任务（学员端照常走词库兜底）
         return None
@@ -445,8 +456,10 @@ def start_preview_job(target: date, difficulty: str = "intermediate") -> dict:
     def run():
         db = SessionLocal()
         try:
+            from app.utils.content_gen import resolve_content_provider
+
             day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
-            model = resolve_provider(db).model
+            model = resolve_content_provider(db, diff).model
             day["model"] = model
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
             job["revision_id"] = revision.id
@@ -492,7 +505,9 @@ def start_regenerate_job(target: date, retry_of=None, difficulty: str = "interme
                 "phrases": len(day["phrases"]),
                 "words": len(day["words"]),
             }
-            model = resolve_provider(db).model
+            from app.utils.content_gen import resolve_content_provider
+
+            model = resolve_content_provider(db, diff).model
             record_done(job, result, f"待审核 {result['phrases']} 短语 / {result['words']} 单词", model, db=db)
             start_revision_image_job_safely(revision.id)
         except BaseException as exc:  # noqa: BLE001
@@ -501,6 +516,76 @@ def start_regenerate_job(target: date, retry_of=None, difficulty: str = "interme
             record_fail(job, exc)
         finally:
             db.close()
+
+    _spawn(job["id"], run)
+    return job
+
+
+def start_day_audit_job(
+    target: date,
+    *,
+    provider_id: Optional[str] = None,
+    model: Optional[str] = None,
+    difficulties: Optional[list[str]] = None,
+) -> dict:
+    """后台启动按日三档联合 AI 审核任务，立即返回 job_id 供前端轮询。"""
+    from app.utils.content_audit import AUDIT_PROMPT_KEY, run_day_ai_audit
+
+    date_str = target.isoformat()
+    with SessionLocal() as db:
+        cfg = resolve_provider(
+            db,
+            prompt_key=AUDIT_PROMPT_KEY,
+            provider_id=provider_id,
+            model=model,
+        )
+    if not cfg.api_key:
+        raise ValueError("所选模型供应商未配置 API Key，请先在「AI 模型与提示词」完善配置")
+    if not (cfg.model or "").strip():
+        raise ValueError("所选模型供应商未指定模型名称")
+
+    with _lock:
+        existing = _audit_running.get(date_str)
+        if existing and existing.get("status") == "running":
+            return existing
+        job = new_job("content_audit", date_str, model=cfg.model)
+        job["provider_id"] = cfg.provider_id
+        job["provider_name"] = cfg.provider_name
+        job["protocol"] = cfg.protocol
+        _persist(job)
+        _audit_running[date_str] = job
+
+    def run():
+        db = SessionLocal()
+        try:
+            result = asyncio.run(
+                run_day_ai_audit(
+                    db,
+                    target,
+                    provider_id=provider_id,
+                    model=model,
+                    difficulties=difficulties,
+                    on_progress=_progress_updater(job),
+                )
+            )
+            summary = (
+                f"已审核 {result['audited_count']} 档"
+                + (
+                    f"（新增 {result['staged_draft_count']} 份待审核修订草稿）"
+                    if result.get("staged_draft_count")
+                    else ""
+                )
+            )
+            record_done(job, result, summary, model=result.get("auditor_model") or cfg.model, db=db)
+        except BaseException as exc:  # noqa: BLE001
+            db.rollback()
+            logger.exception("day audit job %s failed", job["id"])
+            record_fail(job, exc)
+        finally:
+            db.close()
+            with _lock:
+                if _audit_running.get(date_str) is job:
+                    _audit_running.pop(date_str, None)
 
     _spawn(job["id"], run)
     return job

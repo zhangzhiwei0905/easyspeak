@@ -21,9 +21,9 @@ from app.models.daily import DailyContent
 from app.schemas.daily import ContentImport
 from app.utils import gen_jobs
 from app.utils.activity import shanghai_today
-from app.utils.content_gen import generate_day_content
+from app.utils.content_gen import generate_day_content, resolve_content_provider
 from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
-from app.utils.provider import ProviderError, get_setting, resolve_provider, set_setting
+from app.utils.provider import ProviderError, get_setting, set_setting
 from app.utils.publication import stage_content
 from app.utils.rotation import EPOCH
 
@@ -198,7 +198,7 @@ async def _pass_async(db) -> dict:
                             "revision_id": revision.id,
                         },
                         f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词",
-                        model=resolve_provider(db).model, db=db,
+                        model=resolve_content_provider(db, diff).model, db=db,
                     )
                     if not cover_scheduled:
                         gen_jobs.start_revision_image_job_safely(revision.id)

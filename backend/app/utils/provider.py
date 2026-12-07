@@ -1,23 +1,30 @@
-"""AI 供应商配置与 OpenAI 兼容 chat/completions 调用（非流式 + 流式）。
+"""AI 供应商配置与多协议调用（OpenAI 兼容 / OpenAI Responses / Anthropic / Gemini）。
 
-配置解析优先级：DB（app_settings，后台管理页可改）> .env > 内置默认。
-支持任意 OpenAI 兼容中转站：只需 base_url + api_key + model。
+配置解析优先级：
+1. 显式指定 provider_id / model
+2. 提示词专属绑定（app_settings["ai.prompt_models"]）
+3. 默认模型供应商（ai_providers.is_default = True）
+4. 历史单供应商配置：DB（app_settings ai.*）> .env > 内置默认
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
+from urllib.parse import quote
 
 import httpx
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.models.ai_provider import AIProvider
 from app.models.app_setting import AppSetting
 
 BASE_URL_KEY = "ai.base_url"
 API_KEY_KEY = "ai.api_key"
 MODEL_KEY = "ai.model"
 TEMPERATURE_KEY = "ai.temperature"
+PROMPT_MODELS_KEY = "ai.prompt_models"
 
 # 图像生成（OpenAI 兼容 images/generations）：base_url/api_key 默认继承文本模型
 IMAGE_BASE_URL_KEY = "image.base_url"
@@ -31,6 +38,7 @@ _PROVIDER_KEYS = (
     IMAGE_BASE_URL_KEY, IMAGE_API_KEY_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY, IMAGE_ENABLED_KEY,
 )
 
+SUPPORTED_PROTOCOLS = ("openai_compatible", "openai_responses", "anthropic", "gemini")
 DEFAULT_IMAGE_MODEL = "wan2.7-image-pro"
 
 
@@ -44,8 +52,11 @@ class ProviderConfig:
     api_key: str
     model: str
     temperature: float
-    # 每个字段实际来源："db" | "env" | "default"
+    # 每个字段实际来源："db" | "env" | "default" | "provider" | "binding:..."
     sources: dict = field(default_factory=dict)
+    protocol: str = "openai_compatible"
+    provider_id: Optional[str] = None
+    provider_name: str = ""
 
 
 @dataclass
@@ -86,21 +97,199 @@ def _stored_settings(db: Optional[Session]) -> dict[str, str]:
     return {r.key: (r.value or "").strip() for r in rows}
 
 
-def normalize_base_url(url: str) -> str:
-    """剥掉误填的端点后缀和多余斜杠：base_url 只应到 /v1 这一级。
+def normalize_base_url(url: str, protocol: str = "openai_compatible") -> str:
+    """剥掉误填的端点后缀和多余斜杠：base_url 只应到版本前缀这一级。
 
     用户在管理页常把完整接口地址粘进来（…/v1/chat/completions），
     不处理的话实际请求会变成 …/chat/completions/chat/completions → 404。
     """
     url = (url or "").strip().rstrip("/")
-    for suffix in ("/chat/completions", "/images/generations", "/completions", "/responses"):
+    for suffix in (
+        "/chat/completions",
+        "/images/generations",
+        "/completions",
+        "/responses",
+        "/messages",
+    ):
         if url.lower().endswith(suffix):
             url = url[: -len(suffix)].rstrip("/")
+    if protocol == "gemini":
+        url = re.sub(
+            r"/models/[^/]+(?::(?:stream)?generateContent)?$",
+            "",
+            url,
+            flags=re.IGNORECASE,
+        ).rstrip("/")
+        url = re.sub(r":(?:stream)?generateContent$", "", url, flags=re.IGNORECASE).rstrip("/")
     return url
 
 
-def resolve_provider(db: Optional[Session] = None) -> ProviderConfig:
-    """合并 DB / env / 默认值，得到一套可直接调用的供应商配置。"""
+def parse_provider_models(raw: Optional[str]) -> list[str]:
+    """Parse models_json into deduplicated non-empty model names."""
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(items, list):
+        return []
+    seen: set[str] = set()
+    models: list[str] = []
+    for item in items:
+        name = str(item or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            models.append(name)
+    return models
+
+
+def normalize_models_list(models: Optional[Iterable[str]], default_model: str = "") -> tuple[list[str], str]:
+    """Deduplicate model names and guarantee default_model is present if non-empty."""
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in (models or []):
+        name = str(item or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            cleaned.append(name)
+    d_model = (default_model or "").strip()
+    if d_model and d_model not in seen:
+        cleaned.insert(0, d_model)
+    elif not d_model and cleaned:
+        d_model = cleaned[0]
+    return cleaned, d_model
+
+
+def mask_secret(value: str) -> str:
+    if not value:
+        return ""
+    if len(value) <= 8:
+        return "****"
+    return f"{value[:4]}****{value[-4:]}"
+
+
+def serialize_ai_provider(row: AIProvider) -> dict:
+    """Serialize AIProvider row for admin responses without exposing raw api_key."""
+    from app.utils.activity import utc_iso
+
+    models = parse_provider_models(row.models_json)
+    default_model = (row.default_model or "").strip() or (models[0] if models else "")
+    if default_model and default_model not in models:
+        models = [default_model, *models]
+    return {
+        "id": row.id,
+        "name": row.name,
+        "protocol": row.protocol if row.protocol in SUPPORTED_PROTOCOLS else "openai_compatible",
+        "base_url": row.base_url,
+        "models": models,
+        "default_model": default_model,
+        "temperature": float(row.temperature if row.temperature is not None else 0.8),
+        "enabled": bool(row.enabled),
+        "is_default": bool(row.is_default),
+        "api_key_set": bool((row.api_key or "").strip()),
+        "api_key_preview": mask_secret((row.api_key or "").strip()),
+        "created_at": utc_iso(row.created_at),
+        "updated_at": utc_iso(row.updated_at),
+    }
+
+
+def list_ai_providers(db: Optional[Session]) -> list[AIProvider]:
+    if db is None:
+        return []
+    return (
+        db.query(AIProvider)
+        .order_by(AIProvider.is_default.desc(), AIProvider.created_at.asc(), AIProvider.id.asc())
+        .all()
+    )
+
+
+def all_provider_secrets(db: Optional[Session]) -> list[str]:
+    """Collect active and stored provider API keys for error log redaction."""
+    secrets: list[str] = []
+    seen: set[str] = set()
+    legacy_key = _resolve_legacy_provider(db).api_key
+    if legacy_key:
+        seen.add(legacy_key)
+        secrets.append(legacy_key)
+    for row in list_ai_providers(db):
+        key = (row.api_key or "").strip()
+        if key and key not in seen:
+            seen.add(key)
+            secrets.append(key)
+    return secrets
+
+
+def get_prompt_model_bindings(db: Optional[Session]) -> dict[str, dict[str, str]]:
+    """Load prompt_key -> {provider_id, model} map from app_settings."""
+    raw = get_setting(db, PROMPT_MODELS_KEY)
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    cleaned: dict[str, dict[str, str]] = {}
+    for key, val in parsed.items():
+        if not isinstance(key, str) or not isinstance(val, dict):
+            continue
+        provider_id = str(val.get("provider_id") or "").strip()
+        model = str(val.get("model") or "").strip()
+        if provider_id or model:
+            cleaned[key] = {"provider_id": provider_id or "default", "model": model}
+    return cleaned
+
+
+def save_prompt_model_bindings(
+    db: Session,
+    updates: dict[str, Optional[dict[str, str]]],
+) -> dict[str, dict[str, str]]:
+    """Validate and merge updates to ai.prompt_models."""
+    known_prompts = prompt_defaults()
+    current = get_prompt_model_bindings(db)
+    provider_ids = {row.id for row in list_ai_providers(db)}
+
+    for key, entry in updates.items():
+        if key not in known_prompts:
+            raise ValueError(f"未知提示词 key：{key}")
+        if entry is None:
+            current.pop(key, None)
+            continue
+        provider_id = str(entry.get("provider_id") or "").strip()
+        model = str(entry.get("model") or "").strip()
+        if not provider_id and not model:
+            current.pop(key, None)
+            continue
+        pid = provider_id or "default"
+        if pid != "default" and pid not in provider_ids:
+            raise ValueError(f"未知模型供应商 ID：{pid}")
+        current[key] = {"provider_id": pid, "model": model}
+
+    if current:
+        set_setting(db, PROMPT_MODELS_KEY, json.dumps(current, ensure_ascii=False))
+    else:
+        set_setting(db, PROMPT_MODELS_KEY, None)
+    return current
+
+
+def remove_provider_from_prompt_bindings(db: Session, provider_id: str) -> None:
+    """Remove deleted provider references from ai.prompt_models."""
+    current = get_prompt_model_bindings(db)
+    changed = False
+    for key in [k for k, v in current.items() if v.get("provider_id") == provider_id]:
+        current.pop(key, None)
+        changed = True
+    if changed:
+        if current:
+            set_setting(db, PROMPT_MODELS_KEY, json.dumps(current, ensure_ascii=False))
+        else:
+            set_setting(db, PROMPT_MODELS_KEY, None)
+
+
+def _resolve_legacy_provider(db: Optional[Session] = None, *, model: Optional[str] = None) -> ProviderConfig:
+    """Resolve legacy single-provider settings: DB (ai.*) > env > built-in default."""
     env = get_settings()
     stored = _stored_settings(db)
 
@@ -112,14 +301,22 @@ def resolve_provider(db: Optional[Session] = None) -> ProviderConfig:
             return env_value, "env"
         return default, "default"
 
-    base_url, base_src = pick(BASE_URL_KEY, env.GLM_API_BASE or env.DEEPSEEK_API_URL,
-                              "https://open.bigmodel.cn/api/paas/v4")
-    base_url = normalize_base_url(base_url)
+    base_url, base_src = pick(
+        BASE_URL_KEY,
+        env.GLM_API_BASE or env.DEEPSEEK_API_URL,
+        "https://open.bigmodel.cn/api/paas/v4",
+    )
+    base_url = normalize_base_url(base_url, "openai_compatible")
     api_key, key_src = pick(API_KEY_KEY, env.GLM_API_KEY or env.DEEPSEEK_API_KEY, "")
-    # 模型默认值跟着 base_url 走，避免「deepseek 地址 + glm 模型」这类错配
     default_model = "deepseek-v4-flash" if "deepseek" in base_url else env.GLM_MODEL or "glm-4.7"
-    model, model_src = pick(MODEL_KEY, env.GLM_MODEL if "deepseek" not in base_url else "",
-                            default_model)
+    resolved_model, model_src = pick(
+        MODEL_KEY,
+        env.GLM_MODEL if "deepseek" not in base_url else "",
+        default_model,
+    )
+    if model and model.strip():
+        resolved_model = model.strip()
+        model_src = "override"
     temperature = 0.8
     temp_src = "default"
     raw_temp = stored.get(TEMPERATURE_KEY)
@@ -133,19 +330,177 @@ def resolve_provider(db: Optional[Session] = None) -> ProviderConfig:
     return ProviderConfig(
         base_url=base_url.rstrip("/"),
         api_key=api_key,
-        model=model,
+        model=resolved_model,
         temperature=temperature,
-        sources={"base_url": base_src, "api_key": key_src, "model": model_src,
-                 "temperature": temp_src},
+        sources={
+            "base_url": base_src,
+            "api_key": key_src,
+            "model": model_src,
+            "temperature": temp_src,
+        },
+        protocol="openai_compatible",
+        provider_id="default",
+        provider_name="默认配置",
     )
 
 
-def mask_secret(value: str) -> str:
-    if not value:
-        return ""
-    if len(value) <= 8:
-        return "****"
-    return f"{value[:4]}****{value[-4:]}"
+def _config_from_provider_row(
+    row: AIProvider,
+    *,
+    model_override: Optional[str] = None,
+    source_tag: str = "provider",
+) -> ProviderConfig:
+    protocol = row.protocol if row.protocol in SUPPORTED_PROTOCOLS else "openai_compatible"
+    models = parse_provider_models(row.models_json)
+    chosen_model = (
+        (model_override or "").strip()
+        or (row.default_model or "").strip()
+        or (models[0] if models else "")
+    )
+    return ProviderConfig(
+        base_url=normalize_base_url(row.base_url, protocol).rstrip("/"),
+        api_key=(row.api_key or "").strip(),
+        model=chosen_model,
+        temperature=float(row.temperature if row.temperature is not None else 0.8),
+        sources={
+            "base_url": source_tag,
+            "api_key": source_tag,
+            "model": source_tag,
+            "temperature": source_tag,
+        },
+        protocol=protocol,
+        provider_id=row.id,
+        provider_name=row.name,
+    )
+
+
+def resolve_prompt_binding_info(db: Optional[Session], prompt_key: str) -> Optional[dict]:
+    """Return UI-friendly binding info for PromptOut.model_binding, or None if unbound."""
+    if db is None:
+        return None
+    bindings = get_prompt_model_bindings(db)
+    entry = bindings.get(prompt_key)
+    if not entry:
+        return None
+    pid = (entry.get("provider_id") or "default").strip()
+    model = (entry.get("model") or "").strip()
+    if pid == "default":
+        default_row = (
+            db.query(AIProvider)
+            .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+            .first()
+        )
+        if default_row is not None:
+            cfg = _config_from_provider_row(default_row, model_override=model or None)
+            return {
+                "provider_id": "default",
+                "provider_name": f"全局默认（{default_row.name}）",
+                "protocol": cfg.protocol,
+                "model": cfg.model,
+            }
+        legacy = _resolve_legacy_provider(db, model=model or None)
+        return {
+            "provider_id": "default",
+            "provider_name": "全局默认（默认配置）",
+            "protocol": legacy.protocol,
+            "model": legacy.model,
+        }
+    row = db.get(AIProvider, pid)
+    if row is None:
+        return None
+    cfg = _config_from_provider_row(row, model_override=model or None)
+    return {
+        "provider_id": row.id,
+        "provider_name": row.name,
+        "protocol": cfg.protocol,
+        "model": cfg.model,
+    }
+
+
+def resolve_provider(
+    db: Optional[Session] = None,
+    *,
+    prompt_key: Optional[str] = None,
+    fallback_prompt_key: Optional[str] = None,
+    provider_id: Optional[str] = None,
+    model: Optional[str] = None,
+) -> ProviderConfig:
+    """合并显式指定 / 提示词绑定 / 默认供应商 / 历史默认，得到可直接调用的供应商配置。"""
+    clean_model = (model or "").strip() or None
+    clean_pid = (provider_id or "").strip() or None
+
+    # 1. Explicit provider_id override
+    if clean_pid:
+        if clean_pid == "default":
+            if db is not None:
+                default_row = (
+                    db.query(AIProvider)
+                    .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+                    .first()
+                )
+                if default_row is not None:
+                    return _config_from_provider_row(default_row, model_override=clean_model)
+            return _resolve_legacy_provider(db, model=clean_model)
+        if db is None:
+            raise ProviderError("当前上下文无数据库连接，无法解析指定的模型供应商")
+        row = db.get(AIProvider, clean_pid)
+        if row is None:
+            raise ProviderError("指定的模型供应商不存在")
+        if not row.enabled:
+            raise ProviderError(f"模型供应商「{row.name}」已停用")
+        return _config_from_provider_row(row, model_override=clean_model)
+
+    # 2. Per-prompt model binding
+    if db is not None and (prompt_key or fallback_prompt_key):
+        bindings = get_prompt_model_bindings(db)
+        for candidate_key in (prompt_key, fallback_prompt_key):
+            if not candidate_key:
+                continue
+            entry = bindings.get(candidate_key)
+            if not entry:
+                continue
+            bound_pid = (entry.get("provider_id") or "default").strip()
+            bound_model = clean_model or (entry.get("model") or "").strip() or None
+            source_tag = f"binding:{candidate_key}"
+            if bound_pid == "default":
+                default_row = (
+                    db.query(AIProvider)
+                    .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+                    .first()
+                )
+                if default_row is not None:
+                    return _config_from_provider_row(
+                        default_row,
+                        model_override=bound_model,
+                        source_tag=source_tag,
+                    )
+                cfg = _resolve_legacy_provider(db, model=bound_model)
+                cfg.sources["model"] = source_tag
+                return cfg
+            row = db.get(AIProvider, bound_pid)
+            if row is not None and row.enabled:
+                return _config_from_provider_row(
+                    row,
+                    model_override=bound_model,
+                    source_tag=source_tag,
+                )
+
+    # 3. Default AIProvider row
+    if db is not None:
+        default_row = (
+            db.query(AIProvider)
+            .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+            .first()
+        )
+        if default_row is not None:
+            return _config_from_provider_row(
+                default_row,
+                model_override=clean_model,
+                source_tag="default_provider",
+            )
+
+    # 4. Legacy single-provider fallback
+    return _resolve_legacy_provider(db, model=clean_model)
 
 
 def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
@@ -158,6 +513,8 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
     env = get_settings()
     stored = _stored_settings(db)
     chat = resolve_provider(db)
+    if chat.protocol != "openai_compatible":
+        chat = _resolve_legacy_provider(db)
 
     def pick(key: str, env_value: str, default: str, default_source: str) -> tuple[str, str]:
         if stored.get(key):
@@ -191,8 +548,13 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
         model=model,
         size=size,
         enabled=enabled,
-        sources={"base_url": base_src, "api_key": key_src, "model": model_src,
-                 "size": size_src, "enabled": enabled_src},
+        sources={
+            "base_url": base_src,
+            "api_key": key_src,
+            "model": model_src,
+            "size": size_src,
+            "enabled": enabled_src,
+        },
     )
 
 
@@ -217,6 +579,224 @@ def prompt_defaults() -> dict[str, str]:
     return defaults
 
 
+def _extract_system_and_turns(messages: list[dict]) -> tuple[str, list[dict]]:
+    systems: list[str] = []
+    turns: list[dict] = []
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "user").strip().lower()
+        content = str(msg.get("content") or "")
+        if role == "system":
+            if content.strip():
+                systems.append(content.strip())
+        else:
+            turns.append({"role": role, "content": content})
+    return "\n\n".join(systems), turns
+
+
+def _anthropic_messages_url(base_url: str) -> str:
+    clean = normalize_base_url(base_url, "anthropic").rstrip("/")
+    if re.search(r"/v\d+$", clean, flags=re.IGNORECASE):
+        return f"{clean}/messages"
+    return f"{clean}/v1/messages"
+
+
+def _gemini_base_url(base_url: str) -> str:
+    clean = normalize_base_url(base_url, "gemini").rstrip("/")
+    if re.search(r"/(?:v1|v1beta|v1alpha)$", clean, flags=re.IGNORECASE):
+        return clean
+    return f"{clean}/v1beta"
+
+
+def _extract_openai_chat_text(data: dict) -> tuple[str, Optional[str]]:
+    if data.get("error"):
+        err = data["error"]
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise ProviderError(f"上游返回错误：{msg}")
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ProviderError(f"响应缺少 choices：{str(data)[:200]}")
+    choice = choices[0]
+    if not isinstance(choice, dict):
+        raise ProviderError("响应 choices[0] 结构异常")
+    raw_content = (choice.get("message") or {}).get("content")
+    if isinstance(raw_content, list):
+        content = "".join(
+            part.get("text", "")
+            for part in raw_content
+            if isinstance(part, dict) and part.get("type") in (None, "text", "output_text")
+        )
+    else:
+        content = raw_content or ""
+    return str(content), choice.get("finish_reason")
+
+
+def _extract_responses_text(data: dict) -> tuple[str, Optional[str]]:
+    if data.get("error"):
+        err = data["error"]
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise ProviderError(f"上游返回错误：{msg}")
+    status = data.get("status")
+    if status == "failed":
+        err = data.get("error") or data.get("incomplete_details") or "failed"
+        raise ProviderError(f"Responses 调用失败：{err}")
+    direct = data.get("output_text")
+    if isinstance(direct, str) and direct.strip():
+        return direct, status
+    parts: list[str] = []
+    for item in (data.get("output") or []):
+        if not isinstance(item, dict):
+            continue
+        for block in (item.get("content") or []):
+            if isinstance(block, dict) and block.get("type") in ("output_text", "text", None):
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+    return "".join(parts), status
+
+
+def _extract_anthropic_text(data: dict) -> tuple[str, Optional[str]]:
+    if data.get("type") == "error" or data.get("error"):
+        err = data.get("error") or data
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise ProviderError(f"Anthropic 返回错误：{msg}")
+    parts: list[str] = []
+    for block in (data.get("content") or []):
+        if isinstance(block, dict) and block.get("type") == "text":
+            parts.append(str(block.get("text") or ""))
+    return "".join(parts), data.get("stop_reason")
+
+
+def _extract_gemini_text(data: dict) -> tuple[str, Optional[str]]:
+    if data.get("error"):
+        err = data["error"]
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise ProviderError(f"Gemini 返回错误：{msg}")
+    candidates = data.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        raise ProviderError(f"Gemini 响应缺少 candidates：{str(data)[:200]}")
+    cand = candidates[0]
+    if not isinstance(cand, dict):
+        raise ProviderError("Gemini candidates[0] 结构异常")
+    parts_out: list[str] = []
+    for part in ((cand.get("content") or {}).get("parts") or []):
+        if not isinstance(part, dict):
+            continue
+        if part.get("thought") is True:
+            continue
+        if "text" in part and isinstance(part["text"], str):
+            parts_out.append(part["text"])
+    return "".join(parts_out), cand.get("finishReason")
+
+
+def _build_protocol_request(
+    cfg: ProviderConfig,
+    messages: list[dict],
+    *,
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    stream: bool,
+) -> tuple[str, dict[str, str], dict]:
+    protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
+    temp = cfg.temperature if temperature is None else temperature
+    base_url = normalize_base_url(cfg.base_url, protocol).rstrip("/")
+
+    if protocol == "openai_compatible":
+        payload: dict = {
+            "model": cfg.model,
+            "messages": messages,
+            "temperature": temp,
+        }
+        if stream:
+            payload["stream"] = True
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        headers = {
+            "Authorization": f"Bearer {cfg.api_key}",
+            "Content-Type": "application/json",
+        }
+        return f"{base_url}/chat/completions", headers, payload
+
+    system_text, turns = _extract_system_and_turns(messages)
+
+    if protocol == "openai_responses":
+        input_items = turns or [
+            {"role": str(m.get("role") or "user"), "content": str(m.get("content") or "")}
+            for m in messages
+            if isinstance(m, dict)
+        ]
+        payload = {
+            "model": cfg.model,
+            "input": input_items,
+            "temperature": temp,
+        }
+        if system_text:
+            payload["instructions"] = system_text
+        if max_tokens is not None:
+            payload["max_output_tokens"] = max_tokens
+        if stream:
+            payload["stream"] = True
+        headers = {
+            "Authorization": f"Bearer {cfg.api_key}",
+            "Content-Type": "application/json",
+        }
+        return f"{base_url}/responses", headers, payload
+
+    if protocol == "anthropic":
+        anth_messages = [
+            {
+                "role": "assistant" if m["role"] == "assistant" else "user",
+                "content": m["content"],
+            }
+            for m in turns
+        ] or [{"role": "user", "content": ""}]
+        payload = {
+            "model": cfg.model,
+            "messages": anth_messages,
+            "max_tokens": max_tokens if max_tokens is not None else 16384,
+            "temperature": max(0.0, min(1.0, float(temp))),
+        }
+        if system_text:
+            payload["system"] = system_text
+        if stream:
+            payload["stream"] = True
+        headers = {
+            "x-api-key": cfg.api_key,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+        return _anthropic_messages_url(base_url), headers, payload
+
+    if protocol == "gemini":
+        gem_base = _gemini_base_url(base_url)
+        action = "streamGenerateContent?alt=sse" if stream else "generateContent"
+        url = f"{gem_base}/models/{quote(cfg.model, safe='')}:{action}"
+        contents = [
+            {
+                "role": "model" if m["role"] == "assistant" else "user",
+                "parts": [{"text": m["content"]}],
+            }
+            for m in turns
+        ] or [{"role": "user", "parts": [{"text": ""}]}]
+        gen_cfg: dict = {"temperature": float(temp)}
+        if max_tokens is not None:
+            gen_cfg["maxOutputTokens"] = max_tokens
+        payload = {
+            "contents": contents,
+            "generationConfig": gen_cfg,
+        }
+        if system_text:
+            payload["systemInstruction"] = {"parts": [{"text": system_text}]}
+        headers = {
+            "x-goog-api-key": cfg.api_key,
+            "Content-Type": "application/json",
+        }
+        return url, headers, payload
+
+    raise ProviderError(f"不支持的模型协议：{protocol}")
+
+
 async def chat_completion(
     cfg: ProviderConfig,
     messages: list[dict],
@@ -225,26 +805,23 @@ async def chat_completion(
     temperature: Optional[float] = None,
     timeout: float = 180.0,
 ) -> str:
-    """调用 {base_url}/chat/completions（非流式），返回首个 choice 的文本。失败抛 ProviderError。"""
+    """按供应商协议调用非流式文本接口，返回生成的文本。失败抛 ProviderError。"""
     if not cfg.api_key:
-        raise ProviderError("未配置 API Key（后台「AI 设置」或后端 .env）")
-    payload = {
-        "model": cfg.model,
-        "messages": messages,
-        "temperature": cfg.temperature if temperature is None else temperature,
-    }
-    if max_tokens is not None:
-        payload["max_tokens"] = max_tokens
+        raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
+    if not (cfg.model or "").strip():
+        raise ProviderError("未配置模型名称")
+
+    protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
+    url, headers, payload = _build_protocol_request(
+        cfg,
+        messages,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        stream=False,
+    )
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(
-                f"{cfg.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {cfg.api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
+            resp = await client.post(url, headers=headers, json=payload)
     except httpx.HTTPError as exc:
         raise ProviderError(f"连接失败：{exc}") from exc
 
@@ -254,20 +831,21 @@ async def chat_completion(
         data = resp.json()
     except ValueError as exc:
         raise ProviderError(f"响应不是 JSON：{exc}") from exc
-    if isinstance(data, dict) and data.get("error"):
-        err = data["error"]
-        msg = err.get("message") if isinstance(err, dict) else str(err)
-        raise ProviderError(f"上游返回错误：{msg}")
-    choices = data.get("choices") if isinstance(data, dict) else None
-    if not isinstance(choices, list) or not choices:
-        raise ProviderError(f"响应缺少 choices：{str(data)[:200]}")
-    choice = choices[0]
-    if not isinstance(choice, dict):
-        raise ProviderError("响应 choices[0] 结构异常")
-    content = choice.get("message", {}).get("content") or ""
-    finish = choice.get("finish_reason")
+    if not isinstance(data, dict):
+        raise ProviderError(f"响应结构异常：{str(data)[:200]}")
+
+    if protocol == "openai_compatible":
+        content, finish = _extract_openai_chat_text(data)
+    elif protocol == "openai_responses":
+        content, finish = _extract_responses_text(data)
+    elif protocol == "anthropic":
+        content, finish = _extract_anthropic_text(data)
+    elif protocol == "gemini":
+        content, finish = _extract_gemini_text(data)
+    else:
+        raise ProviderError(f"不支持的模型协议：{protocol}")
+
     if not content.strip():
-        # 推理模型常见：max_tokens 被推理吃光、或内容被安全拦截
         raise ProviderError(f"模型返回空内容（finish_reason={finish or '未知'}）")
     return content.strip()
 
@@ -308,41 +886,147 @@ def iter_sse_pieces(lines: Iterable[str]) -> Iterable[tuple[str, Optional[str]]]
             yield piece, finish
 
 
+def iter_responses_sse_pieces(lines: Iterable[str]) -> Iterable[tuple[str, Optional[str]]]:
+    """解析 OpenAI Responses API 的 SSE 行流 → (增量文本, finish_reason)。"""
+    for line in lines:
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            obj = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ev_type = str(obj.get("type") or "")
+        if ev_type in ("error", "response.failed") or obj.get("error"):
+            err = obj.get("error") or (obj.get("response") or {}).get("error") or obj
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise ProviderError(f"上游流式返回错误：{msg}")
+        if ev_type == "response.output_text.delta":
+            delta = obj.get("delta") or ""
+            if isinstance(delta, str) and delta:
+                yield delta, None
+        elif ev_type in ("response.completed", "response.incomplete"):
+            resp_obj = obj.get("response") or {}
+            status = resp_obj.get("status") or ev_type.split(".")[-1]
+            yield "", str(status)
+
+
+def iter_anthropic_sse_pieces(lines: Iterable[str]) -> Iterable[tuple[str, Optional[str]]]:
+    """解析 Anthropic /v1/messages 的 SSE 行流 → (增量文本, stop_reason)。"""
+    for line in lines:
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            obj = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ev_type = str(obj.get("type") or "")
+        if ev_type == "error" or obj.get("error"):
+            err = obj.get("error") or obj
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise ProviderError(f"Anthropic 流式返回错误：{msg}")
+        if ev_type == "content_block_delta":
+            delta = obj.get("delta") or {}
+            if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                piece = delta.get("text") or ""
+                if piece:
+                    yield str(piece), None
+        elif ev_type == "message_delta":
+            delta = obj.get("delta") or {}
+            stop_reason = delta.get("stop_reason") if isinstance(delta, dict) else None
+            if stop_reason:
+                yield "", str(stop_reason)
+
+
+def iter_gemini_sse_pieces(lines: Iterable[str]) -> Iterable[tuple[str, Optional[str]]]:
+    """解析 Gemini streamGenerateContent?alt=sse 的 SSE 行流 → (增量文本, finishReason)。"""
+    for line in lines:
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            obj = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("error"):
+            err = obj["error"]
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise ProviderError(f"Gemini 流式返回错误：{msg}")
+        candidates = obj.get("candidates")
+        if not isinstance(candidates, list) or not candidates:
+            continue
+        cand = candidates[0]
+        if not isinstance(cand, dict):
+            continue
+        parts = (cand.get("content") or {}).get("parts") or []
+        text = "".join(
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict) and part.get("thought") is not True and isinstance(part.get("text"), str)
+        )
+        finish = cand.get("finishReason")
+        if text or finish:
+            yield text, finish
+
+
+def _iter_protocol_sse(protocol: str, lines: Iterable[str]) -> Iterable[tuple[str, Optional[str]]]:
+    if protocol == "openai_compatible":
+        return iter_sse_pieces(lines)
+    if protocol == "openai_responses":
+        return iter_responses_sse_pieces(lines)
+    if protocol == "anthropic":
+        return iter_anthropic_sse_pieces(lines)
+    if protocol == "gemini":
+        return iter_gemini_sse_pieces(lines)
+    raise ProviderError(f"不支持的模型协议：{protocol}")
+
+
 async def chat_completion_stream(
     cfg: ProviderConfig,
     messages: list[dict],
     *,
+    max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     timeout: float = 300.0,
     on_delta: Optional[Callable[[str], None]] = None,
 ) -> str:
-    """流式调用 {base_url}/chat/completions，边收边回调 on_delta（用于进度条）。"""
+    """按供应商协议流式调用文本接口，边收边回调 on_delta（用于进度条）。"""
     if not cfg.api_key:
-        raise ProviderError("未配置 API Key（后台「AI 设置」或后端 .env）")
-    payload = {
-        "model": cfg.model,
-        "messages": messages,
-        "temperature": cfg.temperature if temperature is None else temperature,
-        "stream": True,
-    }
+        raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
+    if not (cfg.model or "").strip():
+        raise ProviderError("未配置模型名称")
+
+    protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
+    url, headers, payload = _build_protocol_request(
+        cfg,
+        messages,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        stream=True,
+    )
     chunks: list[str] = []
     finish_reason: Optional[str] = None
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            async with client.stream(
-                "POST",
-                f"{cfg.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {cfg.api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            ) as resp:
+            async with client.stream("POST", url, headers=headers, json=payload) as resp:
                 if resp.status_code != 200:
                     body = (await resp.aread()).decode("utf-8", "replace")
                     raise ProviderError(f"上游返回 {resp.status_code}：{body[:200]}")
                 async for line in resp.aiter_lines():
-                    for piece, finish in iter_sse_pieces([line]):
+                    for piece, finish in _iter_protocol_sse(protocol, [line]):
                         if finish:
                             finish_reason = finish
                         if piece:

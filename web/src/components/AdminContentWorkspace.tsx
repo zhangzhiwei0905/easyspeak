@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Eye, Loader2, Pencil, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Eye, Loader2, Pencil, RefreshCw, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { formatDateTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { ErrorState } from './States'
+import AdminDayAuditModal from './AdminDayAuditModal'
 import ContentReviewQueue from './ContentReviewQueue'
 import type { AdminLibraryResponse, AutofillStatus, GenerationIssueResponse } from '../types/admin'
 
@@ -81,6 +82,9 @@ export default function AdminContentWorkspace({ onPick }: {
 }) {
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'library' ? 'library' : params.get('view') === 'issues' ? 'issues' : 'review'
+  const [auditModalDate, setAuditModalDate] = useState<string | null>(null)
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [refreshSignal, setRefreshSignal] = useState(0)
   const issues = useAdminApi<GenerationIssueResponse>(() => adminApi.get('/admin/generate/issues?size=1'), [view])
   const refreshIssues = issues.refresh
   useEffect(() => {
@@ -97,6 +101,11 @@ export default function AdminContentWorkspace({ onPick }: {
     })
   }
 
+  const openDayAudit = (dateStr?: string) => {
+    setAuditModalDate(dateStr ?? null)
+    setAuditOpen(true)
+  }
+
   return (
     <div className="admin-workspace">
       <header className="admin-workspace__head">
@@ -104,7 +113,16 @@ export default function AdminContentWorkspace({ onPick }: {
           <h1>每日课程</h1>
           <p className="muted">批量审核待发布草稿、管理已入库课程与自动补货任务</p>
         </div>
-        <AutofillControl />
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => openDayAudit()}
+          >
+            <Sparkles size={15} />AI 按日分析
+          </button>
+          <AutofillControl />
+        </div>
       </header>
 
       {failedCount > 0 && view !== 'issues' && (
@@ -135,14 +153,24 @@ export default function AdminContentWorkspace({ onPick }: {
         ))}
       </div>
 
-      {view === 'review' && <ContentReviewQueue />}
-      {view === 'library' && <ContentLibrary onPick={onPick} />}
+      {view === 'review' && <ContentReviewQueue onAuditDay={openDayAudit} refreshSignal={refreshSignal} />}
+      {view === 'library' && <ContentLibrary onPick={onPick} onAuditDay={openDayAudit} />}
       {view === 'issues' && <GenerationIssues />}
+
+      <AdminDayAuditModal
+        open={auditOpen}
+        initialDate={auditModalDate ?? undefined}
+        onClose={() => setAuditOpen(false)}
+        onCompleted={() => setRefreshSignal((n) => n + 1)}
+      />
     </div>
   )
 }
 
-function ContentLibrary({ onPick }: { onPick: (date: string, difficulty?: DifficultyTier) => void }) {
+function ContentLibrary({ onPick, onAuditDay }: {
+  onPick: (date: string, difficulty?: DifficultyTier) => void
+  onAuditDay?: (dateStr: string) => void
+}) {
   const [params, setParams] = useSearchParams()
   const rawPage = Number(params.get('lib_page') ?? 1)
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1
@@ -235,14 +263,26 @@ function ContentLibrary({ onPick }: { onPick: (date: string, difficulty?: Diffic
                       <td className="admin-cell-category">{item.category_zh}</td>
                       <td className="admin-cell-count">{item.phrase_count} 短语 · {item.word_count} 单词</td>
                       <td className="admin-cell-action">
-                        <button
-                          className="icon-button"
-                          aria-label={`管理 ${item.theme_zh}`}
-                          title="管理内容"
-                          onClick={() => onPick(item.date, item.difficulty)}
-                        >
-                          <Pencil size={17} />
-                        </button>
+                        <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                          {onAuditDay && (
+                            <button
+                              className="icon-button"
+                              aria-label={`AI 审核 ${item.date} 三档`}
+                              title="AI 审核该日（三档联合）"
+                              onClick={() => onAuditDay(item.date)}
+                            >
+                              <Sparkles size={16} />
+                            </button>
+                          )}
+                          <button
+                            className="icon-button"
+                            aria-label={`管理 ${item.theme_zh}`}
+                            title="管理内容"
+                            onClick={() => onPick(item.date, item.difficulty)}
+                          >
+                            <Pencil size={17} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )

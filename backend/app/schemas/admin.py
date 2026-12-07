@@ -2,16 +2,82 @@
 from datetime import date as date_type
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.daily import PhraseExample
 
+AIProtocol = Literal["openai_compatible", "openai_responses", "anthropic", "gemini"]
+
+
+class PromptModelBindingIn(BaseModel):
+    provider_id: str = ""
+    model: str = ""
+
+
+class PromptModelBindingOut(BaseModel):
+    provider_id: str
+    provider_name: str = ""
+    protocol: str = "openai_compatible"
+    model: str = ""
+
 
 class PromptOut(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     key: str
     value: str
     default: str
     is_default: bool
+    model_binding: Optional[PromptModelBindingOut] = None
+
+
+class AIProviderCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    protocol: AIProtocol = "openai_compatible"
+    base_url: str = Field(..., min_length=1, max_length=500)
+    api_key: str = ""
+    models: list[str] = Field(default_factory=list)
+    default_model: str = Field("", max_length=120)
+    temperature: float = Field(0.8, ge=0.0, le=2.0)
+    enabled: bool = True
+    is_default: bool = False
+
+
+class AIProviderUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=80)
+    protocol: Optional[AIProtocol] = None
+    base_url: Optional[str] = Field(None, min_length=1, max_length=500)
+    api_key: Optional[str] = None
+    models: Optional[list[str]] = None
+    default_model: Optional[str] = Field(None, max_length=120)
+    temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
+    enabled: Optional[bool] = None
+    is_default: Optional[bool] = None
+
+
+class AIProviderOut(BaseModel):
+    id: str
+    name: str
+    protocol: str
+    base_url: str
+    models: list[str] = Field(default_factory=list)
+    default_model: str = ""
+    temperature: float = 0.8
+    enabled: bool = True
+    is_default: bool = False
+    api_key_set: bool = False
+    api_key_preview: str = ""
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class AIProviderTestRequest(BaseModel):
+    provider_id: Optional[str] = None
+    protocol: Optional[AIProtocol] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+    temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
 
 
 class AIImageConfigOut(BaseModel):
@@ -33,6 +99,8 @@ class AIConfigOut(BaseModel):
     sources: dict[str, str]
     prompts: list[PromptOut]
     image: AIImageConfigOut
+    providers: list[AIProviderOut] = Field(default_factory=list)
+    default_provider_id: Optional[str] = None
 
 
 class AIConfigUpdate(BaseModel):
@@ -41,6 +109,7 @@ class AIConfigUpdate(BaseModel):
     model: Optional[str] = None
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
     prompts: Optional[dict[str, str]] = None  # key → 模板；空串 = 恢复默认
+    prompt_models: Optional[dict[str, Optional[PromptModelBindingIn]]] = None
     # 图像生成（OpenAI 兼容 images/generations）；base_url/api_key 空串 = 清除覆盖、回退继承文本模型
     image_base_url: Optional[str] = None
     image_api_key: Optional[str] = None
@@ -53,6 +122,8 @@ class AITestRequest(BaseModel):
     base_url: Optional[str] = None
     api_key: Optional[str] = None  # None = 用已保存的；传明文则只测试不保存
     model: Optional[str] = None
+    protocol: Optional[AIProtocol] = None
+    provider_id: Optional[str] = None
 
 
 class AIImageTestRequest(BaseModel):
@@ -66,6 +137,7 @@ class AITestResult(BaseModel):
     ok: bool
     latency_ms: int
     model: str
+    protocol: str = "openai_compatible"
     reply: str = ""
     error: str = ""
 
@@ -313,3 +385,9 @@ class RevisionAuditSubmitRequest(BaseModel):
     word_reviews: list[AuditWordReviewItem] = Field(default_factory=list)
     meta_updates: Optional[AuditMetaUpdates] = None
     run_id: Optional[str] = Field(None, max_length=64)
+
+
+class DayAIAuditRequest(BaseModel):
+    provider_id: Optional[str] = None
+    model: Optional[str] = None
+    difficulties: Optional[list[Literal["beginner", "intermediate", "advanced"]]] = None

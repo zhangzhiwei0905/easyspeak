@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe redesigned admin content review and mobile overflow fix', () => {
+test('current release notes describe multi-protocol AI providers, prompt model binding, and day-level AI audit', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.27.14')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 08:40:10')
+  expect(LATEST_CHANGELOG.version).toBe('0.27.15')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 09:38:48')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['内容审核', '横向溢出', 'AI 审计状态胶囊', '替换速览芯片', '行内展开', '移动端 OTA']) {
+  for (const change of ['AI 模型与提示词', 'ai_providers', 'openai_responses', 'prompt.content_audit', '按天粒度', 'Antigravity']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.27.14 release notes retain redesigned admin content review and mobile overflow fix', () => {
+  const v02714 = APP_CHANGELOG.find((entry) => entry.version === '0.27.14')
+  expect(v02714?.date).toBe('2026-12-07 08:40:10')
+  for (const change of ['内容审核', '横向溢出', 'AI 审计状态胶囊', '替换速览芯片', '行内展开', '移动端 OTA']) {
+    expect(v02714?.summary).toContain(change)
   }
 })
 

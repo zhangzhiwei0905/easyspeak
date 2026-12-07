@@ -4,10 +4,11 @@ import copy
 import json
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Optional, Union
+from datetime import date, datetime, timedelta, timezone
+from typing import Callable, Optional, Union
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import case
 from sqlalchemy.orm import Session
 
@@ -28,9 +29,16 @@ from app.utils.content_gen import (
     fill_prompt,
     normalize_day,
     normalize_text,
+    strip_fence,
 )
 from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
-from app.utils.provider import get_setting
+from app.utils.provider import (
+    ProviderError,
+    chat_completion,
+    chat_completion_stream,
+    get_setting,
+    resolve_provider,
+)
 
 AUDIT_PROMPT_KEY = "prompt.content_audit"
 
@@ -328,12 +336,13 @@ def validate_audited_day(
         seen_words.add(norm_w)
 
 
-def _locked_referenced_items(db: Session, revision: ContentRevision) -> tuple[list[str], list[str]]:
-    """Return live phrases/words on the same (date, difficulty) referenced by user history."""
-    if revision.base_hash == "absent":
-        return [], []
-    diff = normalize_difficulty(getattr(revision, "difficulty", None)) or "intermediate"
-    live = db.query(DailyContent).filter_by(date=revision.target_date, difficulty=diff).first()
+def _locked_referenced_items_for_live(
+    db: Session,
+    target_date: date,
+    diff: str,
+) -> tuple[list[str], list[str]]:
+    """Return live phrases/words on (target_date, diff) referenced by user history."""
+    live = db.query(DailyContent).filter_by(date=target_date, difficulty=diff).first()
     if live is None:
         return [], []
 
@@ -348,6 +357,14 @@ def _locked_referenced_items(db: Session, revision: ContentRevision) -> tuple[li
         if w.word and _referenced(db, w, "word")
     ]
     return locked_phrases, locked_words
+
+
+def _locked_referenced_items(db: Session, revision: ContentRevision) -> tuple[list[str], list[str]]:
+    """Return live phrases/words on the same (date, difficulty) referenced by user history."""
+    if revision.base_hash == "absent":
+        return [], []
+    diff = normalize_difficulty(getattr(revision, "difficulty", None)) or "intermediate"
+    return _locked_referenced_items_for_live(db, revision.target_date, diff)
 
 
 def _sibling_tier_summaries(db: Session, target_date, exclude_revision_id: str) -> list[dict]:
@@ -547,20 +564,17 @@ def _validate_review_indices(reviews, total: int, label: str) -> tuple[set[int],
     return replaced_indices, ordered
 
 
-def apply_revision_audit(
+def _prepare_audit_application(
     db: Session,
-    revision_id: str,
+    orig_payload: dict,
+    current_hash: str,
+    target_date: date,
+    diff: str,
+    locked_phrases: list[str],
+    locked_words: list[str],
     submission: RevisionAuditSubmitRequest,
 ) -> dict:
-    """Validate and apply a cross-model audit (and optional replacements) to a pending revision."""
-    revision = db.query(ContentRevision).filter_by(id=revision_id).with_for_update().first()
-    if revision is None:
-        raise HTTPException(status_code=404, detail="草稿不存在")
-    if revision.status != "pending":
-        raise HTTPException(status_code=409, detail="仅待审核状态的草稿可以提交审计")
-
-    orig_payload = json.loads(revision.payload_json)
-    current_hash = compute_payload_hash(orig_payload)
+    """Validate audit submission against payload and return prepared merged payload & report."""
     if submission.expected_payload_hash != current_hash:
         raise HTTPException(status_code=409, detail="草稿内容已发生变化，请重新拉取审计队列")
 
@@ -618,7 +632,6 @@ def apply_revision_audit(
         merged = normalize_day(merged)
 
         # Protect referenced items when auditing a replacement draft.
-        locked_phrases, locked_words = _locked_referenced_items(db, revision)
         if locked_phrases:
             new_phrase_keys = {normalize_text(str(p.get("phrase") or "")) for p in merged.get("phrases") or []}
             missing_locked = [p for p in locked_phrases if normalize_text(p) not in new_phrase_keys]
@@ -647,8 +660,7 @@ def apply_revision_audit(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        diff = normalize_difficulty(getattr(revision, "difficulty", None) or orig_payload.get("difficulty")) or "intermediate"
-        existing_history = _all_phrase_set(db, revision.target_date, difficulty=diff)
+        existing_history = _all_phrase_set(db, target_date, difficulty=diff)
         dup_history = sorted({
             str(merged["phrases"][idx].get("phrase") or "")
             for idx in replaced_p_idx
@@ -658,8 +670,8 @@ def apply_revision_audit(
             raise HTTPException(status_code=422, detail=f"替换短语与同难度往期重复：{'、'.join(dup_history)}")
 
         validated = ContentImport.model_validate(merged)
-        revision.payload_json = validated.model_dump_json()
-        after_payload = json.loads(revision.payload_json)
+        validated_json = validated.model_dump_json()
+        after_payload = json.loads(validated_json)
         meta_after = {
             "introduction": after_payload.get("introduction"),
             "practice_tips": after_payload.get("practice_tips"),
@@ -667,6 +679,7 @@ def apply_revision_audit(
         payload_before_json = json.dumps(orig_payload, ensure_ascii=False)
         hash_after = compute_payload_hash(after_payload)
     else:
+        validated_json = None
         after_payload = orig_payload
         payload_before_json = None
         hash_after = current_hash
@@ -697,6 +710,46 @@ def apply_revision_audit(
         "meta_before": meta_before if has_meta_update else None,
         "meta_after": meta_after if has_meta_update else None,
     }
+    return {
+        "validated_json": validated_json,
+        "payload_before_json": payload_before_json,
+        "hash_before": current_hash,
+        "hash_after": hash_after,
+        "replaced_phrase_count": len(replaced_p_idx),
+        "replaced_word_count": len(replaced_w_idx),
+        "report_payload": report_payload,
+    }
+
+
+def apply_revision_audit(
+    db: Session,
+    revision_id: str,
+    submission: RevisionAuditSubmitRequest,
+) -> dict:
+    """Validate and apply a cross-model audit (and optional replacements) to a pending revision."""
+    revision = db.query(ContentRevision).filter_by(id=revision_id).with_for_update().first()
+    if revision is None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    if revision.status != "pending":
+        raise HTTPException(status_code=409, detail="仅待审核状态的草稿可以提交审计")
+
+    orig_payload = json.loads(revision.payload_json)
+    current_hash = compute_payload_hash(orig_payload)
+    diff = normalize_difficulty(getattr(revision, "difficulty", None) or orig_payload.get("difficulty")) or "intermediate"
+    locked_phrases, locked_words = _locked_referenced_items(db, revision)
+    prepared = _prepare_audit_application(
+        db,
+        orig_payload,
+        current_hash,
+        revision.target_date,
+        diff,
+        locked_phrases,
+        locked_words,
+        submission,
+    )
+
+    if submission.verdict == "revised" and prepared["validated_json"] is not None:
+        revision.payload_json = prepared["validated_json"]
 
     audit = ContentRevisionAudit(
         id=uuid.uuid4().hex,
@@ -713,12 +766,12 @@ def apply_revision_audit(
         dimension_scores_json=json.dumps(submission.dimension_scores.model_dump(), ensure_ascii=False),
         summary=submission.summary.strip(),
         cross_tier_note=(submission.cross_tier_note or "").strip() or None,
-        replaced_phrase_count=len(replaced_p_idx),
-        replaced_word_count=len(replaced_w_idx),
-        report_json=json.dumps(report_payload, ensure_ascii=False),
-        payload_before_json=payload_before_json,
-        payload_hash_before=current_hash,
-        payload_hash_after=hash_after,
+        replaced_phrase_count=prepared["replaced_phrase_count"],
+        replaced_word_count=prepared["replaced_word_count"],
+        report_json=json.dumps(prepared["report_payload"], ensure_ascii=False),
+        payload_before_json=prepared["payload_before_json"],
+        payload_hash_before=prepared["hash_before"],
+        payload_hash_after=prepared["hash_after"],
         run_id=(submission.run_id or "").strip() or None,
         created_at=_next_audit_timestamp(db, revision.id),
     )
@@ -781,3 +834,624 @@ def revert_revision_audit(db: Session, revision_id: str) -> dict:
     from app.utils.publication import revision_outputs
 
     return revision_outputs(db, [revision], include_payload=True)[0]
+
+
+def _resolve_day_tiers(
+    db: Session,
+    target: date,
+    difficulties: Optional[list[str]] = None,
+) -> list[dict]:
+    """Inspect all three difficulty tiers for a calendar date (pending draft or live/published)."""
+    from app.utils.publication import content_payload, public_filters
+
+    tiers_order = ("beginner", "intermediate", "advanced")
+    allowed = (
+        {normalize_difficulty(d) for d in difficulties if d}
+        if difficulties
+        else None
+    )
+    public_live_ids = {
+        row[0]
+        for row in db.query(DailyContent.id)
+        .filter(DailyContent.date == target, *public_filters())
+        .all()
+    }
+
+    tiers: list[dict] = []
+    for diff in tiers_order:
+        if allowed is not None and diff not in allowed:
+            continue
+
+        pending_rev = (
+            db.query(ContentRevision)
+            .filter(
+                ContentRevision.target_date == target,
+                ContentRevision.difficulty == diff,
+                ContentRevision.status == "pending",
+            )
+            .order_by(ContentRevision.created_at.desc(), ContentRevision.id.desc())
+            .first()
+        )
+        active_rev = (
+            db.query(ContentRevision)
+            .filter(
+                ContentRevision.target_date == target,
+                ContentRevision.difficulty == diff,
+                ContentRevision.status.in_(("approved", "released")),
+            )
+            .order_by(ContentRevision.created_at.desc(), ContentRevision.id.desc())
+            .first()
+        )
+        live = db.query(DailyContent).filter_by(date=target, difficulty=diff).first()
+
+        if pending_rev is not None:
+            payload = json.loads(pending_rev.payload_json)
+            source_kind = "pending_revision"
+            existing_rev = pending_rev
+            status = "pending"
+            target_id = pending_rev.id
+            content_id = pending_rev.content_id
+        elif live is not None:
+            payload = content_payload(live)
+            source_kind = "published_content"
+            existing_rev = active_rev
+            status = "published" if live.id in public_live_ids else (active_rev.status if active_rev else live.status)
+            target_id = f"live:{target.isoformat()}:{diff}"
+            content_id = live.id
+        elif active_rev is not None:
+            payload = json.loads(active_rev.payload_json)
+            source_kind = "published_content"
+            existing_rev = active_rev
+            status = active_rev.status
+            target_id = f"live:{target.isoformat()}:{diff}"
+            content_id = active_rev.content_id
+        else:
+            tiers.append({
+                "difficulty": diff,
+                "cefr_level": cefr_for_difficulty(diff),
+                "exists": False,
+                "source_kind": "missing",
+                "status": "missing",
+                "target_id": None,
+                "revision_id": None,
+                "content_id": None,
+                "theme_zh": "",
+                "theme_en": "",
+                "category": "",
+                "category_zh": "",
+                "phrase_count": 0,
+                "word_count": 0,
+                "audit_status": "unaudited",
+                "audit": None,
+            })
+            continue
+
+        cefr = (
+            (getattr(existing_rev, "cefr_level", None) if existing_rev is not None else None)
+            or payload.get("cefr_level")
+            or ""
+        ).strip() or cefr_for_difficulty(diff)
+        payload_hash = compute_payload_hash(payload)
+
+        latest_audit = None
+        if existing_rev is not None:
+            cand = (
+                db.query(ContentRevisionAudit)
+                .filter(ContentRevisionAudit.revision_id == existing_rev.id)
+                .order_by(ContentRevisionAudit.created_at.desc(), ContentRevisionAudit.id.desc())
+                .first()
+            )
+            if cand is not None and cand.payload_hash_after == payload_hash:
+                latest_audit = cand
+
+        tiers.append({
+            "difficulty": diff,
+            "cefr_level": cefr,
+            "exists": True,
+            "source_kind": source_kind,
+            "status": status,
+            "target_id": target_id,
+            "revision_id": existing_rev.id if existing_rev is not None else None,
+            "content_id": content_id,
+            "theme_zh": payload.get("theme_zh", ""),
+            "theme_en": payload.get("theme_en", ""),
+            "category": payload.get("category", ""),
+            "category_zh": payload.get("category_zh", ""),
+            "phrase_count": len(payload.get("phrases") or []),
+            "word_count": len(payload.get("words") or []),
+            "payload": payload,
+            "payload_hash": payload_hash,
+            "audit_status": latest_audit.verdict if latest_audit is not None else "unaudited",
+            "audit": audit_out(latest_audit) if latest_audit is not None else None,
+        })
+
+    return tiers
+
+
+def get_day_audit_preview(db: Session, target: date) -> dict:
+    """Return 3-tier audit overview for any calendar date and the default resolved audit provider."""
+    tiers = _resolve_day_tiers(db, target)
+    existing = [t for t in tiers if t["exists"]]
+    lead = next((t for t in existing if t["difficulty"] == "intermediate"), existing[0] if existing else None)
+
+    try:
+        cfg = resolve_provider(db, prompt_key=AUDIT_PROMPT_KEY)
+        resolved = {
+            "provider_id": cfg.provider_id or "default",
+            "provider_name": cfg.provider_name or "默认配置",
+            "protocol": getattr(cfg, "protocol", "openai_compatible") or "openai_compatible",
+            "model": cfg.model,
+            "api_key_set": bool(cfg.api_key),
+            "source": cfg.sources.get("model", "default"),
+        }
+    except ProviderError as exc:
+        resolved = {
+            "provider_id": "",
+            "provider_name": "",
+            "protocol": "openai_compatible",
+            "model": "",
+            "api_key_set": False,
+            "source": "error",
+            "error": str(exc),
+        }
+
+    preview_tiers = [
+        {k: v for k, v in tier.items() if k not in ("payload", "payload_hash")}
+        for tier in tiers
+    ]
+    return {
+        "date": target.isoformat(),
+        "theme_zh": lead["theme_zh"] if lead else "",
+        "theme_en": lead["theme_en"] if lead else "",
+        "category_zh": lead["category_zh"] if lead else "",
+        "available_count": len(existing),
+        "tiers": preview_tiers,
+        "resolved_provider": resolved,
+    }
+
+
+def build_day_audit_batch(
+    db: Session,
+    target: date,
+    *,
+    difficulties: Optional[list[str]] = None,
+) -> dict:
+    """Build a joint same-day audit batch for pending drafts and/or published lessons."""
+    all_tiers = [t for t in _resolve_day_tiers(db, target) if t["exists"]]
+    if not all_tiers:
+        raise HTTPException(status_code=404, detail=f"{target.isoformat()} 暂无可审核的课程内容")
+
+    allowed = (
+        {normalize_difficulty(d) for d in difficulties if d}
+        if difficulties
+        else None
+    )
+    selected_tiers = [
+        t for t in all_tiers
+        if allowed is None or t["difficulty"] in allowed
+    ]
+    if not selected_tiers:
+        raise HTTPException(status_code=404, detail=f"{target.isoformat()} 所选难度暂无可审核内容")
+
+    run_id = uuid.uuid4().hex[:12]
+    sibling_summaries = {
+        t["difficulty"]: {
+            "difficulty": t["difficulty"],
+            "cefr_level": t["cefr_level"],
+            "status": t["status"],
+            "theme_zh": t["theme_zh"],
+            "phrases": [
+                str(p.get("phrase") or "")
+                for p in (t["payload"].get("phrases") or [])
+                if isinstance(p, dict)
+            ],
+            "words": [
+                str(w.get("word") or "")
+                for w in (t["payload"].get("words") or [])
+                if isinstance(w, dict)
+            ],
+        }
+        for t in all_tiers
+    }
+
+    items: list[dict] = []
+    for tier in selected_tiers:
+        diff = tier["difficulty"]
+        if tier["source_kind"] == "pending_revision" and tier["revision_id"]:
+            rev = db.get(ContentRevision, tier["revision_id"])
+            locked_phrases, locked_words = _locked_referenced_items(db, rev) if rev is not None else ([], [])
+        else:
+            locked_phrases, locked_words = _locked_referenced_items_for_live(db, target, diff)
+
+        siblings = [
+            sibling_summaries[d]
+            for d in ("beginner", "intermediate", "advanced")
+            if d in sibling_summaries and d != diff
+        ]
+        items.append({
+            "revision_id": tier["target_id"],
+            "date": target.isoformat(),
+            "difficulty": diff,
+            "cefr_level": tier["cefr_level"],
+            "payload_hash": tier["payload_hash"],
+            "content": tier["payload"],
+            "locked_phrases": locked_phrases,
+            "locked_words": locked_words,
+            "recent_phrases": _recent_phrase_list(db, target, difficulty=diff),
+            "sibling_tiers": siblings,
+            "_source_kind": tier["source_kind"],
+            "_existing_revision_id": tier["revision_id"],
+            "_content_id": tier["content_id"],
+        })
+
+    return {
+        "run_id": run_id,
+        "date": target.isoformat(),
+        "audit_prompt": render_audit_prompt(db),
+        "items": items,
+    }
+
+
+def _parse_audit_json(raw: str) -> dict:
+    cleaned = strip_fence(raw).strip()
+    try:
+        parsed = json.loads(cleaned)
+    except ValueError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise ValueError("输出不是合法 JSON")
+        try:
+            parsed = json.loads(cleaned[start : end + 1])
+        except ValueError as exc:
+            raise ValueError(f"输出不是合法 JSON：{exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("审计结果顶层必须是 JSON 对象")
+    return parsed
+
+
+def _validate_day_audit_submissions(
+    db: Session,
+    batch: dict,
+    parsed: dict,
+    auditor_model: str,
+) -> list[tuple[dict, RevisionAuditSubmitRequest]]:
+    """Validate LLM audit output for all selected tiers of a day before committing."""
+    raw_results = parsed.get("results")
+    if not isinstance(raw_results, list) or not raw_results:
+        raise ValueError("results 必须是非空数组")
+
+    items_by_id = {item["revision_id"]: item for item in batch["items"]}
+    parsed_by_id: dict[str, dict] = {}
+    errors: list[str] = []
+
+    for idx, entry in enumerate(raw_results):
+        if not isinstance(entry, dict):
+            errors.append(f"results[{idx}] 必须是对象")
+            continue
+        rid = str(entry.get("revision_id") or "").strip()
+        if not rid:
+            errors.append(f"results[{idx}].revision_id 不能为空")
+            continue
+        if rid not in items_by_id:
+            errors.append(f"results[{idx}].revision_id ({rid}) 不在本次请求列表内")
+            continue
+        if rid in parsed_by_id:
+            errors.append(f"results[{idx}].revision_id 重复: {rid}")
+            continue
+        parsed_by_id[rid] = entry
+
+    missing_ids = [item["revision_id"] for item in batch["items"] if item["revision_id"] not in parsed_by_id]
+    if missing_ids:
+        errors.append(f"results 缺少以下待审条目：{', '.join(missing_ids)}")
+
+    if errors:
+        raise ValueError("\n".join(errors))
+
+    target_date = date.fromisoformat(batch["date"])
+    validated_pairs: list[tuple[dict, RevisionAuditSubmitRequest]] = []
+    for item in batch["items"]:
+        rid = item["revision_id"]
+        entry = copy.deepcopy(parsed_by_id[rid])
+        entry["auditor_model"] = auditor_model
+        entry["run_id"] = batch["run_id"]
+        if not str(entry.get("expected_payload_hash") or "").strip():
+            entry["expected_payload_hash"] = item["payload_hash"]
+        try:
+            submission = RevisionAuditSubmitRequest.model_validate(entry)
+            _prepare_audit_application(
+                db,
+                item["content"],
+                item["payload_hash"],
+                target_date,
+                item["difficulty"],
+                item["locked_phrases"],
+                item["locked_words"],
+                submission,
+            )
+        except ValidationError as exc:
+            errors.append(f"[{item['difficulty']} / {rid}] 字段格式错误：{exc.errors()[0].get('msg', exc)}")
+            continue
+        except HTTPException as exc:
+            errors.append(f"[{item['difficulty']} / {rid}] {exc.detail}")
+            continue
+        except ValueError as exc:
+            errors.append(f"[{item['difficulty']} / {rid}] {exc}")
+            continue
+        validated_pairs.append((item, submission))
+
+    if errors:
+        raise ValueError("\n".join(errors))
+    return validated_pairs
+
+
+def _record_readonly_audit(
+    db: Session,
+    revision: ContentRevision,
+    submission: RevisionAuditSubmitRequest,
+) -> ContentRevisionAudit:
+    """Attach a non-mutating pass/flag audit report to an already-approved/released revision."""
+    orig_payload = json.loads(revision.payload_json)
+    current_hash = compute_payload_hash(orig_payload)
+    diff = normalize_difficulty(getattr(revision, "difficulty", None) or orig_payload.get("difficulty")) or "intermediate"
+    prepared = _prepare_audit_application(
+        db,
+        orig_payload,
+        current_hash,
+        revision.target_date,
+        diff,
+        [],
+        [],
+        submission,
+    )
+    audit = ContentRevisionAudit(
+        id=uuid.uuid4().hex,
+        revision_id=revision.id,
+        auditor_model=submission.auditor_model.strip(),
+        generator_model=_latest_generator_model(db, revision.id),
+        verdict=submission.verdict,
+        overall_score=submission.overall_score,
+        post_revision_score=(
+            submission.post_revision_score
+            if submission.post_revision_score is not None
+            else (submission.overall_score if submission.verdict == "pass" else None)
+        ),
+        dimension_scores_json=json.dumps(submission.dimension_scores.model_dump(), ensure_ascii=False),
+        summary=submission.summary.strip(),
+        cross_tier_note=(submission.cross_tier_note or "").strip() or None,
+        replaced_phrase_count=0,
+        replaced_word_count=0,
+        report_json=json.dumps(prepared["report_payload"], ensure_ascii=False),
+        payload_before_json=None,
+        payload_hash_before=current_hash,
+        payload_hash_after=current_hash,
+        run_id=(submission.run_id or "").strip() or None,
+        created_at=_next_audit_timestamp(db, revision.id),
+    )
+    db.add(audit)
+    db.commit()
+    return audit
+
+
+async def _audit_chat(
+    cfg,
+    messages: list[dict],
+    *,
+    item_count: int,
+    on_progress: Optional[Callable[[int], None]] = None,
+) -> str:
+    """Stream audit completion for live progress; fallback to non-streaming on non-auth errors."""
+    expected_chars = max(6000, 9500 * max(1, item_count))
+    received = 0
+
+    def on_delta(piece: str) -> None:
+        nonlocal received
+        received += len(piece)
+        if on_progress:
+            pct = 8 + int(min(1.0, received / expected_chars) * 82)
+            on_progress(min(90, pct))
+
+    try:
+        return await chat_completion_stream(cfg, messages, timeout=360.0, on_delta=on_delta)
+    except ProviderError as exc:
+        msg = str(exc)
+        if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
+            raise
+        return await chat_completion(cfg, messages, max_tokens=None, timeout=360.0)
+
+
+async def run_day_ai_audit(
+    db: Session,
+    target: date,
+    *,
+    provider_id: Optional[str] = None,
+    model: Optional[str] = None,
+    difficulties: Optional[list[str]] = None,
+    on_progress: Optional[Callable[[int], None]] = None,
+) -> dict:
+    """Execute a joint multi-tier AI audit for `target` and persist/stage results."""
+    from app.utils.publication import content_hash, stage_content
+
+    cfg = resolve_provider(
+        db,
+        prompt_key=AUDIT_PROMPT_KEY,
+        provider_id=provider_id,
+        model=model,
+    )
+    if not cfg.api_key:
+        raise ProviderError("所选模型供应商未配置 API Key，请先在「AI 模型与提示词」完善配置")
+    if not (cfg.model or "").strip():
+        raise ProviderError("所选模型供应商未指定模型名称")
+
+    batch = build_day_audit_batch(db, target, difficulties=difficulties)
+    # Release read transaction before long LLM network call (PG idle_in_transaction_session_timeout).
+    db.rollback()
+
+    if on_progress:
+        on_progress(5)
+
+    clean_items = [
+        {k: v for k, v in item.items() if not k.startswith("_")}
+        for item in batch["items"]
+    ]
+    system_prompt = (
+        f"{batch['audit_prompt']}\n\n"
+        f"【本次按日联合审计执行要求】\n"
+        f"- 当前输入包含 {target.isoformat()} 的 {len(clean_items)} 个难度档位，请结合 sibling_tiers 做联合梯度评估与独立逐条打分。\n"
+        f"- results 数组必须包含本次输入的全部 {len(clean_items)} 个 revision_id，并原样回填对应的 expected_payload_hash。\n"
+        f"- run_id 必须为 \"{batch['run_id']}\"，auditor_model 必须写为 \"{cfg.model}\"。\n"
+        f"- 只输出一个合法 JSON 对象，不要附加任何 Markdown 解释文字。"
+    )
+    user_payload = json.dumps(
+        {
+            "run_id": batch["run_id"],
+            "date": batch["date"],
+            "items": clean_items,
+        },
+        ensure_ascii=False,
+    )
+    messages: list[dict] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_payload},
+    ]
+
+    validated_pairs: Optional[list[tuple[dict, RevisionAuditSubmitRequest]]] = None
+    last_error = "未知错误"
+    for attempt in range(2):
+        try:
+            raw = await _audit_chat(
+                cfg,
+                messages,
+                item_count=len(clean_items),
+                on_progress=on_progress,
+            )
+        except ProviderError as exc:
+            msg = str(exc)
+            if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg or attempt == 1:
+                raise
+            last_error = msg
+            messages = messages + [
+                {"role": "user", "content": f"上一次调用失败（{last_error}）。请重新严格输出一个合法 JSON 对象。"},
+            ]
+            continue
+
+        try:
+            parsed = _parse_audit_json(raw)
+            validated_pairs = _validate_day_audit_submissions(db, batch, parsed, cfg.model)
+            break
+        except ValueError as exc:
+            last_error = str(exc)
+            if attempt == 1:
+                raise ProviderError(f"AI 审计输出校验失败：{last_error}") from exc
+            messages = messages + [
+                {"role": "assistant", "content": raw[:4000]},
+                {
+                    "role": "user",
+                    "content": (
+                        f"上一次审计结果校验未通过：\n{last_error}\n\n"
+                        "请精准修复上述问题后，重新输出完整的单个合法 JSON 对象（保持所有 revision_id 和 expected_payload_hash 不变）。"
+                    ),
+                },
+            ]
+
+    if validated_pairs is None:
+        raise ProviderError(f"AI 审计失败：{last_error}")
+
+    if on_progress:
+        on_progress(94)
+
+    result_items: list[dict] = []
+    staged_draft_count = 0
+    for batch_item, submission in validated_pairs:
+        diff = batch_item["difficulty"]
+        cefr = batch_item["cefr_level"]
+        source_kind = batch_item["_source_kind"]
+
+        if source_kind == "pending_revision":
+            rev_out = apply_revision_audit(db, batch_item["revision_id"], submission)
+            audit_info = rev_out.get("audit") or {}
+            result_items.append({
+                "revision_id": rev_out["id"],
+                "difficulty": diff,
+                "cefr_level": cefr,
+                "source_kind": source_kind,
+                "staged_new_draft": False,
+                "verdict": audit_info.get("verdict") or submission.verdict,
+                "overall_score": audit_info.get("overall_score", submission.overall_score),
+                "post_revision_score": audit_info.get("post_revision_score", submission.post_revision_score),
+                "dimension_scores": audit_info.get("dimension_scores") or submission.dimension_scores.model_dump(),
+                "summary": audit_info.get("summary") or submission.summary,
+                "cross_tier_note": audit_info.get("cross_tier_note") or submission.cross_tier_note,
+                "replaced_phrase_count": audit_info.get("replaced_phrase_count", 0),
+                "replaced_word_count": audit_info.get("replaced_word_count", 0),
+                "replacements_preview": audit_info.get("replacements_preview") or [],
+            })
+        else:
+            if submission.verdict == "revised":
+                payload_obj = copy.deepcopy(batch_item["content"])
+                payload_obj["difficulty"] = diff
+                payload_obj["cefr_level"] = cefr
+                staged = stage_content(
+                    db,
+                    ContentImport(**payload_obj),
+                    base_hash=content_hash(db, target, diff),
+                )
+                staged_hash = compute_payload_hash(staged.payload_json)
+                staged_submission = submission.model_copy(update={"expected_payload_hash": staged_hash})
+                rev_out = apply_revision_audit(db, staged.id, staged_submission)
+                audit_info = rev_out.get("audit") or {}
+                staged_draft_count += 1
+                result_items.append({
+                    "revision_id": staged.id,
+                    "difficulty": diff,
+                    "cefr_level": cefr,
+                    "source_kind": source_kind,
+                    "staged_new_draft": True,
+                    "verdict": audit_info.get("verdict") or submission.verdict,
+                    "overall_score": audit_info.get("overall_score", submission.overall_score),
+                    "post_revision_score": audit_info.get("post_revision_score", submission.post_revision_score),
+                    "dimension_scores": audit_info.get("dimension_scores") or submission.dimension_scores.model_dump(),
+                    "summary": audit_info.get("summary") or submission.summary,
+                    "cross_tier_note": audit_info.get("cross_tier_note") or submission.cross_tier_note,
+                    "replaced_phrase_count": audit_info.get("replaced_phrase_count", 0),
+                    "replaced_word_count": audit_info.get("replaced_word_count", 0),
+                    "replacements_preview": audit_info.get("replacements_preview") or [],
+                })
+            else:
+                existing_rev_id = batch_item.get("_existing_revision_id")
+                if existing_rev_id:
+                    existing_rev = db.get(ContentRevision, existing_rev_id)
+                    if existing_rev is not None and compute_payload_hash(existing_rev.payload_json) == batch_item["payload_hash"]:
+                        _record_readonly_audit(db, existing_rev, submission)
+                result_items.append({
+                    "revision_id": existing_rev_id,
+                    "difficulty": diff,
+                    "cefr_level": cefr,
+                    "source_kind": source_kind,
+                    "staged_new_draft": False,
+                    "verdict": submission.verdict,
+                    "overall_score": submission.overall_score,
+                    "post_revision_score": (
+                        submission.post_revision_score
+                        if submission.post_revision_score is not None
+                        else (submission.overall_score if submission.verdict == "pass" else None)
+                    ),
+                    "dimension_scores": submission.dimension_scores.model_dump(),
+                    "summary": submission.summary,
+                    "cross_tier_note": submission.cross_tier_note,
+                    "replaced_phrase_count": 0,
+                    "replaced_word_count": 0,
+                    "replacements_preview": [],
+                })
+
+    return {
+        "date": target.isoformat(),
+        "run_id": batch["run_id"],
+        "auditor_model": cfg.model,
+        "provider_id": cfg.provider_id or "default",
+        "provider_name": cfg.provider_name or "默认配置",
+        "protocol": getattr(cfg, "protocol", "openai_compatible") or "openai_compatible",
+        "audited_count": len(result_items),
+        "staged_draft_count": staged_draft_count,
+        "items": result_items,
+    }

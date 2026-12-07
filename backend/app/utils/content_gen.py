@@ -512,6 +512,16 @@ async def _chat(cfg, messages: list[dict], on_progress: Optional[Callable[[int],
         return await chat_completion(cfg, messages, max_tokens=None, timeout=300.0)
 
 
+def resolve_content_provider(db: Optional[Session], difficulty: str = "intermediate"):
+    """Resolve model provider for daily content generation (difficulty prompt > daily prompt > default)."""
+    diff = normalize_difficulty(difficulty) or "intermediate"
+    return resolve_provider(
+        db,
+        prompt_key=DIFFICULTY_PROMPT_KEYS[diff],
+        fallback_prompt_key=PROMPT_KEY,
+    )
+
+
 async def generate_day_content(
     db: Optional[Session],
     target: date,
@@ -521,7 +531,7 @@ async def generate_day_content(
 ) -> dict:
     """生成一天指定难度的内容（含重试）。提示词带同难度近期短语与已有小主题禁用表，校验对同难度全量做。"""
     diff = normalize_difficulty(difficulty) or "intermediate"
-    cfg = resolve_provider(db)
+    cfg = resolve_content_provider(db, diff)
     existing = _all_phrase_set(db, target, difficulty=diff)
     existing_themes = _existing_themes(db, target)
     _, existing_theme_zh, existing_theme_en = existing_themes

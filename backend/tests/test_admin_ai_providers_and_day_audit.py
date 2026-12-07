@@ -1,0 +1,611 @@
+"""Tests for multi-protocol AI providers, prompt-model bindings, and day-granularity AI audit."""
+import json
+import os
+import sys
+import threading
+import time
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+import app.models  # noqa: F401,E402
+from app.database import Base, get_db  # noqa: E402
+from app.models.content_revision import ContentRevision, ContentRevisionAudit  # noqa: E402
+from app.models.daily import DailyContent  # noqa: E402
+from app.models.favorite import Favorite  # noqa: E402
+from app.models.phrase import Phrase  # noqa: E402
+from app.models.word import Word  # noqa: E402
+from app.routers import admin  # noqa: E402
+from app.schemas.daily import ContentImport  # noqa: E402
+from app.utils import ai_client, gen_jobs  # noqa: E402
+from app.utils.content_audit import AUDIT_PROMPT_KEY, compute_payload_hash  # noqa: E402
+from app.utils.content_gen import DIFFICULTY_PROMPT_KEYS, PROMPT_KEY, resolve_content_provider  # noqa: E402
+from app.utils.provider import (  # noqa: E402
+    ProviderConfig,
+    _build_protocol_request,
+    chat_completion,
+    iter_anthropic_sse_pieces,
+    iter_gemini_sse_pieces,
+    iter_responses_sse_pieces,
+    iter_sse_pieces,
+    resolve_provider,
+)
+from app.utils.publication import stage_content  # noqa: E402
+
+ADMIN_KEY = {"X-API-Key": "change-me-in-production"}
+
+
+def _build_day(
+    target: date,
+    *,
+    difficulty: str = "intermediate",
+    cefr_level: str = "B1-B2",
+    seed: str = "a",
+) -> dict:
+    phrases = [
+        {
+            "phrase": f"book a table {seed}{i}",
+            "meaning": f"订位 {i}",
+            "explanation": f"餐厅订位表达 {i}",
+            "examples": [
+                {
+                    "en": f"We should book a table {seed}{i} before Friday night.",
+                    "cn": f"周五晚上前我们应该订位 {i}。",
+                }
+            ],
+            "source": "场景编写",
+        }
+        for i in range(10)
+    ]
+    words = [
+        {
+            "word": f"appetizer_{seed}{i}",
+            "phonetic": "/ˈæpɪtaɪzər/",
+            "part_of_speech": "n.",
+            "meaning": f"开胃菜 {i}",
+            "example": f"Let us share an appetizer_{seed}{i} first.",
+            "example_cn": f"我们先分享一份开胃菜 {i}。",
+            "usage_note": "常见餐厅点餐用词",
+            "context_meanings": [{"context": "餐厅点餐", "meaning": "正餐前的开胃小菜"}],
+        }
+        for i in range(10)
+    ]
+    return {
+        "date": target.isoformat(),
+        "theme_zh": "餐厅点餐",
+        "theme_en": "Dining Out",
+        "category": "daily",
+        "category_zh": "日常生活",
+        "difficulty": difficulty,
+        "cefr_level": cefr_level,
+        "introduction": "今天学习餐厅点餐常用表达。",
+        "practice_tips": "结合服务员对话多加练习。",
+        "phrases": phrases,
+        "words": words,
+    }
+
+
+def _dim_scores(val: int = 86) -> dict:
+    return {
+        "topic_relevance": val,
+        "difficulty_fit": val,
+        "authenticity": val,
+        "quiz_readiness": val,
+        "accuracy": val,
+    }
+
+
+def _make_pass_entry(revision_id: str, payload_hash: str, score: int = 88) -> dict:
+    return {
+        "revision_id": revision_id,
+        "expected_payload_hash": payload_hash,
+        "verdict": "pass",
+        "overall_score": score,
+        "post_revision_score": score,
+        "dimension_scores": _dim_scores(score),
+        "summary": "整体紧扣主题、难度匹配且可直接出题。",
+        "cross_tier_note": "三档梯度合理。",
+        "phrase_reviews": [],
+        "word_reviews": [],
+        "meta_updates": None,
+    }
+
+
+def _make_revised_entry(
+    revision_id: str,
+    payload_hash: str,
+    *,
+    replace_phrase: str = "split the bill",
+    seed: str = "a",
+) -> dict:
+    return {
+        "revision_id": revision_id,
+        "expected_payload_hash": payload_hash,
+        "verdict": "revised",
+        "overall_score": 74,
+        "post_revision_score": 92,
+        "dimension_scores": _dim_scores(74),
+        "summary": "整体贴合点餐场景，替换一条模板短语提升地道度。",
+        "cross_tier_note": "替换后梯度更清晰。",
+        "phrase_reviews": [
+            {
+                "index": 1,
+                "original_text": f"book a table {seed}1",
+                "action": "replace",
+                "score": 66,
+                "estimated_cefr": "A2",
+                "issues": ["template_like"],
+                "comment": "偏模板化，替换为地道餐厅表达。",
+                "replace_reason": "更自然地表达结账分摊。",
+                "replacement": {
+                    "phrase": replace_phrase,
+                    "meaning": "平摊账单",
+                    "explanation": "朋友聚餐时表示各自平分餐费。",
+                    "examples": [
+                        {
+                            "en": f"Shall we {replace_phrase} after dessert arrives?",
+                            "cn": "甜点上来后我们平摊账单吧？",
+                        }
+                    ],
+                    "source": "场景编写",
+                },
+            }
+        ],
+        "word_reviews": [],
+        "meta_updates": None,
+    }
+
+
+class MultiProtocolUnitTest(unittest.IsolatedAsyncioTestCase):
+    def test_protocol_request_shapes_and_sse_parsers(self):
+        msgs = [
+            {"role": "system", "content": "Be concise."},
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+            {"role": "user", "content": "Ping"},
+        ]
+
+        # OpenAI compatible
+        u1, h1, p1 = _build_protocol_request(
+            ProviderConfig("https://relay.example.com/v1", "sk-oai", "gpt-4o", 0.7, protocol="openai_compatible"),
+            msgs, max_tokens=500, temperature=None, stream=False,
+        )
+        self.assertEqual(u1, "https://relay.example.com/v1/chat/completions")
+        self.assertEqual(h1["Authorization"], "Bearer sk-oai")
+        self.assertEqual(p1["model"], "gpt-4o")
+
+        # OpenAI responses
+        u2, h2, p2 = _build_protocol_request(
+            ProviderConfig("https://api.openai.com/v1", "sk-resp", "gpt-5", 0.6, protocol="openai_responses"),
+            msgs, max_tokens=600, temperature=None, stream=True,
+        )
+        self.assertEqual(u2, "https://api.openai.com/v1/responses")
+        self.assertEqual(p2["instructions"], "Be concise.")
+        self.assertEqual(len(p2["input"]), 3)
+        self.assertEqual(p2["max_output_tokens"], 600)
+        self.assertTrue(p2["stream"])
+
+        # Anthropic
+        u3, h3, p3 = _build_protocol_request(
+            ProviderConfig("https://api.anthropic.com", "sk-ant", "claude-sonnet-4-5", 1.5, protocol="anthropic"),
+            msgs, max_tokens=None, temperature=None, stream=False,
+        )
+        self.assertEqual(u3, "https://api.anthropic.com/v1/messages")
+        self.assertEqual(h3["x-api-key"], "sk-ant")
+        self.assertEqual(h3["anthropic-version"], "2023-06-01")
+        self.assertEqual(p3["system"], "Be concise.")
+        self.assertEqual(p3["temperature"], 1.0)
+        self.assertEqual(p3["max_tokens"], 16384)
+
+        # Gemini
+        u4, h4, p4 = _build_protocol_request(
+            ProviderConfig("https://generativelanguage.googleapis.com", "gk-123", "gemini-2.5-pro", 0.4, protocol="gemini"),
+            msgs, max_tokens=800, temperature=None, stream=True,
+        )
+        self.assertEqual(
+            u4,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
+        )
+        self.assertEqual(h4["x-goog-api-key"], "gk-123")
+        self.assertEqual(p4["systemInstruction"]["parts"][0]["text"], "Be concise.")
+        self.assertEqual(p4["contents"][1]["role"], "model")
+        self.assertEqual(p4["generationConfig"]["maxOutputTokens"], 800)
+
+        # SSE parsers
+        self.assertEqual(
+            list(iter_sse_pieces(['data: {"choices":[{"delta":{"content":"po"},"finish_reason":null}]}', 'data: {"choices":[{"delta":{"content":"ng"},"finish_reason":"stop"}]}', "data: [DONE]"])),
+            [("po", None), ("ng", "stop")],
+        )
+        self.assertEqual(
+            list(iter_responses_sse_pieces([
+                'data: {"type":"response.output_text.delta","delta":"hel"}',
+                'data: {"type":"response.output_text.delta","delta":"lo"}',
+                'data: {"type":"response.completed","response":{"status":"completed"}}',
+            ])),
+            [("hel", None), ("lo", None), ("", "completed")],
+        )
+        self.assertEqual(
+            list(iter_anthropic_sse_pieces([
+                'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ant"}}',
+                'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+            ])),
+            [("ant", None), ("", "end_turn")],
+        )
+        self.assertEqual(
+            list(iter_gemini_sse_pieces([
+                'data: {"candidates":[{"content":{"parts":[{"text":"internal","thought":true},{"text":"gem"}]}}]}',
+                'data: {"candidates":[{"content":{"parts":[{"text":"!"}]},"finishReason":"STOP"}]}',
+            ])),
+            [("gem", None), ("!", "STOP")],
+        )
+
+    async def test_non_stream_chat_completion_for_all_protocols(self):
+        class FakeResp:
+            def __init__(self, status_code: int, body: dict):
+                self.status_code = status_code
+                self._body = body
+                self.text = json.dumps(body)
+
+            def json(self):
+                return self._body
+
+        samples = [
+            ("openai_compatible", {"choices": [{"message": {"content": "ok-oai"}, "finish_reason": "stop"}]}, "ok-oai"),
+            ("openai_responses", {"output_text": "ok-resp", "status": "completed"}, "ok-resp"),
+            ("anthropic", {"content": [{"type": "text", "text": "ok-ant"}], "stop_reason": "end_turn"}, "ok-ant"),
+            ("gemini", {"candidates": [{"content": {"parts": [{"text": "think", "thought": True}, {"text": "ok-gem"}]}, "finishReason": "STOP"}]}, "ok-gem"),
+        ]
+        for proto, body, expected in samples:
+            cfg = ProviderConfig("https://example.com/v1", "key-1", "m1", 0.7, protocol=proto)
+
+            async def fake_post(*_args, **_kwargs):
+                return FakeResp(200, body)
+
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post)
+                out = await chat_completion(cfg, [{"role": "user", "content": "hi"}])
+            self.assertEqual(out, expected)
+
+
+class AdminProvidersAndDayAuditTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        cls.SessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            expire_on_commit=False,
+            bind=cls.engine,
+        )
+        Base.metadata.create_all(bind=cls.engine)
+
+        app = FastAPI()
+        app.include_router(admin.router, prefix="/api/v1/admin")
+
+        def override_get_db():
+            db = cls.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        cls.client = TestClient(app)
+
+    def setUp(self):
+        Base.metadata.drop_all(bind=self.engine)
+        Base.metadata.create_all(bind=self.engine)
+        gen_jobs.reset()
+        ai_client.reset_config_cache()
+        self._orig_jobs_db = gen_jobs.SessionLocal
+        gen_jobs.SessionLocal = self.SessionLocal
+
+    def tearDown(self):
+        gen_jobs.SessionLocal = self._orig_jobs_db
+        gen_jobs.reset()
+        ai_client.reset_config_cache()
+
+    def _wait_job(self, job_id: str) -> dict:
+        deadline = time.time() + 10
+        thread = next(
+            (item for item in threading.enumerate() if item.name == f"gen-job-{job_id}"),
+            None,
+        )
+        while thread and thread.is_alive() and time.time() < deadline:
+            time.sleep(0.05)
+        if thread and thread.is_alive():
+            raise AssertionError(f"job {job_id} did not finish in time")
+        return self.client.get(f"/api/v1/admin/generate/job/{job_id}", headers=ADMIN_KEY).json()
+
+    def test_provider_crud_test_and_prompt_binding_priority(self):
+        # 1. Create Anthropic & Gemini providers
+        r_ant = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Anthropic 主站",
+            "protocol": "anthropic",
+            "base_url": "https://api.anthropic.com/v1/messages",
+            "api_key": "sk-ant-secret-9999",
+            "models": ["claude-sonnet-4-5", "claude-opus-4-1"],
+            "default_model": "claude-sonnet-4-5",
+            "temperature": 0.6,
+            "is_default": True,
+        })
+        self.assertEqual(r_ant.status_code, 200, r_ant.text)
+        ant = r_ant.json()
+        self.assertEqual(ant["base_url"], "https://api.anthropic.com/v1")
+        self.assertEqual(ant["api_key_preview"], "sk-a****9999")
+        self.assertTrue(ant["is_default"])
+
+        r_gem = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Google Gemini",
+            "protocol": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+            "api_key": "gk-gem-secret-1234",
+            "models": ["gemini-2.5-pro", "gemini-2.5-flash"],
+            "default_model": "gemini-2.5-pro",
+            "is_default": True,
+        })
+        self.assertEqual(r_gem.status_code, 200, r_gem.text)
+        gem = r_gem.json()
+        self.assertEqual(gem["base_url"], "https://generativelanguage.googleapis.com/v1beta")
+        self.assertTrue(gem["is_default"])
+
+        # Switching default unset Anthropic's is_default
+        providers = self.client.get("/api/v1/admin/ai/providers", headers=ADMIN_KEY).json()["items"]
+        ant_after = next(p for p in providers if p["id"] == ant["id"])
+        self.assertFalse(ant_after["is_default"])
+
+        # Update preserving existing key when api_key is blank
+        r_upd = self.client.put(f"/api/v1/admin/ai/providers/{ant['id']}", headers=ADMIN_KEY, json={
+            "name": "Claude 专线",
+            "api_key": "",
+            "default_model": "claude-opus-4-1",
+        })
+        self.assertEqual(r_upd.status_code, 200)
+        self.assertTrue(r_upd.json()["api_key_set"])
+        self.assertEqual(r_upd.json()["api_key_preview"], "sk-a****9999")
+        self.assertEqual(r_upd.json()["default_model"], "claude-opus-4-1")
+
+        # 2. Test endpoint with saved provider + unsaved model override
+        with patch("app.routers.admin.chat_completion", new=AsyncMock(return_value="pong")) as mocked_test:
+            res_t = self.client.post("/api/v1/admin/ai/providers/test", headers=ADMIN_KEY, json={
+                "provider_id": ant["id"],
+                "model": "claude-sonnet-4-5",
+            })
+        self.assertEqual(res_t.status_code, 200)
+        self.assertTrue(res_t.json()["ok"])
+        self.assertEqual(res_t.json()["protocol"], "anthropic")
+        self.assertEqual(mocked_test.await_args.args[0].model, "claude-sonnet-4-5")
+
+        # 3. Bind different models per prompt
+        r_bind = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "prompt_models": {
+                PROMPT_KEY: {"provider_id": gem["id"], "model": "gemini-2.5-flash"},
+                DIFFICULTY_PROMPT_KEYS["beginner"]: {"provider_id": ant["id"], "model": "claude-sonnet-4-5"},
+                AUDIT_PROMPT_KEY: {"provider_id": ant["id"], "model": "claude-opus-4-1"},
+                ai_client.HARD_DISTRACTOR_PROMPT_KEY: {"provider_id": gem["id"], "model": "gemini-2.5-flash"},
+            }
+        })
+        self.assertEqual(r_bind.status_code, 200, r_bind.text)
+        cfg_out = r_bind.json()
+        audit_prompt_out = next(p for p in cfg_out["prompts"] if p["key"] == AUDIT_PROMPT_KEY)
+        self.assertEqual(audit_prompt_out["model_binding"]["provider_id"], ant["id"])
+        self.assertEqual(audit_prompt_out["model_binding"]["model"], "claude-opus-4-1")
+
+        # Verify resolution priority
+        db = self.SessionLocal()
+        try:
+            c_beg = resolve_content_provider(db, "beginner")
+            c_int = resolve_content_provider(db, "intermediate")  # falls back to PROMPT_KEY
+            c_aud = resolve_provider(db, prompt_key=AUDIT_PROMPT_KEY)
+            self.assertEqual((c_beg.protocol, c_beg.model), ("anthropic", "claude-sonnet-4-5"))
+            self.assertEqual((c_int.protocol, c_int.model), ("gemini", "gemini-2.5-flash"))
+            self.assertEqual((c_aud.protocol, c_aud.model), ("anthropic", "claude-opus-4-1"))
+        finally:
+            db.close()
+
+        # Verify ai_client resolves bound distractor model
+        ai_client.reset_config_cache()
+        with patch("app.database.SessionLocal", self.SessionLocal):
+            dist_cfg, _ = ai_client._current_config()
+        self.assertEqual((dist_cfg.protocol, dist_cfg.model), ("gemini", "gemini-2.5-flash"))
+
+        # 4. Delete Anthropic provider -> cleans up prompt bindings pointing to it
+        r_del = self.client.delete(f"/api/v1/admin/ai/providers/{ant['id']}", headers=ADMIN_KEY)
+        self.assertEqual(r_del.status_code, 200)
+        cfg_after_del = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
+        aud_after = next(p for p in cfg_after_del["prompts"] if p["key"] == AUDIT_PROMPT_KEY)
+        self.assertIsNone(aud_after["model_binding"])
+
+    def test_day_audit_preview_and_joint_three_tier_audit_pending_and_published(self):
+        target = date.today() + timedelta(days=3)
+        db = self.SessionLocal()
+        try:
+            # Stage pending beginner & intermediate drafts
+            rev_beg = stage_content(db, ContentImport(**_build_day(target, difficulty="beginner", cefr_level="A1-A2", seed="b")))
+            rev_int = stage_content(db, ContentImport(**_build_day(target, difficulty="intermediate", cefr_level="B1-B2", seed="m")))
+
+            # Seed published/live advanced tier with a referenced phrase
+            adv_payload = _build_day(target, difficulty="advanced", cefr_level="C1-C2", seed="h")
+            dc_adv = DailyContent(
+                date=target,
+                difficulty="advanced",
+                cefr_level="C1-C2",
+                theme_zh=adv_payload["theme_zh"],
+                theme_en=adv_payload["theme_en"],
+                category=adv_payload["category"],
+                category_zh=adv_payload["category_zh"],
+                introduction=adv_payload["introduction"],
+                practice_tips=adv_payload["practice_tips"],
+                status="published",
+            )
+            db.add(dc_adv)
+            db.flush()
+            for idx, p in enumerate(adv_payload["phrases"]):
+                phrase_row = Phrase(
+                    content_id=dc_adv.id,
+                    phrase=p["phrase"],
+                    meaning=p["meaning"],
+                    explanation=p["explanation"],
+                    example_1=p["examples"][0]["en"],
+                    example_1_cn=p["examples"][0]["cn"],
+                    source=p["source"],
+                    sort_order=idx,
+                )
+                db.add(phrase_row)
+                db.flush()
+                if idx == 0:
+                    db.add(Favorite(openid="user-1", phrase_id=phrase_row.id))
+            for idx, w in enumerate(adv_payload["words"]):
+                db.add(Word(
+                    content_id=dc_adv.id,
+                    word=w["word"],
+                    phonetic=w["phonetic"],
+                    part_of_speech=w["part_of_speech"],
+                    meaning=w["meaning"],
+                    example=w["example"],
+                    example_cn=w["example_cn"],
+                    usage_note=w["usage_note"],
+                    context_meanings=json.dumps(w["context_meanings"], ensure_ascii=False),
+                    sort_order=idx,
+                ))
+            db.commit()
+        finally:
+            db.close()
+
+        # Configure provider and bind to prompt.content_audit
+        p_resp = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Audit Anthropic",
+            "protocol": "anthropic",
+            "base_url": "https://api.anthropic.com",
+            "api_key": "sk-audit-secret-key-8888",
+            "models": ["claude-opus-4-1", "claude-sonnet-4-5"],
+            "default_model": "claude-opus-4-1",
+        }).json()
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "prompt_models": {
+                AUDIT_PROMPT_KEY: {"provider_id": p_resp["id"], "model": "claude-opus-4-1"},
+            }
+        })
+
+        # Preview shows all 3 tiers + resolved bound provider
+        prev = self.client.get(f"/api/v1/admin/content/day/{target.isoformat()}/audit-preview", headers=ADMIN_KEY)
+        self.assertEqual(prev.status_code, 200)
+        prev_data = prev.json()
+        self.assertEqual(prev_data["available_count"], 3)
+        self.assertEqual(prev_data["resolved_provider"]["model"], "claude-opus-4-1")
+        self.assertEqual(
+            [t["source_kind"] for t in prev_data["tiers"]],
+            ["pending_revision", "pending_revision", "published_content"],
+        )
+
+        # Mock LLM stream: 1st attempt returns bad JSON / missing item; 2nd attempt repairs and passes
+        captured_cfg = {}
+
+        async def fake_stream(cfg, messages, timeout=360.0, on_delta=None):
+            captured_cfg["model"] = cfg.model
+            captured_cfg["protocol"] = cfg.protocol
+            user_data = json.loads(messages[1]["content"])
+            items = user_data["items"]
+            if len(messages) == 2:
+                # Bad output missing hash & invalid phrase -> triggers 1-turn repair
+                return json.dumps({"results": [{"revision_id": items[0]["revision_id"], "verdict": "pass"}]})
+            beg, inter, adv = items[0], items[1], items[2]
+            if on_delta:
+                on_delta("{\"ok\":true}")
+            return json.dumps({
+                "run_id": user_data["run_id"],
+                "auditor_model": cfg.model,
+                "results": [
+                    _make_pass_entry(beg["revision_id"], beg["payload_hash"], 90),
+                    _make_revised_entry(inter["revision_id"], inter["payload_hash"], replace_phrase="split the bill", seed="m"),
+                    _make_revised_entry(adv["revision_id"], adv["payload_hash"], replace_phrase="foot the bill", seed="h"),
+                ],
+            }, ensure_ascii=False)
+
+        with patch("app.utils.content_audit.chat_completion_stream", new=fake_stream):
+            start_resp = self.client.post(
+                f"/api/v1/admin/content/day/{target.isoformat()}/ai-audit",
+                headers=ADMIN_KEY,
+                json={},
+            )
+            self.assertEqual(start_resp.status_code, 200, start_resp.text)
+            job = self._wait_job(start_resp.json()["job_id"])
+
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual((captured_cfg["protocol"], captured_cfg["model"]), ("anthropic", "claude-opus-4-1"))
+        res = job["result"]
+        self.assertEqual(res["audited_count"], 3)
+        self.assertEqual(res["staged_draft_count"], 1)  # published advanced tier staged as pending draft!
+        self.assertEqual(res["auditor_model"], "claude-opus-4-1")
+
+        # Pending intermediate was updated in place & has audit report
+        rev_int_detail = self.client.get(f"/api/v1/admin/content/revisions/{rev_int.id}", headers=ADMIN_KEY).json()
+        self.assertEqual(rev_int_detail["audit_status"], "revised")
+        self.assertEqual(rev_int_detail["content"]["phrases"][1]["phrase"], "split the bill")
+
+        # Published advanced live row stayed untouched; new pending draft was staged with replacement
+        db = self.SessionLocal()
+        try:
+            live_adv = db.query(DailyContent).filter_by(date=target, difficulty="advanced").first()
+            live_phrases = [p.phrase for p in db.query(Phrase).filter_by(content_id=live_adv.id).order_by(Phrase.sort_order).all()]
+            self.assertEqual(live_phrases[1], "book a table h1")
+            staged_adv = db.query(ContentRevision).filter_by(target_date=target, difficulty="advanced", status="pending").first()
+            self.assertIsNotNone(staged_adv)
+            self.assertEqual(json.loads(staged_adv.payload_json)["phrases"][1]["phrase"], "foot the bill")
+        finally:
+            db.close()
+
+        # Verify request-level override does NOT affect audit-queue (for Antigravity) and uses overridden model
+        with patch("app.utils.content_audit.chat_completion_stream", new=AsyncMock(side_effect=lambda cfg, msgs, **kw: json.dumps({
+            "run_id": json.loads(msgs[1]["content"])["run_id"],
+            "auditor_model": cfg.model,
+            "results": [
+                _make_pass_entry(it["revision_id"], it["payload_hash"], 91)
+                for it in json.loads(msgs[1]["content"])["items"]
+            ],
+        }))):
+            ov_resp = self.client.post(
+                f"/api/v1/admin/content/day/{target.isoformat()}/ai-audit",
+                headers=ADMIN_KEY,
+                json={"provider_id": p_resp["id"], "model": "claude-sonnet-4-5", "difficulties": ["beginner"]},
+            )
+            self.assertEqual(ov_resp.status_code, 200)
+            ov_job = self._wait_job(ov_resp.json()["job_id"])
+        self.assertEqual(ov_job["result"]["auditor_model"], "claude-sonnet-4-5")
+
+        # Audit queue still returns pending drafts normally without model coupling
+        queue_resp = self.client.get("/api/v1/admin/content/revisions/audit-queue", headers=ADMIN_KEY)
+        self.assertEqual(queue_resp.status_code, 200)
+        self.assertIn("items", queue_resp.json())
+
+        # Verify custom provider key redaction in /admin/generate/issues
+        db = self.SessionLocal()
+        try:
+            failing = gen_jobs.new_job("regenerate", target.isoformat(), model="claude-opus-4-1", db=db)
+            gen_jobs.record_fail(failing, "上游返回 401: invalid sk-audit-secret-key-8888", db=db)
+        finally:
+            db.close()
+        issues_resp = self.client.get("/api/v1/admin/generate/issues", headers=ADMIN_KEY).json()
+        self.assertTrue(any("[redacted]" in (it.get("error") or "") for it in issues_resp["items"]))
+        self.assertFalse(any("sk-audit-secret-key-8888" in (it.get("error") or "") for it in issues_resp["items"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

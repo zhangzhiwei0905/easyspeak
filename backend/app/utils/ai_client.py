@@ -139,7 +139,7 @@ def _current_config() -> tuple[object, Optional[str]]:
         from app.database import SessionLocal
         db = SessionLocal()
         try:
-            cfg = resolve_provider(db)
+            cfg = resolve_provider(db, prompt_key=HARD_DISTRACTOR_PROMPT_KEY)
             raw = get_setting(db, HARD_DISTRACTOR_PROMPT_KEY)
             hard_prompt = (raw or "").strip() or None
         finally:
@@ -163,7 +163,9 @@ async def _call_deepseek(
     max_tokens: int = 1200,
     read_timeout: float = 30.0,
 ) -> Optional[str]:
-    """Rate-limited chat/completions call. Returns response content or None."""
+    """Rate-limited multi-protocol LLM call. Returns response content or None."""
+    from app.utils.provider import ProviderError, chat_completion
+
     cfg, _ = _current_config()
     if not cfg.api_key:
         return None
@@ -172,40 +174,21 @@ async def _call_deepseek(
     async with _SEMAPHORE:
         for attempt in (1, 2):
             try:
-                client = _get_client()
-                response = await client.post(
-                    f"{cfg.base_url}/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {cfg.api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": cfg.model,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_message},
-                        ],
-                        "temperature": cfg.temperature,
-                        "max_tokens": max_tokens,
-                    },
-                    timeout=httpx.Timeout(connect=5.0, read=read_timeout, write=5.0, pool=5.0),
+                return await chat_completion(
+                    cfg,
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_message},
+                    ],
+                    max_tokens=max_tokens,
+                    timeout=read_timeout,
                 )
-
-                if response.status_code != 200:
-                    logger.warning("LLM API returned status %d: %s", response.status_code, response.text[:200])
-                    return None
-
-                data = response.json()
-                return data["choices"][0]["message"]["content"].strip()
-
-            except (httpx.TimeoutException, httpx.ConnectError) as e:
-                logger.warning("LLM API connection error (attempt %d/2): %s: %s", attempt, type(e).__name__, e)
-                if attempt == 1:
+            except ProviderError as exc:
+                msg = str(exc)
+                logger.warning("LLM API error (attempt %d/2): %s", attempt, msg)
+                if attempt == 1 and "连接失败" in msg:
                     await asyncio.sleep(1.0)
                     continue
-                return None
-            except (KeyError, IndexError) as e:
-                logger.warning("LLM API response parse error: %s", e)
                 return None
             except Exception as e:  # noqa: BLE001 — 网关行为各异，任何异常都不能打断出题
                 logger.warning("LLM API unexpected error: %s: %s", type(e).__name__, e)

@@ -1,12 +1,15 @@
 """跨模型内容交叉审计：盲审队列、低质自动替换校验、审计报告落库与原稿恢复。"""
 
+import asyncio
 import copy
+import inspect
 import json
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional, Union
 
+import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import case
@@ -18,7 +21,7 @@ from app.models.phrase import Phrase
 from app.models.word import Word
 from app.schemas.admin import RevisionAuditSubmitRequest
 from app.schemas.daily import ContentImport
-from app.utils.activity import utc_iso
+from app.utils.activity import _as_utc_datetime, utc_iso
 from app.utils.content_gen import (
     DIFFICULTY_PROMPT_DEFAULTS,
     DIFFICULTY_PROMPT_KEYS,
@@ -41,6 +44,13 @@ from app.utils.provider import (
 )
 
 AUDIT_PROMPT_KEY = "prompt.content_audit"
+AUDIT_PROMPT_RECENT_DAYS = 30
+AUDIT_PROMPT_MAX_RECENT_PHRASES = 120
+_TIER_LABELS = {
+    "beginner": "初级 (A1-A2)",
+    "intermediate": "中级 (B1-B2)",
+    "advanced": "高级 (C1-C2)",
+}
 
 DEFAULT_AUDIT_PROMPT = """你是 EasySpeak 的资深英语教研主编与内容质量审计官，负责对另一模型生成的每日英语口语学习草稿进行独立、严格、客观的盲审，并将低质量条目直接替换为真正高质量、完全合规的内容。
 
@@ -89,18 +99,19 @@ DEFAULT_AUDIT_PROMPT = """你是 EasySpeak 的资深英语教研主编与内容�
    - 本篇内部无重复或近义重复；不与输入的 recent_phrases（近 90 天同难度历史短语）重复。
 
 【逐条判定与替换规则】
-对每一条 phrase（index 0..9）和 word（index 0..9）分别评分（0–100）并判定：
+对每一条 phrase（index 0..9）和 word（index 0..9）分别严格审查并判定：
 - 必须替换（action: "replace"），只要满足以下任一条件：
   1. 单条评分 < 75；
-  2. 触发任意硬伤：完整句子当短语、词数不在 2–6 范围、严重跑题、明显错档（偏差 ≥ 1 个大档）、例句不含 phrase 原串导致无法出填空题、音标/词性/释义事实错误、与同篇或近 90 天历史重复、context_meanings 释义错误或定义腔。
+  2. 触发任意硬伤：完整句子当短语、词数不在 2–6 范围、严重跑题、明显错档（偏差 ≥ 1 个大档）、例句不含 phrase 原串导致无法出填空题、音标/词性/释义事实错误、与同篇或历史重复、context_meanings 释义错误或定义腔。
 - 保留（action: "keep"）：评分 ≥ 75 且无硬伤。若仅有轻微瑕疵（如 explanation 超 60 字、例句微调对齐原串、去掉未核实影视出处、补全缺失 example_cn），同样标为 action: "replace" 并在 issues 注明为"精修"，提交修正后的完整对象。
+- 【精简输出原则（大幅提速）】：phrase_reviews 与 word_reviews 只输出需要替换/精修（action: "replace"）或存在瑕疵需提醒（单条评分 < 82）的条目；完全达标保留（action: "keep" 且评分 ≥ 82）的条目直接省略，切勿逐条重复输出无问题的 20 条保留对象。
 - 整篇判定 verdict：
   - "pass"：0 条需替换/精修，且原稿综合分 ≥ 80；
   - "revised"：替换/精修了 1–11 条（含 introduction / practice_tips 精修），替换后整体达高质量标准（≥ 85）；
   - "flag"：主题本身严重不当，或 ≥ 60%（≥ 12/20）条目严重跑题/错档无法局部修补 → 不强行替换，标 flag 并在 summary 说明应驳回重生成的原因。
 
 【严格输出格式】
-只输出一个合法 JSON 对象（不含多余正文）：
+只输出一个合法 JSON 对象（不含多余正文，保持精炼）：
 {
   "run_id": "<输入中的 run_id>",
   "auditor_model": "<实际使用的模型 ID，如 gemini-4-neon-high>",
@@ -118,26 +129,32 @@ DEFAULT_AUDIT_PROMPT = """你是 EasySpeak 的资深英语教研主编与内容�
         "quiz_readiness": 80,
         "accuracy": 82
       },
-      "summary": "中文总评（80-180字）：核心结论 + 优点 + 主要问题与替换亮点。",
-      "cross_tier_note": "同日跨难度梯度简评（单档审计可为空串）",
+      "summary": "中文总评（60-140字）：核心结论 + 优点 + 主要问题与替换亮点。",
+      "cross_tier_note": "同日跨难度梯度简评（20-60字，单档可为空串）",
       "phrase_reviews": [
         {
-          "index": 0,
+          "index": 1,
           "original_text": "原短语",
-          "action": "keep | replace",
-          "score": 92,
-          "estimated_cefr": "B2",
-          "issues": [],
-          "comment": "简洁中文评语（15-50字）",
-          "replace_reason": "",
-          "replacement": null
+          "action": "replace",
+          "score": 66,
+          "estimated_cefr": "A2",
+          "issues": ["difficulty_too_low"],
+          "comment": "偏基础（10-35字）",
+          "replace_reason": "替换为更贴合目标档位的地道短语",
+          "replacement": {
+            "phrase": "...",
+            "meaning": "...",
+            "explanation": "...",
+            "examples": [{"en": "...", "cn": "..."}],
+            "source": "场景编写"
+          }
         }
       ],
       "word_reviews": [
         {
           "index": 0,
           "original_text": "原单词",
-          "action": "keep | replace",
+          "action": "replace",
           "score": 62,
           "estimated_cefr": "A2",
           "issues": ["difficulty_too_low"],
@@ -565,7 +582,7 @@ def _validate_review_indices(reviews, total: int, label: str) -> tuple[set[int],
 
 
 def _prepare_audit_application(
-    db: Session,
+    db: Optional[Session],
     orig_payload: dict,
     current_hash: str,
     target_date: date,
@@ -573,6 +590,8 @@ def _prepare_audit_application(
     locked_phrases: list[str],
     locked_words: list[str],
     submission: RevisionAuditSubmitRequest,
+    *,
+    existing_history: Optional[set[str]] = None,
 ) -> dict:
     """Validate audit submission against payload and return prepared merged payload & report."""
     if submission.expected_payload_hash != current_hash:
@@ -660,11 +679,15 @@ def _prepare_audit_application(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        existing_history = _all_phrase_set(db, target_date, difficulty=diff)
+        history_pool = (
+            existing_history
+            if existing_history is not None
+            else _all_phrase_set(db, target_date, difficulty=diff)
+        )
         dup_history = sorted({
             str(merged["phrases"][idx].get("phrase") or "")
             for idx in replaced_p_idx
-            if normalize_text(str(merged["phrases"][idx].get("phrase") or "")) in existing_history
+            if normalize_text(str(merged["phrases"][idx].get("phrase") or "")) in history_pool
         })
         if dup_history:
             raise HTTPException(status_code=422, detail=f"替换短语与同难度往期重复：{'、'.join(dup_history)}")
@@ -883,19 +906,44 @@ def _resolve_day_tiers(
             .first()
         )
         live = db.query(DailyContent).filter_by(date=target, difficulty=diff).first()
+        is_live_public = live is not None and live.id in public_live_ids
+        unreleased_approved = (
+            active_rev
+            if (active_rev is not None and active_rev.status == "approved" and not is_live_public)
+            else None
+        )
 
-        if pending_rev is not None:
+        # If both a pending draft and an unreleased approved draft coexist, pick the newer canonical candidate.
+        prefer_approved = False
+        if pending_rev is not None and unreleased_approved is not None:
+            pending_ts = _as_utc_datetime(pending_rev.created_at)
+            approved_ts = max(
+                _as_utc_datetime(unreleased_approved.created_at),
+                _as_utc_datetime(unreleased_approved.reviewed_at)
+                if unreleased_approved.reviewed_at is not None
+                else _as_utc_datetime(unreleased_approved.created_at),
+            )
+            prefer_approved = (approved_ts, unreleased_approved.id) > (pending_ts, pending_rev.id)
+
+        if pending_rev is not None and not prefer_approved:
             payload = json.loads(pending_rev.payload_json)
             source_kind = "pending_revision"
             existing_rev = pending_rev
             status = "pending"
             target_id = pending_rev.id
             content_id = pending_rev.content_id
+        elif unreleased_approved is not None:
+            payload = json.loads(unreleased_approved.payload_json)
+            source_kind = "approved_revision"
+            existing_rev = unreleased_approved
+            status = "approved"
+            target_id = unreleased_approved.id
+            content_id = unreleased_approved.content_id
         elif live is not None:
             payload = content_payload(live)
             source_kind = "published_content"
             existing_rev = active_rev
-            status = "published" if live.id in public_live_ids else (active_rev.status if active_rev else live.status)
+            status = "published" if is_live_public else (active_rev.status if active_rev else live.status)
             target_id = f"live:{target.isoformat()}:{diff}"
             content_id = live.id
         elif active_rev is not None:
@@ -1057,7 +1105,7 @@ def build_day_audit_batch(
     items: list[dict] = []
     for tier in selected_tiers:
         diff = tier["difficulty"]
-        if tier["source_kind"] == "pending_revision" and tier["revision_id"]:
+        if tier["source_kind"] in ("pending_revision", "approved_revision") and tier["revision_id"]:
             rev = db.get(ContentRevision, tier["revision_id"])
             locked_phrases, locked_words = _locked_referenced_items(db, rev) if rev is not None else ([], [])
         else:
@@ -1077,7 +1125,12 @@ def build_day_audit_batch(
             "content": tier["payload"],
             "locked_phrases": locked_phrases,
             "locked_words": locked_words,
-            "recent_phrases": _recent_phrase_list(db, target, difficulty=diff),
+            "recent_phrases": _recent_phrase_list(
+                db,
+                target,
+                days=AUDIT_PROMPT_RECENT_DAYS,
+                difficulty=diff,
+            )[:AUDIT_PROMPT_MAX_RECENT_PHRASES],
             "sibling_tiers": siblings,
             "_source_kind": tier["source_kind"],
             "_existing_revision_id": tier["revision_id"],
@@ -1233,31 +1286,117 @@ def _record_readonly_audit(
     return audit
 
 
+def _validate_single_tier_submission(
+    batch_date: str,
+    run_id: str,
+    item: dict,
+    parsed: dict,
+    auditor_model: str,
+    existing_history: set[str],
+) -> RevisionAuditSubmitRequest:
+    """Validate single-tier LLM audit output in memory without touching the DB session."""
+    raw_results = parsed.get("results")
+    entry: Optional[dict] = None
+    rid = item["revision_id"]
+
+    if isinstance(raw_results, list) and raw_results:
+        for cand in raw_results:
+            if isinstance(cand, dict) and str(cand.get("revision_id") or "").strip() == rid:
+                entry = cand
+                break
+        if entry is None and len(raw_results) == 1 and isinstance(raw_results[0], dict):
+            cand_rid = str(raw_results[0].get("revision_id") or "").strip()
+            if not cand_rid:
+                entry = raw_results[0]
+    elif "verdict" in parsed:
+        # Tolerate unwrapped single-object output when auditing one tier.
+        entry = parsed
+
+    if entry is None:
+        raise ValueError(f"results 缺少待审条目：{rid}")
+
+    cleaned = copy.deepcopy(entry)
+    cleaned["revision_id"] = rid
+    cleaned["auditor_model"] = auditor_model
+    cleaned["run_id"] = run_id
+    if not str(cleaned.get("expected_payload_hash") or "").strip():
+        cleaned["expected_payload_hash"] = item["payload_hash"]
+
+    target_date = date.fromisoformat(batch_date)
+    try:
+        submission = RevisionAuditSubmitRequest.model_validate(cleaned)
+        _prepare_audit_application(
+            None,
+            item["content"],
+            item["payload_hash"],
+            target_date,
+            item["difficulty"],
+            item["locked_phrases"],
+            item["locked_words"],
+            submission,
+            existing_history=existing_history,
+        )
+    except ValidationError as exc:
+        raise ValueError(f"[{item['difficulty']} / {rid}] 字段格式错误：{exc.errors()[0].get('msg', exc)}") from exc
+    except HTTPException as exc:
+        raise ValueError(f"[{item['difficulty']} / {rid}] {exc.detail}") from exc
+    return submission
+
+
+def _accepts_kwarg(fn, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    if name in params:
+        return True
+    return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
 async def _audit_chat(
     cfg,
     messages: list[dict],
     *,
     item_count: int,
     on_progress: Optional[Callable[[int], None]] = None,
+    on_thinking: Optional[Callable[[int], None]] = None,
+    client: Optional[httpx.AsyncClient] = None,
 ) -> str:
     """Stream audit completion for live progress; fallback to non-streaming on non-auth errors."""
-    expected_chars = max(6000, 9500 * max(1, item_count))
+    expected_chars = max(2200, 2600 * max(1, item_count))
     received = 0
+    thinking_chars = 0
+
+    def on_thought(piece: str) -> None:
+        nonlocal thinking_chars
+        thinking_chars += len(piece)
+        if on_thinking:
+            think_pct = min(38, 12 + int(min(1.0, thinking_chars / 3500) * 26))
+            on_thinking(think_pct)
 
     def on_delta(piece: str) -> None:
         nonlocal received
         received += len(piece)
         if on_progress:
-            pct = 8 + int(min(1.0, received / expected_chars) * 82)
+            pct = 40 + int(min(1.0, received / expected_chars) * 50)
             on_progress(min(90, pct))
 
+    stream_kwargs: dict = {"timeout": 240.0, "on_delta": on_delta}
+    if _accepts_kwarg(chat_completion_stream, "on_thinking"):
+        stream_kwargs["on_thinking"] = on_thought
+    if client is not None and _accepts_kwarg(chat_completion_stream, "client"):
+        stream_kwargs["client"] = client
+
     try:
-        return await chat_completion_stream(cfg, messages, timeout=360.0, on_delta=on_delta)
+        return await chat_completion_stream(cfg, messages, **stream_kwargs)
     except ProviderError as exc:
         msg = str(exc)
         if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
             raise
-        return await chat_completion(cfg, messages, max_tokens=None, timeout=360.0)
+        fallback_kwargs: dict = {"max_tokens": None, "timeout": 240.0}
+        if client is not None and _accepts_kwarg(chat_completion, "client"):
+            fallback_kwargs["client"] = client
+        return await chat_completion(cfg, messages, **fallback_kwargs)
 
 
 async def run_day_ai_audit(
@@ -1268,9 +1407,10 @@ async def run_day_ai_audit(
     model: Optional[str] = None,
     difficulties: Optional[list[str]] = None,
     on_progress: Optional[Callable[[int], None]] = None,
+    on_status: Optional[Callable[..., None]] = None,
 ) -> dict:
-    """Execute a joint multi-tier AI audit for `target` and persist/stage results."""
-    from app.utils.publication import content_hash, stage_content
+    """Execute a fast concurrent multi-tier AI audit for `target` and persist single-canonical results."""
+    from app.utils.publication import content_hash, stage_content, supersede_sibling_active_revisions
 
     cfg = resolve_provider(
         db,
@@ -1284,81 +1424,238 @@ async def run_day_ai_audit(
         raise ProviderError("所选模型供应商未指定模型名称")
 
     batch = build_day_audit_batch(db, target, difficulties=difficulties)
-    # Release read transaction before long LLM network call (PG idle_in_transaction_session_timeout).
+    existing_history_by_diff: dict[str, set[str]] = {
+        item["difficulty"]: _all_phrase_set(db, target, difficulty=item["difficulty"])
+        for item in batch["items"]
+    }
+    # Release read transaction before long LLM network calls (PG idle_in_transaction_session_timeout).
     db.rollback()
 
-    if on_progress:
-        on_progress(5)
+    total_tiers = len(batch["items"])
+    tier_pcts: dict[str, int] = {item["difficulty"]: 5 for item in batch["items"]}
+    tier_states: dict[str, str] = {item["difficulty"]: "queued" for item in batch["items"]}
 
-    clean_items = [
-        {k: v for k, v in item.items() if not k.startswith("_")}
-        for item in batch["items"]
-    ]
-    system_prompt = (
-        f"{batch['audit_prompt']}\n\n"
-        f"【本次按日联合审计执行要求】\n"
-        f"- 当前输入包含 {target.isoformat()} 的 {len(clean_items)} 个难度档位，请结合 sibling_tiers 做联合梯度评估与独立逐条打分。\n"
-        f"- results 数组必须包含本次输入的全部 {len(clean_items)} 个 revision_id，并原样回填对应的 expected_payload_hash。\n"
-        f"- run_id 必须为 \"{batch['run_id']}\"，auditor_model 必须写为 \"{cfg.model}\"。\n"
-        f"- 只输出一个合法 JSON 对象，不要附加任何 Markdown 解释文字。"
-    )
-    user_payload = json.dumps(
-        {
-            "run_id": batch["run_id"],
-            "date": batch["date"],
-            "items": clean_items,
-        },
-        ensure_ascii=False,
-    )
-    messages: list[dict] = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_payload},
-    ]
-
-    validated_pairs: Optional[list[tuple[dict, RevisionAuditSubmitRequest]]] = None
-    last_error = "未知错误"
-    for attempt in range(2):
-        try:
-            raw = await _audit_chat(
-                cfg,
-                messages,
-                item_count=len(clean_items),
-                on_progress=on_progress,
+    def _emit_status(
+        *,
+        stage: Optional[str] = None,
+        stage_label: Optional[str] = None,
+        tier_key: Optional[str] = None,
+        tier_state: Optional[dict] = None,
+        pct_override: Optional[int] = None,
+        force_persist: bool = False,
+    ) -> None:
+        if tier_key and isinstance(tier_state, dict):
+            if "progress" in tier_state:
+                tier_pcts[tier_key] = max(tier_pcts.get(tier_key, 0), int(tier_state["progress"]))
+            if "state" in tier_state:
+                tier_states[tier_key] = str(tier_state["state"])
+        avg_tier_pct = sum(tier_pcts.values()) / max(1, total_tiers)
+        computed_pct = pct_override if pct_override is not None else min(92, 6 + int(avg_tier_pct * 0.86))
+        if on_progress:
+            on_progress(computed_pct)
+        if on_status:
+            on_status(
+                pct=computed_pct,
+                stage=stage,
+                stage_label=stage_label,
+                tier_key=tier_key,
+                tier_state=tier_state,
+                force_persist=force_persist,
             )
-        except ProviderError as exc:
-            msg = str(exc)
-            if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg or attempt == 1:
-                raise
-            last_error = msg
-            messages = messages + [
-                {"role": "user", "content": f"上一次调用失败（{last_error}）。请重新严格输出一个合法 JSON 对象。"},
-            ]
-            continue
 
-        try:
-            parsed = _parse_audit_json(raw)
-            validated_pairs = _validate_day_audit_submissions(db, batch, parsed, cfg.model)
-            break
-        except ValueError as exc:
-            last_error = str(exc)
-            if attempt == 1:
-                raise ProviderError(f"AI 审计输出校验失败：{last_error}") from exc
-            messages = messages + [
-                {"role": "assistant", "content": raw[:4000]},
-                {
-                    "role": "user",
-                    "content": (
-                        f"上一次审计结果校验未通过：\n{last_error}\n\n"
-                        "请精准修复上述问题后，重新输出完整的单个合法 JSON 对象（保持所有 revision_id 和 expected_payload_hash 不变）。"
-                    ),
-                },
-            ]
+    def _aggregate_stage() -> tuple[str, str]:
+        done_count = sum(1 for s in tier_states.values() if s == "done")
+        repairing_count = sum(1 for s in tier_states.values() if s == "repairing")
+        streaming_count = sum(1 for s in tier_states.values() if s == "streaming")
+        if repairing_count > 0:
+            return (
+                "streaming",
+                f"第 3/4 步 · 正在校准修复 {repairing_count} 档输出格式（已完成 {done_count}/{total_tiers} 档）…",
+            )
+        if streaming_count > 0 or done_count > 0:
+            return (
+                "streaming",
+                f"第 3/4 步 · 并发生成五维评分与低质词条精修方案（已完成 {done_count}/{total_tiers} 档）…",
+            )
+        return (
+            "thinking",
+            f"第 2/4 步 · {total_tiers} 档并发提交至 {cfg.model}，正在深度推理与跨难度梯度比对…",
+        )
 
-    if validated_pairs is None:
+    for item in batch["items"]:
+        diff = item["difficulty"]
+        _emit_status(
+            stage="preparing",
+            stage_label=f"第 1/4 步 · 已读取 {total_tiers} 档课程与历史去重词库，准备并发审阅…",
+            tier_key=diff,
+            tier_state={"difficulty": diff, "state": "queued", "progress": 5, "label": "等待并发提交…"},
+            pct_override=6,
+            force_persist=True,
+        )
+
+    async def _audit_one_tier(batch_item: dict, shared_client: httpx.AsyncClient) -> tuple[dict, RevisionAuditSubmitRequest]:
+        diff = batch_item["difficulty"]
+        tier_label = _TIER_LABELS.get(diff, diff)
+        clean_item = {k: v for k, v in batch_item.items() if not k.startswith("_")}
+        system_prompt = (
+            f"{batch['audit_prompt']}\n\n"
+            f"【本次单档并发审计执行要求】\n"
+            f"- 当前审阅 {target.isoformat()} 的「{tier_label}」档位，已提供同日其余档位 sibling_tiers 供跨难度梯度比对。\n"
+            f"- 为保证审阅速度，phrase_reviews 与 word_reviews 只需输出需要替换/精修（action=\"replace\"）或评分 < 82 的条目；完全合格保留的条目请直接省略。\n"
+            f"- results 数组必须包含 revision_id=\"{clean_item['revision_id']}\"，并原样回填 expected_payload_hash=\"{clean_item['payload_hash']}\"。\n"
+            f"- run_id 必须为 \"{batch['run_id']}\"，auditor_model 必须写为 \"{cfg.model}\"。\n"
+            f"- 只输出一个合法 JSON 对象，不要附加任何 Markdown 解释文字。"
+        )
+        user_payload = json.dumps(
+            {
+                "run_id": batch["run_id"],
+                "date": batch["date"],
+                "items": [clean_item],
+            },
+            ensure_ascii=False,
+        )
+        messages: list[dict] = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_payload},
+        ]
+
+        stage_key, stage_text = _aggregate_stage()
+        _emit_status(
+            stage=stage_key,
+            stage_label=stage_text,
+            tier_key=diff,
+            tier_state={"difficulty": diff, "state": "thinking", "progress": 10, "label": "深度推理与跨档比对中…"},
+            force_persist=True,
+        )
+
+        last_error = "未知错误"
+        for attempt in range(2):
+            def _on_tier_thinking(pct: int) -> None:
+                st, lbl = _aggregate_stage()
+                _emit_status(
+                    stage=st,
+                    stage_label=lbl,
+                    tier_key=diff,
+                    tier_state={
+                        "difficulty": diff,
+                        "state": "repairing" if attempt > 0 else "thinking",
+                        "progress": pct,
+                        "label": "校准推理中…" if attempt > 0 else "深度推理与跨档比对中…",
+                    },
+                )
+
+            def _on_tier_delta(pct: int) -> None:
+                tier_states[diff] = "repairing" if attempt > 0 else "streaming"
+                st, lbl = _aggregate_stage()
+                _emit_status(
+                    stage=st,
+                    stage_label=lbl,
+                    tier_key=diff,
+                    tier_state={
+                        "difficulty": diff,
+                        "state": "repairing" if attempt > 0 else "streaming",
+                        "progress": pct,
+                        "label": f"校准输出中 ({pct}%)" if attempt > 0 else f"生成评分与精修方案 ({pct}%)",
+                    },
+                )
+
+            try:
+                raw = await _audit_chat(
+                    cfg,
+                    messages,
+                    item_count=1,
+                    on_progress=_on_tier_delta,
+                    on_thinking=_on_tier_thinking,
+                    client=shared_client,
+                )
+            except ProviderError as exc:
+                msg = str(exc)
+                if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg or attempt == 1:
+                    raise
+                last_error = msg
+                tier_states[diff] = "repairing"
+                st, lbl = _aggregate_stage()
+                _emit_status(
+                    stage=st,
+                    stage_label=lbl,
+                    tier_key=diff,
+                    tier_state={"difficulty": diff, "state": "repairing", "progress": 45, "label": "请求抖动，单档快速重试中…"},
+                    force_persist=True,
+                )
+                messages = messages + [
+                    {"role": "user", "content": f"上一次调用失败（{last_error}）。请重新严格输出一个合法 JSON 对象。"},
+                ]
+                continue
+
+            try:
+                parsed = _parse_audit_json(raw)
+                submission = _validate_single_tier_submission(
+                    batch["date"],
+                    batch["run_id"],
+                    batch_item,
+                    parsed,
+                    cfg.model,
+                    existing_history_by_diff[diff],
+                )
+                score_text = (
+                    f"{submission.overall_score}→{submission.post_revision_score}分"
+                    if submission.post_revision_score is not None and submission.post_revision_score != submission.overall_score
+                    else f"{submission.overall_score}分"
+                )
+                tier_states[diff] = "done"
+                st, lbl = _aggregate_stage()
+                _emit_status(
+                    stage=st,
+                    stage_label=lbl,
+                    tier_key=diff,
+                    tier_state={
+                        "difficulty": diff,
+                        "state": "done",
+                        "progress": 100,
+                        "label": f"已完成 · {score_text}",
+                        "verdict": submission.verdict,
+                        "score_text": score_text,
+                    },
+                    force_persist=True,
+                )
+                return batch_item, submission
+            except ValueError as exc:
+                last_error = str(exc)
+                if attempt == 1:
+                    raise ProviderError(f"AI 审计输出校验失败：{last_error}") from exc
+                tier_states[diff] = "repairing"
+                st, lbl = _aggregate_stage()
+                _emit_status(
+                    stage=st,
+                    stage_label=lbl,
+                    tier_key=diff,
+                    tier_state={"difficulty": diff, "state": "repairing", "progress": 60, "label": "校验未通过，单档快速校准中…"},
+                    force_persist=True,
+                )
+                messages = messages + [
+                    {"role": "assistant", "content": raw[:4000]},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"上一次审计结果校验未通过：\n{last_error}\n\n"
+                            "请精准修复上述问题后，重新输出完整的单个合法 JSON 对象（保持 revision_id 和 expected_payload_hash 不变）。"
+                        ),
+                    },
+                ]
+
         raise ProviderError(f"AI 审计失败：{last_error}")
 
-    if on_progress:
-        on_progress(94)
+    async with httpx.AsyncClient(timeout=240.0) as shared_client:
+        validated_pairs = list(
+            await asyncio.gather(*(_audit_one_tier(item, shared_client) for item in batch["items"]))
+        )
+
+    _emit_status(
+        stage="saving",
+        stage_label="第 4/4 步 · 正在校验填空题挖空规范并合并每档唯一待审版本…",
+        pct_override=94,
+        force_persist=True,
+    )
 
     result_items: list[dict] = []
     staged_draft_count = 0
@@ -1368,6 +1665,13 @@ async def run_day_ai_audit(
         source_kind = batch_item["_source_kind"]
 
         if source_kind == "pending_revision":
+            supersede_sibling_active_revisions(
+                db,
+                target,
+                diff,
+                batch_item["revision_id"],
+                reason="已被新一轮 AI 审核版本替代",
+            )
             rev_out = apply_revision_audit(db, batch_item["revision_id"], submission)
             audit_info = rev_out.get("audit") or {}
             result_items.append({
@@ -1376,6 +1680,7 @@ async def run_day_ai_audit(
                 "cefr_level": cefr,
                 "source_kind": source_kind,
                 "staged_new_draft": False,
+                "reopened_for_review": False,
                 "verdict": audit_info.get("verdict") or submission.verdict,
                 "overall_score": audit_info.get("overall_score", submission.overall_score),
                 "post_revision_score": audit_info.get("post_revision_score", submission.post_revision_score),
@@ -1386,6 +1691,65 @@ async def run_day_ai_audit(
                 "replaced_word_count": audit_info.get("replaced_word_count", 0),
                 "replacements_preview": audit_info.get("replacements_preview") or [],
             })
+        elif source_kind == "approved_revision":
+            rev = db.query(ContentRevision).filter_by(id=batch_item["revision_id"]).with_for_update().first()
+            if rev is None:
+                raise HTTPException(status_code=404, detail="待发布草稿不存在")
+            supersede_sibling_active_revisions(
+                db,
+                target,
+                diff,
+                rev.id,
+                reason="已被新一轮 AI 审核版本替代",
+            )
+            if submission.verdict == "pass":
+                _record_readonly_audit(db, rev, submission)
+                result_items.append({
+                    "revision_id": rev.id,
+                    "difficulty": diff,
+                    "cefr_level": cefr,
+                    "source_kind": source_kind,
+                    "staged_new_draft": False,
+                    "reopened_for_review": False,
+                    "verdict": submission.verdict,
+                    "overall_score": submission.overall_score,
+                    "post_revision_score": (
+                        submission.post_revision_score
+                        if submission.post_revision_score is not None
+                        else submission.overall_score
+                    ),
+                    "dimension_scores": submission.dimension_scores.model_dump(),
+                    "summary": submission.summary,
+                    "cross_tier_note": submission.cross_tier_note,
+                    "replaced_phrase_count": 0,
+                    "replaced_word_count": 0,
+                    "replacements_preview": [],
+                })
+            else:
+                # Reopen unreleased approved revision in-place so only ONE canonical draft exists.
+                rev.status = "pending"
+                rev.scheduled_date = None
+                rev.reviewed_at = None
+                db.flush()
+                rev_out = apply_revision_audit(db, rev.id, submission)
+                audit_info = rev_out.get("audit") or {}
+                result_items.append({
+                    "revision_id": rev_out["id"],
+                    "difficulty": diff,
+                    "cefr_level": cefr,
+                    "source_kind": source_kind,
+                    "staged_new_draft": False,
+                    "reopened_for_review": True,
+                    "verdict": audit_info.get("verdict") or submission.verdict,
+                    "overall_score": audit_info.get("overall_score", submission.overall_score),
+                    "post_revision_score": audit_info.get("post_revision_score", submission.post_revision_score),
+                    "dimension_scores": audit_info.get("dimension_scores") or submission.dimension_scores.model_dump(),
+                    "summary": audit_info.get("summary") or submission.summary,
+                    "cross_tier_note": audit_info.get("cross_tier_note") or submission.cross_tier_note,
+                    "replaced_phrase_count": audit_info.get("replaced_phrase_count", 0),
+                    "replaced_word_count": audit_info.get("replaced_word_count", 0),
+                    "replacements_preview": audit_info.get("replacements_preview") or [],
+                })
         else:
             if submission.verdict == "revised":
                 payload_obj = copy.deepcopy(batch_item["content"])
@@ -1395,6 +1759,13 @@ async def run_day_ai_audit(
                     db,
                     ContentImport(**payload_obj),
                     base_hash=content_hash(db, target, diff),
+                )
+                supersede_sibling_active_revisions(
+                    db,
+                    target,
+                    diff,
+                    staged.id,
+                    reason="已被新一轮 AI 审核精修草稿替代",
                 )
                 staged_hash = compute_payload_hash(staged.payload_json)
                 staged_submission = submission.model_copy(update={"expected_payload_hash": staged_hash})
@@ -1407,6 +1778,7 @@ async def run_day_ai_audit(
                     "cefr_level": cefr,
                     "source_kind": source_kind,
                     "staged_new_draft": True,
+                    "reopened_for_review": False,
                     "verdict": audit_info.get("verdict") or submission.verdict,
                     "overall_score": audit_info.get("overall_score", submission.overall_score),
                     "post_revision_score": audit_info.get("post_revision_score", submission.post_revision_score),
@@ -1429,6 +1801,7 @@ async def run_day_ai_audit(
                     "cefr_level": cefr,
                     "source_kind": source_kind,
                     "staged_new_draft": False,
+                    "reopened_for_review": False,
                     "verdict": submission.verdict,
                     "overall_score": submission.overall_score,
                     "post_revision_score": (

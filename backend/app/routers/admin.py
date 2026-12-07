@@ -29,7 +29,15 @@ from app.utils.content_audit import (
     get_day_audit_preview,
     revert_revision_audit,
 )
-from app.utils.publication import content_payload, stage_content, revision_outputs, review_revision, release_due_content
+from app.utils.publication import (
+    consolidate_duplicate_active_revisions,
+    content_payload,
+    release_due_content,
+    review_revision,
+    revision_outputs,
+    stage_content,
+    supersede_sibling_active_revisions,
+)
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
     AIProviderCreate, AIProviderOut, AIProviderTestRequest, AIProviderUpdate,
@@ -1060,6 +1068,8 @@ def list_content_revisions(
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     release_due_content(db)
+    if status == "active":
+        consolidate_duplicate_active_revisions(db)
     query = db.query(ContentRevision)
     if status == "active":
         query = query.filter(ContentRevision.status.in_(("pending", "approved")))
@@ -1322,6 +1332,14 @@ def apply_day_content(
         if value is not None:
             draft[field] = value
     revision = stage_content(db, ContentImport.model_validate(draft))
+    supersede_sibling_active_revisions(
+        db,
+        target,
+        difficulty,
+        revision.id,
+        reason="已被手动编辑草稿替代",
+    )
+    db.commit()
     return {
         "status": "pending_review",
         "revision_id": revision.id,

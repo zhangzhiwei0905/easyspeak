@@ -36,6 +36,7 @@ from app.utils.content_gen import DIFFICULTY_PROMPT_KEYS, PROMPT_KEY, resolve_co
 from app.utils.provider import (  # noqa: E402
     ProviderConfig,
     _build_protocol_request,
+    _extract_sse_thinking_piece,
     chat_completion,
     iter_anthropic_sse_pieces,
     iter_gemini_sse_pieces,
@@ -43,7 +44,7 @@ from app.utils.provider import (  # noqa: E402
     iter_sse_pieces,
     resolve_provider,
 )
-from app.utils.publication import stage_content  # noqa: E402
+from app.utils.publication import review_revision, stage_content  # noqa: E402
 
 ADMIN_KEY = {"X-API-Key": "change-me-in-production"}
 
@@ -250,6 +251,36 @@ class MultiProtocolUnitTest(unittest.IsolatedAsyncioTestCase):
                 'data: {"candidates":[{"content":{"parts":[{"text":"!"}]},"finishReason":"STOP"}]}',
             ])),
             [("gem", None), ("!", "STOP")],
+        )
+
+        # Streaming thinking extractors across all 4 protocols
+        self.assertEqual(
+            _extract_sse_thinking_piece(
+                "openai_compatible",
+                'data: {"choices":[{"delta":{"reasoning_content":"step 1"}}]}',
+            ),
+            "step 1",
+        )
+        self.assertEqual(
+            _extract_sse_thinking_piece(
+                "openai_responses",
+                'data: {"type":"response.reasoning_summary_text.delta","delta":"checking tiers"}',
+            ),
+            "checking tiers",
+        )
+        self.assertEqual(
+            _extract_sse_thinking_piece(
+                "anthropic",
+                'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"deep thought"}}',
+            ),
+            "deep thought",
+        )
+        self.assertEqual(
+            _extract_sse_thinking_piece(
+                "gemini",
+                'data: {"candidates":[{"content":{"parts":[{"text":"internal","thought":true},{"text":"gem"}]}}]}',
+            ),
+            "internal",
         )
 
     async def test_non_stream_chat_completion_for_all_protocols(self):
@@ -515,28 +546,36 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
             ["pending_revision", "pending_revision", "published_content"],
         )
 
-        # Mock LLM stream: 1st attempt returns bad JSON / missing item; 2nd attempt repairs and passes
+        # Mock concurrent per-tier LLM stream: intermediate fails 1st attempt -> triggers isolated single-tier repair
         captured_cfg = {}
+        tier_calls: dict[str, int] = {}
 
-        async def fake_stream(cfg, messages, timeout=360.0, on_delta=None):
+        async def fake_stream(cfg, messages, timeout=240.0, on_delta=None, on_thinking=None, client=None):
             captured_cfg["model"] = cfg.model
             captured_cfg["protocol"] = cfg.protocol
             user_data = json.loads(messages[1]["content"])
             items = user_data["items"]
-            if len(messages) == 2:
-                # Bad output missing hash & invalid phrase -> triggers 1-turn repair
-                return json.dumps({"results": [{"revision_id": items[0]["revision_id"], "verdict": "pass"}]})
-            beg, inter, adv = items[0], items[1], items[2]
+            self.assertEqual(len(items), 1)
+            item = items[0]
+            diff = item["difficulty"]
+            tier_calls[diff] = tier_calls.get(diff, 0) + 1
+            if on_thinking:
+                on_thinking(f"thinking about {diff}")
+            if diff == "intermediate" and len(messages) == 2:
+                # Bad output missing fields -> triggers isolated repair for intermediate ONLY
+                return json.dumps({"results": [{"revision_id": item["revision_id"], "verdict": "pass"}]})
             if on_delta:
                 on_delta("{\"ok\":true}")
+            if diff == "beginner":
+                entry = _make_pass_entry(item["revision_id"], item["payload_hash"], 90)
+            elif diff == "intermediate":
+                entry = _make_revised_entry(item["revision_id"], item["payload_hash"], replace_phrase="split the bill", seed="m")
+            else:
+                entry = _make_revised_entry(item["revision_id"], item["payload_hash"], replace_phrase="foot the bill", seed="h")
             return json.dumps({
                 "run_id": user_data["run_id"],
                 "auditor_model": cfg.model,
-                "results": [
-                    _make_pass_entry(beg["revision_id"], beg["payload_hash"], 90),
-                    _make_revised_entry(inter["revision_id"], inter["payload_hash"], replace_phrase="split the bill", seed="m"),
-                    _make_revised_entry(adv["revision_id"], adv["payload_hash"], replace_phrase="foot the bill", seed="h"),
-                ],
+                "results": [entry],
             }, ensure_ascii=False)
 
         with patch("app.utils.content_audit.chat_completion_stream", new=fake_stream):
@@ -550,10 +589,23 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
 
         self.assertEqual(job["status"], "done", job)
         self.assertEqual((captured_cfg["protocol"], captured_cfg["model"]), ("anthropic", "claude-opus-4-1"))
+        # Beginner and advanced succeeded on attempt 1; only intermediate did a 1-turn repair!
+        self.assertEqual(tier_calls, {"beginner": 1, "intermediate": 2, "advanced": 1})
+        self.assertEqual(job.get("stage"), "done")
+        self.assertIn("tier_progress", job)
+        self.assertEqual(set(job["tier_progress"].keys()), {"beginner", "intermediate", "advanced"})
         res = job["result"]
         self.assertEqual(res["audited_count"], 3)
         self.assertEqual(res["staged_draft_count"], 1)  # published advanced tier staged as pending draft!
         self.assertEqual(res["auditor_model"], "claude-opus-4-1")
+
+        # Active revision list exposes final push phrases_preview & words_preview
+        active_list = self.client.get("/api/v1/admin/content/revisions?status=active", headers=ADMIN_KEY).json()
+        self.assertEqual(active_list["total"], 3)
+        inter_row = next(it for it in active_list["items"] if it["difficulty"] == "intermediate")
+        self.assertEqual(len(inter_row["phrases_preview"]), 10)
+        self.assertEqual(inter_row["phrases_preview"][1]["phrase"], "split the bill")
+        self.assertEqual(len(inter_row["words_preview"]), 10)
 
         # Pending intermediate was updated in place & has audit report
         rev_int_detail = self.client.get(f"/api/v1/admin/content/revisions/{rev_int.id}", headers=ADMIN_KEY).json()
@@ -605,6 +657,119 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         issues_resp = self.client.get("/api/v1/admin/generate/issues", headers=ADMIN_KEY).json()
         self.assertTrue(any("[redacted]" in (it.get("error") or "") for it in issues_resp["items"]))
         self.assertFalse(any("sk-audit-secret-key-8888" in (it.get("error") or "") for it in issues_resp["items"]))
+
+    def test_repeated_day_audit_and_active_consolidation_keep_single_canonical_revision_per_tier(self):
+        target = date.today() + timedelta(days=5)
+        db = self.SessionLocal()
+        try:
+            rev_beg = stage_content(db, ContentImport(**_build_day(target, difficulty="beginner", cefr_level="A1-A2", seed="b")))
+            rev_int = stage_content(db, ContentImport(**_build_day(target, difficulty="intermediate", cefr_level="B1-B2", seed="m")))
+            rev_int.image_path = "cover-int-keep.png"
+            db.commit()
+            # Approve intermediate (unreleased future date -> status="approved")
+            review_revision(db, rev_int.id, "publish")
+        finally:
+            db.close()
+
+        # Configure provider
+        p_resp = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Fast Audit Provider",
+            "protocol": "openai_compatible",
+            "base_url": "https://api.example.com/v1",
+            "api_key": "sk-fast-audit-1234",
+            "models": ["gpt-4.1-mini"],
+            "default_model": "gpt-4.1-mini",
+            "is_default": True,
+        }).json()
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "prompt_models": {AUDIT_PROMPT_KEY: {"provider_id": p_resp["id"], "model": "gpt-4.1-mini"}},
+        })
+
+        # Preview identifies unreleased approved intermediate as approved_revision
+        prev = self.client.get(f"/api/v1/admin/content/day/{target.isoformat()}/audit-preview", headers=ADMIN_KEY).json()
+        inter_prev = next(t for t in prev["tiers"] if t["difficulty"] == "intermediate")
+        self.assertEqual(inter_prev["source_kind"], "approved_revision")
+        self.assertEqual(inter_prev["status"], "approved")
+
+        # Run #1: approved intermediate gets verdict=pass -> stays approved, strictly 1 active row
+        async def pass_all(cfg, messages, **_kw):
+            u = json.loads(messages[1]["content"])
+            it = u["items"][0]
+            return json.dumps({
+                "run_id": u["run_id"],
+                "auditor_model": cfg.model,
+                "results": [_make_pass_entry(it["revision_id"], it["payload_hash"], 91)],
+            }, ensure_ascii=False)
+
+        with patch("app.utils.content_audit.chat_completion_stream", new=pass_all):
+            r1 = self.client.post(f"/api/v1/admin/content/day/{target.isoformat()}/ai-audit", headers=ADMIN_KEY, json={})
+            j1 = self._wait_job(r1.json()["job_id"])
+        self.assertEqual(j1["status"], "done", j1)
+
+        list1 = self.client.get("/api/v1/admin/content/revisions?status=active", headers=ADMIN_KEY).json()
+        self.assertEqual(list1["total"], 2)
+        inter1 = next(x for x in list1["items"] if x["difficulty"] == "intermediate")
+        self.assertEqual(inter1["id"], rev_int.id)
+        self.assertEqual(inter1["status"], "approved")
+        self.assertEqual(inter1["audit_status"], "pass")
+
+        # Run #2: approved intermediate gets verdict=revised -> reopens SAME revision in-place (no duplicate!)
+        async def revise_intermediate(cfg, messages, **_kw):
+            u = json.loads(messages[1]["content"])
+            it = u["items"][0]
+            if it["difficulty"] == "intermediate":
+                entry = _make_revised_entry(it["revision_id"], it["payload_hash"], replace_phrase="pick up the tab", seed="m")
+            else:
+                entry = _make_pass_entry(it["revision_id"], it["payload_hash"], 89)
+            return json.dumps({"run_id": u["run_id"], "auditor_model": cfg.model, "results": [entry]}, ensure_ascii=False)
+
+        with patch("app.utils.content_audit.chat_completion_stream", new=revise_intermediate):
+            r2 = self.client.post(f"/api/v1/admin/content/day/{target.isoformat()}/ai-audit", headers=ADMIN_KEY, json={})
+            j2 = self._wait_job(r2.json()["job_id"])
+        self.assertEqual(j2["status"], "done", j2)
+        inter_res2 = next(x for x in j2["result"]["items"] if x["difficulty"] == "intermediate")
+        self.assertTrue(inter_res2["reopened_for_review"])
+        self.assertFalse(inter_res2["staged_new_draft"])
+
+        list2 = self.client.get("/api/v1/admin/content/revisions?status=active", headers=ADMIN_KEY).json()
+        self.assertEqual(list2["total"], 2)
+        inter2 = next(x for x in list2["items"] if x["difficulty"] == "intermediate")
+        self.assertEqual(inter2["id"], rev_int.id)
+        self.assertEqual(inter2["status"], "pending")
+        self.assertEqual(inter2["audit_status"], "revised")
+        self.assertTrue(inter2["audit"]["can_revert"])
+        self.assertIn("cover-int-keep.png", inter2["cover_image_url"])
+
+        # Run #3: retry audit again -> still strictly 1 row per difficulty, and publishing succeeds with 200 (no 409!)
+        with patch("app.utils.content_audit.chat_completion_stream", new=pass_all):
+            r3 = self.client.post(f"/api/v1/admin/content/day/{target.isoformat()}/ai-audit", headers=ADMIN_KEY, json={})
+            j3 = self._wait_job(r3.json()["job_id"])
+        self.assertEqual(j3["status"], "done", j3)
+        list3 = self.client.get("/api/v1/admin/content/revisions?status=active", headers=ADMIN_KEY).json()
+        self.assertEqual(list3["total"], 2)
+        pub_resp = self.client.post(f"/api/v1/admin/content/revisions/{rev_int.id}/publish", headers=ADMIN_KEY)
+        self.assertEqual(pub_resp.status_code, 200, pub_resp.text)
+
+        # Simulate legacy pre-existing duplicate active rows (approved + newer pending) on the same (date, difficulty)
+        db = self.SessionLocal()
+        try:
+            newer_pending = stage_content(db, ContentImport(**_build_day(target, difficulty="intermediate", cefr_level="B1-B2", seed="n")))
+            newer_pending.created_at = db.get(ContentRevision, rev_int.id).reviewed_at + timedelta(minutes=2)
+            db.commit()
+            newer_id = newer_pending.id
+        finally:
+            db.close()
+
+        # GET /revisions?status=active automatically consolidates duplicates to the single canonical latest revision
+        consolidated = self.client.get("/api/v1/admin/content/revisions?status=active", headers=ADMIN_KEY).json()
+        inter_rows = [x for x in consolidated["items"] if x["date"] == target.isoformat() and x["difficulty"] == "intermediate"]
+        self.assertEqual(len(inter_rows), 1)
+        self.assertEqual(inter_rows[0]["id"], newer_id)
+        self.assertEqual(inter_rows[0]["status"], "pending")
+        # Cover image inherited from superseded approved row, and approving now succeeds with 200!
+        self.assertIn("cover-int-keep.png", inter_rows[0]["cover_image_url"])
+        pub_newer = self.client.post(f"/api/v1/admin/content/revisions/{newer_id}/publish", headers=ADMIN_KEY)
+        self.assertEqual(pub_newer.status_code, 200, pub_newer.text)
 
 
 if __name__ == "__main__":

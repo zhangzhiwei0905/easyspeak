@@ -7,6 +7,7 @@
 4. 历史单供应商配置：DB（app_settings ai.*）> .env > 内置默认
 """
 
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -804,6 +805,7 @@ async def chat_completion(
     max_tokens: Optional[int] = 4000,
     temperature: Optional[float] = None,
     timeout: float = 180.0,
+    client: Optional[httpx.AsyncClient] = None,
 ) -> str:
     """按供应商协议调用非流式文本接口，返回生成的文本。失败抛 ProviderError。"""
     if not cfg.api_key:
@@ -820,8 +822,9 @@ async def chat_completion(
         stream=False,
     )
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(url, headers=headers, json=payload)
+        client_ctx = contextlib.nullcontext(client) if client is not None else httpx.AsyncClient(timeout=timeout)
+        async with client_ctx as active_client:
+            resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
     except httpx.HTTPError as exc:
         raise ProviderError(f"连接失败：{exc}") from exc
 
@@ -994,6 +997,59 @@ def _iter_protocol_sse(protocol: str, lines: Iterable[str]) -> Iterable[tuple[st
     raise ProviderError(f"不支持的模型协议：{protocol}")
 
 
+def _extract_sse_thinking_piece(protocol: str, line: str) -> str:
+    """提取流式思考/推理片段（仅用于实时进度反馈，绝不拼入最终输出文本）。"""
+    if not line.startswith("data:"):
+        return ""
+    data = line[5:].strip()
+    if not data or data == "[DONE]":
+        return ""
+    try:
+        obj = json.loads(data)
+    except ValueError:
+        return ""
+    if not isinstance(obj, dict):
+        return ""
+
+    if protocol == "openai_compatible":
+        choices = obj.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            return ""
+        delta = choices[0].get("delta") or {}
+        if not isinstance(delta, dict):
+            return ""
+        piece = delta.get("reasoning_content") or delta.get("reasoning") or ""
+        return piece if isinstance(piece, str) else ""
+
+    if protocol == "openai_responses":
+        ev_type = str(obj.get("type") or "")
+        if ev_type in ("response.reasoning_text.delta", "response.reasoning_summary_text.delta"):
+            delta = obj.get("delta") or ""
+            return delta if isinstance(delta, str) else ""
+        return ""
+
+    if protocol == "anthropic":
+        if str(obj.get("type") or "") == "content_block_delta":
+            delta = obj.get("delta") or {}
+            if isinstance(delta, dict) and delta.get("type") == "thinking_delta":
+                thinking = delta.get("thinking") or ""
+                return thinking if isinstance(thinking, str) else ""
+        return ""
+
+    if protocol == "gemini":
+        candidates = obj.get("candidates")
+        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
+            return ""
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        return "".join(
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict) and part.get("thought") is True and isinstance(part.get("text"), str)
+        )
+
+    return ""
+
+
 async def chat_completion_stream(
     cfg: ProviderConfig,
     messages: list[dict],
@@ -1002,8 +1058,10 @@ async def chat_completion_stream(
     temperature: Optional[float] = None,
     timeout: float = 300.0,
     on_delta: Optional[Callable[[str], None]] = None,
+    on_thinking: Optional[Callable[[str], None]] = None,
+    client: Optional[httpx.AsyncClient] = None,
 ) -> str:
-    """按供应商协议流式调用文本接口，边收边回调 on_delta（用于进度条）。"""
+    """按供应商协议流式调用文本接口，边收边回调 on_delta / on_thinking（用于进度条）。"""
     if not cfg.api_key:
         raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
     if not (cfg.model or "").strip():
@@ -1020,12 +1078,17 @@ async def chat_completion_stream(
     chunks: list[str] = []
     finish_reason: Optional[str] = None
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            async with client.stream("POST", url, headers=headers, json=payload) as resp:
+        client_ctx = contextlib.nullcontext(client) if client is not None else httpx.AsyncClient(timeout=timeout)
+        async with client_ctx as active_client:
+            async with active_client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
                 if resp.status_code != 200:
                     body = (await resp.aread()).decode("utf-8", "replace")
                     raise ProviderError(f"上游返回 {resp.status_code}：{body[:200]}")
                 async for line in resp.aiter_lines():
+                    if on_thinking is not None:
+                        thought = _extract_sse_thinking_piece(protocol, line)
+                        if thought:
+                            on_thinking(thought)
                     for piece, finish in _iter_protocol_sse(protocol, [line]):
                         if finish:
                             finish_reason = finish

@@ -23,7 +23,7 @@ from app.utils.provider import resolve_provider, resolve_image_provider
 from app.schemas.daily import ContentImport
 from app.models.daily import DailyContent
 from app.models.content_revision import ContentRevision, GenerationJob
-from app.utils.publication import content_hash, stage_content
+from app.utils.publication import content_hash, stage_content, supersede_sibling_active_revisions
 import json
 from app.utils.image_gen import generate_content_image, generate_category_image, generate_revision_image
 
@@ -38,6 +38,7 @@ _revision_image_running: dict[str, dict] = {}
 _category_running: dict[str, dict] = {}
 _prewarm_running: dict[int, dict] = {}
 _audit_running: dict[str, dict] = {}
+_audit_last_persist: dict[str, float] = {}
 
 
 def _now_iso() -> str:
@@ -68,6 +69,7 @@ def reset() -> None:
         _category_running.clear()
         _prewarm_running.clear()
         _audit_running.clear()
+        _audit_last_persist.clear()
 
 
 def find_running(date_str: str, kind: str, difficulty: str = "intermediate") -> Optional[dict]:
@@ -117,6 +119,10 @@ def new_job(
         "retry_of": retry_of,
         "revision_id": revision_id,
     }
+    if kind == "content_audit":
+        job["stage"] = "preparing"
+        job["stage_label"] = "第 1/4 步 · 正在读取三档课程草稿与历史去重词库…"
+        job["tier_progress"] = {}
     with _lock:
         own_session = db is None
         session = db or SessionLocal()
@@ -142,6 +148,44 @@ def update_progress(job: dict, pct: int) -> None:
     with _lock:
         if job["status"] == "running":
             job["progress"] = max(job["progress"], min(95, int(pct)))
+            _persist(job)
+
+
+def update_audit_status(
+    job: dict,
+    *,
+    pct: Optional[int] = None,
+    stage: Optional[str] = None,
+    stage_label: Optional[str] = None,
+    tier_key: Optional[str] = None,
+    tier_state: Optional[dict] = None,
+    force_persist: bool = False,
+) -> None:
+    """Update live step text and per-tier status for a running `content_audit` job."""
+    with _lock:
+        if job["status"] != "running":
+            return
+        significant = force_persist
+        if pct is not None:
+            new_pct = max(job["progress"], min(95, int(pct)))
+            if new_pct != job["progress"]:
+                job["progress"] = new_pct
+        if stage is not None and stage != job.get("stage"):
+            job["stage"] = stage
+            significant = True
+        if stage_label is not None and stage_label != job.get("stage_label"):
+            job["stage_label"] = stage_label
+            job["summary"] = stage_label
+        if tier_key and isinstance(tier_state, dict):
+            tiers = job.setdefault("tier_progress", {})
+            prev = tiers.get(tier_key) if isinstance(tiers.get(tier_key), dict) else {}
+            if tier_state.get("state") and tier_state.get("state") != prev.get("state"):
+                significant = True
+            tiers[tier_key] = {**prev, **tier_state}
+        now = time.monotonic()
+        last = _audit_last_persist.get(job["id"], 0.0)
+        if significant or (now - last) >= 0.45:
+            _audit_last_persist[job["id"]] = now
             _persist(job)
 
 
@@ -462,6 +506,14 @@ def start_preview_job(target: date, difficulty: str = "intermediate") -> dict:
             model = resolve_content_provider(db, diff).model
             day["model"] = model
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
+            supersede_sibling_active_revisions(
+                db,
+                target,
+                diff,
+                revision.id,
+                reason="已被新生成的同难度草稿替代",
+            )
+            db.commit()
             job["revision_id"] = revision.id
             record_done(job, day, f"待审核 {len(day['phrases'])} 短语 / {len(day['words'])} 单词", model, db=db)
             start_revision_image_job_safely(revision.id)
@@ -496,6 +548,14 @@ def start_regenerate_job(target: date, retry_of=None, difficulty: str = "interme
         try:
             day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
+            supersede_sibling_active_revisions(
+                db,
+                target,
+                diff,
+                revision.id,
+                reason="已被新生成的同难度草稿替代",
+            )
+            db.commit()
             job["revision_id"] = revision.id
             result = {
                 "revision_id": revision.id,
@@ -566,6 +626,7 @@ def start_day_audit_job(
                     model=model,
                     difficulties=difficulties,
                     on_progress=_progress_updater(job),
+                    on_status=lambda **kw: update_audit_status(job, **kw),
                 )
             )
             summary = (
@@ -576,6 +637,9 @@ def start_day_audit_job(
                     else ""
                 )
             )
+            with _lock:
+                job["stage"] = "done"
+                job["stage_label"] = f"审计完成 · {summary}"
             record_done(job, result, summary, model=result.get("auditor_model") or cfg.model, db=db)
         except BaseException as exc:  # noqa: BLE001
             db.rollback()
@@ -584,6 +648,7 @@ def start_day_audit_job(
         finally:
             db.close()
             with _lock:
+                _audit_last_persist.pop(job["id"], None)
                 if _audit_running.get(date_str) is job:
                     _audit_running.pop(date_str, None)
 

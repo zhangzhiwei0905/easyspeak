@@ -130,6 +130,15 @@ quiz pools, course favorites, and release-time or administrative timestamp work.
   ascending, matching their 09:00 Shanghai release deadlines. The frontend
   defaults to `active` (pending + approved), so first lessons remain visible
   between approval and their release time; the API retains exact status filters.
+- Each `(target_date, difficulty)` retains at most one canonical `active`
+  (`pending|approved`) revision in daily review: `GET /admin/content/revisions?status=active`
+  consolidates pre-existing duplicate active drafts to the newest activity
+  winner (inheriting cover `image_path` and releasing `scheduled_date` on
+  superseded siblings); manual regeneration/preview/apply retire older active
+  siblings; and day-level AI audit runs concurrently per tier (`asyncio.gather`
+  with compact output and preloaded history), updating unreleased `approved`
+  revisions in-place (`pass` retains `approved`, `revised|flag` reopens the
+  same revision to `pending` so repeated retries never duplicate same-tier cards).
 - Library/editor expose `publication_state` with precedence:
   published-and-released -> approved -> latest pending -> latest rejected ->
   legacy scheduled->pending -> hidden. An active approved replacement outranks a

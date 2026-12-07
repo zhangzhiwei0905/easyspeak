@@ -383,7 +383,16 @@ export interface ApplyResult {
   added_words: number
 }
 
-/** 生成任务（预览/重新生成/自动补货），POST 后轮询 GET /admin/generate/job/{id} */
+export interface DayAuditTierProgress {
+  difficulty: DifficultyTier
+  state: 'queued' | 'thinking' | 'streaming' | 'repairing' | 'done'
+  progress: number
+  label: string
+  verdict?: 'pass' | 'revised' | 'flag'
+  score_text?: string
+}
+
+/** 生成任务（预览/重新生成/自动补货/按日审计），POST 后轮询 GET /admin/generate/job/{id} */
 export interface GenJob {
   id: string
   kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image' | 'content_audit'
@@ -394,6 +403,9 @@ export interface GenJob {
   status: 'running' | 'done' | 'failed'
   /** 0-95 由流式输出估算，100 = 完成 */
   progress: number
+  stage?: string
+  stage_label?: string
+  tier_progress?: Record<string, DayAuditTierProgress>
   started_at: string
   finished_at: string | null
   duration_ms: number | null
@@ -478,7 +490,7 @@ export interface DayAuditTierPreview {
   difficulty: DifficultyTier
   cefr_level: string
   exists: boolean
-  source_kind: 'pending_revision' | 'published_content' | 'missing'
+  source_kind: 'pending_revision' | 'approved_revision' | 'published_content' | 'missing'
   status: string
   target_id: string | null
   revision_id: string | null
@@ -517,8 +529,9 @@ export interface DayAuditResultItem {
   revision_id: string | null
   difficulty: DifficultyTier
   cefr_level: string
-  source_kind: 'pending_revision' | 'published_content'
+  source_kind: 'pending_revision' | 'approved_revision' | 'published_content'
   staged_new_draft: boolean
+  reopened_for_review?: boolean
   verdict: 'pass' | 'revised' | 'flag'
   overall_score: number
   post_revision_score: number | null
@@ -542,6 +555,21 @@ export interface DayAuditJobResult {
   items: DayAuditResultItem[]
 }
 
+export interface RevisionPhrasePreview {
+  index: number
+  phrase: string
+  meaning: string
+  source?: string
+}
+
+export interface RevisionWordPreview {
+  index: number
+  word: string
+  part_of_speech?: string
+  phonetic?: string
+  meaning: string
+}
+
 export interface ContentRevision {
   id: string
   date: string
@@ -557,8 +585,12 @@ export interface ContentRevision {
   theme_zh?: string
   theme_en?: string
   category_zh?: string
+  introduction?: string
+  practice_tips?: string
   phrase_count?: number
   word_count?: number
+  phrases_preview?: RevisionPhrasePreview[]
+  words_preview?: RevisionWordPreview[]
   generation_time_source?: 'generation_job' | 'legacy_content' | 'unknown'
   generation_started_at?: string | null
   generation_finished_at?: string | null

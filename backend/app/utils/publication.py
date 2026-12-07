@@ -9,7 +9,7 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
@@ -158,6 +158,104 @@ def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRe
     return revision
 
 
+def supersede_sibling_active_revisions(
+    db: Session,
+    target,
+    difficulty: str,
+    keep_revision_id: str,
+    reason: str = "已被同日同难度最新版本替代",
+) -> Optional[str]:
+    """Retire any other pending/approved revisions for `(target, difficulty)` so only one active row remains."""
+    diff = normalize_difficulty(difficulty)
+    siblings = (
+        db.query(ContentRevision)
+        .filter(
+            ContentRevision.target_date == target,
+            ContentRevision.difficulty == diff,
+            ContentRevision.id != keep_revision_id,
+            ContentRevision.status.in_(("pending", "approved")),
+        )
+        .with_for_update()
+        .all()
+    )
+    if not siblings:
+        return None
+    inherited_image = next((s.image_path for s in siblings if s.image_path), None)
+    kept = db.get(ContentRevision, keep_revision_id)
+    if kept is not None and not kept.image_path and inherited_image:
+        kept.image_path = inherited_image
+    now = datetime.now(timezone.utc)
+    clean_reason = (reason or "已被同日同难度最新版本替代").strip()[:1000]
+    for sibling in siblings:
+        sibling.status = "rejected"
+        sibling.scheduled_date = None
+        sibling.reviewed_at = now
+        sibling.rejection_reason = clean_reason
+    db.flush()
+    invalidate_publication_cache(db.get_bind())
+    return inherited_image
+
+
+def consolidate_duplicate_active_revisions(db: Session) -> int:
+    """Ensure every `(target_date, difficulty)` has at most one active (`pending`|`approved`) revision."""
+    dup_pairs = (
+        db.query(ContentRevision.target_date, ContentRevision.difficulty)
+        .filter(ContentRevision.status.in_(("pending", "approved")))
+        .group_by(ContentRevision.target_date, ContentRevision.difficulty)
+        .having(func.count(ContentRevision.id) > 1)
+        .all()
+    )
+    if not dup_pairs:
+        return 0
+    consolidated = 0
+    for target_date, diff in dup_pairs:
+        rows = (
+            db.query(ContentRevision)
+            .filter(
+                ContentRevision.target_date == target_date,
+                ContentRevision.difficulty == diff,
+                ContentRevision.status.in_(("pending", "approved")),
+            )
+            .with_for_update()
+            .all()
+        )
+        if len(rows) <= 1:
+            continue
+        row_ids = [r.id for r in rows]
+        latest_audits: dict[str, datetime] = {}
+        for rev_id, created_at in (
+            db.query(ContentRevisionAudit.revision_id, func.max(ContentRevisionAudit.created_at))
+            .filter(ContentRevisionAudit.revision_id.in_(row_ids))
+            .group_by(ContentRevisionAudit.revision_id)
+            .all()
+        ):
+            if created_at is not None:
+                latest_audits[rev_id] = _as_utc_datetime(created_at)
+
+        def _activity_key(row: ContentRevision):
+            created_ts = _as_utc_datetime(row.created_at)
+            candidates = [created_ts]
+            if row.status == "approved" and row.reviewed_at is not None:
+                candidates.append(_as_utc_datetime(row.reviewed_at))
+            audit_ts = latest_audits.get(row.id)
+            if audit_ts is not None:
+                candidates.append(audit_ts)
+            return (max(candidates), created_ts, row.id)
+
+        winner = max(rows, key=_activity_key)
+        supersede_sibling_active_revisions(
+            db,
+            target_date,
+            diff,
+            winner.id,
+            reason="已自动合并：保留同日同难度最新审核版本",
+        )
+        consolidated += 1
+    if consolidated:
+        db.commit()
+    return consolidated
+
+
 def revision_out(
     revision: ContentRevision,
     *,
@@ -179,6 +277,27 @@ def revision_out(
         if revision.image_path else None
     )
     active_audit = audit if (audit is not None and audit.payload_hash_after == payload_hash) else None
+    phrases_preview = [
+        {
+            "index": idx,
+            "phrase": str(p.get("phrase") or ""),
+            "meaning": str(p.get("meaning") or ""),
+            "source": str(p.get("source") or ""),
+        }
+        for idx, p in enumerate(payload.get("phrases") or [])
+        if isinstance(p, dict)
+    ]
+    words_preview = [
+        {
+            "index": idx,
+            "word": str(w.get("word") or ""),
+            "part_of_speech": str(w.get("part_of_speech") or ""),
+            "phonetic": str(w.get("phonetic") or ""),
+            "meaning": str(w.get("meaning") or ""),
+        }
+        for idx, w in enumerate(payload.get("words") or [])
+        if isinstance(w, dict)
+    ]
     result = {
         "id": revision.id, "date": str(revision.target_date), "status": revision.status,
         "difficulty": diff,
@@ -187,8 +306,12 @@ def revision_out(
         "theme_en": payload.get("theme_en", ""),
         "category": category,
         "category_zh": payload.get("category_zh", ""),
+        "introduction": str(payload.get("introduction") or ""),
+        "practice_tips": str(payload.get("practice_tips") or ""),
         "phrase_count": len(payload.get("phrases") or []),
         "word_count": len(payload.get("words") or []),
+        "phrases_preview": phrases_preview,
+        "words_preview": words_preview,
         "created_at": utc_iso(revision.created_at), "reviewed_at": utc_iso(revision.reviewed_at),
         "released_at": utc_iso(revision.released_at),
         "release_at": utc_iso(release_time(revision.target_date)),

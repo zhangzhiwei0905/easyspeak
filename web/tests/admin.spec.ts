@@ -1107,3 +1107,196 @@ test('admin users shows registration/study platforms, AI conversation duration, 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
 })
+
+test('admin daily review focuses 3-tier final push content with AI scores, deduplicates active tiers, and shows 4-step audit progress', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  const targetDate = '2026-12-12'
+  const baseRevision = (id: string, difficulty: 'beginner' | 'intermediate' | 'advanced', cefr: string, status: 'pending' | 'approved', createdAt: string, score: number, phrase: string, word: string, verdict: 'pass' | 'revised' = 'pass') => ({
+    id,
+    date: targetDate,
+    difficulty,
+    cefr_level: cefr,
+    status,
+    theme_zh: '机场安检',
+    theme_en: 'Airport Security',
+    category: 'travel',
+    category_zh: '旅行出行',
+    introduction: `围绕${cefr}场景练习机场安检沟通。`,
+    phrase_count: 1,
+    word_count: 1,
+    phrases_preview: [{ index: 0, phrase, meaning: '向海关申报', source: '场景编写' }],
+    words_preview: [{ index: 0, word, part_of_speech: 'v.', phonetic: '/test/', meaning: '没收' }],
+    created_at: createdAt,
+    reviewed_at: status === 'approved' ? createdAt : null,
+    released_at: null,
+    release_at: '2026-12-12T01:00:00Z',
+    rejection_reason: null,
+    content_id: null,
+    audit_status: verdict,
+    audit: {
+      id: `audit-${id}`,
+      revision_id: id,
+      auditor_model: 'claude-sonnet-4-5',
+      generator_model: 'qwen3.5-plus',
+      verdict,
+      overall_score: verdict === 'revised' ? 74 : score,
+      post_revision_score: score,
+      dimension_scores: {
+        topic_relevance: score,
+        difficulty_fit: verdict === 'revised' ? 70 : score,
+        authenticity: score,
+        quiz_readiness: score,
+        accuracy: score,
+      },
+      summary: `${cefr} 档整体贴合机场安检主题。`,
+      cross_tier_note: '三档难度递进自然。',
+      replaced_phrase_count: verdict === 'revised' ? 1 : 0,
+      replaced_word_count: 0,
+      replacements_preview: verdict === 'revised'
+        ? [{ kind: 'phrase', index: 0, before: 'take off shoes', after: phrase }]
+        : [],
+      can_revert: verdict === 'revised',
+      created_at: createdAt,
+    },
+  })
+
+  // Intentionally include an older approved duplicate for intermediate to verify defensive deduplication keeps only the newest canonical item
+  const revisionsPayload = [
+    baseRevision('rev-beg', 'beginner', 'A1-A2', 'pending', '2026-12-07T08:00:00Z', 90, 'show your passport', 'boarding'),
+    baseRevision('rev-int-old', 'intermediate', 'B1-B2', 'approved', '2026-12-07T07:00:00Z', 80, 'old approved phrase', 'oldword'),
+    baseRevision('rev-int-new', 'intermediate', 'B1-B2', 'pending', '2026-12-07T09:00:00Z', 93, 'declare at customs', 'confiscate', 'revised'),
+    baseRevision('rev-adv', 'advanced', 'C1-C2', 'approved', '2026-12-07T08:30:00Z', 94, 'expedite screening', 'contraband'),
+  ]
+
+  let pollCount = 0
+  await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } }))
+  await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => route.fulfill({ json: { items: revisionsPayload, total: revisionsPayload.length, page: 1 } }))
+  await page.route('**/api/v1/admin/ai/providers', (route) => route.fulfill({ json: { items: [] } }))
+  await page.route(`**/api/v1/admin/content/day/${targetDate}/audit-preview`, (route) => route.fulfill({
+    json: {
+      date: targetDate,
+      theme_zh: '机场安检',
+      theme_en: 'Airport Security',
+      category_zh: '旅行出行',
+      available_count: 3,
+      tiers: [
+        { difficulty: 'beginner', cefr_level: 'A1-A2', exists: true, source_kind: 'pending_revision', status: 'pending', target_id: 'rev-beg', revision_id: 'rev-beg', content_id: null, theme_zh: '机场安检', theme_en: 'Airport Security', category: 'travel', category_zh: '旅行出行', phrase_count: 10, word_count: 10, audit_status: 'pass', audit: null },
+        { difficulty: 'intermediate', cefr_level: 'B1-B2', exists: true, source_kind: 'pending_revision', status: 'pending', target_id: 'rev-int-new', revision_id: 'rev-int-new', content_id: null, theme_zh: '机场安检', theme_en: 'Airport Security', category: 'travel', category_zh: '旅行出行', phrase_count: 10, word_count: 10, audit_status: 'revised', audit: null },
+        { difficulty: 'advanced', cefr_level: 'C1-C2', exists: true, source_kind: 'approved_revision', status: 'approved', target_id: 'rev-adv', revision_id: 'rev-adv', content_id: null, theme_zh: '机场安检', theme_en: 'Airport Security', category: 'travel', category_zh: '旅行出行', phrase_count: 10, word_count: 10, audit_status: 'pass', audit: null },
+      ],
+      resolved_provider: { provider_id: 'p1', provider_name: 'Claude', protocol: 'anthropic', model: 'claude-sonnet-4-5', api_key_set: true, source: 'prompt_binding' },
+    },
+  }))
+  await page.route(`**/api/v1/admin/content/day/${targetDate}/ai-audit`, (route) => route.fulfill({
+    json: { job_id: 'audit-job-1', status: 'running', date: targetDate, model: 'claude-sonnet-4-5', provider_name: 'Claude', protocol: 'anthropic' },
+  }))
+  await page.route('**/api/v1/admin/generate/job/audit-job-1', (route) => {
+    pollCount += 1
+    if (pollCount <= 1) {
+      return route.fulfill({
+        json: {
+          id: 'audit-job-1',
+          kind: 'content_audit',
+          date: targetDate,
+          model: 'claude-sonnet-4-5',
+          status: 'running',
+          progress: 52,
+          stage: 'streaming',
+          stage_label: '第 3/4 步 · 并发生成五维评分与低质词条精修方案（已完成 1/3 档）…',
+          tier_progress: {
+            beginner: { difficulty: 'beginner', state: 'done', progress: 100, label: '已完成 · 90分', verdict: 'pass', score_text: '90分' },
+            intermediate: { difficulty: 'intermediate', state: 'streaming', progress: 64, label: '生成评分与精修方案 (64%)' },
+            advanced: { difficulty: 'advanced', state: 'thinking', progress: 24, label: '深度推理与跨档比对中…' },
+          },
+          started_at: '2026-12-07T09:00:00Z',
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        },
+      })
+    }
+    return route.fulfill({
+      json: {
+        id: 'audit-job-1',
+        kind: 'content_audit',
+        date: targetDate,
+        model: 'claude-sonnet-4-5',
+        status: 'done',
+        progress: 100,
+        stage: 'done',
+        stage_label: '审计完成 · 已审核 3 档',
+        started_at: '2026-12-07T09:00:00Z',
+        finished_at: '2026-12-07T09:00:20Z',
+        duration_ms: 20000,
+        summary: '已审核 3 档',
+        result: {
+          date: targetDate,
+          run_id: 'run-1',
+          auditor_model: 'claude-sonnet-4-5',
+          provider_id: 'p1',
+          provider_name: 'Claude',
+          protocol: 'anthropic',
+          audited_count: 3,
+          staged_draft_count: 0,
+          items: [
+            {
+              revision_id: 'rev-adv',
+              difficulty: 'advanced',
+              cefr_level: 'C1-C2',
+              source_kind: 'approved_revision',
+              staged_new_draft: false,
+              reopened_for_review: true,
+              verdict: 'revised',
+              overall_score: 76,
+              post_revision_score: 94,
+              dimension_scores: { topic_relevance: 82, difficulty_fit: 72, authenticity: 80, quiz_readiness: 78, accuracy: 80 },
+              summary: '高级档已原位精修为单一待审版本。',
+              cross_tier_note: '三档层次清晰。',
+              replaced_phrase_count: 1,
+              replaced_word_count: 0,
+              replacements_preview: [{ kind: 'phrase', index: 0, before: 'go fast', after: 'expedite screening' }],
+            },
+          ],
+        },
+        error: null,
+      },
+    })
+  })
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/admin')
+
+  const dayGroup = page.locator('.admin-day-group').first()
+  await expect(dayGroup).toBeVisible()
+  // Deduplicated to strictly 3 tier cards (old approved intermediate is suppressed)
+  await expect(dayGroup.locator('.admin-review__card')).toHaveCount(3)
+  await expect(dayGroup).not.toContainText('old approved phrase')
+
+  // Inline final push content preview is immediately visible alongside AI score & opinion
+  await expect(dayGroup).toContainText('show your passport')
+  await expect(dayGroup).toContainText('declare at customs')
+  await expect(dayGroup).toContainText('expedite screening')
+  await expect(dayGroup).toContainText('最终推送内容')
+
+  // 3-tier focus switcher isolates a single tier and returns to all 3
+  const tierStrip = page.getByRole('group', { name: `${targetDate} 三档难度聚焦` })
+  await tierStrip.getByRole('button', { name: /中级/ }).click()
+  await expect(dayGroup.locator('.admin-review__card')).toHaveCount(1)
+  await expect(dayGroup.locator('.admin-review__card')).toContainText('declare at customs')
+  await tierStrip.getByRole('button', { name: /三档全览/ }).click()
+  await expect(dayGroup.locator('.admin-review__card')).toHaveCount(3)
+
+  // Trigger AI day audit and verify live 4-step progress text + per-tier states
+  await dayGroup.getByRole('button', { name: 'AI 审核本日' }).click()
+  const dialog = page.getByRole('dialog', { name: 'AI 按日联合审计' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '开始三档联合 AI 审核' }).click()
+  await expect(dialog).toContainText('第 3/4 步 · 并发生成五维评分与低质词条精修方案（已完成 1/3 档）')
+  await expect(dialog).toContainText('深度推理与跨档比对中')
+  await expect(dialog).toContainText('已原位更新并转回待审批')
+})

@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.2 Gemini Live burst buffering, VAD echo gating, and iOS AudioContext isolation', () => {
+test('current release notes describe v0.28.3 3-tier daily review workbench, parallel AI audit, and active draft deduplication', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.2')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 16:16:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.3')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 17:40:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['Gemini Live', 'input_overload', 'VAD', '回声门控', 'AudioContext', 'play-and-record']) {
+  for (const change of ['每日课程', '最终推送内容', '三档', 'asyncio.gather', 'on_thinking', '已审批未发布']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.2 release notes retain Gemini Live burst buffering, VAD echo gating, and iOS AudioContext isolation', () => {
+  const v0282 = APP_CHANGELOG.find((entry) => entry.version === '0.28.2')
+  expect(v0282?.date).toBe('2026-12-07 16:16:00')
+  for (const change of ['Gemini Live', 'input_overload', 'VAD', '回声门控', 'AudioContext', 'play-and-record']) {
+    expect(v0282?.summary).toContain(change)
   }
 })
 

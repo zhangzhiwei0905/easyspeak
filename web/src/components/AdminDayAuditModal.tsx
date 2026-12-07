@@ -8,8 +8,24 @@ import type {
   AuditDimensionScores,
   DayAuditJobResult,
   DayAuditPreview,
+  DayAuditTierProgress,
   GenJob,
 } from '../types/admin'
+
+const AUDIT_STEPS: Array<{ key: string; index: number; label: string }> = [
+  { key: 'preparing', index: 1, label: '读取三档与词库' },
+  { key: 'thinking', index: 2, label: '并发推理与梯度比对' },
+  { key: 'streaming', index: 3, label: '生成评分与精修方案' },
+  { key: 'saving', index: 4, label: '校验并合并唯一版本' },
+]
+
+function stepRankForStage(stage: string, progress: number): number {
+  if (stage === 'done' || progress >= 100) return 5
+  if (stage === 'saving' || progress >= 93) return 4
+  if (stage === 'streaming' || progress >= 40) return 3
+  if (stage === 'thinking' || progress >= 8) return 2
+  return 1
+}
 
 const AUDIT_DIMENSIONS: Array<{ key: keyof AuditDimensionScores; label: string }> = [
   { key: 'topic_relevance', label: '主题' },
@@ -20,8 +36,8 @@ const AUDIT_DIMENSIONS: Array<{ key: keyof AuditDimensionScores; label: string }
 ]
 
 const SOURCE_STATUS_LABELS: Record<string, string> = {
-  pending: '待审核草稿',
-  approved: '已通过待发布',
+  pending: '未审批草稿',
+  approved: '已审批未发布',
   released: '已发布',
   published: '已公开发布',
   hidden: '已隐藏',
@@ -91,6 +107,9 @@ function AdminDayAuditModalInner({
 
   const [jobId, setJobId] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
+  const [stage, setStage] = useState('preparing')
+  const [stageLabel, setStageLabel] = useState('')
+  const [tierProgress, setTierProgress] = useState<Record<string, DayAuditTierProgress>>({})
   const [elapsed, setElapsed] = useState(0)
   const [runningModel, setRunningModel] = useState('')
   const [runError, setRunError] = useState<string | null>(null)
@@ -141,11 +160,15 @@ function AdminDayAuditModalInner({
         const job = await adminApi.get<GenJob>(`/admin/generate/job/${jobId}`)
         if (stopped) return
         setProgress(job.progress ?? 0)
+        if (job.stage) setStage(job.stage)
+        if (job.stage_label || job.summary) setStageLabel(job.stage_label || job.summary)
+        if (job.tier_progress) setTierProgress(job.tier_progress)
         if (job.status === 'done') {
           const doneResult = job.result as DayAuditJobResult | null
           setResult(doneResult)
           setJobId(null)
           setProgress(100)
+          setStage('done')
           toast(`${targetDate} AI 按日审计完成（${doneResult?.auditor_model ?? job.model}）`)
           onCompleted?.()
         } else if (job.status === 'failed') {
@@ -157,7 +180,7 @@ function AdminDayAuditModalInner({
       }
     }
     void poll()
-    const pollTimer = window.setInterval(() => void poll(), 1200)
+    const pollTimer = window.setInterval(() => void poll(), 900)
     const secTimer = window.setInterval(() => setElapsed((s) => s + 1), 1000)
     return () => {
       stopped = true
@@ -185,7 +208,10 @@ function AdminDayAuditModalInner({
     if (!canStart) return
     setRunError(null)
     setResult(null)
-    setProgress(0)
+    setProgress(4)
+    setStage('preparing')
+    setStageLabel('第 1/4 步 · 正在读取三档课程草稿与历史去重词库…')
+    setTierProgress({})
     setElapsed(0)
     try {
       const resp = await adminApi.post<{
@@ -359,9 +385,10 @@ function AdminDayAuditModalInner({
               })}
             </div>
 
-            {preview.tiers.some((t) => t.source_kind === 'published_content') && (
+            {(preview.tiers.some((t) => t.source_kind === 'approved_revision')
+              || preview.tiers.some((t) => t.source_kind === 'published_content')) && (
               <p className="hint" style={{ fontSize: 12, marginTop: 6 }}>
-                提示：对已发布或已通过的档位，若 AI 判定需精修替换，将自动生成一条新的「待审核修订草稿」，不会直接改动线上已发布课程。
+                提示：未审批或已审批未发布的档位会原位更新为每档唯一版本，不会重复生成同难度记录；已公开发布档位若需替换，则会生成一份待审修订草稿，不直接改动线上课程。
               </p>
             )}
           </div>
@@ -378,16 +405,68 @@ function AdminDayAuditModalInner({
         )}
 
         {jobId && (
-          <div className="admin-day-audit__progress">
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>
-                正在联合审计 {targetDate}（{runningModel || '模型执行中'}）…
+          <div className="admin-day-audit__progress" role="status" aria-live="polite">
+            <div className="admin-day-audit__stepper">
+              {AUDIT_STEPS.map((step) => {
+                const rank = stepRankForStage(stage, progress)
+                const isDone = rank > step.index
+                const isCurrent = rank === step.index
+                return (
+                  <span
+                    key={step.key}
+                    className={`admin-day-audit__step${isDone ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`}
+                  >
+                    <span className="admin-day-audit__step-dot" aria-hidden>
+                      {isDone ? <Check size={11} /> : step.index}
+                    </span>
+                    {step.label}
+                  </span>
+                )
+              })}
+            </div>
+
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6, gap: 8 }}>
+              <span className="admin-day-audit__stage-text">
+                {stageLabel || `正在三档并发审计 ${targetDate}（${runningModel || '模型执行中'}）…`}
               </span>
-              <span className="hint mono" style={{ fontSize: 12 }}>{progress}% · {elapsed}s</span>
+              <span className="hint mono" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{progress}% · {elapsed}s</span>
             </div>
             <div className="track" style={{ height: 8 }}>
               <div className="fill" style={{ width: `${Math.max(4, progress)}%`, transition: 'width .4s ease' }} />
             </div>
+
+            {(() => {
+              const activeTiers = (preview?.tiers ?? []).filter((t) => t.exists)
+              const tierKeys = activeTiers.length > 0
+                ? activeTiers.map((t) => t.difficulty)
+                : (Object.keys(tierProgress) as Array<'beginner' | 'intermediate' | 'advanced'>)
+              if (tierKeys.length === 0) return null
+              return (
+                <div className="admin-day-audit__live-tiers">
+                  {tierKeys.map((diffKey) => {
+                    const tp = tierProgress[diffKey]
+                    const info = difficultyMeta(diffKey)
+                    const state = tp?.state ?? 'queued'
+                    const pct = tp?.progress ?? 5
+                    return (
+                      <div key={diffKey} className={`admin-day-audit__live-tier is-${state}`}>
+                        <div className="admin-day-audit__live-tier-head">
+                          <span className={`admin-difficulty-pill is-${info.tier}`}>{info.label}</span>
+                          <span className="mono hint" style={{ fontSize: 11.5 }}>{pct}%</span>
+                        </div>
+                        <div className="admin-day-audit__live-tier-label">
+                          {state === 'done' ? <Check size={12} aria-hidden /> : <Loader2 size={12} className="spin" aria-hidden />}
+                          <span>{tp?.label || '等待并发提交…'}</span>
+                        </div>
+                        <div className="track" style={{ height: 4 }}>
+                          <div className="fill" style={{ width: `${Math.max(6, pct)}%`, transition: 'width .35s ease' }} />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })()}
           </div>
         )}
 
@@ -423,6 +502,9 @@ function AdminDayAuditModalInner({
                       )}
                       {item.staged_new_draft && (
                         <span className="admin-pill is-pending">已生成待审核修订草稿</span>
+                      )}
+                      {item.reopened_for_review && (
+                        <span className="admin-pill is-pending">已原位更新并转回待审批</span>
                       )}
                     </div>
                     <div className="admin-audit-dim-chips">

@@ -101,3 +101,111 @@ test('home renders in-app streak nudge when unchecked after 09:00 and allows dai
   await nudge.getByRole('button', { name: '今日不再提醒' }).click()
   await expect(nudge).toHaveCount(0)
 })
+
+test('web mode does not auto-prompt OS notifications while native shell auto-prompts once on launch and enables 09:00', async ({ page }) => {
+  let webPromptCalls = 0
+  await page.addInitScript(() => {
+    const win = window as typeof window & { __webNotifPrompts?: number }
+    win.__webNotifPrompts = 0
+    if ('Notification' in window) {
+      window.Notification.requestPermission = async () => {
+        win.__webNotifPrompts = (win.__webNotifPrompts ?? 0) + 1
+        return 'denied'
+      }
+    }
+  })
+  await mockApp(page)
+  await page.goto('/')
+  await page.waitForTimeout(800)
+  webPromptCalls = await page.evaluate(() => Reflect.get(window, '__webNotifPrompts') as number)
+  expect(webPromptCalls).toBe(0)
+
+  // Now simulate native Capacitor iOS shell updating to Build 7 and launching fresh
+  const pageNative = await page.context().newPage()
+  let savedReminder: Record<string, unknown> | null = null
+  let currentSettings: Record<string, unknown> = {
+    reminder_enabled: false,
+    reminder_time: '09:00',
+    evening_nudge_enabled: true,
+    evening_nudge_time: '20:30',
+  }
+
+  await pageNative.addInitScript(() => {
+    const pluginCalls: string[] = []
+    let permState = 'prompt'
+    const win = window as typeof window & {
+      __nativeNotifCalls?: string[]
+      webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
+      Capacitor?: Record<string, unknown>
+    }
+    win.__nativeNotifCalls = pluginCalls
+    win.webkit = { messageHandlers: { bridge: {} } }
+    win.Capacitor = {
+      PluginHeaders: [
+        { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
+        { name: 'Preferences', methods: [{ name: 'get', rtype: 'promise' }, { name: 'set', rtype: 'promise' }, { name: 'remove', rtype: 'promise' }] },
+        {
+          name: 'LocalNotifications',
+          methods: [
+            { name: 'checkPermissions', rtype: 'promise' },
+            { name: 'requestPermissions', rtype: 'promise' },
+            { name: 'schedule', rtype: 'promise' },
+            { name: 'cancel', rtype: 'promise' },
+            { name: 'createChannel', rtype: 'promise' },
+            { name: 'addListener', rtype: 'callback' },
+          ],
+        },
+      ],
+      nativePromise: async (pluginName: string, method: string) => {
+        pluginCalls.push(`${pluginName}.${method}`)
+        if (pluginName === 'Preferences' && method === 'get') return { value: null }
+        if (pluginName === 'LocalNotifications') {
+          if (method === 'checkPermissions') return { display: permState }
+          if (method === 'requestPermissions') {
+            permState = 'granted'
+            return { display: 'granted' }
+          }
+          return { notifications: [] }
+        }
+        return {}
+      },
+      nativeCallback: () => 'cb-1',
+    }
+  })
+
+  await mockApp(pageNative)
+  await pageNative.route('**/api/v1/user/reminder-settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      savedReminder = route.request().postDataJSON() as Record<string, unknown>
+      currentSettings = savedReminder
+      return route.fulfill({ json: currentSettings })
+    }
+    return route.fulfill({ json: currentSettings })
+  })
+  await pageNative.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
+    json: {
+      today: '2026-12-07',
+      now_time: '10:00',
+      checked_in_today: false,
+      streak_day: 1,
+      reward_seconds: 300,
+      next_reward_seconds: 360,
+      settings: currentSettings,
+      days: [{ date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true }],
+    },
+  }))
+
+  await pageNative.goto('/')
+  await expect.poll(async () => {
+    const calls = await pageNative.evaluate(() => Reflect.get(window, '__nativeNotifCalls') as string[])
+    return calls.filter((c) => c === 'LocalNotifications.requestPermissions').length
+  }).toBe(1)
+  await expect.poll(() => savedReminder?.reminder_enabled).toBe(true)
+  expect(savedReminder).toEqual({
+    reminder_enabled: true,
+    reminder_time: '09:00',
+    evening_nudge_enabled: true,
+    evening_nudge_time: '20:30',
+  })
+  await pageNative.close()
+})

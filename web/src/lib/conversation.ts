@@ -27,13 +27,14 @@ export function useConversation(callbacks: ConversationCallbacks) {
   })
   const elevenRef = useRef(eleven)
   useEffect(() => { elevenRef.current = eleven }, [eleven])
-  const startSession = useCallback((bootstrap: SessionBootstrap) => {
+  const startSession = useCallback((bootstrap: SessionBootstrap, options?: { audioContext?: AudioContext | null }) => {
     const epoch = ++generation.current
     qwen.current?.end()
     fish.current?.end()
     providerRef.current = bootstrap.provider
     setProvider(bootstrap.provider)
     if (bootstrap.provider === 'fish_audio') {
+      void options?.audioContext?.close?.().catch(() => {})
       setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
       void import('./fishAudioConversation').then(({ FishAudioConversation }) => {
         if (epoch !== generation.current) return
@@ -63,8 +64,9 @@ export function useConversation(callbacks: ConversationCallbacks) {
       }))
       setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
       qwen.current.setMuted(false)
-      void qwen.current.start(bootstrap)
+      void qwen.current.start(bootstrap, options?.audioContext)
     } else {
+      void options?.audioContext?.close?.().catch(() => {})
       elevenRef.current.startSession({ conversationToken: bootstrap.connection.token, connectionType: 'webrtc' })
     }
   }, [setProvider, setQwenState])

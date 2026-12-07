@@ -961,7 +961,7 @@ export default function LearnSession() {
                 <span className="learning-checkin-receipt__icon"><Clock size={20} aria-hidden /></span>
                 <div className="learning-checkin-receipt__copy">
                   <strong>签到奖励 +{minutesText(completionCheckIn.reward_seconds)} 分钟</strong>
-                  <span>本轮第 {completionCheckIn.streak_day}/{completionCheckIn.reward_days} 天，明天 +{minutesText(completionCheckIn.next_reward_seconds)} 分钟</span>
+                  <span>本周连续第 {completionCheckIn.streak_day}/{completionCheckIn.reward_days} 天，明天 +{minutesText(completionCheckIn.next_reward_seconds)} 分钟</span>
                 </div>
                 {__CONVERSATION_ENABLED__ && (
                   <button

@@ -6,7 +6,7 @@ import Navbar from '../components/Navbar'
 import ScenarioBriefingCard from '../components/ScenarioBriefingCard'
 import ScenarioPhraseBar from '../components/ScenarioPhraseBar'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
-import { restoreAmbientAudioSession } from '../lib/nativeAudio'
+import { isIOSAudioEnv, restoreAmbientAudioSession } from '../lib/nativeAudio'
 import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import { onGateChange } from '../lib/auth'
 import { readConversationProviders } from '../lib/conversationProviders'
@@ -530,6 +530,26 @@ function ConversationSession() {
   const startConversation = async () => {
     if (!canStart || insufficient || targetRef.current || pendingStart.current) return
     captureReleaseRef.current ??= acquireIOSCaptureAudioSession()
+    // Pre-create & unlock AudioContext synchronously inside the user's tap gesture so iOS allows remote AI audio after awaits.
+    let prewarmedContext: AudioContext | null = null
+    if (choices?.default_provider === 'gemini' || choices?.default_provider === 'qwen') {
+      const Ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (Ctor) {
+        try {
+          prewarmedContext = new Ctor()
+          void prewarmedContext.resume?.().catch(() => {})
+          if (isIOSAudioEnv()) {
+            const buf = prewarmedContext.createBuffer(1, 1, 22050)
+            const src = prewarmedContext.createBufferSource()
+            src.buffer = buf
+            src.connect(prewarmedContext.destination)
+            src.start(0)
+          }
+        } catch {
+          prewarmedContext = null
+        }
+      }
+    }
     phaseFocus.current = 'transcript'
     const attempt = ++startAttempt.current
     const attemptId = crypto.randomUUID()
@@ -560,7 +580,10 @@ function ConversationSession() {
         startBody.content_id = nextScenario.content_id
       }
       const response = await api.post<SessionBootstrap>('/conversation/sessions', startBody)
-      if (!isAccountCurrent() || attempt !== startAttempt.current) return
+      if (!isAccountCurrent() || attempt !== startAttempt.current) {
+        void prewarmedContext?.close?.().catch(() => {})
+        return
+      }
       setTarget({ session_id: response.session_id })
       conversationIdRef.current = response.session_id
       connectedRef.current = false
@@ -568,8 +591,10 @@ function ConversationSession() {
       if (response.scenario) setActiveScenario(response.scenario)
       else if (response.mode === 'free') setActiveScenario(null)
       setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
-      conversation.startSession(response)
+      conversation.startSession(response, { audioContext: prewarmedContext })
+      prewarmedContext = null
     } catch (caught) {
+      void prewarmedContext?.close?.().catch(() => {})
       releaseCaptureSession()
       if (!isAccountCurrent() || attempt !== startAttempt.current) return
       pendingStart.current = false

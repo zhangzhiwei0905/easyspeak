@@ -137,7 +137,7 @@ export default function Profile() {
       {checkin.data && (
         <section className="profile-checkin" aria-label="学习签到">
           <div className="profile-checkin__head">
-            <span className="profile-checkin__title">学习签到</span>
+            <span className="profile-checkin__title">本周学习签到</span>
             <span className="profile-checkin__state">
               {checkin.data.checked_in
                 ? `今天 +${minutesText(checkin.data.reward_seconds)} 分钟已到账`
@@ -159,8 +159,8 @@ export default function Profile() {
           </ol>
           <p className="profile-checkin__foot">
             {checkin.data.checked_in
-              ? `本轮第 ${checkin.data.streak_day} 天，明天完成学习再领 +${minutesText(checkin.data.next_reward_seconds)} 分钟；断一天从第 1 天重新开始`
-              : `第 ${checkin.data.streak_day} 天，完成当天短语和单词后自动到账；断一天从第 1 天重新开始`}
+              ? `本周连续第 ${checkin.data.streak_day} 天，明天完成学习再领 +${minutesText(checkin.data.next_reward_seconds)} 分钟；每周一重新计次，断一天从第 1 天重算（不影响顶部连续学习天数）`
+              : `本周第 ${checkin.data.streak_day} 天，完成当天短语和单词后自动到账；每周一重新计次，断一天从第 1 天重算（不影响顶部连续学习天数）`}
           </p>
         </section>
       )}

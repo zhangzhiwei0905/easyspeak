@@ -4,18 +4,39 @@ import Capacitor
 
 @objc(NativeAudioPlugin)
 public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
+    static var voiceCaptureActive = false
+
     public let identifier = "NativeAudioPlugin"
     public let jsName = "NativeAudio"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "setAmbientSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setVoiceSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getMuteState", returnType: CAPPluginReturnPromise),
     ]
 
     @objc func setAmbientSession(_ call: CAPPluginCall) {
+        Self.voiceCaptureActive = false
         let session = AVAudioSession.sharedInstance()
         if session.category != .ambient || !session.categoryOptions.contains(.mixWithOthers) {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             try? session.setCategory(.ambient, options: [.mixWithOthers])
+            try? session.setActive(true)
+        }
+        call.resolve()
+    }
+
+    @objc func setVoiceSession(_ call: CAPPluginCall) {
+        Self.voiceCaptureActive = true
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(
+                .playAndRecord,
+                mode: .voiceChat,
+                options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
+            )
+            try session.setActive(true)
+        } catch {
+            try? session.setCategory(.playAndRecord, options: [.defaultToSpeaker, .allowBluetooth])
             try? session.setActive(true)
         }
         call.resolve()

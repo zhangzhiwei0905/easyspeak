@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.1',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-07 12:42:45',
+    summary: '修复 iOS 实时语音对话无声、统一每周一重算签到周期并新增原生启动通知授权弹窗：1. 点击开始对话时在手势上下文内同步预解锁 AudioContext 并持续监听中断状态自动恢复，配合 iOS 原生 AVAudioSession 通话模式外放与防前台切回覆盖保护，彻底解决 Gemini / Qwen Live 只见文字不见声的问题；2. 将签到奖励周期改为按每周一至周日重新计算本周连续打卡天数与阶梯奖励，同时完整保留顶部跨周累计的「连续学习」天数；3. 原生 App（iOS TestFlight / Android APK）更新后首次打开默认拉起系统级通知权限弹窗，允许后自动开启每天 09:00 与 20:30 打卡提醒。',
+  },
+  {
     version: '0.28.0',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-07 11:09:42',

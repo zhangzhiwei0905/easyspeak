@@ -38,7 +38,7 @@ test('home completion shows the check-in reward receipt exactly once', async ({ 
   await expect(page.getByText('今日打卡完成')).toBeVisible()
   await expect(page.getByText('签到奖励 +6 分钟已到账')).toBeVisible()
   const receipt = page.locator('.daily-reward')
-  await expect(receipt).toContainText('本轮第 2/7 天')
+  await expect(receipt).toContainText('本周连续第 2/7 天')
   await expect(receipt).toContainText('明天 +7 分钟')
 })
 
@@ -61,7 +61,26 @@ test('home weekly check-in shows this week progress and today reward compactly',
 })
 
 test('home weekly check-in reports the completed week and keeps the calendar week distinct', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-26T05:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-11-26T05:00:00Z'))
   await mockApp(page, { todayDone: true })
+  await page.route('**/api/v1/checkin/me', (route) => route.fulfill({
+    json: {
+      today: '2026-11-26',
+      checked_in: true,
+      streak_day: 2,
+      reward_seconds: 360,
+      days: [300, 360, 420, 480, 540, 600, 900].map((reward, index) => ({
+        day: index + 1, reward_seconds: reward, checked: index < 2, today: false,
+      })),
+      next_reward_seconds: 420,
+      reward_days: 7,
+      checked_in_days: [
+        { date: '2026-11-25', streak_day: 1, reward_seconds: 300 },
+        { date: '2026-11-26', streak_day: 2, reward_seconds: 360 },
+      ],
+    },
+  }))
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   const week = page.getByRole('region', { name: '本周学习打卡' })
@@ -71,7 +90,7 @@ test('home weekly check-in reports the completed week and keeps the calendar wee
   await expect(week.getByRole('progressbar', { name: '本周打卡进度' })).toHaveAttribute('aria-valuenow', '2')
   await expect(week.locator('.home-weekly__day.is-done')).toHaveCount(2)
   await expect(week.locator('.home-weekly__day.is-today.is-done')).toHaveCount(1)
-  await expect(page.locator('.daily-reward')).toContainText('本轮第 2/7 天')
+  await expect(page.locator('.daily-reward')).toContainText('本周连续第 2/7 天')
   await expect(page.locator('.daily-reward')).toContainText('明天 +7 分钟')
 })
 
@@ -234,7 +253,7 @@ test('word learning resumes and failed reports survive reload without resaving p
   const receipt = page.getByRole('region', { name: '学习签到奖励' })
   await expect(receipt).toBeVisible()
   await expect(receipt).toContainText('签到奖励 +6 分钟')
-  await expect(receipt).toContainText('本轮第 2/7 天，明天 +7 分钟')
+  await expect(receipt).toContainText('本周连续第 2/7 天，明天 +7 分钟')
 })
 
 test('review saves once after failure without double-counting and hides navigation', async ({ page }) => {

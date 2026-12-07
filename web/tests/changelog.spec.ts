@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.0 scenario conversation, native check-in reminders, and LA fallback', () => {
+test('current release notes describe v0.28.1 iOS audio fix, Monday weekly check-in reset, and OS notification auto-prompt', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.0')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 11:09:42')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.1')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 12:42:45')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['场景实战', '自由对话', '打卡提醒', '晚间连胜守护', '09:00', '洛杉矶']) {
+  for (const change of ['AudioContext', 'AVAudioSession', '每周一', '连续学习', '系统级通知权限', '09:00']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.0 release notes retain scenario conversation, native check-in reminders, and LA fallback', () => {
+  const v0280 = APP_CHANGELOG.find((entry) => entry.version === '0.28.0')
+  expect(v0280?.date).toBe('2026-12-07 11:09:42')
+  for (const change of ['场景实战', '自由对话', '打卡提醒', '晚间连胜守护', '09:00', '洛杉矶']) {
+    expect(v0280?.summary).toContain(change)
   }
 })
 

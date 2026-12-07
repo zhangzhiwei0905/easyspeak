@@ -8,6 +8,7 @@ interface MuteStateResult {
 
 interface NativeAudioPlugin {
   setAmbientSession(): Promise<void>
+  setVoiceSession(): Promise<void>
   getMuteState(): Promise<MuteStateResult>
   addListener(
     eventName: 'muteStateChanged',
@@ -89,6 +90,11 @@ export function restoreAmbientAudioSession(): void {
     .finally(() => {
       notifyIOSAudioSessionRefresh()
     })
+}
+
+export function activateVoiceAudioSession(): void {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
+  void NativeAudio.setVoiceSession().catch(() => {})
 }
 
 export function isIOSAudioEnv(): boolean {

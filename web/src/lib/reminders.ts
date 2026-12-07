@@ -8,6 +8,8 @@ const CHANNEL_ID = 'easyspeak_daily_checkin'
 const PLAN_CACHE_KEY = 'easyspeak_reminder_plan_cache'
 const PREPROMPT_DISMISSED_KEY = 'easyspeak_reminder_preprompt_dismissed'
 const NUDGE_DISMISSED_DATE_KEY = 'easyspeak_nudge_dismissed_date'
+const AUTO_PROMPTED_KEY = 'easyspeak_native_notif_auto_prompted'
+const AUTO_ENABLE_PENDING_KEY = 'easyspeak_native_notif_auto_enable_pending'
 
 const MORNING_IDS = [1001, 1002, 1003, 1004, 1005, 1006, 1007]
 const EVENING_IDS = [2001, 2002, 2003, 2004, 2005, 2006, 2007]
@@ -40,6 +42,7 @@ let cachedPlan: ReminderPlanResponse | null = readCachedPlan()
 let lastSyncAt = 0
 let channelEnsured = false
 let syncInflight: Promise<ReminderPlanResponse | null> | null = null
+let autoPromptInflight: Promise<void> | null = null
 
 export function subscribeReminderPlan(listener: () => void): () => void {
   planListeners.add(listener)
@@ -401,4 +404,68 @@ export async function sendTestReminder(): Promise<'scheduled' | 'shown' | 'denie
   }
 
   return 'unsupported'
+}
+
+export async function promptNativeNotificationOnLaunch(authenticated: boolean): Promise<void> {
+  if (!isNativeReminderSupported()) return
+  if (autoPromptInflight) {
+    await autoPromptInflight
+    if (!authenticated) return
+  }
+
+  const run = async () => {
+    let alreadyPrompted = false
+    let pendingEnable = false
+    try {
+      alreadyPrompted = localStorage.getItem(AUTO_PROMPTED_KEY) === '1'
+      pendingEnable = localStorage.getItem(AUTO_ENABLE_PENDING_KEY) === '1'
+    } catch {
+      /* ignore */
+    }
+
+    if (!alreadyPrompted) {
+      try {
+        localStorage.setItem(AUTO_PROMPTED_KEY, '1')
+      } catch {
+        /* ignore */
+      }
+      let perm = await getNotificationPermissionState()
+      if (perm === 'prompt') {
+        perm = await requestNotificationPermission()
+      }
+      try {
+        if (perm === 'granted') {
+          localStorage.setItem(AUTO_ENABLE_PENDING_KEY, '1')
+          pendingEnable = true
+        } else if (perm === 'denied') {
+          localStorage.removeItem(AUTO_ENABLE_PENDING_KEY)
+          pendingEnable = false
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (authenticated && pendingEnable) {
+      const plan = await syncReminderSchedule({ force: true })
+      if (!plan) return
+      try {
+        localStorage.removeItem(AUTO_ENABLE_PENDING_KEY)
+      } catch {
+        /* ignore */
+      }
+      if (!plan.settings.reminder_enabled) {
+        try {
+          await saveReminderSettings({ ...plan.settings, reminder_enabled: true })
+        } catch {
+          /* retry manually in settings if save fails */
+        }
+      }
+    }
+  }
+
+  autoPromptInflight = run().finally(() => {
+    autoPromptInflight = null
+  })
+  await autoPromptInflight
 }

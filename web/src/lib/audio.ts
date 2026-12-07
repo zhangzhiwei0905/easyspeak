@@ -11,7 +11,7 @@
 import { toast } from './toast'
 import { API_BASE } from './api'
 import { reportBrowserException } from './userExceptionReporter'
-import { isDeviceMuted, isIOSAudioEnv, restoreAmbientAudioSession, subscribeDeviceMute, subscribeIOSAudioSessionRefresh } from './nativeAudio'
+import { activateVoiceAudioSession, isDeviceMuted, isIOSAudioEnv, restoreAmbientAudioSession, subscribeDeviceMute, subscribeIOSAudioSessionRefresh } from './nativeAudio'
 
 export type Accent = 1 | 2
 /** dict = 有道词典源（单词/短语，重音标准）；fish = Fish Audio 合成（例句，带语气） */
@@ -147,6 +147,7 @@ export function acquireIOSCaptureAudioSession(): () => void {
   if (isIOSAudioEnv()) {
     stopIOSTts(false)
     setIOSNavigatorCapture()
+    activateVoiceAudioSession()
   }
   let released = false
   return () => {

@@ -19,7 +19,7 @@ import { LoadingDots } from './components/States'
 import Home from './pages/Home'
 import { stopAudio } from './lib/audio'
 import { initMobileUpdater } from './lib/mobileUpdater'
-import { syncReminderSchedule } from './lib/reminders'
+import { promptNativeNotificationOnLaunch, syncReminderSchedule } from './lib/reminders'
 import AppStatus from './components/AppStatus'
 
 const Library = lazy(() => import('./pages/Library'))
@@ -137,10 +137,17 @@ function Shell() {
   }, [])
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void promptNativeNotificationOnLaunch(Boolean(storage.getToken()))
+    }, 600)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
     if (authReady && !authValidating && !gate) {
       void ensureFavoritesLoaded()
       void refreshFeedbackUnread(true)
-      void syncReminderSchedule()
+      void promptNativeNotificationOnLaunch(true).then(() => syncReminderSchedule())
     }
   }, [authReady, authValidating, gate])
 

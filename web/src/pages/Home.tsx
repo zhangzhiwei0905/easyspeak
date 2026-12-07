@@ -318,7 +318,7 @@ export default function Home() {
               {todayDone && checkinStatus?.checked_in && (
                 <div className="daily-reward">
                   <Clock size={15} aria-hidden />
-                  <span>本轮第 {checkinStatus.streak_day}/{checkinStatus.reward_days} 天</span>
+                  <span>本周连续第 {checkinStatus.streak_day}/{checkinStatus.reward_days} 天</span>
                   <span className="daily-reward__next">明天 +{minutesText(checkinStatus.next_reward_seconds)} 分钟</span>
                   {__CONVERSATION_ENABLED__ && (
                     <button

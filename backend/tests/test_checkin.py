@@ -22,16 +22,19 @@ from app.models.daily import DailyContent
 from app.models.memory import MemoryPolicy
 from app.models.phrase import Phrase
 from app.models.quota import QuotaTransaction, UserQuota
+from app.models.review_log import ReviewLog
 from app.models.user import User, UserProgress
 from app.models.word import Word
 from app.routers import checkin, learn
 from app.routers.auth import get_current_user
+from app.utils import activity as activity_utils
 from app.utils import checkin as checkin_utils
 from app.utils import learning_progress as learning_progress_utils
 from app.utils.activity import SHANGHAI_TZ
 
-DAY = date(2026, 11, 26)
-NOW = datetime(2026, 11, 26, 2, tzinfo=timezone.utc)
+# Mon 2026-11-23 .. Sun 2026-11-29 (DAY is Sunday so full Mon-Sun cycle is testable)
+DAY = date(2026, 11, 29)
+NOW = datetime(2026, 11, 29, 2, tzinfo=timezone.utc)
 OPENID = "checkin-user"
 
 
@@ -78,6 +81,7 @@ class CheckInTest(unittest.TestCase):
         Clock.value = NOW
         self.patches = [
             patch("app.routers.learn.datetime", Clock),
+            patch("app.utils.publication.datetime", Clock),
             patch("app.routers.learn._learn_distractors", AsyncMock(return_value=["错误一", "错误二", "错误三"])),
         ]
         for item in self.patches:
@@ -115,15 +119,73 @@ class CheckInTest(unittest.TestCase):
 
         self.assertEqual(status["next_reward_seconds"], expected[0])
 
-    def test_cycle_restarts_after_seven_days(self):
-        self._add_reward(DAY - timedelta(days=1), 7, 900)
-        status = self.client.get("/api/v1/checkin/me").json()
+    def test_cycle_restarts_every_monday(self):
+        # Sunday check-in Day 7 -> Monday status starts fresh at Day 1
+        self._add_reward(DAY, 7, 900)
+        monday = DAY + timedelta(days=1)
+        status = checkin_utils.checkin_status(self.db, OPENID, today=monday)
         self.assertEqual(status["streak_day"], 1)
         self.assertEqual(status["reward_seconds"], 300)
+        self.assertFalse(status["checked_in"])
+
+    def test_monday_resets_weekly_reward_cycle_without_affecting_continuous_streak(self):
+        # Fri/Sat/Sun active review dates + check-in rows (3 consecutive days ending Sunday)
+        for idx, offset in enumerate((-2, -1, 0), start=1):
+            d = DAY + timedelta(days=offset)
+            self._add_reward(d, idx, checkin_utils.reward_for_streak_day(idx))
+            self.db.add(ReviewLog(
+                openid=OPENID,
+                item_type="word",
+                item_id=1,
+                reviewed_at=datetime.combine(d, datetime.min.time(), tzinfo=SHANGHAI_TZ).replace(hour=10).astimezone(timezone.utc),
+            ))
+        self.db.commit()
+
+        # On Sunday (day 3 of Fri-Sun streak), tomorrow is Monday so next_reward_seconds resets to Day 1 (300s)
+        sun_status = checkin_utils.checkin_status(self.db, OPENID, today=DAY)
+        self.assertEqual(sun_status["streak_day"], 3)
+        self.assertEqual(sun_status["next_reward_seconds"], 300)
+
+        # On Monday morning, weekly check-in resets to Day 1 (300s) while continuous study streak stays intact (3 -> 4)
+        monday = DAY + timedelta(days=1)
+        mon_status = checkin_utils.checkin_status(self.db, OPENID, today=monday)
+        self.assertEqual(mon_status["streak_day"], 1)
+        self.assertEqual(mon_status["reward_seconds"], 300)
+        self.assertFalse(mon_status["checked_in"])
+        self.assertTrue(mon_status["days"][0]["today"])
+        self.assertFalse(mon_status["days"][0]["checked"])
+
+        user = self.db.get(User, OPENID)
+        mon_row, _ = checkin_utils.grant_learning_checkin(self.db, user, monday)
+        self.db.add(ReviewLog(
+            openid=OPENID,
+            item_type="word",
+            item_id=1,
+            reviewed_at=datetime.combine(monday, datetime.min.time(), tzinfo=SHANGHAI_TZ).replace(hour=10).astimezone(timezone.utc),
+        ))
+        self.db.commit()
+        self.assertEqual(mon_row.streak_day, 1)
+        self.assertEqual(mon_row.reward_seconds, 300)
+
+        mon_now = datetime.combine(monday, datetime.min.time(), tzinfo=SHANGHAI_TZ).replace(hour=11).astimezone(timezone.utc)
+        continuous_streak = activity_utils.activity_snapshot(OPENID, self.db, mon_now).current_streak
+        self.assertEqual(continuous_streak, 4)
+
+        # Consecutive Tue -> Day 2 (360s); skip Wed -> Thu resets to Day 1
+        tue_row, _ = checkin_utils.grant_learning_checkin(self.db, user, monday + timedelta(days=1))
+        self.db.commit()
+        self.assertEqual(tue_row.streak_day, 2)
+        self.assertEqual(tue_row.reward_seconds, 360)
+
+        thu_status = checkin_utils.checkin_status(self.db, OPENID, today=monday + timedelta(days=3))
+        self.assertEqual(thu_status["streak_day"], 1)
+        self.assertEqual(thu_status["reward_seconds"], 300)
 
     def test_breaking_the_streak_restarts_ladder(self):
-        self._add_reward(DAY - timedelta(days=3), 5, 540)
-        status = self.client.get("/api/v1/checkin/me").json()
+        # Mon checked in, Tue/Wed missed -> Fri status restarts ladder mid-week
+        friday = DAY - timedelta(days=2)
+        self._add_reward(friday - timedelta(days=4), 1, 300)
+        status = checkin_utils.checkin_status(self.db, OPENID, today=friday)
         self.assertEqual(status["streak_day"], 1)
         self.assertEqual(status["reward_seconds"], 300)
         self.assertEqual(status["next_reward_seconds"], 360)
@@ -161,12 +223,11 @@ class CheckInTest(unittest.TestCase):
         self.assertEqual(self.db.query(QuotaTransaction).count(), 0)
 
     def test_checkin_day_follows_the_nine_am_release_gate(self):
-        with patch("app.utils.publication.datetime", Clock):
-            Clock.value = datetime(2026, 11, 27, 0, 30, tzinfo=timezone.utc)  # 08:30 Shanghai
-            self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"], DAY.isoformat())
-            Clock.value = datetime(2026, 11, 27, 2, 0, tzinfo=timezone.utc)   # 10:00 Shanghai
-            self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"],
-                             (DAY + timedelta(days=1)).isoformat())
+        Clock.value = datetime(2026, 11, 30, 0, 30, tzinfo=timezone.utc)  # 08:30 Shanghai
+        self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"], DAY.isoformat())
+        Clock.value = datetime(2026, 11, 30, 2, 0, tzinfo=timezone.utc)   # 10:00 Shanghai
+        self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"],
+                         (DAY + timedelta(days=1)).isoformat())
 
     def test_completing_today_lesson_grants_reward_through_report(self):
         self.db.add(UserProgress(openid=OPENID, phrase_id=1, mastery=4))

@@ -1,9 +1,4 @@
-"""Learning-completion check-ins: a 7-day reward cycle that tops up quota seconds.
-
-The reward is issued only from a verified learning report after the current
-lesson is complete. The row's (openid, local_date) unique key is the authority
-against duplicate or concurrent rewards.
-"""
+"""Learning-completion check-ins: a Monday-to-Sunday 7-day weekly reward cycle."""
 from datetime import date, timedelta
 from typing import Optional
 
@@ -20,6 +15,11 @@ from app.utils.quota import ensure_quota
 CHECKIN_REWARDS_SECONDS = (300, 360, 420, 480, 540, 600, 900)
 
 
+def week_start_for(day: date) -> date:
+    """Return Monday of the ISO week containing day."""
+    return day - timedelta(days=day.weekday())
+
+
 def reward_for_streak_day(streak_day: int) -> int:
     """Days 1-7 map to 5/6/7/8/9/10/15 minutes."""
     index = max(1, min(7, streak_day)) - 1
@@ -27,8 +27,9 @@ def reward_for_streak_day(streak_day: int) -> int:
 
 
 def checkin_status(db: Session, openid: str, today: Optional[date] = None) -> dict:
-    """Return the current 7-day cycle, today's reward state and calendar marks."""
+    """Return this week's Mon-Sun consecutive reward cycle, today's state and history."""
     today = today or visible_before()
+    week_start = week_start_for(today)
     rows = (
         db.query(LearningCheckIn)
         .filter(LearningCheckIn.openid == openid)
@@ -39,16 +40,17 @@ def checkin_status(db: Session, openid: str, today: Optional[date] = None) -> di
     by_date = {row.local_date: row for row in rows}
     today_row = by_date.get(today)
     if today_row is not None:
-        streak_day = today_row.streak_day
+        streak_day = max(1, min(7, today_row.streak_day))
         reward_seconds = today_row.reward_seconds
         checked_in = True
     else:
-        yesterday_row = by_date.get(today - timedelta(days=1))
-        streak_day = 1 if yesterday_row is None else yesterday_row.streak_day % 7 + 1
+        yesterday = today - timedelta(days=1)
+        yesterday_row = by_date.get(yesterday) if yesterday >= week_start else None
+        streak_day = 1 if yesterday_row is None else min(7, yesterday_row.streak_day + 1)
         reward_seconds = reward_for_streak_day(streak_day)
         checked_in = False
 
-    day_in_cycle = ((streak_day - 1) % 7) + 1
+    day_in_cycle = max(1, min(7, streak_day))
     reward_days = [
         {
             "day": index + 1,
@@ -58,7 +60,7 @@ def checkin_status(db: Session, openid: str, today: Optional[date] = None) -> di
         }
         for index, reward in enumerate(CHECKIN_REWARDS_SECONDS)
     ]
-    next_streak_day = day_in_cycle % 7 + 1
+    next_streak_day = 1 if today.weekday() == 6 else min(7, day_in_cycle + 1)
     return {
         "today": today.isoformat(),
         "checked_in": checked_in,
@@ -95,16 +97,19 @@ def grant_learning_checkin(
     if existing is not None:
         return None, quota.balance_seconds
 
-    previous = (
-        db.query(LearningCheckIn)
-        .filter(
-            LearningCheckIn.openid == user.openid,
-            LearningCheckIn.local_date < local_date,
-            LearningCheckIn.local_date >= local_date - timedelta(days=1),
+    week_start = week_start_for(local_date)
+    if local_date > week_start:
+        previous = (
+            db.query(LearningCheckIn)
+            .filter(
+                LearningCheckIn.openid == user.openid,
+                LearningCheckIn.local_date == local_date - timedelta(days=1),
+            )
+            .first()
         )
-        .first()
-    )
-    streak_day = 1 if previous is None else previous.streak_day % 7 + 1
+    else:
+        previous = None
+    streak_day = 1 if previous is None else min(7, previous.streak_day + 1)
     reward_seconds = reward_for_streak_day(streak_day)
 
     # Keep enough precision for the unique-key loser to reopen the quota row
@@ -129,7 +134,7 @@ def grant_learning_checkin(
         kind="check_in",
         amount_seconds=reward_seconds,
         balance_after=quota.balance_seconds,
-        note=f"学习签到 第 {streak_day} 天",
+        note=f"每周学习签到 第 {streak_day} 天",
     )
     db.add(transaction)
     db.flush()

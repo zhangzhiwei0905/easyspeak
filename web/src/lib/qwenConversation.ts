@@ -1,5 +1,6 @@
 import { API_BASE } from './api'
 import { acquireIOSCaptureAudioSession } from './audio'
+import { isIOSAudioEnv } from './nativeAudio'
 import type { SessionBootstrap } from '../types/api'
 import {
   reportBrowserException,
@@ -24,18 +25,35 @@ const MAX_OUTPUT_FRAME_BYTES = 96000
 const MAX_SCHEDULED_OUTPUT_SECONDS = 30
 const MAX_PLAYBACK_SOURCES = 1024
 
+function needsContextResume(context: AudioContext): boolean {
+  const state = (context as AudioContext & { state?: string }).state
+  return state === 'suspended' || state === 'interrupted'
+}
+
 async function resumeBounded(context: AudioContext, timeoutMs = 600): Promise<void> {
-  if (context.state === 'running') return
+  if (!needsContextResume(context) && (context as AudioContext & { state?: string }).state === 'running') return
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
-      context.resume(),
+      context.resume?.(),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs)
       }),
     ])
   } finally {
     if (timer) clearTimeout(timer)
+  }
+}
+
+function playSilentUnlockTick(context: AudioContext): void {
+  try {
+    const buffer = context.createBuffer(1, 1, 22050)
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(context.destination)
+    source.start(0)
+  } catch {
+    /* ignore */
   }
 }
 
@@ -59,12 +77,16 @@ export class QwenConversation {
   private playbackTimer: ReturnType<typeof setTimeout> | null = null
   private muted = false
   private releaseCaptureSession: (() => void) | null = null
+  private contextCleanup: (() => void) | null = null
 
   private callbacks: () => VoiceCallbacks
 
   constructor(callbacks: () => VoiceCallbacks) { this.callbacks = callbacks }
 
-  async start(bootstrap: Extract<SessionBootstrap, { provider: 'qwen' | 'gemini' }>) {
+  async start(
+    bootstrap: Extract<SessionBootstrap, { provider: 'qwen' | 'gemini' }>,
+    prewarmedContext?: AudioContext | null,
+  ) {
     this.end(false)
     this.releaseCaptureSession = acquireIOSCaptureAudioSession()
     this.provider = bootstrap.provider
@@ -73,9 +95,33 @@ export class QwenConversation {
     this.callbacks().onState({ status: 'connecting', isSpeaking: false })
     let stage: 'context' | 'microphone' | 'worklet' | 'websocket' = 'context'
     try {
-      // Resume before permission work; bound the wait so async start delays on iOS do not hang capture.
-      const context = new AudioContext()
+      // Reuse a user-gesture pre-warmed AudioContext when available so iOS playback starts unlocked.
+      const reusable = Boolean(prewarmedContext && (prewarmedContext as AudioContext & { state?: string }).state !== 'closed')
+      if (prewarmedContext && !reusable) {
+        void prewarmedContext.close?.().catch(() => {})
+      }
+      const context = reusable ? prewarmedContext! : new AudioContext()
       this.context = context
+      const keepContextResumed = () => {
+        if (generation !== this.generation || this.context !== context) return
+        if (needsContextResume(context)) {
+          void context.resume?.().catch(() => {})
+        }
+      }
+      const onStateChange = () => keepContextResumed()
+      context.addEventListener?.('statechange', onStateChange)
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointerdown', keepContextResumed, true)
+        window.addEventListener('touchstart', keepContextResumed, true)
+      }
+      this.contextCleanup = () => {
+        context.removeEventListener?.('statechange', onStateChange)
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('pointerdown', keepContextResumed, true)
+          window.removeEventListener('touchstart', keepContextResumed, true)
+        }
+      }
+      if (isIOSAudioEnv()) playSilentUnlockTick(context)
       await resumeBounded(context, 600)
       if (generation !== this.generation) return
       stage = 'microphone'
@@ -93,8 +139,9 @@ export class QwenConversation {
       }
       if (generation !== this.generation) { stream.getTracks().forEach((track) => track.stop()); return }
       this.stream = stream
-      if (context.state !== 'running') {
+      if (needsContextResume(context) || (context as AudioContext & { state?: string }).state !== 'running') {
         await resumeBounded(context, 600).catch(() => {})
+        if (isIOSAudioEnv()) playSilentUnlockTick(context)
       }
       stage = 'worklet'
       await context.audioWorklet.addModule('/conversation-pcm.js')
@@ -202,6 +249,9 @@ export class QwenConversation {
   private playAudio(encoded: string, responseId: string, rate: number) {
     const context = this.context
     if (!context || rate !== OUTPUT_SAMPLE_RATE || typeof responseId !== 'string' || typeof encoded !== 'string') throw new Error('Invalid audio')
+    if (needsContextResume(context)) {
+      void context.resume?.().catch(() => {})
+    }
     const bytes = atob(encoded)
     if (bytes.length % 2 || bytes.length > MAX_OUTPUT_FRAME_BYTES) throw new Error('Audio output overload')
     const samples = bytes.length / 2
@@ -309,6 +359,8 @@ export class QwenConversation {
     this.input = null
     this.stream?.getTracks().forEach((track) => track.stop())
     this.stream = null
+    this.contextCleanup?.()
+    this.contextCleanup = null
     void this.context?.close().catch(() => {})
     this.context = null
     this.played.clear()

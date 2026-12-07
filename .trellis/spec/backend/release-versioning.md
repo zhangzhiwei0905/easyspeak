@@ -92,19 +92,19 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
   second precision (Asia/Shanghai).
 - User-visible release notes: `web/src/lib/changelog.ts` — see the release
   verification contract in `.trellis/spec/frontend/web-experience.md`.
+- Mobile OTA draft staging & admin publish: `deploy/publish_ota.py ota --version <APP_VERSION>` (WITHOUT `--publish-now`) builds `easyspeak-ota-<APP_VERSION>.zip`, uploads it to `/home/zhangzhiwei/apps/easyspeak/downloads/ota/`, verifies public HTTPS SHA-256, and writes it to `pending_ota` via `PUT /api/v1/admin/app-release`. Live mobile rollout happens ONLY when the administrator edits user-facing release notes and clicks「正式发布热更新」in Admin「系统设置 → 热更新发布」(`POST /api/v1/admin/app-release/ota/publish`).
 
 ## 3. Contracts
 
 - **Every release bumps `APP_VERSION`. No exceptions.** Goal: live
   `GET /api/v1/health` uniquely identifies which release is running, so every
   deployment is auditable from the version alone against its record.
-- **Every production deployment also builds, uploads, and publishes the matching
-  mobile OTA bundle (`easyspeak-ota-<APP_VERSION>.zip`)** — regardless of
-  whether the release only touches backend or admin UI — so
-  `GET /api/v1/app/release-notes`, mobile clients, and Admin「版本日志」stay
-  strictly synchronized on every version. Always pack the Web/PWA bundle
-  (`cd web && npm run build`) BEFORE running `npm run build:mobile` (since
-  `build:mobile` overwrites `web/dist` with mobile-specific env flags).
+- **Every production deployment MUST also build, upload, and stage the matching mobile OTA draft bundle (`easyspeak-ota-<APP_VERSION>.zip`) into `pending_ota` — NOT directly publish live `ota`**:
+  - Applies to every deployment regardless of whether the change only touches backend, Web, or Admin UI, so every deployed version has a matching OTA package ready for Admin「版本日志」and mobile clients.
+  - Always pack the Web/PWA bundle (`cd web && npm run build`) BEFORE running `npm run build:mobile` (since `build:mobile` overwrites `web/dist` with mobile-specific env flags), then restore local `web/dist` with `cd web && npm run build` afterward.
+  - **Admin-controlled OTA release gate (default: stage `pending_ota` ONLY)**: run `python3 deploy/publish_ota.py ota --version <APP_VERSION>` **WITHOUT `--publish-now`** (or update `pending_ota` via `PUT /api/v1/admin/app-release` while keeping existing live `ota` untouched). **NEVER pass `--publish-now` or directly overwrite live `ota` unless the user explicitly instructs immediate OTA publication.**
+  - While staged in `pending_ota`, the new package is **invisible to mobile users** and does not update `GET /api/v1/app/release-notes`. After local code changes are committed and deployed, the administrator MUST open Admin「系统设置 → 热更新发布」, personally edit the user-facing release notes (`notes`), preview the update dialog, and click「正式发布热更新」(`POST /api/v1/admin/app-release/ota/publish`) before mobile users can see and receive the new bundle.
+  - Every deployment completion report MUST explicitly remind the administrator to go to Admin「热更新发布」to edit the user-facing release notes and click「正式发布热更新」.
 - **Default on every release: PATCH +1 (last digit only)**: increment only the last digit (`0.27.1 → 0.27.2`) regardless of whether the release adds new user-facing features, optimizations, refactors, or fixes.
 - Bump higher digits ONLY when explicitly directed by the user:
   - MINOR +1 (PATCH reset to 0, e.g. `0.13.0 → 0.14.0`) — **ONLY when the user explicitly requests a major/minor upgrade** (e.g.「大版本升级」) or specifies the target version; never auto-bump MINOR solely because a release adds a feature.
@@ -160,18 +160,20 @@ record. Read before bumping `APP_VERSION`, deploying, or writing a record.
 | Record timestamp only precise to the day/minute | Insufficient — same-day releases become indistinguishable; use HH:MM:SS |
 | Full-deploy readiness warning, but local health and logs are healthy | Startup race; keep the release and record the transient warning |
 | Health still fails after logs and a bounded retry | Treat as failed deployment; restore the saved image and environment |
+| Deployed new version without uploading/staging `pending_ota` | Release incomplete — build mobile bundle, upload `easyspeak-ota-<APP_VERSION>.zip`, verify HTTPS SHA-256, and stage into `pending_ota` |
+| Directly overwrote live `ota` (`--publish-now`) without explicit user request | Forbidden — bypasses admin-authored release notes; always stage into `pending_ota` so the admin edits notes and publishes via Admin「热更新发布」 |
 
 ## 5. Good / Base / Bad Cases
 
 - Good: feature + optimization ships as `0.27.1 → 0.27.2` by default; live health confirms `0.27.2`;
   record `... 20261204-120000` and changelog entry `2026-12-04 12:00:00` cite
-  the same activation moment.
+  the same activation moment; matching `easyspeak-ota-0.27.2.zip` is uploaded, SHA-256 verified, and staged into `pending_ota`, and the release report reminds the admin to edit user-facing notes and click「正式发布热更新」in Admin「热更新发布」.
 - Base: the user explicitly requests a major/minor bump (`大版本升级`), so
   MINOR increments (`0.13.0 → 0.14.0`) and resets PATCH to `0`.
 - Bad: deploying twice under `0.4.1` because "it was only a small fix" — live
   health can no longer distinguish the two releases; auto-bumping MINOR without
   user instruction; or back-dating a changelog entry to a plausible-looking time
-  instead of the real activation timestamp.
+  instead of the real activation timestamp; skipping OTA draft staging on backend/admin-only deploys; or directly publishing live `ota` (`--publish-now`) without explicit user instruction, bypassing admin-authored release notes.
 
 ## 6. Tests Required
 
@@ -206,4 +208,11 @@ curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.27.1
 # default bump (feature or fix) → PATCH: APP_VERSION = "0.27.2"  (MINOR e.g. 0.14.0 only when explicitly requested)
 ./deploy.sh --backend
 curl -s https://easyspeak.amazingzz.xyz/api/v1/health    # → "version":"0.27.2"
+
+# Wrong: skipping OTA draft upload, or auto-publishing live OTA without admin-authored notes.
+python3 deploy/publish_ota.py ota --version 0.27.2 --publish-now --notes "auto"
+
+# Correct: after Backend + Web deploy, stage mobile OTA draft ONLY (no --publish-now), then remind admin to edit notes & publish in Admin「热更新发布」.
+python3 deploy/publish_ota.py ota --version 0.27.2 --min-native-version 0.26.1 --min-native-build 4
+cd web && npm run build   # restore Web/PWA dist after build:mobile
 ```

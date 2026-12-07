@@ -311,9 +311,11 @@ learning persistence, development proxies or PWA behavior.
   complete `APP_CHANGELOG` from `web/src/lib/changelog.ts` through
   `ChangelogList`. Each release prepends an entry whose version matches the
   backend `APP_VERSION` bump. Verify the ordinary version, the admin entry, and
-  live health together. Version-bump sizing (PATCH for optimizations/fixes,
-  MINOR for new features) and the pre-deploy live-version comparison are
-  contracted in `.trellis/spec/backend/release-versioning.md`.
+  live health together. Version-bump sizing (default PATCH +1; MINOR only on explicit
+  user request), pre-deploy live-version comparison, and per-deploy mobile OTA
+  draft staging (`pending_ota`, awaiting admin-edited release notes and manual
+  publish in Admin「热更新发布」) are contracted in
+  `.trellis/spec/backend/release-versioning.md`.
 - The `/admin` primary navigation is exactly `内容管理`, `用户管理`, and
   `系统设置`. Content owns `内容工作台` / `封面素材`; users own `用户记录` /
   `用户异常` / `兑换码`. Keep these as nested tablists inside the matching

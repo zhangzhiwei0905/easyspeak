@@ -23,7 +23,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Unified Memory Core](./memory.md) | Disabled additive ladder, server contexts, transactional receipts, migration and PostgreSQL locking contract | Filled |
 | [Theme Images](./theme-images.md) | ElevenLabs Flows, opt-in billing, persistent files and native fallback | Filled |
 | [Content Publication](./publication.md) | Reviewed revisions, durable generation jobs, Shanghai release, public gates and quiz/review isolation | Filled |
-| [Release Versioning](./release-versioning.md) | Per-deploy APP_VERSION bumps (patch=optimization, minor=feature), live-version comparison, second-precision records and changelog dates | Filled |
+| [Release Versioning](./release-versioning.md) | Per-deploy PATCH+1 APP_VERSION bumps, live-version comparison, per-deploy OTA draft staging (pending_ota) for admin-edited release notes and manual publish, second-precision records and changelog dates | Filled |
 | [User Exception Diagnostics](./user-exception-diagnostics.md) | Fixed-code failure collection, fail-open persistence, 30-day retention, admin-only diagnostics and changelog placement | Filled |
 | [Category Translation Speaking](./speaking-practice.md) | Reviewed category banks, 20-question gates, ElevenLabs-only STT/TTS, transcript evaluation and deterministic summaries | Filled |
 

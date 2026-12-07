@@ -137,6 +137,33 @@ function setIOSNavigatorCapture() {
   }
 }
 
+function closeIOSAmbientContextForCapture() {
+  const prev = iosAudioCtx
+  iosAudioCtx = null
+  iosTtsGain = null
+  iosResumePromise = null
+  iosSfxBufferCache.clear()
+  if (prev && iosCtxState(prev) !== 'closed') {
+    try {
+      void prev.close().catch(() => {})
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Re-assert iOS voice capture session after getUserMedia or returning from Control Center / background.
+ */
+export function refreshIOSCaptureAudioSession(): void {
+  if (iosCaptureSessionCount > 0 && isIOSAudioEnv()) {
+    stopIOSTts(false)
+    closeIOSAmbientContextForCapture()
+    setIOSNavigatorCapture()
+    activateVoiceAudioSession()
+  }
+}
+
 /**
  * WebKit on iOS rejects `navigator.mediaDevices.getUserMedia` with `InvalidStateError`
  * whenever `navigator.audioSession.type` is `'ambient'`. Acquire `'play-and-record'`
@@ -146,6 +173,7 @@ export function acquireIOSCaptureAudioSession(): () => void {
   iosCaptureSessionCount += 1
   if (isIOSAudioEnv()) {
     stopIOSTts(false)
+    closeIOSAmbientContextForCapture()
     setIOSNavigatorCapture()
     activateVoiceAudioSession()
   }
@@ -729,9 +757,11 @@ async function playIOSTts(
 }
 
 if (typeof document !== 'undefined' && isIOSAudioEnv()) {
-  const onIOSGesture = () => {
+  const onIOSGesture = (event?: Event) => {
     iosLastGestureAt = Date.now()
     if (iosCaptureSessionCount > 0) return
+    const target = event?.target
+    if (target instanceof Element && target.closest('[data-voice-capture-start]')) return
     if (iosAudioCtx && iosCtxState(iosAudioCtx) === 'running') return
     unlockIOSAudioContext(true)
   }
@@ -740,7 +770,10 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
   document.addEventListener('click', onIOSGesture, { capture: true, passive: true })
 
   const onIOSResumeSurface = () => {
-    if (iosCaptureSessionCount > 0) return
+    if (iosCaptureSessionCount > 0) {
+      refreshIOSCaptureAudioSession()
+      return
+    }
     setIOSNavigatorAmbient()
     if (iosAudioCtx && iosCtxState(iosAudioCtx) !== 'running' && iosCtxState(iosAudioCtx) !== 'closed') {
       void kickIOSResume(iosAudioCtx)

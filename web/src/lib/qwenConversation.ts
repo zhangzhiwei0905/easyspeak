@@ -1,6 +1,6 @@
 import { API_BASE } from './api'
-import { acquireIOSCaptureAudioSession } from './audio'
-import { isIOSAudioEnv } from './nativeAudio'
+import { acquireIOSCaptureAudioSession, refreshIOSCaptureAudioSession } from './audio'
+import { isIOSAudioEnv, subscribeIOSAudioSessionRefresh } from './nativeAudio'
 import type { SessionBootstrap } from '../types/api'
 import {
   reportBrowserException,
@@ -24,6 +24,22 @@ const OUTPUT_SAMPLE_RATE = 24000
 const MAX_OUTPUT_FRAME_BYTES = 96000
 const MAX_SCHEDULED_OUTPUT_SECONDS = 30
 const MAX_PLAYBACK_SOURCES = 1024
+const GEMINI_MAX_SOCKET_BUFFERED_BYTES = 192000
+const IOS_ECHO_INITIAL_MUTE_MS = 650
+const IOS_ECHO_TAIL_MS = 240
+const IOS_BARGE_IN_RMS = 0.16
+const IOS_BARGE_IN_CONFIRM_FRAMES = 3
+
+function pcm16Rms(buffer: ArrayBuffer): number {
+  if (buffer.byteLength < 2) return 0
+  const samples = new Int16Array(buffer)
+  let sumSq = 0
+  for (let i = 0; i < samples.length; i++) {
+    const norm = samples[i] / 32768
+    sumSq += norm * norm
+  }
+  return Math.sqrt(sumSq / samples.length)
+}
 
 function needsContextResume(context: AudioContext): boolean {
   const state = (context as AudioContext & { state?: string }).state
@@ -78,6 +94,12 @@ export class QwenConversation {
   private muted = false
   private releaseCaptureSession: (() => void) | null = null
   private contextCleanup: (() => void) | null = null
+  private aiSpeechStartedAt = 0
+  private aiSpeechTailUntil = 0
+  private bargeInActive = false
+  private bargeInFrames = 0
+  private iosClockChecked = false
+  private iosClockTimer: ReturnType<typeof setTimeout> | null = null
 
   private callbacks: () => VoiceCallbacks
 
@@ -109,12 +131,20 @@ export class QwenConversation {
         }
       }
       const onStateChange = () => keepContextResumed()
+      const onIOSSessionRefresh = () => {
+        if (generation !== this.generation || this.context !== context) return
+        refreshIOSCaptureAudioSession()
+        keepContextResumed()
+        playSilentUnlockTick(context)
+      }
+      const unsubIOSRefresh = isIOSAudioEnv() ? subscribeIOSAudioSessionRefresh(onIOSSessionRefresh) : null
       context.addEventListener?.('statechange', onStateChange)
       if (typeof window !== 'undefined') {
         window.addEventListener('pointerdown', keepContextResumed, true)
         window.addEventListener('touchstart', keepContextResumed, true)
       }
       this.contextCleanup = () => {
+        unsubIOSRefresh?.()
         context.removeEventListener?.('statechange', onStateChange)
         if (typeof window !== 'undefined') {
           window.removeEventListener('pointerdown', keepContextResumed, true)
@@ -139,7 +169,10 @@ export class QwenConversation {
       }
       if (generation !== this.generation) { stream.getTracks().forEach((track) => track.stop()); return }
       this.stream = stream
-      if (needsContextResume(context) || (context as AudioContext & { state?: string }).state !== 'running') {
+      if (isIOSAudioEnv()) {
+        refreshIOSCaptureAudioSession()
+      }
+      if (isIOSAudioEnv() || needsContextResume(context) || (context as AudioContext & { state?: string }).state !== 'running') {
         await resumeBounded(context, 600).catch(() => {})
         if (isIOSAudioEnv()) playSilentUnlockTick(context)
       }
@@ -167,12 +200,13 @@ export class QwenConversation {
       }
       capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         if (!this.ready || generation !== this.generation || socket.readyState !== WebSocket.OPEN) return
-        if (socket.bufferedAmount > 64000) {
+        const maxBuffered = this.provider === 'gemini' ? GEMINI_MAX_SOCKET_BUFFERED_BYTES : 64000
+        if (socket.bufferedAmount > maxBuffered) {
           const code = this.provider === 'gemini' ? 'browser.gemini.input_overload' : 'browser.qwen.input_overload'
           this.fail(new Error('Audio input overload'), code, { stage: 'capture', provider: this.provider })
           return
         }
-        socket.send(data)
+        socket.send(this.filterCaptureFrame(data))
       }
       socket.onmessage = ({ data }) => {
         if (generation !== this.generation) return
@@ -246,9 +280,43 @@ export class QwenConversation {
     this.capture?.port.postMessage({ muted })
   }
 
+  private filterCaptureFrame(data: ArrayBuffer): ArrayBuffer {
+    if (this.muted || !isIOSAudioEnv()) return data
+    const now = performance.now()
+    const aiSpeaking = this.playback.size > 0 || now < this.aiSpeechTailUntil
+    if (!aiSpeaking) {
+      this.bargeInActive = false
+      this.bargeInFrames = 0
+      return data
+    }
+    if (this.bargeInActive) return data
+    if (now - this.aiSpeechStartedAt < IOS_ECHO_INITIAL_MUTE_MS) {
+      return new ArrayBuffer(data.byteLength)
+    }
+    if (pcm16Rms(data) >= IOS_BARGE_IN_RMS) {
+      this.bargeInFrames += 1
+      if (this.bargeInFrames >= IOS_BARGE_IN_CONFIRM_FRAMES) {
+        this.bargeInActive = true
+        return data
+      }
+    } else {
+      this.bargeInFrames = 0
+    }
+    return new ArrayBuffer(data.byteLength)
+  }
+
   private playAudio(encoded: string, responseId: string, rate: number) {
     const context = this.context
     if (!context || rate !== OUTPUT_SAMPLE_RATE || typeof responseId !== 'string' || typeof encoded !== 'string') throw new Error('Invalid audio')
+    const startingUtterance = this.playback.size === 0
+    if (startingUtterance) {
+      if (isIOSAudioEnv()) refreshIOSCaptureAudioSession()
+      if (performance.now() >= this.aiSpeechTailUntil) {
+        this.aiSpeechStartedAt = performance.now()
+        this.bargeInActive = false
+        this.bargeInFrames = 0
+      }
+    }
     if (needsContextResume(context)) {
       void context.resume?.().catch(() => {})
     }
@@ -272,15 +340,37 @@ export class QwenConversation {
     source.connect(context.destination)
     const playback = { source, start, samples, responseId }
     this.playback.add(playback)
+    this.aiSpeechTailUntil = performance.now() + IOS_ECHO_TAIL_MS
     source.onended = () => {
       if (!this.playback.delete(playback)) return
       this.acknowledge(playback, samples)
       source.disconnect()
-      if (!this.playback.size) this.callbacks().onState({ isSpeaking: false })
+      if (!this.playback.size) {
+        this.aiSpeechTailUntil = performance.now() + IOS_ECHO_TAIL_MS
+        this.bargeInActive = false
+        this.bargeInFrames = 0
+        this.callbacks().onState({ isSpeaking: false })
+      }
     }
     source.start(start)
     this.nextTime = start + buffer.duration
     this.callbacks().onState({ isSpeaking: true })
+    if (!this.iosClockChecked && isIOSAudioEnv() && typeof (context as AudioContext & { suspend?: unknown }).suspend === 'function') {
+      this.iosClockChecked = true
+      const baseline = context.currentTime
+      const activeGen = this.generation
+      this.iosClockTimer = setTimeout(() => {
+        this.iosClockTimer = null
+        if (activeGen !== this.generation || this.context !== context || !this.playback.size) return
+        if (Math.abs(context.currentTime - baseline) >= 1e-4) return
+        refreshIOSCaptureAudioSession()
+        void context.suspend().then(() => context.resume()).then(() => {
+          if (activeGen === this.generation && this.context === context) {
+            playSilentUnlockTick(context)
+          }
+        }).catch(() => {})
+      }, 320)
+    }
   }
 
   private acknowledge(playback: Playback, samples: number) {
@@ -319,6 +409,10 @@ export class QwenConversation {
     }
     this.playback.clear()
     this.nextTime = 0
+    this.aiSpeechStartedAt = 0
+    this.aiSpeechTailUntil = 0
+    this.bargeInActive = false
+    this.bargeInFrames = 0
     this.callbacks().onState({ isSpeaking: false })
   }
 
@@ -342,6 +436,9 @@ export class QwenConversation {
     this.generation++
     this.ready = false
     this.clearPlayback()
+    if (this.iosClockTimer) clearTimeout(this.iosClockTimer)
+    this.iosClockTimer = null
+    this.iosClockChecked = false
     // Advisory positions must never delay stop or escape into a subsequent session.
     if (this.playbackTimer) clearTimeout(this.playbackTimer)
     this.playbackTimer = null

@@ -38,7 +38,19 @@ logger = logging.getLogger("easyspeak.gemini_relay")
 TRANSCRIPT_CHECKPOINT_SECONDS = 5
 MAX_UPSTREAM_FRAME_BYTES = 1_048_576
 MAX_OUTPUT_PCM_CHUNK_BYTES = 48_000
-MAX_QUEUED_OUTPUT_SAMPLES = 96_000
+MAX_QUEUED_OUTPUT_SAMPLES = 240_000
+INPUT_BYTES_PER_SECOND = 32_000
+MAX_INPUT_FRAME_BYTES = 19_200
+MAX_INPUT_BURST_BYTES = 96_000.0
+UPSTREAM_SEND_TIMEOUT_SECONDS = 5.0
+CLIENT_SEND_TIMEOUT_SECONDS = 5.0
+GEMINI_AUTOMATIC_ACTIVITY_DETECTION = {
+    "disabled": False,
+    "startOfSpeechSensitivity": "START_SENSITIVITY_LOW",
+    "endOfSpeechSensitivity": "END_SENSITIVITY_LOW",
+    "prefixPaddingMs": 120,
+    "silenceDurationMs": 500,
+}
 OUTPUT_RATE_RE = re.compile(r";\s*rate=(\d+)", re.IGNORECASE)
 _running: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
 
@@ -126,6 +138,16 @@ def decode_gemini_frame(raw) -> dict:
     return event
 
 
+def _is_session_revoked(sid: str) -> bool:
+    with SessionLocal() as db:
+        row = (
+            db.query(ConversationSession.stop_requested_at, ConversationSession.ended_at)
+            .filter_by(session_id=sid)
+            .first()
+        )
+        return bool(row and (row[0] is not None or row[1] is not None))
+
+
 def _validate_output_pcm_mime(mime: str) -> None:
     lowered = mime.strip().lower()
     if not lowered.startswith("audio/pcm"):
@@ -165,10 +187,14 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
     phase = "initializing"
     identity = UserIdentitySnapshot(None, False, "anonymous", "未登录", None)
     provider_model: Optional[str] = None
-    queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+    queue: asyncio.Queue = asyncio.Queue(maxsize=240)
     queued_samples = 0
+    upstream_audio_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=200)
+    queued_input_bytes = 0
+    upstream_drained = asyncio.Event()
+    upstream_drained.set()
     last_client = time.monotonic()
-    budget = 6400.0
+    budget = MAX_INPUT_BURST_BYTES
     last_input = time.monotonic()
     control_count = 0
     control_window = time.monotonic()
@@ -181,12 +207,10 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
             return
         while True:
             try:
-                await asyncio.wait_for(stop.wait(), 0.2)
+                await asyncio.wait_for(stop.wait(), 0.75)
             except asyncio.TimeoutError:
-                with SessionLocal() as db:
-                    session = db.query(ConversationSession).filter_by(session_id=sid).one()
-                    if session.stop_requested_at or session.ended_at:
-                        stop.set()
+                if await asyncio.to_thread(_is_session_revoked, sid):
+                    stop.set()
             if stop.is_set():
                 owner.cancel()
                 return
@@ -238,7 +262,43 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
             write_limit=65536,
         ) as upstream:
             async def send_upstream(payload: dict) -> None:
-                await asyncio.wait_for(upstream.send(json.dumps(payload)), 1)
+                await asyncio.wait_for(upstream.send(json.dumps(payload)), UPSTREAM_SEND_TIMEOUT_SECONDS)
+
+            async def write_upstream() -> None:
+                nonlocal queued_input_bytes
+                carry: Optional[bytes] = None
+                while True:
+                    if carry is not None:
+                        chunk = carry
+                        carry = None
+                    else:
+                        chunk = await upstream_audio_queue.get()
+                    consumed = len(chunk)
+                    try:
+                        if upstream_audio_queue.qsize() >= 3 and len(chunk) < 6400:
+                            parts = [chunk]
+                            total = len(chunk)
+                            while not upstream_audio_queue.empty():
+                                nxt = upstream_audio_queue.get_nowait()
+                                if total + len(nxt) > 6400:
+                                    carry = nxt
+                                    break
+                                parts.append(nxt)
+                                total += len(nxt)
+                                consumed += len(nxt)
+                            chunk = b"".join(parts)
+                        await send_upstream({
+                            "realtimeInput": {
+                                "audio": {
+                                    "mimeType": "audio/pcm;rate=16000",
+                                    "data": base64.b64encode(chunk).decode("ascii"),
+                                }
+                            }
+                        })
+                    finally:
+                        queued_input_bytes = max(0, queued_input_bytes - consumed)
+                        if queued_input_bytes == 0 and carry is None and upstream_audio_queue.empty():
+                            upstream_drained.set()
 
             async def emit(event: dict, samples: int = 0) -> None:
                 nonlocal queued_samples
@@ -257,12 +317,12 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                     try:
                         if event.get("type") == "audio" and event["epoch"] != epoch:
                             continue
-                        await asyncio.wait_for(websocket.send_json(event), 1)
+                        await asyncio.wait_for(websocket.send_json(event), CLIENT_SEND_TIMEOUT_SECONDS)
                     finally:
                         queued_samples -= samples
 
             async def read_client() -> None:
-                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed
+                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed, queued_input_bytes
                 while True:
                     message = await websocket.receive()
                     if message["type"] == "websocket.disconnect":
@@ -272,21 +332,19 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                     last_client = stamp
                     audio = message.get("bytes")
                     if audio is not None:
-                        if not ready or len(audio) < 640 or len(audio) % 2 or len(audio) > 6400:
+                        if not ready or len(audio) < 640 or len(audio) % 2 or len(audio) > MAX_INPUT_FRAME_BYTES:
                             raise RelayProtocolError("Invalid PCM frame")
-                        budget = min(6400, budget + (stamp - last_input) * 32000)
+                        budget = min(MAX_INPUT_BURST_BYTES, budget + (stamp - last_input) * INPUT_BYTES_PER_SECOND)
                         last_input = stamp
-                        if len(audio) > budget:
+                        if len(audio) > budget or queued_input_bytes + len(audio) > MAX_INPUT_BURST_BYTES:
                             raise RelayProtocolError("Input overload")
                         budget -= len(audio)
-                        await send_upstream({
-                            "realtimeInput": {
-                                "audio": {
-                                    "mimeType": "audio/pcm;rate=16000",
-                                    "data": base64.b64encode(audio).decode("ascii"),
-                                }
-                            }
-                        })
+                        try:
+                            upstream_audio_queue.put_nowait(audio)
+                        except asyncio.QueueFull as exc:
+                            raise RelayProtocolError("Input overload") from exc
+                        queued_input_bytes += len(audio)
+                        upstream_drained.clear()
                     else:
                         raw = message.get("text", "")
                         if len(raw) > 4096:
@@ -304,6 +362,10 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                             raise RelayProtocolError("Invalid control")
                         kind = event.get("type")
                         if kind == "stop":
+                            try:
+                                await asyncio.wait_for(upstream_drained.wait(), 2.0)
+                            except asyncio.TimeoutError:
+                                pass
                             return
                         if kind == "ping":
                             await emit({"type": "pong"})
@@ -337,6 +399,9 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                         "generationConfig": generation_config,
                         "systemInstruction": {
                             "parts": [{"text": instructions}],
+                        },
+                        "realtimeInputConfig": {
+                            "automaticActivityDetection": dict(GEMINI_AUTOMATIC_ACTIVITY_DETECTION),
                         },
                         "inputAudioTranscription": {},
                         "outputAudioTranscription": {},
@@ -598,7 +663,11 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                         session.transport_expires_at = now() + timedelta(seconds=15)
                         db.commit()
 
-            tasks = [asyncio.create_task(write_client()), asyncio.create_task(read_client())]
+            tasks = [
+                asyncio.create_task(write_client()),
+                asyncio.create_task(write_upstream()),
+                asyncio.create_task(read_client()),
+            ]
             init = asyncio.create_task(initialize())
             setup_deadline = asyncio.create_task(asyncio.sleep(10))
             tasks.extend([init, setup_deadline])

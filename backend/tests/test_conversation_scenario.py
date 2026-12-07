@@ -52,7 +52,7 @@ class ConversationScenarioTest(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine, autoflush=False)
         self.settings = SimpleNamespace(
-            APP_VERSION="0.28.1",
+            APP_VERSION="0.28.2",
             ELEVENLABS_API_KEY="eleven-secret",
             ELEVENLABS_AGENT_ID="agent-1",
             ELEVENLABS_API_BASE="https://api.elevenlabs.io",

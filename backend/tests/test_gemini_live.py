@@ -323,6 +323,10 @@ class GeminiLiveTest(unittest.TestCase):
         )
         self.assertIn("inputAudioTranscription", self.upstream.received[0]["setup"])
         self.assertIn("outputAudioTranscription", self.upstream.received[0]["setup"])
+        self.assertEqual(
+            self.upstream.received[0]["setup"]["realtimeInputConfig"]["automaticActivityDetection"],
+            gemini_relay.GEMINI_AUTOMATIC_ACTIVITY_DETECTION,
+        )
         self.assertEqual(self.upstream.received[1]["clientContent"]["turns"][0]["parts"][0]["text"], gemini_relay.GEMINI_OPENING_PROMPT)
         self.assertEqual(self.upstream.received[2]["realtimeInput"]["audio"]["mimeType"], "audio/pcm;rate=16000")
 
@@ -401,3 +405,43 @@ class GeminiLiveTest(unittest.TestCase):
             self.assertEqual(row.status, "settled_unverified")
             self.assertEqual(row.duration_source, "relay_recovery")
             self.assertEqual(row.accounted_seconds, 13)
+
+    def test_gemini_absorbs_mobile_jitter_burst_and_rejects_excessive_flood(self):
+        # 1.2s of back-to-back 20ms frames (60 * 640 = 38,400 bytes) simulating mobile/proxy jitter must succeed
+        # without triggering input_overload, and coalesce upstream chunks cleanly.
+        b_ok = self.bootstrap()
+        with self.connect():
+            with self.socket() as ws:
+                ws.send_json({"type": "authenticate", "ticket": b_ok["connection"]["ticket"]})
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                for _ in range(60):
+                    ws.send_bytes(b"\x01\x00" * 320)
+                ws.send_json({"type": "ping"})
+                msg = ws.receive_json()
+                while msg["type"] != "pong":
+                    self.assertNotEqual(msg["type"], "error")
+                    msg = ws.receive_json()
+                ws.send_json({"type": "stop"})
+                end_msg = ws.receive_json()
+                while end_msg["type"] != "ended":
+                    self.assertNotEqual(end_msg["type"], "error")
+                    end_msg = ws.receive_json()
+
+        total_forwarded = sum(
+            len(base64.b64decode(item["realtimeInput"]["audio"]["data"]))
+            for item in self.upstream.received
+            if "realtimeInput" in item
+        )
+        self.assertEqual(total_forwarded, 60 * 640)
+
+        # Flood exceeding 3s burst cap (>96,000 bytes instant dump) must still be rejected cleanly.
+        b_flood = self.bootstrap()
+        with self.connect():
+            with self.socket() as ws:
+                ws.send_json({"type": "authenticate", "ticket": b_flood["connection"]["ticket"]})
+                self.assertEqual(ws.receive_json()["type"], "ready")
+                for _ in range(7):
+                    ws.send_bytes(bytes(19_200))
+                self.assertEqual(ws.receive_json()["type"], "error")
+                self.assertEqual(ws.receive_json()["type"], "ended")
+

@@ -6,7 +6,7 @@ import Navbar from '../components/Navbar'
 import ScenarioBriefingCard from '../components/ScenarioBriefingCard'
 import ScenarioPhraseBar from '../components/ScenarioPhraseBar'
 import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib/api'
-import { isIOSAudioEnv, restoreAmbientAudioSession } from '../lib/nativeAudio'
+import { isIOSAudioEnv } from '../lib/nativeAudio'
 import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import { onGateChange } from '../lib/auth'
 import { readConversationProviders } from '../lib/conversationProviders'
@@ -113,7 +113,6 @@ function ConversationSession() {
     const release = captureReleaseRef.current
     captureReleaseRef.current = null
     if (release) release()
-    else restoreAmbientAudioSession()
   }, [])
   const setTarget = useCallback((target: SessionTerminationTarget | null) => {
     targetRef.current = target
@@ -672,7 +671,7 @@ function ConversationSession() {
           {!isActive && (insufficient ? (
             <button type="button" onClick={goRecharge}>去充值<ChevronRight size={14} aria-hidden /></button>
           ) : !showTranscript && canStart ? (
-            <button type="button" onClick={startConversation}><RotateCcw size={15} aria-hidden />重试</button>
+            <button type="button" data-voice-capture-start="true" onClick={startConversation}><RotateCcw size={15} aria-hidden />重试</button>
           ) : null)}
         </div>
       )}
@@ -824,7 +823,7 @@ function ConversationSession() {
           {choicesStatus === 'failed' && <button className="btn btn-outline conversation-action" type="button" onClick={() => void loadChoices()}>服务状态检查失败，重试</button>}
 
           <div className="conversation-launch">
-            <button className="btn btn-primary conversation-start" type="button" onClick={startConversation} disabled={!canStart || insufficient}>
+            <button className="btn btn-primary conversation-start" type="button" data-voice-capture-start="true" onClick={startConversation} disabled={!canStart || insufficient}>
               <Mic size={20} aria-hidden />{insufficient ? '额度不足' : '开始对话'}
             </button>
             <details className="conversation-note">

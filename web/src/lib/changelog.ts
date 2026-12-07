@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.2',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-07 16:16:00',
+    summary: '修复 Gemini Live 实时对话断连、开场白回声自打断与 iOS 偶发有字无声问题：1. 服务端 Gemini Live 中继上行突发缓冲扩容至 3 秒并改为异步合包发送，消除移动网络抖动与跨洋代理延迟峰值触发的 input_overload 异常断连（全程走阿里云内置洛杉矶节点，客户端免开加速器）；2. Gemini Live 启用低起音灵敏度 VAD 参数并在 iOS 端新增外放回声门控，过滤扬声器开场白串音，保留正常插话打断与播报结束后低音量收音；3. 开启实时对话时自动关闭短语朗读环境音 AudioContext，并在麦克风授权完成、切回前台及每轮语音调度时重锁 play-and-record 会话与冻结时钟自愈。',
+  },
+  {
     version: '0.28.1',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-07 12:42:45',

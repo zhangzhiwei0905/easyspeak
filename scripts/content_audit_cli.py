@@ -16,13 +16,87 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 DEFAULT_API_BASE = "https://easyspeak.amazingzz.xyz/api/v1"
 DEFAULT_ENV_PATH = Path.home() / ".config" / "easyspeak" / "audit.env"
-DEFAULT_LOCK_PATH = "/tmp/easyspeak-content-audit.lock"
+SHANGHAI_TZ = timezone(timedelta(hours=8))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_RUNTIME_DIR = REPO_ROOT / "logs" / "content-audit"
+DEFAULT_BATCH_PATH = str(DEFAULT_RUNTIME_DIR / "batch.json")
+DEFAULT_RESULT_PATH = str(DEFAULT_RUNTIME_DIR / "result.json")
+DEFAULT_LOCK_PATH = str(DEFAULT_RUNTIME_DIR / "audit.lock")
+DEFAULT_STATE_PATH = str(DEFAULT_RUNTIME_DIR / "state.json")
+DEFAULT_LEASE_TTL_SECONDS = 20 * 60
 _ZHI_PREFIX_RE = re.compile(r"^(?:指的是?|指(?=[:：\s、，,]))[:：\s、，,]*")
+
+
+def shanghai_now() -> datetime:
+    """Return current Asia/Shanghai timestamp."""
+    return datetime.now(SHANGHAI_TZ)
+
+
+def shanghai_today_str(now: Optional[datetime] = None) -> str:
+    """Return YYYY-MM-DD date string in Asia/Shanghai."""
+    return (now or shanghai_now()).date().isoformat()
+
+
+def resolve_state_path(state_file: Optional[str], lock_file: Optional[str]) -> Optional[Path]:
+    """Resolve persistent audit state JSON path without leaking across custom test lock files."""
+    if state_file is not None:
+        return None if state_file == "" else Path(state_file)
+    env_state = os.environ.get("EASYSPEAK_AUDIT_STATE", "").strip()
+    if env_state:
+        return Path(env_state)
+    if lock_file and lock_file != DEFAULT_LOCK_PATH:
+        return Path(lock_file).with_suffix(".state.json")
+    return Path(DEFAULT_STATE_PATH)
+
+
+def load_state(state_path: Optional[Path]) -> dict[str, Any]:
+    """Load persisted audit state dict, returning {} if missing or invalid."""
+    if state_path is None or not state_path.is_file():
+        return {}
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_state(state_path: Optional[Path], state: dict[str, Any]) -> None:
+    """Atomically write audit state JSON."""
+    if state_path is None:
+        return
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
+    tmp_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, state_path)
+
+
+def _parse_iso_dt(raw: Any) -> Optional[datetime]:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=SHANGHAI_TZ)
+    return dt
+
+
+def get_active_lease(state: dict[str, Any], now: Optional[datetime] = None) -> Optional[dict[str, Any]]:
+    """Return active session lease when unexpired, else None."""
+    lease = state.get("active_lease")
+    if not isinstance(lease, dict):
+        return None
+    expires_at = _parse_iso_dt(lease.get("expires_at"))
+    if expires_at is None or expires_at <= (now or shanghai_now()):
+        return None
+    return lease
 
 
 def normalize_text(text: str) -> str:
@@ -322,28 +396,68 @@ def validate_result_payload(batch: dict, result: dict) -> list[str]:
 
 def cmd_fetch(args: argparse.Namespace) -> int:
     try:
-        base, api_key = load_config()
         with nonblocking_lock(args.lock_file):
+            now = shanghai_now()
+            today = shanghai_today_str(now)
+            state_path = resolve_state_path(args.state_file, args.lock_file)
+            state = load_state(state_path)
+
+            if not args.force:
+                lease = get_active_lease(state, now)
+                if lease is not None:
+                    print(
+                        f"LOCKED: 另一轮审计任务正在运行 "
+                        f"(run_id={lease.get('run_id')}, expires_at={lease.get('expires_at')})，跳过本次"
+                    )
+                    return 0
+                if args.skip_if_done_today and not args.revision_id and state.get("last_completed_date") == today:
+                    print(
+                        f"SKIPPED: 今日（{today}）已完成审计检查且队列已清空 "
+                        f"(last_run_id={state.get('last_run_id')})，跳过本次"
+                    )
+                    return 0
+
+            base, api_key = load_config()
             params = {"limit": str(args.limit)}
             if args.revision_id:
                 params["revision_id"] = args.revision_id
             query = urllib.parse.urlencode(params)
             data = api_request(base, api_key, "GET", f"/admin/content/revisions/audit-queue?{query}")
+
+            out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            items = data.get("items") or []
+            if not items:
+                state["active_lease"] = None
+                if not args.revision_id:
+                    state["last_completed_date"] = today
+                    state["last_completed_at"] = now.isoformat(timespec="seconds")
+                    state["last_run_id"] = data.get("run_id")
+                    state["last_submitted_count"] = 0
+                    state["last_remaining_unaudited"] = 0
+                save_state(state_path, state)
+                print(f"EMPTY: 暂无待审计草稿 (run_id={data.get('run_id')})")
+                return 0
+
+            if args.lease_ttl > 0:
+                state["active_lease"] = {
+                    "run_id": data.get("run_id"),
+                    "pid": os.getpid(),
+                    "started_at": now.isoformat(timespec="seconds"),
+                    "expires_at": (now + timedelta(seconds=args.lease_ttl)).isoformat(timespec="seconds"),
+                    "batch_path": str(out_path),
+                    "revision_ids": [item.get("revision_id") for item in items if isinstance(item, dict)],
+                    "scoped_to_revision": bool(args.revision_id),
+                }
+                save_state(state_path, state)
     except RuntimeError as exc:
         if str(exc) == "LOCKED":
-            print("另一轮审计任务正在运行，跳过本次")
+            print("LOCKED: 另一轮审计任务正在运行，跳过本次")
             return 0
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    items = data.get("items") or []
-    if not items:
-        print(f"EMPTY: 暂无待审计草稿 (run_id={data.get('run_id')})")
-        return 0
 
     print(
         f"FETCHED {len(items)} revision(s) (total_unaudited={data.get('total_unaudited')}, "
@@ -417,9 +531,42 @@ def cmd_submit(args: argparse.Namespace) -> int:
                     + (f"->{audit.get('post_revision_score')}" if audit.get("post_revision_score") is not None else "")
                     + f" | replaced={replaced}"
                 )
+
+            now = shanghai_now()
+            today = shanghai_today_str(now)
+            state_path = resolve_state_path(args.state_file, args.lock_file)
+            state = load_state(state_path)
+            raw_lease = state.get("active_lease")
+            lease = raw_lease if isinstance(raw_lease, dict) else None
+            batch_run_id = batch.get("run_id")
+            scoped_to_revision = (
+                bool(lease.get("scoped_to_revision"))
+                if (lease and lease.get("run_id") == batch_run_id)
+                else False
+            )
+            if lease is None or lease.get("run_id") in (None, batch_run_id, run_id):
+                state["active_lease"] = None
+
+            submitted_count = len(result.get("results") or [])
+            total_unaudited = batch.get("total_unaudited")
+            remaining = (
+                max(0, int(total_unaudited) - submitted_count)
+                if isinstance(total_unaudited, int)
+                else 0
+            )
+            state["last_run_id"] = run_id
+            state["last_submitted_count"] = submitted_count
+            state["last_remaining_unaudited"] = remaining
+            if not scoped_to_revision and remaining == 0:
+                state["last_completed_date"] = today
+                state["last_completed_at"] = now.isoformat(timespec="seconds")
+                print(f"QUEUE DRAINED: 今日（{today}）待审计草稿已清空，同日后续定时任务将自动跳过")
+            elif not scoped_to_revision and remaining > 0:
+                print(f"QUEUE REMAINING: 仍有约 {remaining} 篇待审计草稿（同日后续定时任务将继续清理）")
+            save_state(state_path, state)
     except RuntimeError as exc:
         if str(exc) == "LOCKED":
-            print("另一轮审计任务正在运行，跳过提交")
+            print("LOCKED: 另一轮审计任务正在运行，跳过提交")
             return 0
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -433,6 +580,31 @@ def cmd_submit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_unlock(args: argparse.Namespace) -> int:
+    try:
+        with nonblocking_lock(args.lock_file):
+            state_path = resolve_state_path(args.state_file, args.lock_file)
+            state = load_state(state_path)
+            had_lease = state.get("active_lease") is not None
+            state["active_lease"] = None
+            if args.clear_done_today:
+                state.pop("last_completed_date", None)
+                state.pop("last_completed_at", None)
+            save_state(state_path, state)
+    except RuntimeError as exc:
+        if str(exc) == "LOCKED":
+            print("LOCKED: 另一轮审计任务正在运行，暂无法解锁")
+            return 1
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    parts = ["已清理租约锁" if had_lease else "当前无活跃租约锁"]
+    if args.clear_done_today:
+        parts.append("并清除今日已完成标记")
+    print("，".join(parts))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="EasySpeak 跨模型内容审计 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -440,21 +612,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch = sub.add_parser("fetch", help="拉取待审计草稿批次")
     p_fetch.add_argument("--limit", type=int, default=3)
     p_fetch.add_argument("--revision-id", default=None)
-    p_fetch.add_argument("--out", default="/tmp/easyspeak-audit-batch.json")
+    p_fetch.add_argument("--out", default=DEFAULT_BATCH_PATH)
     p_fetch.add_argument("--lock-file", default=DEFAULT_LOCK_PATH)
+    p_fetch.add_argument("--state-file", default=None)
+    p_fetch.add_argument("--skip-if-done-today", action="store_true")
+    p_fetch.add_argument("--lease-ttl", type=int, default=DEFAULT_LEASE_TTL_SECONDS)
+    p_fetch.add_argument("--force", action="store_true")
     p_fetch.set_defaults(func=cmd_fetch)
 
     p_val = sub.add_parser("validate", help="本地预校验审计结果 JSON")
-    p_val.add_argument("--batch", default="/tmp/easyspeak-audit-batch.json")
-    p_val.add_argument("--result", default="/tmp/easyspeak-audit-result.json")
+    p_val.add_argument("--batch", default=DEFAULT_BATCH_PATH)
+    p_val.add_argument("--result", default=DEFAULT_RESULT_PATH)
     p_val.set_defaults(func=cmd_validate)
 
     p_sub = sub.add_parser("submit", help="校验并提交审计结果")
-    p_sub.add_argument("--batch", default="/tmp/easyspeak-audit-batch.json")
-    p_sub.add_argument("--result", default="/tmp/easyspeak-audit-result.json")
+    p_sub.add_argument("--batch", default=DEFAULT_BATCH_PATH)
+    p_sub.add_argument("--result", default=DEFAULT_RESULT_PATH)
     p_sub.add_argument("--lock-file", default=DEFAULT_LOCK_PATH)
+    p_sub.add_argument("--state-file", default=None)
     p_sub.add_argument("--keep-files", action="store_true")
     p_sub.set_defaults(func=cmd_submit)
+
+    p_unlock = sub.add_parser("unlock", help="手动清理遗留的审计租约锁或今日完成标记")
+    p_unlock.add_argument("--lock-file", default=DEFAULT_LOCK_PATH)
+    p_unlock.add_argument("--state-file", default=None)
+    p_unlock.add_argument("--clear-done-today", action="store_true")
+    p_unlock.set_defaults(func=cmd_unlock)
 
     return parser
 

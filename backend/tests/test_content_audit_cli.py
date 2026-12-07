@@ -1,7 +1,10 @@
 """Tests for scripts/content_audit_cli.py deterministic validation, HTTP flow, and flock lock."""
+from contextlib import contextmanager, redirect_stdout
 import copy
+from datetime import timedelta
 import fcntl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -256,6 +259,349 @@ class ContentAuditCliTest(unittest.TestCase):
                     os.environ["EASYSPEAK_AUDIT_ENV"] = old_env
                 server.shutdown()
                 server.server_close()
+
+    @contextmanager
+    def _mock_audit_env(self, batch_factory):
+        """Spin up a local HTTP mock server and temporary state/config paths."""
+        state = {"get_calls": 0, "post_calls": 0}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                if self.headers.get("X-API-Key") != "secret-cli-key":
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+                if self.path.startswith("/api/v1/admin/content/revisions/audit-queue"):
+                    state["get_calls"] += 1
+                    payload = json.dumps(batch_factory(state["get_calls"])).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_POST(self):  # noqa: N802
+                state["post_calls"] += 1
+                length = int(self.headers.get("Content-Length") or "0")
+                _ = self.rfile.read(length)
+                resp = json.dumps({
+                    "id": "rev-cli-1",
+                    "date": "2099-12-20",
+                    "difficulty": "intermediate",
+                    "audit": {
+                        "verdict": "revised",
+                        "overall_score": 76,
+                        "post_revision_score": 92,
+                        "replaced_phrase_count": 1,
+                        "replaced_word_count": 0,
+                    },
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            env_file = tmp_dir / "audit.env"
+            env_file.write_text(
+                f"EASYSPEAK_API_BASE=http://127.0.0.1:{port}/api/v1\n"
+                "EASYSPEAK_ADMIN_API_KEY=secret-cli-key\n",
+                encoding="utf-8",
+            )
+            old_env = os.environ.get("EASYSPEAK_AUDIT_ENV")
+            os.environ["EASYSPEAK_AUDIT_ENV"] = str(env_file)
+            try:
+                yield {
+                    "dir": tmp_dir,
+                    "env_file": env_file,
+                    "batch_path": tmp_dir / "batch.json",
+                    "result_path": tmp_dir / "result.json",
+                    "lock_path": tmp_dir / "audit.lock",
+                    "state_path": tmp_dir / "state.json",
+                    "counts": state,
+                }
+            finally:
+                if old_env is None:
+                    os.environ.pop("EASYSPEAK_AUDIT_ENV", None)
+                else:
+                    os.environ["EASYSPEAK_AUDIT_ENV"] = old_env
+                server.shutdown()
+                server.server_close()
+
+    def _run_cli(self, argv: list[str]) -> tuple[int, str]:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = content_audit_cli.main(argv)
+        return rc, buf.getvalue()
+
+    def test_lease_lock_blocks_concurrent_fetch_and_recovers_after_expiry(self):
+        def make_batch(call_idx: int) -> dict:
+            b = _sample_batch()
+            b["run_id"] = f"run-{call_idx}"
+            return b
+
+        with self._mock_audit_env(make_batch) as ctx:
+            rc1, out1 = self._run_cli([
+                "fetch",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc1, 0)
+            self.assertIn("FETCHED 1 revision(s)", out1)
+            self.assertEqual(ctx["counts"]["get_calls"], 1)
+
+            state = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            self.assertEqual(state["active_lease"]["run_id"], "run-1")
+            batch_before = ctx["batch_path"].read_text(encoding="utf-8")
+
+            # Second fetch after flock release is still blocked by unexpired session lease (0 HTTP calls)
+            rc2, out2 = self._run_cli([
+                "fetch",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc2, 0)
+            self.assertTrue(out2.startswith("LOCKED:"), out2)
+            self.assertEqual(ctx["counts"]["get_calls"], 1)
+            self.assertEqual(ctx["batch_path"].read_text(encoding="utf-8"), batch_before)
+
+            # Expired lease allows fetch to proceed and overwrite the lease
+            expired = content_audit_cli.shanghai_now() - timedelta(minutes=1)
+            state["active_lease"]["expires_at"] = expired.isoformat(timespec="seconds")
+            ctx["state_path"].write_text(json.dumps(state), encoding="utf-8")
+
+            rc3, out3 = self._run_cli([
+                "fetch",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc3, 0)
+            self.assertIn("FETCHED 1 revision(s)", out3)
+            self.assertEqual(ctx["counts"]["get_calls"], 2)
+            state_after = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            self.assertEqual(state_after["active_lease"]["run_id"], "run-2")
+
+    def test_strategy_a_skips_after_drain_and_respects_force_and_revision_id(self):
+        with self._mock_audit_env(lambda _n: _sample_batch()) as ctx:
+            rc_f, _ = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_f, 0)
+            ctx["result_path"].write_text(json.dumps(_valid_revised_result()), encoding="utf-8")
+            rc_s, out_s = self._run_cli([
+                "submit",
+                "--batch", str(ctx["batch_path"]),
+                "--result", str(ctx["result_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_s, 0)
+            self.assertIn("QUEUE DRAINED:", out_s)
+
+            state = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            today = content_audit_cli.shanghai_today_str()
+            self.assertIsNone(state["active_lease"])
+            self.assertEqual(state["last_completed_date"], today)
+            self.assertEqual(state["last_remaining_unaudited"], 0)
+
+            # Skip must fire BEFORE load_config() / HTTP even if env file is missing
+            missing_env = ctx["dir"] / "nonexistent.env"
+            os.environ["EASYSPEAK_AUDIT_ENV"] = str(missing_env)
+            rc_skip, out_skip = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_skip, 0)
+            self.assertTrue(out_skip.startswith("SKIPPED:"), out_skip)
+            self.assertEqual(ctx["counts"]["get_calls"], 1)
+
+            # Restore env for --force and --revision-id checks
+            os.environ["EASYSPEAK_AUDIT_ENV"] = str(ctx["env_file"])
+            rc_force, out_force = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--force",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_force, 0)
+            self.assertIn("FETCHED 1 revision(s)", out_force)
+            self.assertEqual(ctx["counts"]["get_calls"], 2)
+
+            # Clear done mark & active lease, verify --revision-id bypasses skip and does not set done mark
+            rc_u, _ = self._run_cli([
+                "unlock",
+                "--clear-done-today",
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_u, 0)
+            rc_rev, out_rev = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--revision-id", "rev-cli-1",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_rev, 0)
+            self.assertIn("FETCHED 1 revision(s)", out_rev)
+            ctx["result_path"].write_text(json.dumps(_valid_revised_result()), encoding="utf-8")
+            rc_rev_s, out_rev_s = self._run_cli([
+                "submit",
+                "--batch", str(ctx["batch_path"]),
+                "--result", str(ctx["result_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_rev_s, 0)
+            self.assertNotIn("QUEUE DRAINED:", out_rev_s)
+            state_rev = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            self.assertNotIn("last_completed_date", state_rev)
+
+    def test_strategy_a_does_not_skip_when_backlog_remains(self):
+        def make_backlog_batch(call_idx: int) -> dict:
+            b = _sample_batch()
+            b["run_id"] = f"run-{call_idx}"
+            b["total_unaudited"] = 4 if call_idx == 1 else 3
+            return b
+
+        with self._mock_audit_env(make_backlog_batch) as ctx:
+            rc_f1, _ = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_f1, 0)
+            ctx["result_path"].write_text(json.dumps({**_valid_revised_result(), "run_id": "run-1"}), encoding="utf-8")
+            rc_s1, out_s1 = self._run_cli([
+                "submit",
+                "--batch", str(ctx["batch_path"]),
+                "--result", str(ctx["result_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_s1, 0)
+            self.assertIn("QUEUE REMAINING: 仍有约 3 篇待审计草稿", out_s1)
+
+            state = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            self.assertIsNone(state["active_lease"])
+            self.assertEqual(state["last_remaining_unaudited"], 3)
+            self.assertNotIn("last_completed_date", state)
+
+            rc_f2, out_f2 = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_f2, 0)
+            self.assertIn("FETCHED 1 revision(s)", out_f2)
+            self.assertEqual(ctx["counts"]["get_calls"], 2)
+
+    def test_empty_queue_marks_today_done_and_unlock_behavior(self):
+        def empty_batch(call_idx: int) -> dict:
+            return {"run_id": f"empty-{call_idx}", "audit_prompt": "audit", "total_unaudited": 0, "items": []}
+
+        with self._mock_audit_env(empty_batch) as ctx:
+            rc_e, out_e = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_e, 0)
+            self.assertTrue(out_e.startswith("EMPTY:"), out_e)
+            state = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            today = content_audit_cli.shanghai_today_str()
+            self.assertEqual(state["last_completed_date"], today)
+            self.assertIsNone(state["active_lease"])
+
+            rc_skip, out_skip = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_skip, 0)
+            self.assertTrue(out_skip.startswith("SKIPPED:"), out_skip)
+            self.assertEqual(ctx["counts"]["get_calls"], 1)
+
+            # Seed an active_lease and verify unlock keeps last_completed_date unless --clear-done-today
+            state["active_lease"] = {"run_id": "stale", "expires_at": "2099-01-01T00:00:00+08:00"}
+            ctx["state_path"].write_text(json.dumps(state), encoding="utf-8")
+
+            rc_u1, _ = self._run_cli([
+                "unlock",
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_u1, 0)
+            s1 = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            self.assertIsNone(s1["active_lease"])
+            self.assertEqual(s1["last_completed_date"], today)
+
+            rc_u2, _ = self._run_cli([
+                "unlock",
+                "--clear-done-today",
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_u2, 0)
+            s2 = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            self.assertIsNone(s2["active_lease"])
+            self.assertNotIn("last_completed_date", s2)
+
+    def test_failed_load_config_leaves_state_untouched(self):
+        with self._mock_audit_env(lambda _n: _sample_batch()) as ctx:
+            os.environ["EASYSPEAK_AUDIT_ENV"] = str(ctx["dir"] / "missing.env")
+            rc_err = content_audit_cli.main([
+                "fetch",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_err, 1)
+            self.assertFalse(ctx["state_path"].exists())
+
+            os.environ["EASYSPEAK_AUDIT_ENV"] = str(ctx["env_file"])
+            rc_ok, out_ok = self._run_cli([
+                "fetch",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_ok, 0)
+            self.assertIn("FETCHED 1 revision(s)", out_ok)
 
 
 if __name__ == "__main__":

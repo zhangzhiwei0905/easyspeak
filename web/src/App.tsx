@@ -14,13 +14,14 @@ import { ensureFavoritesLoaded } from './lib/favorites'
 import { refreshFeedbackUnread } from './lib/feedbackNotifications'
 import AccessGate from './components/AccessGate'
 import FeedbackReplyBanner from './components/FeedbackReplyBanner'
+import NotificationGuideModal from './components/NotificationGuideModal'
 import OnboardingModal from './components/OnboardingModal'
 import TabBar from './components/TabBar'
 import { LoadingDots } from './components/States'
 import Home from './pages/Home'
 import { stopAudio } from './lib/audio'
 import { initMobileUpdater } from './lib/mobileUpdater'
-import { promptNativeNotificationOnLaunch, syncReminderSchedule } from './lib/reminders'
+import { maybeOpenNotificationGuideOnLaunch, syncReminderSchedule } from './lib/reminders'
 import AppStatus from './components/AppStatus'
 
 const Library = lazy(() => import('./pages/Library'))
@@ -150,19 +151,16 @@ function Shell() {
   }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void promptNativeNotificationOnLaunch(Boolean(storage.getToken()))
-    }, 600)
-    return () => window.clearTimeout(timer)
-  }, [])
-
-  useEffect(() => {
     if (authReady && !authValidating && !gate) {
       void ensureFavoritesLoaded()
       void refreshFeedbackUnread(true)
-      void promptNativeNotificationOnLaunch(true).then(() => syncReminderSchedule())
+      void syncReminderSchedule().then((plan) => {
+        if (!needsOnboarding && !locationRef.current.pathname.startsWith('/admin')) {
+          maybeOpenNotificationGuideOnLaunch(plan)
+        }
+      })
     }
-  }, [authReady, authValidating, gate])
+  }, [authReady, authValidating, gate, needsOnboarding])
 
   useEffect(() => {
     if (!authReady || authValidating || gate) return
@@ -193,6 +191,7 @@ function Shell() {
   return (
     <>
       {needsOnboarding && !isAdminPath && <OnboardingModal />}
+      {!needsOnboarding && !isAdminPath && <NotificationGuideModal />}
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route element={<TabLayout />}>

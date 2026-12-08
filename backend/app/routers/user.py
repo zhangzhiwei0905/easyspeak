@@ -14,7 +14,11 @@ from app.schemas.user import (
     UserPreferencesResponse,
     UserPreferencesUpdate,
 )
-from app.utils.reminder_plan import get_user_reminder_settings, normalize_hhmm
+from app.utils.reminder_plan import (
+    cancel_future_user_notifications,
+    get_user_reminder_settings,
+    normalize_hhmm,
+)
 from app.utils.achievements import collect_achievements, lock_achievement_user
 from app.utils.activity import activity_snapshot
 from app.utils.difficulty import (
@@ -148,9 +152,16 @@ def update_reminder_settings(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     user.reminder_enabled = bool(payload.reminder_enabled)
+    user.morning_reminder_enabled = bool(payload.morning_reminder_enabled)
     user.reminder_time = morning_time
     user.evening_nudge_enabled = bool(payload.evening_nudge_enabled)
     user.evening_nudge_time = evening_time
+    user.ai_practice_reminder_enabled = bool(payload.ai_practice_reminder_enabled)
+    if payload.mark_guide_completed or payload.reminder_enabled:
+        if getattr(user, "reminder_prompted_at", None) is None:
+            user.reminder_prompted_at = datetime.now(timezone.utc)
+    if not user.reminder_enabled:
+        cancel_future_user_notifications(db, user.openid)
     db.commit()
     db.refresh(user)
     return get_user_reminder_settings(user)

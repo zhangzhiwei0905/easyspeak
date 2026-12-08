@@ -5281,3 +5281,185 @@ html[data-theme='dark'] .admin-nav-badge--feedback {
     margin-left: 0;
   }
 }
+
+/* ===== 用户管理：通知偏好与最近两条推送 ===== */
+
+.admin-users__notif-cell {
+  min-width: 250px;
+  max-width: 340px;
+  vertical-align: top;
+}
+
+.admin-notif-cell {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-notif-prefs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.admin-notif-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.admin-notif-status.is-on {
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+
+.admin-notif-status.is-off {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-hint);
+}
+
+.admin-notif-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.admin-notif-chip.is-on {
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+
+.admin-notif-chip.is-muted {
+  background: var(--color-bg);
+  color: var(--color-text-hint);
+}
+
+.admin-notif-chip.is-warn {
+  background: var(--tint-error);
+  color: var(--color-error);
+}
+
+.admin-notif-list {
+  display: grid;
+  gap: 5px;
+}
+
+.admin-notif-item {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+}
+
+.admin-notif-item__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.admin-notif-item__tag {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.admin-notif-item__time {
+  color: var(--color-text-hint);
+}
+
+.admin-notif-item__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.admin-notif-item__body {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.admin-user-notif-panel {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+}
+
+.admin-user-notif-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-user-notif-panel__head strong {
+  font-size: 13.5px;
+}
+
+.admin-user-notif-prefs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-user-notif-pref {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.admin-user-notif-pref span {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.admin-user-notif-pref strong {
+  font-size: 12.5px;
+}
+
+.admin-user-notif-recent {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-user-notif-recent__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.admin-user-notif-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 560px) {
+  .admin-user-notif-prefs-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.6 admin daily review date-theme selector and focus modal', () => {
+test('current release notes describe v0.28.7 notification preference guide, priority reminders, and admin user notification insights', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.6')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 14:49:30')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.7')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 19:08:30')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['日期 - 主题', '聚焦审核今日', '单日内容聚焦审核', '三档总览', '替换对比', '375px']) {
+  for (const change of ['每日学习提醒', '09:00', 'AI 场景实战', '系统通知设置', '用户管理', '两条通知']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.6 release notes retain admin daily review date-theme selector and focus modal', () => {
+  const v0286 = APP_CHANGELOG.find((entry) => entry.version === '0.28.6')
+  expect(v0286?.date).toBe('2026-12-08 14:49:30')
+  for (const change of ['日期 - 主题', '聚焦审核今日', '单日内容聚焦审核', '三档总览', '替换对比', '375px']) {
+    expect(v0286?.summary).toContain(change)
   }
 })
 

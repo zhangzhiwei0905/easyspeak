@@ -630,6 +630,23 @@ export interface BatchRevisionReviewResponse {
 export type AdminAccountType = 'sms' | 'email' | 'web' | 'wechat' | 'other'
 export type AdminClientPlatform = 'ios' | 'android' | 'web' | 'wechat'
 
+export interface AdminUserReminderPrefs {
+  reminder_enabled: boolean
+  morning_reminder_enabled: boolean
+  evening_nudge_enabled: boolean
+  evening_nudge_time: string
+  ai_practice_reminder_enabled: boolean
+  permission_state?: string | null
+}
+
+export interface AdminUserNotificationItem {
+  kind: string
+  title: string
+  body: string
+  sent_at: string
+  platform?: string | null
+}
+
 export interface AdminUser {
   user_id: string
   openid: string
@@ -669,6 +686,8 @@ export interface AdminUser {
   active_today?: boolean
   active_7d?: boolean
   registered_today?: boolean
+  reminder_settings?: AdminUserReminderPrefs
+  recent_notifications?: AdminUserNotificationItem[]
 }
 
 export interface AdminDailyMetricPoint {
@@ -701,6 +720,7 @@ export interface AdminUsersDashboard {
   study_platform_counts?: Record<string, number>
   total_conversation_seconds?: number
   conversation_users?: number
+  reminder_enabled_users?: number
   daily_trend: AdminDailyMetricPoint[]
 }
 

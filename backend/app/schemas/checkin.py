@@ -1,5 +1,6 @@
 """API payloads for learning-completion check-ins."""
-from typing import Optional
+from datetime import datetime
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 from app.schemas.user import ReminderSettingsOut
 
@@ -49,6 +50,39 @@ class ReminderPlanResponse(BaseModel):
     today: str
     checked_in_today: bool
     streak_day: int
+    consecutive_checkin_days: int = 0
+    days_since_last_checkin: Optional[int] = None
+    practiced_ai_today: bool = False
     reward_seconds: int
     next_reward_seconds: int
     days: list[ReminderDayPreview] = Field(default_factory=list)
+
+
+NotificationKindLiteral = Literal[
+    "morning_theme",
+    "daily_checkin",
+    "streak_guard",
+    "streak_broken",
+    "inactive_nudge",
+    "ai_practice",
+]
+
+
+class SyncedNotificationItem(BaseModel):
+    slot_id: Optional[int] = None
+    kind: NotificationKindLiteral
+    title: str = Field(..., min_length=1, max_length=200)
+    body: str = Field(..., min_length=1, max_length=1000)
+    scheduled_at: datetime
+
+
+class ReminderScheduleSyncRequest(BaseModel):
+    permission_state: Literal["granted", "denied", "prompt", "unsupported"] = "granted"
+    platform: Optional[Literal["ios", "android", "web"]] = None
+    scheduled: list[SyncedNotificationItem] = Field(default_factory=list, max_length=24)
+    delivered_slot_ids: list[int] = Field(default_factory=list, max_length=24)
+
+
+class ReminderScheduleSyncResponse(BaseModel):
+    status: str = "ok"
+    scheduled_count: int = 0

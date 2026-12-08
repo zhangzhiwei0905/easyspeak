@@ -254,24 +254,34 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     if (path === '/checkin/reminder-plan') return json({
       settings: {
         reminder_enabled: false,
+        morning_reminder_enabled: true,
         reminder_time: '09:00',
         evening_nudge_enabled: true,
         evening_nudge_time: '20:30',
+        ai_practice_reminder_enabled: true,
+        guide_completed: false,
       },
       today: TODAY,
       checked_in_today: !!options.todayDone,
       streak_day: options.todayDone ? 2 : 1,
+      consecutive_checkin_days: options.todayDone ? 2 : 1,
+      days_since_last_checkin: options.todayDone ? 0 : 1,
+      practiced_ai_today: false,
       reward_seconds: options.todayDone ? 360 : 300,
       next_reward_seconds: options.todayDone ? 420 : 360,
       days: [{ date: TODAY, theme_zh: content.theme_zh, category_zh: content.category_zh, is_today: true }],
     })
+    if (path === '/checkin/reminder-sync') return json({ status: 'ok', scheduled_count: 0 })
     if (path === '/user/reminder-settings') {
       if (request.method() === 'PUT') return json(request.postDataJSON())
       return json({
         reminder_enabled: false,
+        morning_reminder_enabled: true,
         reminder_time: '09:00',
         evening_nudge_enabled: true,
         evening_nudge_time: '20:30',
+        ai_practice_reminder_enabled: true,
+        guide_completed: false,
       })
     }
     if (path === '/conversation/scenarios') return json({

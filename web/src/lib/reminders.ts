@@ -1,48 +1,92 @@
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications'
 import { api } from './api'
+import { openNativeNotificationSettings } from './nativeAudio'
 import { minutesText } from './quota'
-import type { ReminderDayPreview, ReminderPlanResponse, ReminderSettings } from '../types/api'
+import { toast } from './toast'
+import type {
+  NotificationKind,
+  ReminderDayPreview,
+  ReminderPlanResponse,
+  ReminderSettings,
+  ReminderSettingsUpdate,
+} from '../types/api'
 
 const CHANNEL_ID = 'easyspeak_daily_checkin'
 const PLAN_CACHE_KEY = 'easyspeak_reminder_plan_cache'
 const PREPROMPT_DISMISSED_KEY = 'easyspeak_reminder_preprompt_dismissed'
 const NUDGE_DISMISSED_DATE_KEY = 'easyspeak_nudge_dismissed_date'
-const AUTO_PROMPTED_KEY = 'easyspeak_native_notif_auto_prompted'
-const AUTO_ENABLE_PENDING_KEY = 'easyspeak_native_notif_auto_enable_pending'
+const GUIDE_COMPLETED_KEY = 'easyspeak_notif_guide_completed_v2'
+
+export const FIXED_MORNING_TIME = '09:00'
+export const DEFAULT_CHECKIN_REMINDER_TIME = '20:30'
 
 const MORNING_IDS = [1001, 1002, 1003, 1004, 1005, 1006, 1007]
 const EVENING_IDS = [2001, 2002, 2003, 2004, 2005, 2006, 2007]
-const COMEBACK_ID = 3001
+const LEGACY_COMEBACK_ID = 3001
 const TEST_ID = 9001
-const ALL_MANAGED_IDS = [...MORNING_IDS, ...EVENING_IDS, COMEBACK_ID]
+const ALL_MANAGED_IDS = [...MORNING_IDS, ...EVENING_IDS, LEGACY_COMEBACK_ID]
 
-export const REMINDER_TIME_PRESETS = [
-  { value: '08:00', label: '08:00' },
-  { value: '09:00', label: '09:00 推荐' },
+export const CHECKIN_TIME_PRESETS = [
   { value: '12:30', label: '12:30' },
-  { value: '19:00', label: '19:00' },
-  { value: '21:00', label: '21:00' },
+  { value: '18:30', label: '18:30' },
+  { value: '20:30', label: '20:30 推荐' },
+  { value: '21:30', label: '21:30' },
+  { value: '22:00', label: '22:00' },
 ]
+
+export const REMINDER_TIME_PRESETS = CHECKIN_TIME_PRESETS
+
+export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
+  reminder_enabled: false,
+  morning_reminder_enabled: true,
+  reminder_time: FIXED_MORNING_TIME,
+  evening_nudge_enabled: true,
+  evening_nudge_time: DEFAULT_CHECKIN_REMINDER_TIME,
+  ai_practice_reminder_enabled: true,
+  guide_completed: false,
+}
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported'
 
+interface SyncedScheduleRecord {
+  slot_id: number
+  kind: NotificationKind
+  title: string
+  body: string
+  scheduled_at: string
+}
+
 const MORNING_FALLBACK_LINES = [
-  '今日新表达已准备好，花 3 分钟打卡领对话时长。',
-  '每天 5 个地道短语，3 分钟开口练起来。',
-  '早安！今日日常英语场景已就绪，来打个卡吧。',
-  '趁热练一组新表达，顺手领走今日对话奖励。',
-  '今日推送已上线，3 分钟稳住你的学习连胜。',
-  '花 3 分钟学完今天主题，再去场景实战聊几句。',
-  '新的一天，挑 5 个实用表达放进口语工具箱。',
+  '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
+  '每天 5 个实用短语已就绪，花 3 分钟开口练起来。',
+  '早安，今日日常英语新场景已开放，来打个卡吧。',
+  '今日口语新内容已上线，3 分钟把新表达装进工具箱。',
+  '新的一天，花 3 分钟学完今日主题，再去场景实战聊两句。',
+  '今日英语主题已准时解锁，随时开始今天的 3 分钟练习。',
+  '今日精选口语表达已上新，花 3 分钟保持你的开口语感。',
 ]
 
 const planListeners = new Set<() => void>()
+const guideListeners = new Set<() => void>()
+
 let cachedPlan: ReminderPlanResponse | null = readCachedPlan()
+let guideModalOpen = false
 let lastSyncAt = 0
 let channelEnsured = false
 let syncInflight: Promise<ReminderPlanResponse | null> | null = null
-let autoPromptInflight: Promise<void> | null = null
+
+export function normalizeReminderSettings(raw?: Partial<ReminderSettings> | null): ReminderSettings {
+  return {
+    reminder_enabled: Boolean(raw?.reminder_enabled),
+    morning_reminder_enabled: raw?.morning_reminder_enabled ?? true,
+    reminder_time: FIXED_MORNING_TIME,
+    evening_nudge_enabled: raw?.evening_nudge_enabled ?? true,
+    evening_nudge_time: raw?.evening_nudge_time || DEFAULT_CHECKIN_REMINDER_TIME,
+    ai_practice_reminder_enabled: raw?.ai_practice_reminder_enabled ?? true,
+    guide_completed: Boolean(raw?.guide_completed || raw?.reminder_enabled),
+  }
+}
 
 export function subscribeReminderPlan(listener: () => void): () => void {
   planListeners.add(listener)
@@ -55,21 +99,79 @@ function notifyPlanListeners() {
   planListeners.forEach((listener) => listener())
 }
 
+export function subscribeNotificationGuide(listener: () => void): () => void {
+  guideListeners.add(listener)
+  return () => {
+    guideListeners.delete(listener)
+  }
+}
+
+function notifyGuideListeners() {
+  guideListeners.forEach((listener) => listener())
+}
+
+export function isNotificationGuideOpen(): boolean {
+  return guideModalOpen
+}
+
+export function openNotificationGuide(): void {
+  if (guideModalOpen) return
+  guideModalOpen = true
+  notifyGuideListeners()
+}
+
+export function closeNotificationGuide(): void {
+  if (!guideModalOpen) return
+  guideModalOpen = false
+  notifyGuideListeners()
+}
+
+export function isNotificationGuideCompleted(plan?: ReminderPlanResponse | null): boolean {
+  const target = plan ?? cachedPlan
+  if (target?.settings?.reminder_enabled || target?.settings?.guide_completed) {
+    return true
+  }
+  try {
+    return localStorage.getItem(GUIDE_COMPLETED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function markLocalNotificationGuideCompleted(): void {
+  try {
+    localStorage.setItem(GUIDE_COMPLETED_KEY, '1')
+  } catch {
+    /* ignore */
+  }
+}
+
 function readCachedPlan(): ReminderPlanResponse | null {
   try {
     const raw = localStorage.getItem(PLAN_CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as ReminderPlanResponse
-    return parsed && typeof parsed === 'object' && parsed.settings ? parsed : null
+    if (!parsed || typeof parsed !== 'object' || !parsed.settings) return null
+    return {
+      ...parsed,
+      settings: normalizeReminderSettings(parsed.settings),
+    }
   } catch {
     return null
   }
 }
 
 function writeCachedPlan(plan: ReminderPlanResponse) {
-  cachedPlan = plan
+  const normalized: ReminderPlanResponse = {
+    ...plan,
+    settings: normalizeReminderSettings(plan.settings),
+  }
+  cachedPlan = normalized
+  if (normalized.settings.guide_completed || normalized.settings.reminder_enabled) {
+    markLocalNotificationGuideCompleted()
+  }
   try {
-    localStorage.setItem(PLAN_CACHE_KEY, JSON.stringify(plan))
+    localStorage.setItem(PLAN_CACHE_KEY, JSON.stringify(normalized))
   } catch {
     /* ignore storage quota */
   }
@@ -170,14 +272,21 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   return 'unsupported'
 }
 
+export async function openSystemNotificationSettings(): Promise<void> {
+  const opened = await openNativeNotificationSettings()
+  if (!opened) {
+    toast('请在系统设置中找到 EasySpeak，开启通知权限')
+  }
+}
+
 async function ensureReminderChannel() {
   if (channelEnsured || !isNativeReminderSupported() || Capacitor.getPlatform() !== 'android') return
   channelEnsured = true
   try {
     await LocalNotifications.createChannel({
       id: CHANNEL_ID,
-      name: '每日打卡提醒',
-      description: '每天 09:00 新主题上线与连胜守护提醒',
+      name: '每日学习与打卡提醒',
+      description: '每天 09:00 主题推送、个人打卡提醒与 AI 场景实战提醒',
       importance: 4,
       visibility: 1,
       vibration: true,
@@ -193,24 +302,27 @@ function parseDateTimeInLocal(dateStr: string, hhmm: string): Date {
   return new Date(y, (m || 1) - 1, d || 1, hh || 9, mm || 0, 0, 0)
 }
 
-export function buildMorningCopy(
-  day: ReminderDayPreview,
-  plan: ReminderPlanResponse,
-  index: number,
-): { title: string; body: string } {
-  const rewardMinutes = minutesText(plan.reward_seconds || 300)
+function dateFallbackIndex(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const seed = (y || 2026) * 372 + (m || 1) * 31 + (d || 1)
+  return Math.abs(seed) % MORNING_FALLBACK_LINES.length
+}
+
+/** Fixed 09:00 daily theme push: identical copy for every learner on the same date. */
+export function buildMorningCopy(day: ReminderDayPreview): { title: string; body: string } {
   if (day.theme_zh) {
     return {
       title: `今日新主题：${day.theme_zh}`,
-      body: `5 个地道短语等你来聊，3 分钟打卡领 +${rewardMinutes} 分钟对话时长。`,
+      body: '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
     }
   }
   return {
-    title: 'EasySpeak 今日学习已上新',
-    body: MORNING_FALLBACK_LINES[index % MORNING_FALLBACK_LINES.length],
+    title: 'EasySpeak 今日新内容已解锁',
+    body: MORNING_FALLBACK_LINES[dateFallbackIndex(day.date)],
   }
 }
 
+/** Used by Home's in-app streak nudge bar when today is not yet checked in. */
 export function buildEveningCopy(
   streakDay: number,
   rewardSeconds: number,
@@ -221,30 +333,237 @@ export function buildEveningCopy(
   if (streakDay <= 1) {
     return {
       title: '今天还没开口说英语？',
-      body: `睡前花 3 分钟完成今日主题，开启第 1 天打卡领 +${rewardMinutes} 分钟。`,
+      body: `花 3 分钟完成今日主题，完成打卡可领 +${rewardMinutes} 分钟对话时长。`,
     }
   }
   if (streakDay === 2) {
     return {
-      title: '连续 2 天的小火苗别灭啦',
-      body: `只需 3 分钟就能稳住节奏，顺手领走 +${rewardMinutes} 分钟对话时长。`,
+      title: '连续打卡的小火苗别灭啦',
+      body: `只需 3 分钟就能稳住学习节奏，顺手领走 +${rewardMinutes} 分钟对话时长。`,
     }
   }
   if (streakDay <= 6) {
     return {
-      title: `连续 ${streakDay} 天记录等你守护`,
-      body: `今晚完成打卡领 +${rewardMinutes} 分钟，明天奖励升级到 +${nextMinutes} 分钟。`,
+      title: `本周第 ${streakDay} 天打卡奖励等你领`,
+      body: `今晚完成打卡领 +${rewardMinutes} 分钟，下次奖励升级到 +${nextMinutes} 分钟。`,
     }
   }
   return {
-    title: `${streakDay} 天连胜记录等你守护`,
-    body: `今天还差最后 3 分钟就能保住连续记录，现在开始正好。`,
+    title: '本周满勤大奖等你解锁',
+    body: `今天还差最后 3 分钟就能领走 +${rewardMinutes} 分钟对话时长，现在开始正好。`,
+  }
+}
+
+/**
+ * Priority-based copy for the user's personal reminder time (`evening_nudge_time`):
+ * 1. Checked in today -> AI Scenario Practice invitation (if `ai_practice_reminder_enabled` & not yet practiced AI today)
+ * 2. Missed multiple days / offline -> gentle comeback nudge scaled by actual missed days
+ * 3. Active continuous check-in streak -> streak protection nudge with true cross-week streak count
+ * 4. Standard unchecked day -> friendly daily check-in reminder
+ */
+export function buildPersonalReminderForDay(
+  day: ReminderDayPreview,
+  offset: number,
+  plan: ReminderPlanResponse,
+): { kind: NotificationKind; title: string; body: string; route: string } | null {
+  const settings = normalizeReminderSettings(plan.settings)
+  const themeTag = day.theme_zh ? `「${day.theme_zh}」` : ''
+
+  if (offset === 0) {
+    if (plan.checked_in_today) {
+      if (!settings.ai_practice_reminder_enabled || plan.practiced_ai_today) {
+        return null
+      }
+      return {
+        kind: 'ai_practice',
+        route: '/conversation',
+        title: '今日打卡已完成，来场 AI 场景实战？',
+        body: day.theme_zh
+          ? `趁热用刚学的「${day.theme_zh}」地道表达和 AI 开口聊 2 分钟，把输入真正变成口语。`
+          : '刚学完的表达趁热开口说一遍印象最深，去场景实战轻松聊一局吧。',
+      }
+    }
+
+    if (!settings.evening_nudge_enabled) {
+      return null
+    }
+
+    const consecutive = plan.consecutive_checkin_days
+      ?? (plan.streak_day > 1 ? plan.streak_day - 1 : 0)
+    const daysSince = plan.days_since_last_checkin ?? null
+
+    if (daysSince !== null && daysSince >= 2) {
+      if (daysSince === 2) {
+        return {
+          kind: 'streak_broken',
+          route: '/',
+          title: '昨天错过了打卡，今天重新找回节奏吧',
+          body: `今天的新主题${themeTag}只要 3 分钟，随时回来开启新一轮连胜。`,
+        }
+      }
+      const missedDays = daysSince - 1
+      return {
+        kind: 'inactive_nudge',
+        route: '/',
+        title: missedDays >= 6
+          ? '好久没开口练英语啦，今天花 3 分钟热热身吧'
+          : `已经 ${missedDays} 天没来打卡啦，随时欢迎回来`,
+        body: `不用有压力，花 3 分钟学完今日${themeTag || '实用表达'}，轻松找回开口语感。`,
+      }
+    }
+
+    if (consecutive >= 1) {
+      if (consecutive === 1) {
+        return {
+          kind: 'streak_guard',
+          route: '/',
+          title: '昨天开了个好头，今天续上第 2 天吧',
+          body: `花 3 分钟完成${themeTag || '今日学习'}，点亮连续 2 天打卡记录。`,
+        }
+      }
+      return {
+        kind: 'streak_guard',
+        route: '/',
+        title: `已连续打卡 ${consecutive} 天，今晚别断签哦`,
+        body: `只需 3 分钟学完${themeTag || '今日新内容'}，就能达成连续 ${consecutive + 1} 天记录！`,
+      }
+    }
+
+    return {
+      kind: 'daily_checkin',
+      route: '/',
+      title: '到你设定的英语打卡时间啦',
+      body: `花 3 分钟学完${day.theme_zh ? `今日主题「${day.theme_zh}」` : '今日 5 个地道短语'}，顺手领走对话时长奖励。`,
+    }
+  }
+
+  // Future days (offset >= 1): only fire if the user has not reopened the app between today and day+offset.
+  if (!settings.evening_nudge_enabled) {
+    return null
+  }
+
+  if (plan.checked_in_today) {
+    const streakAtToday = Math.max(1, plan.consecutive_checkin_days || plan.streak_day || 1)
+    if (offset === 1) {
+      if (streakAtToday === 1) {
+        return {
+          kind: 'streak_guard',
+          route: '/',
+          title: '昨天开了个好头，今天续上第 2 天吧',
+          body: `花 3 分钟完成${themeTag || '今日学习'}，点亮连续 2 天打卡记录。`,
+        }
+      }
+      return {
+        kind: 'streak_guard',
+        route: '/',
+        title: `已连续打卡 ${streakAtToday} 天，今晚别断签哦`,
+        body: `只需 3 分钟学完${themeTag || '今日新内容'}，就能达成连续 ${streakAtToday + 1} 天记录！`,
+      }
+    }
+    if (offset === 2) {
+      return {
+        kind: 'streak_broken',
+        route: '/',
+        title: '昨天错过了打卡，今天重新找回节奏吧',
+        body: `今天的新主题${themeTag}只要 3 分钟，随时回来开启新一轮连胜。`,
+      }
+    }
+    const missedDays = offset - 1
+    return {
+      kind: 'inactive_nudge',
+      route: '/',
+      title: missedDays >= 5
+        ? '好久没开口练英语啦，今天花 3 分钟热热身吧'
+        : `已经 ${missedDays} 天没来打卡啦，随时欢迎回来`,
+      body: `不用有压力，花 3 分钟学完今日${themeTag || '实用表达'}，轻松找回开口语感。`,
+    }
+  }
+
+  const baseDaysSince = plan.days_since_last_checkin
+  if (baseDaysSince !== null && baseDaysSince !== undefined) {
+    const effectiveDaysSince = baseDaysSince + offset
+    if (effectiveDaysSince === 2) {
+      return {
+        kind: 'streak_broken',
+        route: '/',
+        title: '昨天错过了打卡，今天重新找回节奏吧',
+        body: `今天的新主题${themeTag}只要 3 分钟，随时回来开启新一轮连胜。`,
+      }
+    }
+    const missedDays = effectiveDaysSince - 1
+    return {
+      kind: 'inactive_nudge',
+      route: '/',
+      title: missedDays >= 6
+        ? '好久没开口练英语啦，今天花 3 分钟热热身吧'
+        : `已经 ${missedDays} 天没来打卡啦，随时欢迎回来`,
+      body: `不用有压力，花 3 分钟学完今日${themeTag || '实用表达'}，轻松找回开口语感。`,
+    }
+  }
+
+  if (offset === 1) {
+    return {
+      kind: 'daily_checkin',
+      route: '/',
+      title: '还没开启第一次英语打卡？',
+      body: `花 3 分钟试试${day.theme_zh ? `今日主题「${day.theme_zh}」` : '今日 5 个实用表达'}，轻松迈出第一步。`,
+    }
+  }
+  return {
+    kind: 'inactive_nudge',
+    route: '/',
+    title: `已经 ${offset} 天没来练口语啦，随时欢迎开始`,
+    body: `花 3 分钟完成${themeTag || '第一次打卡'}，开启你的英语口语习惯。`,
+  }
+}
+
+async function readDeliveredManagedSlotIds(): Promise<number[]> {
+  if (!isNativeReminderSupported()) return []
+  try {
+    const delivered = await LocalNotifications.getDeliveredNotifications()
+    const ids = (delivered?.notifications ?? [])
+      .map((item) => Number(item.id))
+      .filter((id) => Number.isFinite(id) && ALL_MANAGED_IDS.includes(id))
+    return Array.from(new Set(ids))
+  } catch {
+    return []
+  }
+}
+
+async function syncScheduleWithServer(
+  permissionState: NotificationPermissionState,
+  scheduled: SyncedScheduleRecord[],
+  deliveredSlotIds: number[],
+): Promise<void> {
+  const platform = Capacitor.isNativePlatform()
+    ? (Capacitor.getPlatform() === 'ios' ? 'ios' : 'android')
+    : 'web'
+  try {
+    await api.post('/checkin/reminder-sync', {
+      permission_state: permissionState,
+      platform,
+      scheduled,
+      delivered_slot_ids: deliveredSlotIds,
+    })
+  } catch {
+    /* Non-blocking telemetry sync */
   }
 }
 
 async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
-  if (!isNativeReminderSupported()) return
+  const settings = normalizeReminderSettings(plan.settings)
+  const perm = await getNotificationPermissionState()
+
+  if (!isNativeReminderSupported()) {
+    if (isWebNotificationSupported()) {
+      void syncScheduleWithServer(perm, [], [])
+    }
+    return
+  }
+
   await ensureReminderChannel()
+  const deliveredSlotIds = await readDeliveredManagedSlotIds()
+
   try {
     await LocalNotifications.cancel({
       notifications: ALL_MANAGED_IDS.map((id) => ({ id })),
@@ -253,63 +572,69 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
     /* ignore cancel errors on empty queue */
   }
 
-  if (!plan.settings.reminder_enabled) return
-  const perm = await getNotificationPermissionState()
-  if (perm !== 'granted') return
+  if (!settings.reminder_enabled || perm !== 'granted') {
+    void syncScheduleWithServer(perm, [], deliveredSlotIds)
+    return
+  }
 
-  const nowMs = Date.now() + 10_000
+  const nowMs = Date.now() + 5_000
   const notifications: LocalNotificationSchema[] = []
+  const syncedRecords: SyncedScheduleRecord[] = []
   const channelId = Capacitor.getPlatform() === 'android' ? CHANNEL_ID : undefined
 
   plan.days.slice(0, 7).forEach((day, index) => {
-    const skipTodayDone = day.is_today && plan.checked_in_today
-    const morningAt = parseDateTimeInLocal(day.date, plan.settings.reminder_time)
-    if (!skipTodayDone && morningAt.getTime() > nowMs) {
-      const copy = buildMorningCopy(day, plan, index)
-      notifications.push({
-        id: MORNING_IDS[index],
-        title: copy.title,
-        body: copy.body,
-        schedule: { at: morningAt, allowWhileIdle: true },
-        channelId,
-        extra: { route: '/' },
-      })
-    }
-
-    if (plan.settings.evening_nudge_enabled && !skipTodayDone) {
-      const eveningAt = parseDateTimeInLocal(day.date, plan.settings.evening_nudge_time)
-      if (eveningAt.getTime() > nowMs) {
-        const streakForDay = Math.min(7, (plan.streak_day || 1) + (day.is_today ? 0 : 1))
-        const copy = buildEveningCopy(streakForDay, plan.reward_seconds, plan.next_reward_seconds)
+    if (settings.morning_reminder_enabled) {
+      const morningAt = parseDateTimeInLocal(day.date, FIXED_MORNING_TIME)
+      const skipTodayMorning = day.is_today && plan.checked_in_today
+      if (!skipTodayMorning && morningAt.getTime() > nowMs) {
+        const copy = buildMorningCopy(day)
+        const slotId = MORNING_IDS[index]
         notifications.push({
-          id: EVENING_IDS[index],
+          id: slotId,
           title: copy.title,
           body: copy.body,
-          schedule: { at: eveningAt, allowWhileIdle: true },
+          schedule: { at: morningAt, allowWhileIdle: true },
           channelId,
-          extra: { route: '/' },
+          extra: { route: '/', kind: 'morning_theme' },
+        })
+        syncedRecords.push({
+          slot_id: slotId,
+          kind: 'morning_theme',
+          title: copy.title,
+          body: copy.body,
+          scheduled_at: morningAt.toISOString(),
+        })
+      }
+    }
+
+    const personalCopy = buildPersonalReminderForDay(day, index, plan)
+    if (personalCopy) {
+      const personalAt = parseDateTimeInLocal(day.date, settings.evening_nudge_time)
+      if (personalAt.getTime() > nowMs) {
+        const slotId = EVENING_IDS[index]
+        notifications.push({
+          id: slotId,
+          title: personalCopy.title,
+          body: personalCopy.body,
+          schedule: { at: personalAt, allowWhileIdle: true },
+          channelId,
+          extra: { route: personalCopy.route, kind: personalCopy.kind },
+        })
+        syncedRecords.push({
+          slot_id: slotId,
+          kind: personalCopy.kind,
+          title: personalCopy.title,
+          body: personalCopy.body,
+          scheduled_at: personalAt.toISOString(),
         })
       }
     }
   })
 
-  // One-shot comeback nudge 2 days from now at 20:00; each app open pushes it out,
-  // so active learners never see it and inactive learners get a single gentle ping.
-  const comebackAt = new Date()
-  comebackAt.setDate(comebackAt.getDate() + 2)
-  comebackAt.setHours(20, 0, 0, 0)
-  notifications.push({
-    id: COMEBACK_ID,
-    title: '好久没开口练英语啦',
-    body: '今天的日常主题只要 3 分钟，随时回来接着聊。',
-    schedule: { at: comebackAt, allowWhileIdle: true },
-    channelId,
-    extra: { route: '/' },
-  })
-
   if (notifications.length > 0) {
     await LocalNotifications.schedule({ notifications })
   }
+  void syncScheduleWithServer(perm, syncedRecords, deliveredSlotIds)
 }
 
 export async function syncReminderSchedule(
@@ -324,7 +649,11 @@ export async function syncReminderSchedule(
 
   const run = async (): Promise<ReminderPlanResponse | null> => {
     try {
-      const plan = options.plan ?? await api.get<ReminderPlanResponse>('/checkin/reminder-plan')
+      const rawPlan = options.plan ?? await api.get<ReminderPlanResponse>('/checkin/reminder-plan')
+      const plan: ReminderPlanResponse = {
+        ...rawPlan,
+        settings: normalizeReminderSettings(rawPlan.settings),
+      }
       lastSyncAt = Date.now()
       writeCachedPlan(plan)
       await applyNativeSchedule(plan)
@@ -340,6 +669,11 @@ export async function syncReminderSchedule(
   return syncInflight
 }
 
+/**
+ * Invoked immediately when today's check-in completes:
+ * replaces tonight's un-fired check-in reminder with an AI Scenario Practice invitation
+ * (if `ai_practice_reminder_enabled` is true) or cancels it cleanly if disabled.
+ */
 export async function cancelTodayEveningReminder(): Promise<void> {
   if (cachedPlan) {
     writeCachedPlan({ ...cachedPlan, checked_in_today: true })
@@ -353,17 +687,32 @@ export async function cancelTodayEveningReminder(): Promise<void> {
       /* ignore */
     }
   }
-  void syncReminderSchedule({ force: true })
+  await syncReminderSchedule({ force: true })
 }
 
-export async function saveReminderSettings(settings: ReminderSettings): Promise<ReminderPlanResponse | null> {
-  const saved = await api.put<ReminderSettings>('/user/reminder-settings', settings)
+export async function saveReminderSettings(
+  settings: ReminderSettingsUpdate,
+): Promise<ReminderPlanResponse | null> {
+  const payload: ReminderSettingsUpdate = {
+    ...normalizeReminderSettings(settings),
+    reminder_enabled: Boolean(settings.reminder_enabled),
+    mark_guide_completed: Boolean(settings.mark_guide_completed || settings.reminder_enabled),
+  }
+  const saved = await api.put<ReminderSettings>('/user/reminder-settings', payload)
+  const normalizedSaved = normalizeReminderSettings({
+    ...payload,
+    ...saved,
+    guide_completed: Boolean(saved?.guide_completed || payload.mark_guide_completed || payload.reminder_enabled),
+  })
+  if (payload.mark_guide_completed || payload.reminder_enabled) {
+    markLocalNotificationGuideCompleted()
+  }
   if (cachedPlan) {
-    return syncReminderSchedule({ force: true, plan: { ...cachedPlan, settings: saved } })
+    return syncReminderSchedule({ force: true, plan: { ...cachedPlan, settings: normalizedSaved } })
   }
   const fetched = await syncReminderSchedule({ force: true })
   if (fetched) {
-    return syncReminderSchedule({ force: true, plan: { ...fetched, settings: saved } })
+    return syncReminderSchedule({ force: true, plan: { ...fetched, settings: normalizedSaved } })
   }
   return null
 }
@@ -375,8 +724,9 @@ export async function sendTestReminder(): Promise<'scheduled' | 'shown' | 'denie
   if (finalPerm === 'unsupported') return 'unsupported'
 
   const theme = cachedPlan?.days?.[0]?.theme_zh
-  const title = theme ? `今日主题预览：${theme}` : 'EasySpeak 打卡提醒测试成功'
-  const body = '每天 09:00 新主题上线，我会准时喊你来打卡。'
+  const title = theme ? `今日主题预览：${theme}` : 'EasySpeak 通知提醒测试成功'
+  const checkinTime = cachedPlan?.settings?.evening_nudge_time || DEFAULT_CHECKIN_REMINDER_TIME
+  const body = `每天 09:00 推送当日主题，${checkinTime} 按你的学习状态准时提醒。`
 
   if (isNativeReminderSupported()) {
     await ensureReminderChannel()
@@ -406,66 +756,12 @@ export async function sendTestReminder(): Promise<'scheduled' | 'shown' | 'denie
   return 'unsupported'
 }
 
-export async function promptNativeNotificationOnLaunch(authenticated: boolean): Promise<void> {
+/**
+ * Checks whether to open the user-controlled Notification Preference Guide Modal
+ * on native launch (never force-enables notifications without explicit user choice).
+ */
+export function maybeOpenNotificationGuideOnLaunch(plan: ReminderPlanResponse | null): void {
   if (!isNativeReminderSupported()) return
-  if (autoPromptInflight) {
-    await autoPromptInflight
-    if (!authenticated) return
-  }
-
-  const run = async () => {
-    let alreadyPrompted = false
-    let pendingEnable = false
-    try {
-      alreadyPrompted = localStorage.getItem(AUTO_PROMPTED_KEY) === '1'
-      pendingEnable = localStorage.getItem(AUTO_ENABLE_PENDING_KEY) === '1'
-    } catch {
-      /* ignore */
-    }
-
-    if (!alreadyPrompted) {
-      try {
-        localStorage.setItem(AUTO_PROMPTED_KEY, '1')
-      } catch {
-        /* ignore */
-      }
-      let perm = await getNotificationPermissionState()
-      if (perm === 'prompt') {
-        perm = await requestNotificationPermission()
-      }
-      try {
-        if (perm === 'granted') {
-          localStorage.setItem(AUTO_ENABLE_PENDING_KEY, '1')
-          pendingEnable = true
-        } else if (perm === 'denied') {
-          localStorage.removeItem(AUTO_ENABLE_PENDING_KEY)
-          pendingEnable = false
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-
-    if (authenticated && pendingEnable) {
-      const plan = await syncReminderSchedule({ force: true })
-      if (!plan) return
-      try {
-        localStorage.removeItem(AUTO_ENABLE_PENDING_KEY)
-      } catch {
-        /* ignore */
-      }
-      if (!plan.settings.reminder_enabled) {
-        try {
-          await saveReminderSettings({ ...plan.settings, reminder_enabled: true })
-        } catch {
-          /* retry manually in settings if save fails */
-        }
-      }
-    }
-  }
-
-  autoPromptInflight = run().finally(() => {
-    autoPromptInflight = null
-  })
-  await autoPromptInflight
+  if (isNotificationGuideCompleted(plan)) return
+  openNotificationGuide()
 }

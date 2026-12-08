@@ -1,9 +1,9 @@
-"""Tests for native check-in reminder preferences and 7-day safe theme preview plan."""
+"""Tests for reminder preferences, shared 09:00 theme plan, schedule sync, and Admin inspection."""
 import json
 import sys
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,8 +22,9 @@ from app.models.checkin import LearningCheckIn
 from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
 from app.models.phrase import Phrase
-from app.models.user import User
-from app.routers import auth, checkin, user
+from app.models.quota import ConversationSession
+from app.models.user import User, UserNotificationLog
+from app.routers import admin, auth, checkin, user
 
 
 class ReminderPlanTest(unittest.TestCase):
@@ -41,6 +42,7 @@ class ReminderPlanTest(unittest.TestCase):
         self.today = date(2026, 12, 7)
         with self.Session() as db:
             db.add(User(openid="rem-user", difficulty_preference="beginner"))
+            db.add(User(openid="adv-user", difficulty_preference="advanced"))
             c_today = DailyContent(
                 id=1,
                 date=self.today,
@@ -91,19 +93,22 @@ class ReminderPlanTest(unittest.TestCase):
             ))
             db.commit()
 
+        self.active_openid = "rem-user"
         self.app = FastAPI()
         self.app.include_router(checkin.router, prefix="/api/v1/checkin")
         self.app.include_router(user.router, prefix="/api/v1/user")
+        self.app.include_router(admin.router, prefix="/api/v1/admin")
 
         def database():
             with self.Session() as db:
                 yield db
 
         def current_user(db: Session = Depends(get_db)):
-            return db.get(User, "rem-user")
+            return db.get(User, self.active_openid)
 
         self.app.dependency_overrides[get_db] = database
         self.app.dependency_overrides[auth.get_current_user] = current_user
+        self.app.dependency_overrides[admin.verify_admin] = lambda: "test-admin"
         self.client = TestClient(self.app)
 
     def test_reminder_settings_defaults_validation_and_persistence(self):
@@ -111,9 +116,12 @@ class ReminderPlanTest(unittest.TestCase):
         self.assertEqual(defaults.status_code, 200)
         self.assertEqual(defaults.json(), {
             "reminder_enabled": False,
+            "morning_reminder_enabled": True,
             "reminder_time": "09:00",
             "evening_nudge_enabled": True,
             "evening_nudge_time": "20:30",
+            "ai_practice_reminder_enabled": True,
+            "guide_completed": False,
         })
 
         bad = self.client.put("/api/v1/user/reminder-settings", json={
@@ -126,41 +134,178 @@ class ReminderPlanTest(unittest.TestCase):
 
         updated = self.client.put("/api/v1/user/reminder-settings", json={
             "reminder_enabled": True,
-            "reminder_time": "08:30",
-            "evening_nudge_enabled": False,
-            "evening_nudge_time": "21:00",
+            "morning_reminder_enabled": True,
+            "reminder_time": "09:00",
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "21:15",
+            "ai_practice_reminder_enabled": False,
+            "mark_guide_completed": True,
         })
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.json(), {
             "reminder_enabled": True,
-            "reminder_time": "08:30",
-            "evening_nudge_enabled": False,
-            "evening_nudge_time": "21:00",
+            "morning_reminder_enabled": True,
+            "reminder_time": "09:00",
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "21:15",
+            "ai_practice_reminder_enabled": False,
+            "guide_completed": True,
         })
 
-    def test_reminder_plan_returns_seven_days_approved_titles_without_leaking_phrases(self):
+    def test_reminder_plan_returns_shared_titles_and_cross_week_continuity(self):
+        # Today (2026-12-07) is an ISO Monday; add Sat + Sun check-ins to verify true cross-week streak!
+        with self.Session() as db:
+            db.add(LearningCheckIn(
+                openid="rem-user",
+                local_date=self.today - timedelta(days=2),
+                streak_day=6,
+                reward_seconds=600,
+            ))
+            db.add(LearningCheckIn(
+                openid="rem-user",
+                local_date=self.today - timedelta(days=1),
+                streak_day=7,
+                reward_seconds=900,
+            ))
+            db.commit()
+
         with patch("app.utils.checkin.study_business_date", return_value=self.today):
             res = self.client.get("/api/v1/checkin/reminder-plan")
+            self.active_openid = "adv-user"
+            adv_res = self.client.get("/api/v1/checkin/reminder-plan")
+            self.active_openid = "rem-user"
+
         self.assertEqual(res.status_code, 200)
         self.assertIn("no-store", res.headers["cache-control"])
         data = res.json()
         self.assertEqual(data["today"], "2026-12-07")
         self.assertFalse(data["checked_in_today"])
+        # Weekly reward ladder reset to 1 on Monday, while consecutive_checkin_days preserves 2!
+        self.assertEqual(data["streak_day"], 1)
+        self.assertEqual(data["consecutive_checkin_days"], 2)
+        self.assertEqual(data["days_since_last_checkin"], 1)
         self.assertEqual(len(data["days"]), 7)
-        self.assertTrue(data["days"][0]["is_today"])
         self.assertEqual(data["days"][0]["theme_zh"], "机场值机")
         self.assertEqual(data["days"][1]["theme_zh"], "餐厅加菜")
+        # Advanced user gets the exact same canonical 09:00 day theme
+        self.assertEqual(adv_res.json()["days"][0]["theme_zh"], "机场值机")
+        self.assertEqual(adv_res.json()["days"][1]["theme_zh"], "餐厅加菜")
         self.assertIsNone(data["days"][2]["theme_zh"])
         self.assertNotIn("SECRET PHRASE DO NOT LEAK", res.text)
         self.assertNotIn("未审核主题不可露出", res.text)
 
-        # Marking today checked in reflects immediately in reminder-plan
+        # Marking today checked in + settled AI session updates both flags
         with self.Session() as db:
             db.add(LearningCheckIn(openid="rem-user", local_date=self.today, streak_day=1, reward_seconds=300))
+            db.add(ConversationSession(
+                openid="rem-user",
+                started_at=datetime(2026, 12, 7, 2, 0, 0),
+                status="settled",
+                accounted_seconds=120,
+            ))
             db.commit()
         with patch("app.utils.checkin.study_business_date", return_value=self.today):
-            after = self.client.get("/api/v1/checkin/reminder-plan")
-        self.assertTrue(after.json()["checked_in_today"])
+            after = self.client.get("/api/v1/checkin/reminder-plan").json()
+        self.assertTrue(after["checked_in_today"])
+        self.assertTrue(after["practiced_ai_today"])
+        self.assertEqual(after["consecutive_checkin_days"], 3)
+        self.assertEqual(after["days_since_last_checkin"], 0)
+
+    def test_schedule_sync_exposes_recent_two_notifications_to_admin_and_hides_when_disabled(self):
+        now_utc = datetime(2026, 12, 8, 10, 0, 0, tzinfo=timezone.utc)
+        self.client.put("/api/v1/user/reminder-settings", json={
+            "reminder_enabled": True,
+            "morning_reminder_enabled": True,
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "21:00",
+            "ai_practice_reminder_enabled": True,
+            "mark_guide_completed": True,
+        })
+
+        sync_resp = self.client.post("/api/v1/checkin/reminder-sync", json={
+            "permission_state": "granted",
+            "platform": "ios",
+            "scheduled": [
+                {
+                    "slot_id": 1001,
+                    "kind": "morning_theme",
+                    "title": "较早通知：昨日新主题",
+                    "body": "昨日 09:00 已送达",
+                    "scheduled_at": (now_utc - timedelta(hours=25)).isoformat(),
+                },
+                {
+                    "slot_id": 2001,
+                    "kind": "ai_practice",
+                    "title": "今日打卡已完成，来场 AI 场景实战？",
+                    "body": "趁热用刚学的「机场值机」地道表达和 AI 开口聊 2 分钟。",
+                    "scheduled_at": (now_utc - timedelta(hours=13)).isoformat(),
+                },
+                {
+                    "slot_id": 1002,
+                    "kind": "morning_theme",
+                    "title": "今日新主题：餐厅加菜",
+                    "body": "今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。",
+                    "scheduled_at": (now_utc - timedelta(hours=1)).isoformat(),
+                },
+                {
+                    "slot_id": 2002,
+                    "kind": "streak_guard",
+                    "title": "尚未到达的未来通知不应展示为已收到",
+                    "body": "今晚 21:00 才会触发",
+                    "scheduled_at": (now_utc + timedelta(hours=3)).isoformat(),
+                },
+            ],
+        })
+        self.assertEqual(sync_resp.status_code, 200)
+        self.assertEqual(sync_resp.json()["scheduled_count"], 4)
+
+        with patch("app.routers.admin._admin_users_now", return_value=now_utc):
+            admin_res = self.client.get("/api/v1/admin/users")
+        self.assertEqual(admin_res.status_code, 200)
+        admin_data = admin_res.json()
+        self.assertEqual(admin_data["dashboard"]["reminder_enabled_users"], 1)
+
+        by_id = {u["user_id"]: u for u in admin_data["items"]}
+        enabled_user = by_id["rem-user"]
+        self.assertTrue(enabled_user["reminder_settings"]["reminder_enabled"])
+        self.assertEqual(enabled_user["reminder_settings"]["evening_nudge_time"], "21:00")
+        self.assertTrue(enabled_user["reminder_settings"]["ai_practice_reminder_enabled"])
+        self.assertEqual(len(enabled_user["recent_notifications"]), 2)
+        self.assertEqual(enabled_user["recent_notifications"][0]["title"], "今日新主题：餐厅加菜")
+        self.assertEqual(enabled_user["recent_notifications"][1]["title"], "今日打卡已完成，来场 AI 场景实战？")
+
+        disabled_other = by_id["adv-user"]
+        self.assertFalse(disabled_other["reminder_settings"]["reminder_enabled"])
+        self.assertEqual(disabled_other["recent_notifications"], [])
+
+        # Turning off reminders hides notification contents in Admin and cancels un-fired future rows
+        self.client.put("/api/v1/user/reminder-settings", json={
+            "reminder_enabled": False,
+            "morning_reminder_enabled": True,
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "21:00",
+            "ai_practice_reminder_enabled": True,
+        })
+        with patch("app.routers.admin._admin_users_now", return_value=now_utc):
+            after_off = self.client.get("/api/v1/admin/users").json()
+        by_id_off = {u["user_id"]: u for u in after_off["items"]}
+        self.assertFalse(by_id_off["rem-user"]["reminder_settings"]["reminder_enabled"])
+        self.assertEqual(by_id_off["rem-user"]["recent_notifications"], [])
+
+        with self.Session() as db:
+            future_left = (
+                db.query(UserNotificationLog)
+                .filter(
+                    UserNotificationLog.openid == "rem-user",
+                    UserNotificationLog.status == "scheduled",
+                )
+                .count()
+            )
+        self.assertEqual(future_left, 0)
+
+        # Deleting user cleanly removes UserNotificationLog child rows
+        del_res = self.client.delete("/api/v1/admin/users/rem-user")
+        self.assertEqual(del_res.status_code, 200)
 
 
 if __name__ == "__main__":

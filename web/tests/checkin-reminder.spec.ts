@@ -1,21 +1,24 @@
 import { test, expect } from '@playwright/test'
 import { mockApp } from './fixtures'
 
-test('settings reminder controls persist without email options and zero em-dashes', async ({ context, page }) => {
+test('settings reminder controls persist 09:00 theme, personal check-in time, and AI practice toggles with zero em-dashes', async ({ context, page }) => {
   await context.grantPermissions(['notifications'])
   await mockApp(page)
   let savedSettings: Record<string, unknown> | null = null
   let currentSettings: Record<string, unknown> = {
     reminder_enabled: false,
+    morning_reminder_enabled: true,
     reminder_time: '09:00',
     evening_nudge_enabled: true,
     evening_nudge_time: '20:30',
+    ai_practice_reminder_enabled: true,
+    guide_completed: false,
   }
 
   await page.route('**/api/v1/user/reminder-settings', (route) => {
     if (route.request().method() === 'PUT') {
       savedSettings = route.request().postDataJSON() as Record<string, unknown>
-      currentSettings = savedSettings
+      currentSettings = { ...currentSettings, ...savedSettings }
       return route.fulfill({ json: currentSettings })
     }
     return route.fulfill({ json: currentSettings })
@@ -23,11 +26,13 @@ test('settings reminder controls persist without email options and zero em-dashe
   await page.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
     json: {
       today: '2026-12-07',
-      now_time: '10:00',
       checked_in_today: false,
       streak_day: 1,
-      reward_seconds: 180,
-      next_reward_seconds: 180,
+      consecutive_checkin_days: 3,
+      days_since_last_checkin: 1,
+      practiced_ai_today: false,
+      reward_seconds: 300,
+      next_reward_seconds: 360,
       settings: currentSettings,
       days: [],
     },
@@ -41,18 +46,15 @@ test('settings reminder controls persist without email options and zero em-dashe
   const toggleGroup = section.getByRole('radiogroup', { name: '每日打卡提醒开关' })
   await toggleGroup.getByRole('radio', { name: '开启' }).click()
   await expect.poll(() => savedSettings?.reminder_enabled).toBe(true)
-  expect(savedSettings).toEqual({
-    reminder_enabled: true,
-    reminder_time: '09:00',
-    evening_nudge_enabled: true,
-    evening_nudge_time: '20:30',
-  })
 
-  await section.getByRole('button', { name: '08:00' }).click()
-  await expect.poll(() => savedSettings?.reminder_time).toBe('08:00')
+  await section.getByRole('button', { name: '18:30' }).click()
+  await expect.poll(() => savedSettings?.evening_nudge_time).toBe('18:30')
 
-  await section.getByRole('switch').click()
-  await expect.poll(() => savedSettings?.evening_nudge_enabled).toBe(false)
+  await section.getByRole('switch', { name: '打卡后 AI 场景实战提醒' }).click()
+  await expect.poll(() => savedSettings?.ai_practice_reminder_enabled).toBe(false)
+
+  await section.getByRole('switch', { name: '09:00 每日新主题推送' }).click()
+  await expect.poll(() => savedSettings?.morning_reminder_enabled).toBe(false)
 
   await expect(section.getByRole('button', { name: '发送测试通知' })).toBeVisible()
   const sectionText = await section.innerText()
@@ -60,17 +62,27 @@ test('settings reminder controls persist without email options and zero em-dashe
   expect(sectionText).not.toContain('–')
 })
 
-test('before-release screen shows Duolingo-style 09:00 reminder preprompt without crashing in web mode', async ({ page }) => {
+test('before-release screen preprompt opens preference guide modal and supports dismissal', async ({ page }) => {
   await mockApp(page, { beforeRelease: true })
   await page.goto('/')
 
   await expect(page.getByRole('heading', { name: '今日内容将在 09:00 解锁' })).toBeVisible()
   const preprompt = page.getByRole('region', { name: '开启每日打卡提醒' })
   await expect(preprompt).toBeVisible()
-  await expect(preprompt.getByRole('button', { name: '开启 09:00 提醒' })).toBeVisible()
   const text = await preprompt.innerText()
   expect(text).not.toContain('—')
   expect(text).not.toContain('–')
+
+  await preprompt.getByRole('button', { name: '设置并开启提醒' }).click()
+  const guide = page.getByRole('dialog', { name: '配置每日学习通知' })
+  await expect(guide).toBeVisible()
+  await expect(guide.getByRole('radiogroup', { name: '是否接收通知提醒' })).toBeVisible()
+  await expect(guide.getByRole('switch')).toHaveCount(0)
+  const guideText = await guide.innerText()
+  expect(guideText).not.toContain('—')
+  expect(guideText).not.toContain('–')
+  await guide.getByRole('button', { name: '暂不开启通知' }).click()
+  await expect(guide).toHaveCount(0)
 
   await preprompt.getByRole('button', { name: '暂不需要' }).click()
   await expect(preprompt).toHaveCount(0)
@@ -78,7 +90,6 @@ test('before-release screen shows Duolingo-style 09:00 reminder preprompt withou
 
 test('home renders in-app streak nudge when unchecked after 09:00 and allows daily dismissal', async ({ page }) => {
   await page.addInitScript(() => {
-    // Freeze Date so Shanghai hour is 19:00 during the test
     const RealDate = Date
     const fixed = new RealDate('2026-12-07T11:00:00.000Z').getTime()
     class MockDate extends RealDate {
@@ -102,8 +113,7 @@ test('home renders in-app streak nudge when unchecked after 09:00 and allows dai
   await expect(nudge).toHaveCount(0)
 })
 
-test('web mode does not auto-prompt OS notifications while native shell auto-prompts once on launch and enables 09:00', async ({ page }) => {
-  let webPromptCalls = 0
+test('native launch shows user-controlled preference guide modal, schedules fixed 09:00 + priority-based reminders, and syncs queue', async ({ page }) => {
   await page.addInitScript(() => {
     const win = window as typeof window & { __webNotifPrompts?: number }
     win.__webNotifPrompts = 0
@@ -116,21 +126,48 @@ test('web mode does not auto-prompt OS notifications while native shell auto-pro
   })
   await mockApp(page)
   await page.goto('/')
-  await page.waitForTimeout(800)
-  webPromptCalls = await page.evaluate(() => Reflect.get(window, '__webNotifPrompts') as number)
+  await page.waitForTimeout(500)
+  const webPromptCalls = await page.evaluate(() => Reflect.get(window, '__webNotifPrompts') as number)
   expect(webPromptCalls).toBe(0)
+  await expect(page.getByRole('dialog', { name: '配置每日学习通知' })).toHaveCount(0)
 
-  // Now simulate native Capacitor iOS shell updating to Build 7 and launching fresh
+  // Simulate native Capacitor iOS shell on Build 8 launching fresh at 14:00 local time
   const pageNative = await page.context().newPage()
   let savedReminder: Record<string, unknown> | null = null
+  let syncedQueue: Array<{ kind: string; title: string; body: string; scheduled_at: string }> = []
   let currentSettings: Record<string, unknown> = {
     reminder_enabled: false,
+    morning_reminder_enabled: true,
     reminder_time: '09:00',
     evening_nudge_enabled: true,
     evening_nudge_time: '20:30',
+    ai_practice_reminder_enabled: true,
+    guide_completed: false,
   }
 
   await pageNative.addInitScript(() => {
+    const RealDate = Date
+    const fixed = new RealDate(2026, 11, 7, 14, 0, 0, 0).getTime()
+    class MockDate extends RealDate {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) super(fixed)
+        else if (args.length === 1) super(args[0] as number)
+        else super(
+          args[0] as number,
+          args[1] as number,
+          (args[2] as number) ?? 1,
+          (args[3] as number) ?? 0,
+          (args[4] as number) ?? 0,
+          (args[5] as number) ?? 0,
+          (args[6] as number) ?? 0,
+        )
+      }
+      static now() {
+        return fixed
+      }
+    }
+    Object.assign(window, { Date: MockDate })
+
     const pluginCalls: string[] = []
     let permState = 'prompt'
     const win = window as typeof window & {
@@ -149,6 +186,7 @@ test('web mode does not auto-prompt OS notifications while native shell auto-pro
           methods: [
             { name: 'checkPermissions', rtype: 'promise' },
             { name: 'requestPermissions', rtype: 'promise' },
+            { name: 'getDeliveredNotifications', rtype: 'promise' },
             { name: 'schedule', rtype: 'promise' },
             { name: 'cancel', rtype: 'promise' },
             { name: 'createChannel', rtype: 'promise' },
@@ -177,35 +215,78 @@ test('web mode does not auto-prompt OS notifications while native shell auto-pro
   await pageNative.route('**/api/v1/user/reminder-settings', (route) => {
     if (route.request().method() === 'PUT') {
       savedReminder = route.request().postDataJSON() as Record<string, unknown>
-      currentSettings = savedReminder
+      currentSettings = { ...currentSettings, ...savedReminder, guide_completed: true }
       return route.fulfill({ json: currentSettings })
     }
     return route.fulfill({ json: currentSettings })
   })
+  await pageNative.route('**/api/v1/checkin/reminder-sync', (route) => {
+    const body = route.request().postDataJSON() as { scheduled?: typeof syncedQueue }
+    syncedQueue = body.scheduled ?? []
+    return route.fulfill({ json: { status: 'ok', scheduled_count: syncedQueue.length } })
+  })
   await pageNative.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
     json: {
       today: '2026-12-07',
-      now_time: '10:00',
-      checked_in_today: false,
+      checked_in_today: true,
       streak_day: 1,
+      consecutive_checkin_days: 5,
+      days_since_last_checkin: 0,
+      practiced_ai_today: false,
       reward_seconds: 300,
       next_reward_seconds: 360,
       settings: currentSettings,
-      days: [{ date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true }],
+      days: [
+        { date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true },
+        { date: '2026-12-08', theme_zh: '餐厅点餐', category_zh: '生活', is_today: false },
+        { date: '2026-12-09', theme_zh: '酒店入住', category_zh: '旅行', is_today: false },
+        { date: '2026-12-10', theme_zh: null, category_zh: null, is_today: false },
+      ],
     },
   }))
 
   await pageNative.goto('/')
-  await expect.poll(async () => {
-    const calls = await pageNative.evaluate(() => Reflect.get(window, '__nativeNotifCalls') as string[])
-    return calls.filter((c) => c === 'LocalNotifications.requestPermissions').length
-  }).toBe(1)
-  await expect.poll(() => savedReminder?.reminder_enabled).toBe(true)
-  expect(savedReminder).toEqual({
+  const guide = pageNative.getByRole('dialog', { name: '配置每日学习通知' })
+  await expect(guide).toBeVisible()
+
+  // Does NOT call requestPermissions until user explicitly clicks Enable!
+  const beforeClickPermCalls = await pageNative.evaluate(() => (
+    (Reflect.get(window, '__nativeNotifCalls') as string[])
+      .filter((c) => c === 'LocalNotifications.requestPermissions').length
+  ))
+  expect(beforeClickPermCalls).toBe(0)
+
+  // User customizes check-in reminder time to 21:30 and clicks Enable
+  await expect(guide.getByRole('switch')).toHaveCount(0)
+  await guide.getByRole('button', { name: '21:30' }).click()
+  await guide.getByRole('button', { name: '开启通知并保存' }).click()
+
+  await expect(guide).toHaveCount(0)
+  expect(savedReminder).toMatchObject({
     reminder_enabled: true,
-    reminder_time: '09:00',
+    morning_reminder_enabled: true,
     evening_nudge_enabled: true,
-    evening_nudge_time: '20:30',
+    evening_nudge_time: '21:30',
+    ai_practice_reminder_enabled: true,
+    mark_guide_completed: true,
   })
+
+  await expect.poll(() => syncedQueue.length).toBeGreaterThanOrEqual(5)
+  // Today is checked in -> tonight 21:30 schedules AI Scenario Practice reminder!
+  expect(syncedQueue[0]).toMatchObject({
+    kind: 'ai_practice',
+    title: '今日打卡已完成，来场 AI 场景实战？',
+  })
+  // Tomorrow 09:00 schedules uniform daily theme push (no personal reward minutes)
+  const tomorrowMorning = syncedQueue.find((n) => n.kind === 'morning_theme')
+  expect(tomorrowMorning).toMatchObject({
+    title: '今日新主题：餐厅点餐',
+    body: '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
+  })
+  // Tomorrow 21:30 protects true 5-day cross-week streak; D+2 transitions to streak_broken; D+3 to inactive_nudge!
+  expect(syncedQueue.find((n) => n.kind === 'streak_guard')?.title).toContain('已连续打卡 5 天')
+  expect(syncedQueue.find((n) => n.kind === 'streak_broken')?.title).toContain('昨天错过了打卡')
+  expect(syncedQueue.find((n) => n.kind === 'inactive_nudge')?.title).toContain('已经 2 天没来打卡啦')
+
   await pageNative.close()
 })

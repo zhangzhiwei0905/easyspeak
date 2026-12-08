@@ -12,6 +12,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setAmbientSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setVoiceSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getMuteState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openNotificationSettings", returnType: CAPPluginReturnPromise),
     ]
 
     @objc func setAmbientSession(_ call: CAPPluginCall) {
@@ -44,6 +45,24 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getMuteState(_ call: CAPPluginCall) {
         call.resolve(["muted": false])
+    }
+
+    @objc func openNotificationSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let targetUrlString: String
+            if #available(iOS 16.0, *) {
+                targetUrlString = UIApplication.openNotificationSettingsURLString
+            } else {
+                targetUrlString = UIApplication.openSettingsURLString
+            }
+            guard let url = URL(string: targetUrlString), UIApplication.shared.canOpenURL(url) else {
+                call.resolve(["opened": false])
+                return
+            }
+            UIApplication.shared.open(url, options: [:]) { opened in
+                call.resolve(["opened": opened])
+            }
+        }
     }
 }
 

@@ -1610,6 +1610,30 @@ function userIdentity(user: AdminUser) {
   return user.phone ?? user.email ?? user.account_label
 }
 
+function notificationKindLabel(kind: string): string {
+  switch (kind) {
+    case 'morning_theme':
+      return '09:00 主题'
+    case 'ai_practice':
+      return '打卡后实战'
+    case 'streak_guard':
+      return '连胜守护'
+    case 'streak_broken':
+      return '断签重拾'
+    case 'inactive_nudge':
+      return '未上线唤醒'
+    case 'daily_checkin':
+      return '打卡提醒'
+    default:
+      return '学习通知'
+  }
+}
+
+function fmtShortNotifTime(iso?: string | null): string {
+  const full = fmtDateTime(iso)
+  return full && full.length >= 16 ? full.slice(5, 16) : full
+}
+
 function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete }: {
   user: AdminUser
   onClose: () => void
@@ -1697,6 +1721,62 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
           </div>
         ))}
       </div>
+
+      <section className="admin-user-notif-panel" aria-label="用户通知偏好与最近推送">
+        <div className="admin-user-notif-panel__head">
+          <strong>通知提醒偏好</strong>
+          {user.reminder_settings?.reminder_enabled ? (
+            <span className="admin-notif-status is-on">已开启通知</span>
+          ) : (
+            <span className="admin-notif-status is-off">已关闭通知</span>
+          )}
+        </div>
+
+        {user.reminder_settings?.reminder_enabled ? (
+          <>
+            <div className="admin-user-notif-prefs-grid">
+              <div className="admin-user-notif-pref">
+                <span>09:00 每日主题推送</span>
+                <strong>{user.reminder_settings.morning_reminder_enabled !== false ? '已开启' : '已关闭'}</strong>
+              </div>
+              <div className="admin-user-notif-pref">
+                <span>每日打卡状态提醒</span>
+                <strong>
+                  {user.reminder_settings.evening_nudge_enabled !== false
+                    ? `已开启（${user.reminder_settings.evening_nudge_time || '20:30'}）`
+                    : '已关闭'}
+                </strong>
+              </div>
+              <div className="admin-user-notif-pref">
+                <span>打卡后 AI 场景实战</span>
+                <strong>{user.reminder_settings.ai_practice_reminder_enabled !== false ? '已开启' : '已关闭'}</strong>
+              </div>
+            </div>
+
+            <div className="admin-user-notif-recent">
+              <div className="admin-user-notif-recent__title">最近收到的两次通知</div>
+              {(user.recent_notifications ?? []).length > 0 ? (
+                <div className="admin-notif-list">
+                  {(user.recent_notifications ?? []).slice(0, 2).map((item, idx) => (
+                    <div key={`${item.sent_at}-${item.kind}-${idx}`} className="admin-notif-item">
+                      <div className="admin-notif-item__meta">
+                        <span className="admin-notif-item__tag">{notificationKindLabel(item.kind)}</span>
+                        <span className="admin-notif-item__time mono">{fmtDateTime(item.sent_at)}</span>
+                      </div>
+                      <div className="admin-notif-item__title">{item.title}</div>
+                      <div className="admin-notif-item__body">{item.body}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="admin-user-notif-empty">暂无已送达的通知记录（到达用户设定提醒时间后自动记录）。</p>
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="admin-user-notif-empty">该用户未开启或已关闭通知提醒。</p>
+        )}
+      </section>
 
       <div className="admin-user-dialog__foot">
         <span className="hint" style={{ fontSize: 12 }}>注册时间：{fmtDateTime(user.created_at)}</span>
@@ -1944,6 +2024,7 @@ const USER_QUICK_FILTERS: Array<{ key: UserQuickFilter; label: string }> = [
   { key: 'platform_android', label: 'Android' },
   { key: 'platform_web', label: 'Web' },
   { key: 'has_conversation', label: '用过 AI 对话' },
+  { key: 'reminder_enabled', label: '已开通知' },
 ]
 
 function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boolean {
@@ -1973,6 +2054,8 @@ function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boole
       return usesPlatform('web')
     case 'has_conversation':
       return (user.conversation_seconds ?? 0) > 0
+    case 'reminder_enabled':
+      return Boolean(user.reminder_settings?.reminder_enabled)
     default:
       return true
   }
@@ -2210,6 +2293,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                 <th>AI 对话额度 / 时长</th>
                 <th>学习进度</th>
                 <th>最近活跃</th>
+                <th>通知偏好与最近推送</th>
                 <th>注册时间</th>
                 <th>操作</th>
               </tr>
@@ -2283,6 +2367,47 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                   <td>
                     <div>{u.last_study_date ?? '—'}</div>
                     <div className="admin-users__account-meta">{fmtDateTime(u.last_learn_at)}</div>
+                  </td>
+                  <td className="admin-users__notif-cell">
+                    {u.reminder_settings?.reminder_enabled ? (
+                      <div className="admin-notif-cell">
+                        <div className="admin-notif-prefs">
+                          <span className="admin-notif-status is-on">已开启</span>
+                          <span className={`admin-notif-chip${u.reminder_settings.morning_reminder_enabled !== false ? ' is-on' : ' is-muted'}`}>
+                            {u.reminder_settings.morning_reminder_enabled !== false ? '09:00 主题' : '09:00 主题:关'}
+                          </span>
+                          <span className={`admin-notif-chip${u.reminder_settings.evening_nudge_enabled !== false ? ' is-on' : ' is-muted'}`}>
+                            {u.reminder_settings.evening_nudge_enabled !== false
+                              ? `打卡 ${u.reminder_settings.evening_nudge_time || '20:30'}`
+                              : '打卡:关'}
+                          </span>
+                          <span className={`admin-notif-chip${u.reminder_settings.ai_practice_reminder_enabled !== false ? ' is-on' : ' is-muted'}`}>
+                            {u.reminder_settings.ai_practice_reminder_enabled !== false ? 'AI 实战' : 'AI 实战:关'}
+                          </span>
+                          {u.reminder_settings.permission_state === 'denied' && (
+                            <span className="admin-notif-chip is-warn">系统权限未开</span>
+                          )}
+                        </div>
+                        {(u.recent_notifications ?? []).length > 0 ? (
+                          <div className="admin-notif-list">
+                            {(u.recent_notifications ?? []).slice(0, 2).map((item, idx) => (
+                              <div key={`${item.sent_at}-${item.kind}-${idx}`} className="admin-notif-item">
+                                <div className="admin-notif-item__meta">
+                                  <span className="admin-notif-item__tag">{notificationKindLabel(item.kind)}</span>
+                                  <span className="admin-notif-item__time mono">{fmtShortNotifTime(item.sent_at)}</span>
+                                </div>
+                                <div className="admin-notif-item__title">{item.title}</div>
+                                <div className="admin-notif-item__body">{item.body}</div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="admin-users__account-meta">暂未送达通知</div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="admin-notif-status is-off">已关闭通知</span>
+                    )}
                   </td>
                   <td>{fmtDateTime(u.created_at)}</td>
                   <td>

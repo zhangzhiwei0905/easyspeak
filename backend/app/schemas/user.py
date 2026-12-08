@@ -88,16 +88,22 @@ class UserPreferencesResponse(BaseModel):
 
 class ReminderSettingsOut(BaseModel):
     reminder_enabled: bool = False
+    morning_reminder_enabled: bool = True
     reminder_time: str = "09:00"
     evening_nudge_enabled: bool = True
     evening_nudge_time: str = "20:30"
+    ai_practice_reminder_enabled: bool = True
+    guide_completed: bool = False
 
 
 class ReminderSettingsUpdate(BaseModel):
     reminder_enabled: bool
+    morning_reminder_enabled: bool = True
     reminder_time: str = Field(default="09:00", max_length=5)
     evening_nudge_enabled: bool = True
     evening_nudge_time: str = Field(default="20:30", max_length=5)
+    ai_practice_reminder_enabled: bool = True
+    mark_guide_completed: bool = False
 
 
 class TodayActivity(BaseModel):

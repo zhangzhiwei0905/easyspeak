@@ -1122,6 +1122,11 @@
 }
 
 .setting-reminder__warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--r-sm);
@@ -1130,12 +1135,26 @@
   font-size: 12.5px;
 }
 
+.setting-reminder__sys-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .setting-reminder__footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-start;
 }
 
 .setting-reminder__test {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 38px;
   padding: 0 14px;
   font-size: 13px;

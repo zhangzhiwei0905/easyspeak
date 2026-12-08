@@ -5,17 +5,13 @@ import {
   dismissPrePrompt,
   dismissTodayNudge,
   getCachedReminderPlan,
-  getNotificationPermissionState,
   isLegacyNativeShell,
   isPrePromptDismissed,
   isTodayNudgeDismissed,
-  requestNotificationPermission,
-  saveReminderSettings,
+  openNotificationGuide,
   subscribeReminderPlan,
-  type NotificationPermissionState,
 } from '../lib/reminders'
 import { minutesText } from '../lib/quota'
-import { toast } from '../lib/toast'
 import type { CheckInStatus, ReminderPlanResponse } from '../types/api'
 import './CheckInReminderCard.css'
 
@@ -30,52 +26,18 @@ export function ReminderPrePromptCard({
 }) {
   const [plan, setPlan] = useState<ReminderPlanResponse | null>(() => getCachedReminderPlan())
   const [dismissed, setDismissed] = useState(() => isPrePromptDismissed())
-  const [perm, setPerm] = useState<NotificationPermissionState>('prompt')
-  const [saving, setSaving] = useState(false)
 
   useEffect(() => subscribeReminderPlan(() => {
     setPlan(getCachedReminderPlan())
     setDismissed(isPrePromptDismissed())
   }), [])
 
-  useEffect(() => {
-    let active = true
-    void getNotificationPermissionState().then((state) => {
-      if (active) setPerm(state)
-    })
-    return () => { active = false }
-  }, [])
-
   if (dismissed || plan?.settings.reminder_enabled) return null
 
   const legacyShell = isLegacyNativeShell()
   const themeLine = previewTheme
     ? `今日新主题：${previewTheme}`
-    : '今日新主题已上线，3 分钟打卡领对话时长'
-
-  const enable = async () => {
-    if (saving || legacyShell) return
-    setSaving(true)
-    try {
-      const nextPerm = perm === 'granted' ? 'granted' : await requestNotificationPermission()
-      setPerm(nextPerm)
-      if (nextPerm === 'denied') {
-        toast('通知权限已被关闭，可在系统设置中开启后重试')
-        return
-      }
-      await saveReminderSettings({
-        reminder_enabled: true,
-        reminder_time: '09:00',
-        evening_nudge_enabled: true,
-        evening_nudge_time: '20:30',
-      })
-      toast('已开启每天 09:00 打卡提醒')
-    } catch {
-      toast('提醒设置保存失败，请稍后重试')
-    } finally {
-      setSaving(false)
-    }
-  }
+    : '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧'
 
   return (
     <section
@@ -104,25 +66,24 @@ export function ReminderPrePromptCard({
           <BellRing size={16} aria-hidden />
           <strong>
             {variant === 'before-release'
-              ? '每天 09:00 上新时喊你来学'
-              : '保持连胜节奏，明天 09:00 提醒你'}
+              ? '每天 09:00 上新时准时推送主题'
+              : '定制你的每日打卡与 AI 实战提醒'}
           </strong>
         </div>
         <p className="reminder-preprompt__desc">
           {legacyShell
-            ? '更新到最新版 App 即可在锁屏收到 09:00 每日打卡提醒。'
-            : '每日新内容解锁后第一时间通知，当天打卡后自动静音不打扰。'}
+            ? '更新到最新版 App 即可在锁屏收到 09:00 新主题与自定义打卡提醒。'
+            : '09:00 固定推送当日主题，你还可以自由设定每日打卡与 AI 场景实战提醒时间。'}
         </p>
         <div className="reminder-preprompt__actions">
           {!legacyShell && (
             <button
               type="button"
               className="btn btn-primary reminder-preprompt__cta"
-              disabled={saving}
-              onClick={() => void enable()}
+              onClick={() => openNotificationGuide()}
             >
               <Bell size={15} aria-hidden />
-              {saving ? '开启中…' : '开启 09:00 提醒'}
+              设置并开启提醒
             </button>
           )}
           <button

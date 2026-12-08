@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Bell, ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2,
+  Bell, ChevronRight, Download, ExternalLink, History, LogOut, Mail, MessageSquarePlus, Smartphone, Trash2,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import ReleaseNotesSheet from '../components/ReleaseNotesSheet'
@@ -24,13 +24,17 @@ import {
 } from '../lib/mobileUpdater'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../lib/theme'
 import {
-  REMINDER_TIME_PRESETS,
+  CHECKIN_TIME_PRESETS,
+  DEFAULT_REMINDER_SETTINGS,
   getCachedReminderPlan,
   getNotificationPermissionState,
   isLegacyNativeShell,
+  normalizeReminderSettings,
+  openSystemNotificationSettings,
   requestNotificationPermission,
   saveReminderSettings,
   sendTestReminder,
+  subscribeReminderPlan,
   syncReminderSchedule,
   type NotificationPermissionState,
 } from '../lib/reminders'
@@ -75,12 +79,7 @@ export default function Settings() {
   const [rewardMinutes, setRewardMinutes] = useState(10)
   const [mobileUpdate, setMobileUpdate] = useState<MobileUpdateState | null>(null)
   const [reminder, setReminder] = useState<ReminderSettings>(() => (
-    getCachedReminderPlan()?.settings ?? {
-      reminder_enabled: false,
-      reminder_time: '09:00',
-      evening_nudge_enabled: true,
-      evening_nudge_time: '20:30',
-    }
+    normalizeReminderSettings(getCachedReminderPlan()?.settings ?? DEFAULT_REMINDER_SETTINGS)
   ))
   const [reminderPerm, setReminderPerm] = useState<NotificationPermissionState>('prompt')
   const [savingReminder, setSavingReminder] = useState(false)
@@ -101,13 +100,30 @@ export default function Settings() {
   useEffect(() => subscribeMobileUpdate(setMobileUpdate), [])
   useEffect(() => {
     let active = true
-    void getNotificationPermissionState().then((perm) => {
-      if (active) setReminderPerm(perm)
-    })
+    const refreshPerm = () => {
+      void getNotificationPermissionState().then((perm) => {
+        if (active) setReminderPerm(perm)
+      })
+    }
+    refreshPerm()
     void syncReminderSchedule().then((plan) => {
-      if (active && plan?.settings) setReminder(plan.settings)
+      if (active && plan?.settings) setReminder(normalizeReminderSettings(plan.settings))
     })
-    return () => { active = false }
+    const unsubscribePlan = subscribeReminderPlan(() => {
+      const latest = getCachedReminderPlan()
+      if (active && latest?.settings) setReminder(normalizeReminderSettings(latest.settings))
+    })
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshPerm()
+    }
+    window.addEventListener('focus', refreshPerm)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      active = false
+      unsubscribePlan()
+      window.removeEventListener('focus', refreshPerm)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   const feedbackOpen = manualFeedbackOpen || (Boolean(feedbackParam) && !dismissedQueryOpen)
@@ -179,9 +195,14 @@ export default function Settings() {
           return
         }
       }
-      const plan = await saveReminderSettings(next)
-      setReminder(plan?.settings ?? next)
-      toast(next.reminder_enabled ? `已保存，每天 ${next.reminder_time} 提醒打卡` : '已关闭每日打卡提醒')
+      const plan = await saveReminderSettings({ ...next, mark_guide_completed: true })
+      const merged = normalizeReminderSettings(plan?.settings ?? next)
+      setReminder(merged)
+      toast(
+        merged.reminder_enabled
+          ? `已保存通知偏好${(merged.evening_nudge_enabled || merged.ai_practice_reminder_enabled) ? `，每日 ${merged.evening_nudge_time} 提醒打卡` : ''}`
+          : '已关闭每日通知提醒',
+      )
     } catch (err) {
       toast(err instanceof Error ? err.message : '提醒设置保存失败，请重试')
     } finally {
@@ -296,8 +317,13 @@ export default function Settings() {
                 {legacyNative
                   ? '当前客户端版本暂不支持锁屏定时提醒，更新到最新版 App 即可开启'
                   : reminder.reminder_enabled
-                    ? `每天 ${reminder.reminder_time} 提醒，当天打卡后晚间自动静音`
-                    : '每天 09:00 新内容上线时发原生通知喊你打卡'}
+                    ? [
+                        reminder.morning_reminder_enabled ? '09:00 固定推送当日主题' : null,
+                        (reminder.evening_nudge_enabled || reminder.ai_practice_reminder_enabled)
+                          ? `${reminder.evening_nudge_time} 个性化状态提醒`
+                          : null,
+                      ].filter(Boolean).join(' · ') || '已开启通知，可在下方勾选具体提醒项'
+                    : '09:00 固定推送当日主题，并按你设定的时间推送打卡或 AI 实战提醒'}
               </div>
             </div>
           </div>
@@ -331,48 +357,36 @@ export default function Settings() {
 
         {!legacyNative && reminder.reminder_enabled && (
           <div className="setting-reminder__details">
-            <div className="setting-reminder__row">
-              <span className="setting-reminder__label">提醒时间</span>
-              <div className="setting-reminder__presets">
-                {REMINDER_TIME_PRESETS.map((preset) => (
-                  <button
-                    key={preset.value}
-                    type="button"
-                    disabled={savingReminder}
-                    className={`setting-time-chip${reminder.reminder_time === preset.value ? ' is-active' : ''}`}
-                    onClick={() => void applyReminderChange({ ...reminder, reminder_time: preset.value })}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-                <label className="setting-time-custom">
-                  <span>自定义</span>
-                  <input
-                    type="time"
-                    aria-label="自定义提醒时间"
-                    value={reminder.reminder_time}
-                    disabled={savingReminder}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        void applyReminderChange({ ...reminder, reminder_time: e.target.value })
-                      }
-                    }}
-                  />
-                </label>
-              </div>
-              {reminder.reminder_time < '09:00' && (
-                <div className="setting-row__hint">当日新内容将于 09:00 解锁，提前可先复习昨日内容。</div>
-              )}
-            </div>
-
             <div className="setting-reminder__nudge">
               <div className="grow">
-                <div className="setting-reminder__label">晚间连胜守护（{reminder.evening_nudge_time}）</div>
-                <div className="setting-row__hint">只有当天还没打卡才会提醒，打完卡自动静音。</div>
+                <div className="setting-reminder__label">09:00 每日新主题推送</div>
+                <div className="setting-row__hint">每天 09:00 新内容解锁时固定推送当天主题，所有人内容一致。</div>
               </div>
               <button
                 type="button"
                 role="switch"
+                aria-label="09:00 每日新主题推送"
+                aria-checked={reminder.morning_reminder_enabled}
+                disabled={savingReminder}
+                className={`setting-time-chip${reminder.morning_reminder_enabled ? ' is-active' : ''}`}
+                onClick={() => void applyReminderChange({
+                  ...reminder,
+                  morning_reminder_enabled: !reminder.morning_reminder_enabled,
+                })}
+              >
+                {reminder.morning_reminder_enabled ? '已开启' : '已关闭'}
+              </button>
+            </div>
+
+            <div className="setting-reminder__nudge">
+              <div className="grow">
+                <div className="setting-reminder__label">每日打卡状态提醒</div>
+                <div className="setting-row__hint">按未打卡、连续打卡或多日未上线自动匹配不同提醒内容。</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="每日打卡状态提醒"
                 aria-checked={reminder.evening_nudge_enabled}
                 disabled={savingReminder}
                 className={`setting-time-chip${reminder.evening_nudge_enabled ? ' is-active' : ''}`}
@@ -385,9 +399,71 @@ export default function Settings() {
               </button>
             </div>
 
+            <div className="setting-reminder__nudge">
+              <div className="grow">
+                <div className="setting-reminder__label">打卡后 AI 场景实战提醒</div>
+                <div className="setting-row__hint">当天完成学习打卡后，提醒你去 AI 场景实战巩固今日新表达。</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="打卡后 AI 场景实战提醒"
+                aria-checked={reminder.ai_practice_reminder_enabled}
+                disabled={savingReminder}
+                className={`setting-time-chip${reminder.ai_practice_reminder_enabled ? ' is-active' : ''}`}
+                onClick={() => void applyReminderChange({
+                  ...reminder,
+                  ai_practice_reminder_enabled: !reminder.ai_practice_reminder_enabled,
+                })}
+              >
+                {reminder.ai_practice_reminder_enabled ? '已开启' : '已关闭'}
+              </button>
+            </div>
+
+            {(reminder.evening_nudge_enabled || reminder.ai_practice_reminder_enabled) && (
+              <div className="setting-reminder__row">
+                <span className="setting-reminder__label">打卡提醒时间（{reminder.evening_nudge_time}）</span>
+                <div className="setting-reminder__presets">
+                  {CHECKIN_TIME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      disabled={savingReminder}
+                      className={`setting-time-chip${reminder.evening_nudge_time === preset.value ? ' is-active' : ''}`}
+                      onClick={() => void applyReminderChange({ ...reminder, evening_nudge_time: preset.value })}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <label className="setting-time-custom">
+                    <span>自定义</span>
+                    <input
+                      type="time"
+                      aria-label="自定义提醒时间"
+                      value={reminder.evening_nudge_time}
+                      disabled={savingReminder}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void applyReminderChange({ ...reminder, evening_nudge_time: e.target.value })
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
             {reminderPerm === 'denied' && (
               <div className="setting-reminder__warn" role="status">
-                系统通知权限未开启，请前往系统设置允许 EasySpeak 发送通知。
+                <span>系统通知权限未开启，请前往系统设置允许 EasySpeak 发送通知。</span>
+                <button
+                  type="button"
+                  className="btn btn-outline setting-reminder__sys-btn"
+                  onClick={() => void openSystemNotificationSettings()}
+                >
+                  <ExternalLink size={13} aria-hidden />
+                  前往系统通知设置
+                </button>
               </div>
             )}
 
@@ -400,6 +476,16 @@ export default function Settings() {
               >
                 {testingReminder ? '发送中…' : '发送测试通知'}
               </button>
+              {isNativeMobile() && reminderPerm !== 'denied' && (
+                <button
+                  type="button"
+                  className="btn btn-outline setting-reminder__test"
+                  onClick={() => void openSystemNotificationSettings()}
+                >
+                  <ExternalLink size={13} aria-hidden />
+                  系统通知设置
+                </button>
+              )}
             </div>
           </div>
         )}

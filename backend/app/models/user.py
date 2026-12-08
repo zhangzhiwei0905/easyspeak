@@ -1,5 +1,5 @@
 """User model and learning progress."""
-from sqlalchemy import Column, Integer, String, Text, Date, Boolean, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, Date, Boolean, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from app.database import Base
@@ -27,9 +27,13 @@ class User(Base):
     last_study_platform = Column(String(16), nullable=True)
     study_platforms = Column(Text, nullable=True)
     reminder_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    morning_reminder_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     reminder_time = Column(String(5), nullable=False, default="09:00", server_default="09:00")
     evening_nudge_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     evening_nudge_time = Column(String(5), nullable=False, default="20:30", server_default="20:30")
+    ai_practice_reminder_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    reminder_prompted_at = Column(DateTime(timezone=True), nullable=True)
+    reminder_permission = Column(String(16), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     progress_records = relationship("UserProgress", back_populates="user")
@@ -68,3 +72,24 @@ class UserAchievement(Base):
     openid = Column(String(64), ForeignKey("users.openid"), nullable=False, index=True)
     achievement_id = Column(String(50), nullable=False)
     unlocked_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class UserNotificationLog(Base):
+    """Device-scheduled and delivered local reminder records for admin inspection."""
+    __tablename__ = "user_notification_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    openid = Column(String(64), ForeignKey("users.openid"), nullable=False, index=True)
+    slot_id = Column(Integer, nullable=True)
+    kind = Column(String(32), nullable=False)
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False)
+    scheduled_at = Column(DateTime, nullable=False, index=True)
+    status = Column(String(16), nullable=False, default="scheduled", server_default="scheduled")
+    platform = Column(String(16), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("ix_user_notif_openid_status_sched", "openid", "status", "scheduled_at"),
+    )

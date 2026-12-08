@@ -10,6 +10,7 @@ interface NativeAudioPlugin {
   setAmbientSession(): Promise<void>
   setVoiceSession(): Promise<void>
   getMuteState(): Promise<MuteStateResult>
+  openNotificationSettings(): Promise<{ opened?: boolean }>
   addListener(
     eventName: 'muteStateChanged',
     listenerFunc: (state: MuteStateResult) => void,
@@ -95,6 +96,35 @@ export function restoreAmbientAudioSession(): void {
 export function activateVoiceAudioSession(): void {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
   void NativeAudio.setVoiceSession().catch(() => {})
+}
+
+export async function openNativeNotificationSettings(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    const res = await NativeAudio.openNotificationSettings()
+    if (res?.opened) return true
+  } catch {
+    /* Fallback for 0.28.2(8) OTA shell before native plugin rebuild */
+  }
+  if (typeof document !== 'undefined') {
+    const platform = Capacitor.getPlatform()
+    const href = platform === 'ios'
+      ? 'app-settings:'
+      : 'intent:#Intent;action=android.settings.APP_NOTIFICATION_SETTINGS;S.android.provider.extra.APP_PACKAGE=xyz.amazingzz.easyspeak;end'
+    try {
+      const anchor = document.createElement('a')
+      anchor.href = href
+      anchor.target = '_blank'
+      anchor.rel = 'noopener'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      return true
+    } catch {
+      return false
+    }
+  }
+  return false
 }
 
 export function isIOSAudioEnv(): boolean {

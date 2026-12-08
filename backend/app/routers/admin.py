@@ -44,7 +44,8 @@ from app.schemas.admin import (
     AutofillUpdate, DayAIAuditRequest, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptModelBindingOut, PromptOut,
     WordCreate, WordUpdate, AdminDailyMetricPoint, AdminSurveySummary,
-    AdminUserList, AdminUserOut, AdminUsersDashboard, AdminUsersNewSummary,
+    AdminUserList, AdminUserNotificationItem, AdminUserOut, AdminUserReminderPrefs,
+    AdminUsersDashboard, AdminUsersNewSummary,
     AdminQuotaAdjustRequest, AdminQuotaAdjustResponse, RevisionAuditSubmitRequest,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
@@ -1971,6 +1972,10 @@ def list_users(
     from app.utils.client_platform import normalize_platform, parse_study_platforms
     from app.utils.memory_projection import memory_enabled, public_memory_summaries
     from app.utils.publication import visible_before
+    from app.utils.reminder_plan import (
+        get_user_reminder_settings,
+        load_recent_received_notifications,
+    )
 
     now = _admin_users_now()
     today = _shanghai_date(now)
@@ -2068,6 +2073,13 @@ def list_users(
 
     def _iso(value):
         return utc_iso(value)
+
+    enabled_openids = [
+        u.openid for u in users if bool(getattr(u, "reminder_enabled", False))
+    ]
+    recent_notifs_by_user = load_recent_received_notifications(
+        db, enabled_openids, now=now, limit_per_user=2,
+    )
 
     items = []
     new_count = 0
@@ -2187,6 +2199,23 @@ def list_users(
         if conv_secs > 0:
             conversation_users += 1
 
+        rem_cfg = get_user_reminder_settings(user)
+        rem_enabled = bool(rem_cfg["reminder_enabled"])
+        user_recent_notifs = (
+            [
+                AdminUserNotificationItem(
+                    kind=n.kind,
+                    title=n.title,
+                    body=n.body,
+                    sent_at=_iso(n.scheduled_at) or "",
+                    platform=n.platform,
+                )
+                for n in recent_notifs_by_user.get(user.openid, [])
+            ]
+            if rem_enabled
+            else []
+        )
+
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),
@@ -2229,6 +2258,15 @@ def list_users(
             active_today=user_active_today,
             active_7d=user_active_7d,
             registered_today=registered_today_flag,
+            reminder_settings=AdminUserReminderPrefs(
+                reminder_enabled=rem_enabled,
+                morning_reminder_enabled=bool(rem_cfg["morning_reminder_enabled"]),
+                evening_nudge_enabled=bool(rem_cfg["evening_nudge_enabled"]),
+                evening_nudge_time=str(rem_cfg["evening_nudge_time"]),
+                ai_practice_reminder_enabled=bool(rem_cfg["ai_practice_reminder_enabled"]),
+                permission_state=getattr(user, "reminder_permission", None),
+            ),
+            recent_notifications=user_recent_notifs,
         ))
     daily_trend = [
         AdminDailyMetricPoint(
@@ -2276,6 +2314,7 @@ def list_users(
             study_platform_counts=study_platform_counts,
             total_conversation_seconds=total_conversation_seconds,
             conversation_users=conversation_users,
+            reminder_enabled_users=len(enabled_openids),
             daily_trend=daily_trend,
         ),
         items=items,
@@ -2297,7 +2336,7 @@ def delete_user(
     from app.models.checkin import LearningCheckIn
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
-    from app.models.user import User, UserAchievement, UserProgress
+    from app.models.user import User, UserAchievement, UserNotificationLog, UserProgress
 
     user = db.query(User).filter(User.openid == user_id).with_for_update().first()
     if not user:
@@ -2350,6 +2389,7 @@ def delete_user(
             ReviewLog,
             QuizRecord,
             LearnSession,
+            UserNotificationLog,
             UserAchievement,
             UserProgress,
         ):

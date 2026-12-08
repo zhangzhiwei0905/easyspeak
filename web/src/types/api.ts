@@ -1008,11 +1008,26 @@ export interface AppDownloadsResponse {
 
 /* ===== Check-in Reminders ===== */
 
+export type NotificationKind =
+  | 'morning_theme'
+  | 'daily_checkin'
+  | 'streak_guard'
+  | 'streak_broken'
+  | 'inactive_nudge'
+  | 'ai_practice'
+
 export interface ReminderSettings {
   reminder_enabled: boolean
+  morning_reminder_enabled: boolean
   reminder_time: string
   evening_nudge_enabled: boolean
   evening_nudge_time: string
+  ai_practice_reminder_enabled: boolean
+  guide_completed?: boolean
+}
+
+export interface ReminderSettingsUpdate extends ReminderSettings {
+  mark_guide_completed?: boolean
 }
 
 export interface ReminderDayPreview {
@@ -1027,6 +1042,9 @@ export interface ReminderPlanResponse {
   today: string
   checked_in_today: boolean
   streak_day: number
+  consecutive_checkin_days?: number
+  days_since_last_checkin?: number | null
+  practiced_ai_today?: boolean
   reward_seconds: number
   next_reward_seconds: number
   days: ReminderDayPreview[]

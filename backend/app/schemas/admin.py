@@ -210,6 +210,25 @@ class DayApplyRequest(BaseModel):
     practice_tips: Optional[str] = None
 
 
+class AdminUserReminderPrefs(BaseModel):
+    """用户通知提醒偏好快照（管理端「用户管理」）。"""
+    reminder_enabled: bool = False
+    morning_reminder_enabled: bool = True
+    evening_nudge_enabled: bool = True
+    evening_nudge_time: str = "20:30"
+    ai_practice_reminder_enabled: bool = True
+    permission_state: Optional[str] = None
+
+
+class AdminUserNotificationItem(BaseModel):
+    """用户最近已收到的通知快照（仅在用户开启通知时返回）。"""
+    kind: str
+    title: str
+    body: str
+    sent_at: str
+    platform: Optional[str] = None
+
+
 class AdminUserOut(BaseModel):
     """注册用户 + 使用情况聚合（管理端「用户记录」）。"""
     user_id: str
@@ -250,6 +269,8 @@ class AdminUserOut(BaseModel):
     active_today: bool = False
     active_7d: bool = False
     registered_today: bool = False
+    reminder_settings: AdminUserReminderPrefs = Field(default_factory=AdminUserReminderPrefs)
+    recent_notifications: list[AdminUserNotificationItem] = Field(default_factory=list)
 
 
 class AdminDailyMetricPoint(BaseModel):
@@ -286,6 +307,7 @@ class AdminUsersDashboard(BaseModel):
     )
     total_conversation_seconds: int = 0
     conversation_users: int = 0
+    reminder_enabled_users: int = 0
     daily_trend: list[AdminDailyMetricPoint] = Field(default_factory=list)
 
 

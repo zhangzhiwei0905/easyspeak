@@ -113,9 +113,13 @@ def _ensure_user_email_and_preference_columns():
         ("last_study_platform", "VARCHAR(16)"),
         ("study_platforms", "TEXT"),
         ("reminder_enabled", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("morning_reminder_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ("reminder_time", "VARCHAR(5) NOT NULL DEFAULT '09:00'"),
         ("evening_nudge_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ("evening_nudge_time", "VARCHAR(5) NOT NULL DEFAULT '20:30'"),
+        ("ai_practice_reminder_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("reminder_prompted_at", ts_type),
+        ("reminder_permission", "VARCHAR(16)"),
     ]
     for column, ddl in additions:
         if column in existing:
@@ -270,6 +274,7 @@ def _ensure_performance_indexes():
         ("user_progress", "idx_user_progress_openid_phrase", "user_progress (openid, phrase_id)"),
         ("quiz_records", "idx_quiz_records_openid_answered", "quiz_records (openid, answered_at)"),
         ("speaking_attempts", "idx_speaking_attempts_openid_status_prompt", "speaking_attempts (openid, status, prompt_id)"),
+        ("user_notification_logs", "ix_user_notif_openid_status_sched", "user_notification_logs (openid, status, scheduled_at)"),
     ]
     with engine.begin() as conn:
         for table_name, idx_name, cols in index_ddls:

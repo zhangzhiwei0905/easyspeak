@@ -1645,3 +1645,134 @@ test('admin review today shortcut focuses today modal and auto-advances pending 
   await expect(tierTabs.getByRole('tab', { name: /中级/ })).toHaveAttribute('aria-selected', 'true')
   await expect(focusDialog.getByRole('region', { name: '草稿详情与替换对比' })).toContainText('declare at customs')
 })
+
+test('admin users shows reminder preferences and recent two notifications while hiding content when notifications are disabled', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: {
+      total: 2,
+      dashboard: {
+        as_of_date: '2026-12-08',
+        checkin_date: '2026-12-08',
+        total_users: 2,
+        new_today: 0,
+        new_yesterday: 0,
+        new_7d: 2,
+        new_30d: 2,
+        checked_in_today: 1,
+        checked_in_yesterday: 1,
+        checked_in_7d_users: 1,
+        total_checkin_users: 1,
+        active_today: 1,
+        active_yesterday: 1,
+        active_7d: 2,
+        streak_2_plus_users: 1,
+        streak_3_plus_users: 1,
+        streak_7_plus_users: 0,
+        max_active_streak: 4,
+        register_platform_counts: { ios: 1, android: 1, web: 0, unknown: 0 },
+        study_platform_counts: { ios: 1, android: 1, web: 0 },
+        total_conversation_seconds: 300,
+        conversation_users: 1,
+        reminder_enabled_users: 1,
+        daily_trend: [],
+      },
+      items: [
+        {
+          ...usersPayload.items[0],
+          register_platform: 'ios',
+          reminder_settings: {
+            reminder_enabled: true,
+            morning_reminder_enabled: true,
+            evening_nudge_enabled: true,
+            evening_nudge_time: '21:15',
+            ai_practice_reminder_enabled: true,
+            permission_state: 'granted',
+          },
+          recent_notifications: [
+            {
+              kind: 'morning_theme',
+              title: '今日新主题：机场值机',
+              body: '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
+              sent_at: '2026-12-08T01:00:00+00:00',
+              platform: 'ios',
+            },
+            {
+              kind: 'ai_practice',
+              title: '今日打卡已完成，来场 AI 场景实战？',
+              body: '趁热用刚学的「酒店入住」地道表达和 AI 开口聊 2 分钟。',
+              sent_at: '2026-12-07T13:15:00+00:00',
+              platform: 'ios',
+            },
+          ],
+        },
+        {
+          ...usersPayload.items[1],
+          register_platform: 'android',
+          reminder_settings: {
+            reminder_enabled: false,
+            morning_reminder_enabled: true,
+            evening_nudge_enabled: true,
+            evening_nudge_time: '20:30',
+            ai_practice_reminder_enabled: false,
+            permission_state: 'denied',
+          },
+          recent_notifications: [
+            {
+              kind: 'morning_theme',
+              title: '已关闭通知用户的旧消息绝不应展示',
+              body: '此内容必须隐藏',
+              sent_at: '2026-12-06T01:00:00+00:00',
+              platform: 'android',
+            },
+          ],
+        },
+      ],
+    },
+  }))
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+
+  const rows = page.locator('.admin-users__table tbody tr')
+  await expect(rows).toHaveCount(2)
+
+  // User 1 (notifications enabled): shows preferences + 2 most recent notifications
+  const rowEnabled = rows.nth(0)
+  await expect(rowEnabled).toContainText('已开启')
+  await expect(rowEnabled).toContainText('09:00 主题')
+  await expect(rowEnabled).toContainText('打卡 21:15')
+  await expect(rowEnabled).toContainText('AI 实战')
+  await expect(rowEnabled).toContainText('今日新主题：机场值机')
+  await expect(rowEnabled).toContainText('今日打卡已完成，来场 AI 场景实战？')
+
+  // User 2 (notifications disabled): shows 已关闭通知 and NEVER shows notification contents
+  const rowDisabled = rows.nth(1)
+  await expect(rowDisabled).toContainText('已关闭通知')
+  await expect(rowDisabled).not.toContainText('已关闭通知用户的旧消息绝不应展示')
+  await expect(rowDisabled).not.toContainText('此内容必须隐藏')
+
+  // Detail modal also hides notification content for disabled user and shows full 2 items for enabled user
+  await rowDisabled.getByRole('button', { name: /详情/ }).click()
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await expect(detailDialog).toContainText('已关闭通知')
+  await expect(detailDialog).not.toContainText('已关闭通知用户的旧消息绝不应展示')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  await rowEnabled.getByRole('button', { name: /详情/ }).click()
+  await expect(detailDialog).toContainText('已开启（21:15）')
+  await expect(detailDialog).toContainText('今日新主题：机场值机')
+  await expect(detailDialog).toContainText('趁热用刚学的「酒店入住」地道表达和 AI 开口聊 2 分钟。')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  // Quick filter chip 已开通知 filters to enabled users only
+  await page.locator('.admin-users__filters').getByRole('button', { name: '已开通知' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('18162628678')
+
+  // Verify 375px mobile viewport has zero horizontal page overflow
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+})

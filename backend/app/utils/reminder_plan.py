@@ -1,25 +1,36 @@
-"""Native check-in reminder settings and 7-day safe theme preview plan."""
-from datetime import date, timedelta
+"""Native check-in reminder settings, 7-day theme preview plan, and delivery sync."""
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta, timezone
 import json
 import re
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
-from app.models.user import User
+from app.models.quota import ConversationSession
+from app.models.user import User, UserNotificationLog
+from app.utils.activity import SHANGHAI_TZ
 from app.utils.checkin import checkin_status
 from app.utils.difficulty import (
     DEFAULT_DIFFICULTY,
-    effective_difficulty_for_date,
     normalize_difficulty,
 )
 from app.utils.publication import PUBLIC_STATUSES
 
 DEFAULT_MORNING_TIME = "09:00"
 DEFAULT_EVENING_TIME = "20:30"
+MAX_RETAINED_DELIVERED_LOGS = 30
 HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def to_naive_utc(value: datetime) -> datetime:
+    """Normalize aware or naive UTC timestamps into naive UTC for cross-DB comparison."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def normalize_hhmm(value: Optional[str], *, fallback: Optional[str] = None) -> str:
@@ -44,24 +55,76 @@ def get_user_reminder_settings(user: User) -> dict:
     except ValueError:
         evening_time = DEFAULT_EVENING_TIME
     raw_enabled = getattr(user, "reminder_enabled", False)
+    raw_morning = getattr(user, "morning_reminder_enabled", True)
     raw_evening = getattr(user, "evening_nudge_enabled", True)
+    raw_ai = getattr(user, "ai_practice_reminder_enabled", True)
+    prompted_at = getattr(user, "reminder_prompted_at", None)
+    enabled = bool(raw_enabled) if raw_enabled is not None else False
     return {
-        "reminder_enabled": bool(raw_enabled) if raw_enabled is not None else False,
+        "reminder_enabled": enabled,
+        "morning_reminder_enabled": True if raw_morning is None else bool(raw_morning),
         "reminder_time": morning_time,
         "evening_nudge_enabled": True if raw_evening is None else bool(raw_evening),
         "evening_nudge_time": evening_time,
+        "ai_practice_reminder_enabled": True if raw_ai is None else bool(raw_ai),
+        "guide_completed": bool(prompted_at is not None or enabled),
     }
 
 
-def _pick_tier_entry(by_tier: dict[str, tuple[str, str]], preferred: str) -> tuple[Optional[str], Optional[str]]:
-    if preferred in by_tier:
-        return by_tier[preferred]
-    if DEFAULT_DIFFICULTY in by_tier:
+def _pick_shared_day_entry(by_tier: dict[str, tuple[str, str]]) -> tuple[Optional[str], Optional[str]]:
+    """Pick canonical day theme shared across all users for the fixed 09:00 push."""
+    if DEFAULT_DIFFICULTY in by_tier and by_tier[DEFAULT_DIFFICULTY][0]:
         return by_tier[DEFAULT_DIFFICULTY]
-    if by_tier:
-        first_key = next(iter(sorted(by_tier)))
-        return by_tier[first_key]
+    for key in sorted(by_tier):
+        if by_tier[key][0]:
+            return by_tier[key]
     return None, None
+
+
+def _compute_checkin_continuity(
+    checked_dates: set[date],
+    today_date: date,
+    last_study_date: Optional[date],
+) -> tuple[int, Optional[int]]:
+    """Compute true cross-week consecutive check-in streak and days since last check-in."""
+    if today_date in checked_dates:
+        cursor: Optional[date] = today_date
+    elif (today_date - timedelta(days=1)) in checked_dates:
+        cursor = today_date - timedelta(days=1)
+    else:
+        cursor = None
+
+    consecutive = 0
+    while cursor is not None and cursor in checked_dates:
+        consecutive += 1
+        cursor -= timedelta(days=1)
+
+    if today_date in checked_dates:
+        return consecutive, 0
+
+    past_dates = [d for d in checked_dates if d < today_date]
+    if last_study_date is not None and last_study_date < today_date:
+        past_dates.append(last_study_date)
+    if not past_dates:
+        return consecutive, None
+    return consecutive, (today_date - max(past_dates)).days
+
+
+def _has_practiced_ai_today(db: Session, openid: str, today_date: date) -> bool:
+    """Check whether user has already had an AI conversation during today's 04:00+ business day."""
+    biz_start_local = datetime.combine(today_date, time(4, 0), tzinfo=SHANGHAI_TZ)
+    biz_start_utc = to_naive_utc(biz_start_local)
+    session_ts = func.coalesce(ConversationSession.started_at, ConversationSession.token_issued_at)
+    row = (
+        db.query(ConversationSession.id)
+        .filter(
+            ConversationSession.openid == openid,
+            session_ts >= biz_start_utc,
+            ConversationSession.status.in_(("settled", "settled_unverified", "active")),
+        )
+        .first()
+    )
+    return row is not None
 
 
 def build_reminder_plan(db: Session, user: User) -> dict:
@@ -120,13 +183,9 @@ def build_reminder_plan(db: Session, user: User) -> dict:
 
     days: list[dict] = []
     for offset, day in enumerate(target_dates):
-        try:
-            preferred = effective_difficulty_for_date(user, day)
-        except ValueError:
-            preferred = DEFAULT_DIFFICULTY
-        theme_zh, category_zh = _pick_tier_entry(published_by_date.get(day, {}), preferred)
+        theme_zh, category_zh = _pick_shared_day_entry(published_by_date.get(day, {}))
         if not theme_zh:
-            theme_zh, category_zh = _pick_tier_entry(approved_by_date.get(day, {}), preferred)
+            theme_zh, category_zh = _pick_shared_day_entry(approved_by_date.get(day, {}))
         days.append({
             "date": day.isoformat(),
             "theme_zh": theme_zh or None,
@@ -134,12 +193,187 @@ def build_reminder_plan(db: Session, user: User) -> dict:
             "is_today": offset == 0,
         })
 
+    checked_dates: set[date] = set()
+    for entry in status.get("checked_in_days", []):
+        raw_date = entry.get("date")
+        if raw_date:
+            try:
+                checked_dates.add(date.fromisoformat(raw_date))
+            except ValueError:
+                continue
+
+    consecutive_days, days_since_last = _compute_checkin_continuity(
+        checked_dates,
+        today_date,
+        getattr(user, "last_study_date", None),
+    )
+    practiced_ai = _has_practiced_ai_today(db, user.openid, today_date)
+
     return {
         "settings": get_user_reminder_settings(user),
         "today": status["today"],
         "checked_in_today": status["checked_in"],
         "streak_day": status["streak_day"],
+        "consecutive_checkin_days": consecutive_days,
+        "days_since_last_checkin": days_since_last,
+        "practiced_ai_today": practiced_ai,
         "reward_seconds": status["reward_seconds"],
         "next_reward_seconds": status["next_reward_seconds"],
         "days": days,
     }
+
+
+def cancel_future_user_notifications(
+    db: Session,
+    openid: str,
+    *,
+    now: Optional[datetime] = None,
+) -> None:
+    """Promote already-elapsed scheduled items to delivered and purge un-fired future items."""
+    now_naive = to_naive_utc(now or datetime.now(timezone.utc))
+    (
+        db.query(UserNotificationLog)
+        .filter(
+            UserNotificationLog.openid == openid,
+            UserNotificationLog.status == "scheduled",
+            UserNotificationLog.scheduled_at <= now_naive,
+        )
+        .update(
+            {"status": "delivered", "updated_at": now_naive},
+            synchronize_session=False,
+        )
+    )
+    (
+        db.query(UserNotificationLog)
+        .filter(
+            UserNotificationLog.openid == openid,
+            UserNotificationLog.status == "scheduled",
+            UserNotificationLog.scheduled_at > now_naive,
+        )
+        .delete(synchronize_session=False)
+    )
+
+
+def sync_user_notification_schedule(
+    db: Session,
+    user: User,
+    *,
+    permission_state: str,
+    platform: Optional[str] = None,
+    scheduled: Optional[list[dict]] = None,
+    delivered_slot_ids: Optional[list[int]] = None,
+    now: Optional[datetime] = None,
+) -> int:
+    """Record the device's active local notification queue while retaining delivered history."""
+    now_naive = to_naive_utc(now or datetime.now(timezone.utc))
+    user.reminder_permission = permission_state
+
+    delivered_slots = {int(s) for s in (delivered_slot_ids or []) if s is not None}
+    if delivered_slots:
+        (
+            db.query(UserNotificationLog)
+            .filter(
+                UserNotificationLog.openid == user.openid,
+                UserNotificationLog.status == "scheduled",
+                UserNotificationLog.slot_id.in_(delivered_slots),
+                UserNotificationLog.scheduled_at <= now_naive + timedelta(minutes=2),
+            )
+            .update(
+                {"status": "delivered", "updated_at": now_naive},
+                synchronize_session=False,
+            )
+        )
+
+    cancel_future_user_notifications(db, user.openid, now=now_naive)
+
+    inserted = 0
+    if bool(getattr(user, "reminder_enabled", False)) and permission_state == "granted":
+        existing_delivered = {
+            (row.scheduled_at, row.kind)
+            for row in (
+                db.query(UserNotificationLog.scheduled_at, UserNotificationLog.kind)
+                .filter(
+                    UserNotificationLog.openid == user.openid,
+                    UserNotificationLog.status == "delivered",
+                )
+                .order_by(UserNotificationLog.scheduled_at.desc())
+                .limit(MAX_RETAINED_DELIVERED_LOGS)
+                .all()
+            )
+        }
+        seen_keys: set[tuple[datetime, str]] = set(existing_delivered)
+        for item in scheduled or []:
+            sched_naive = to_naive_utc(item["scheduled_at"])
+            kind = str(item["kind"]).strip()
+            dedupe_key = (sched_naive, kind)
+            if dedupe_key in seen_keys:
+                continue
+            seen_keys.add(dedupe_key)
+            status_val = "delivered" if sched_naive <= now_naive else "scheduled"
+            db.add(UserNotificationLog(
+                openid=user.openid,
+                slot_id=item.get("slot_id"),
+                kind=kind,
+                title=str(item["title"]).strip()[:200],
+                body=str(item["body"]).strip(),
+                scheduled_at=sched_naive,
+                status=status_val,
+                platform=platform,
+                created_at=now_naive,
+                updated_at=now_naive,
+            ))
+            inserted += 1
+
+    db.flush()
+    keep_ids = [
+        row_id
+        for (row_id,) in (
+            db.query(UserNotificationLog.id)
+            .filter(
+                UserNotificationLog.openid == user.openid,
+                UserNotificationLog.status == "delivered",
+            )
+            .order_by(UserNotificationLog.scheduled_at.desc(), UserNotificationLog.id.desc())
+            .offset(MAX_RETAINED_DELIVERED_LOGS)
+            .all()
+        )
+    ]
+    if keep_ids:
+        (
+            db.query(UserNotificationLog)
+            .filter(UserNotificationLog.id.in_(keep_ids))
+            .delete(synchronize_session=False)
+        )
+    return inserted
+
+
+def load_recent_received_notifications(
+    db: Session,
+    openids: list[str],
+    *,
+    now: Optional[datetime] = None,
+    limit_per_user: int = 2,
+) -> dict[str, list[UserNotificationLog]]:
+    """Load the most recent fired/delivered notifications per user in a single query."""
+    if not openids:
+        return {}
+    now_naive = to_naive_utc(now or datetime.now(timezone.utc))
+    rows = (
+        db.query(UserNotificationLog)
+        .filter(
+            UserNotificationLog.openid.in_(openids),
+            UserNotificationLog.status.in_(("scheduled", "delivered")),
+            UserNotificationLog.scheduled_at <= now_naive,
+        )
+        .order_by(
+            UserNotificationLog.scheduled_at.desc(),
+            UserNotificationLog.id.desc(),
+        )
+        .all()
+    )
+    grouped: dict[str, list[UserNotificationLog]] = defaultdict(list)
+    for row in rows:
+        bucket = grouped[row.openid]
+        if len(bucket) < limit_per_user:
+            bucket.append(row)
+    return grouped

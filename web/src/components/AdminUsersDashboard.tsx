@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarCheck2, Flame, Mic, MonitorSmartphone, Smartphone, TrendingUp, UserPlus } from 'lucide-react'
+import { Bell, CalendarCheck2, Flame, Mic, MonitorSmartphone, Smartphone, TrendingUp, UserPlus } from 'lucide-react'
 import { durationText } from '../lib/format'
 import type { AdminDailyMetricPoint, AdminUsersDashboard } from '../types/admin'
 
@@ -15,6 +15,7 @@ export type UserQuickFilter =
   | 'platform_android'
   | 'platform_web'
   | 'has_conversation'
+  | 'reminder_enabled'
 
 type TrendMetricKey = 'new_users' | 'checkins' | 'active_users'
 
@@ -202,6 +203,24 @@ export default function AdminUsersDashboardPanel({
               <span>{dashboard.conversation_users ?? 0} 人使用</span>
             </div>
           </button>
+
+          {dashboard.reminder_enabled_users !== undefined && (
+            <button
+              type="button"
+              className={`admin-platform-stat is-interactive${activeFilter === 'reminder_enabled' ? ' is-active' : ''}`}
+              aria-pressed={activeFilter === 'reminder_enabled'}
+              onClick={() => onSelectFilter(activeFilter === 'reminder_enabled' ? 'all' : 'reminder_enabled')}
+            >
+              <span className="admin-platform-stat__label">
+                <Bell size={14} aria-hidden />
+                开启学习通知
+              </span>
+              <div className="admin-platform-stat__values mono">
+                <strong>{dashboard.reminder_enabled_users}</strong>
+                <span>人已开启</span>
+              </div>
+            </button>
+          )}
         </div>
       )}
 

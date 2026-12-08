@@ -1739,7 +1739,7 @@ test('admin users shows reminder preferences and recent two notifications while 
   const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(2)
 
-  // User 1 (notifications enabled): shows preferences + 2 most recent notifications
+  // User 1 (notifications enabled): shows preferences + 2 most recent notifications with kind styling and tooltip
   const rowEnabled = rows.nth(0)
   await expect(rowEnabled).toContainText('已开启')
   await expect(rowEnabled).toContainText('09:00 主题')
@@ -1747,6 +1747,8 @@ test('admin users shows reminder preferences and recent two notifications while 
   await expect(rowEnabled).toContainText('AI 实战')
   await expect(rowEnabled).toContainText('今日新主题：机场值机')
   await expect(rowEnabled).toContainText('今日打卡已完成，来场 AI 场景实战？')
+  await expect(rowEnabled.locator('.admin-notif-item.is-morning_theme')).toHaveAttribute('title', /今日新主题：机场值机/)
+  await expect(rowEnabled.locator('.admin-notif-item.is-ai_practice')).toBeVisible()
 
   // User 2 (notifications disabled): shows 已关闭通知 and NEVER shows notification contents
   const rowDisabled = rows.nth(1)
@@ -1754,7 +1756,7 @@ test('admin users shows reminder preferences and recent two notifications while 
   await expect(rowDisabled).not.toContainText('已关闭通知用户的旧消息绝不应展示')
   await expect(rowDisabled).not.toContainText('此内容必须隐藏')
 
-  // Detail modal also hides notification content for disabled user and shows full 2 items for enabled user
+  // Detail modal also hides notification content for disabled user and shows full 2 items with 最新/上一条 badges for enabled user
   await rowDisabled.getByRole('button', { name: /详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await expect(detailDialog).toContainText('已关闭通知')
@@ -1763,6 +1765,8 @@ test('admin users shows reminder preferences and recent two notifications while 
 
   await rowEnabled.getByRole('button', { name: /详情/ }).click()
   await expect(detailDialog).toContainText('已开启（21:15）')
+  await expect(detailDialog.locator('.admin-notif-item__seq').nth(0)).toHaveText('最新')
+  await expect(detailDialog.locator('.admin-notif-item__seq').nth(1)).toHaveText('上一条')
   await expect(detailDialog).toContainText('今日新主题：机场值机')
   await expect(detailDialog).toContainText('趁热用刚学的「酒店入住」地道表达和 AI 开口聊 2 分钟。')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
@@ -1773,6 +1777,115 @@ test('admin users shows reminder preferences and recent two notifications while 
   await expect(rows.first()).toContainText('18162628678')
 
   // Verify 375px mobile viewport has zero horizontal page overflow
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+})
+
+test('admin users shows empty notification hints by system permission state', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: {
+      total: 3,
+      dashboard: {
+        as_of_date: '2026-12-08',
+        checkin_date: '2026-12-08',
+        total_users: 3,
+        new_today: 0,
+        new_yesterday: 0,
+        new_7d: 3,
+        new_30d: 3,
+        checked_in_today: 1,
+        checked_in_yesterday: 1,
+        checked_in_7d_users: 1,
+        total_checkin_users: 1,
+        active_today: 1,
+        active_yesterday: 1,
+        active_7d: 3,
+        streak_2_plus_users: 0,
+        streak_3_plus_users: 0,
+        streak_7_plus_users: 0,
+        max_active_streak: 1,
+        register_platform_counts: { ios: 2, android: 1, web: 0, unknown: 0 },
+        study_platform_counts: { ios: 2, android: 1, web: 0 },
+        total_conversation_seconds: 0,
+        conversation_users: 0,
+        reminder_enabled_users: 3,
+        daily_trend: [],
+      },
+      items: [
+        {
+          ...usersPayload.items[0],
+          user_id: 'user-prompt',
+          openid: 'sms:181****0001',
+          phone: '18100000001',
+          reminder_settings: {
+            reminder_enabled: true,
+            morning_reminder_enabled: true,
+            evening_nudge_enabled: true,
+            evening_nudge_time: '20:30',
+            ai_practice_reminder_enabled: true,
+            permission_state: 'prompt',
+          },
+          recent_notifications: [],
+        },
+        {
+          ...usersPayload.items[0],
+          user_id: 'user-granted',
+          openid: 'sms:181****0002',
+          phone: '18100000002',
+          reminder_settings: {
+            reminder_enabled: true,
+            morning_reminder_enabled: true,
+            evening_nudge_enabled: true,
+            evening_nudge_time: '21:00',
+            ai_practice_reminder_enabled: true,
+            permission_state: 'granted',
+          },
+          recent_notifications: [],
+        },
+        {
+          ...usersPayload.items[0],
+          user_id: 'user-denied',
+          openid: 'sms:181****0003',
+          phone: '18100000003',
+          reminder_settings: {
+            reminder_enabled: true,
+            morning_reminder_enabled: true,
+            evening_nudge_enabled: true,
+            evening_nudge_time: '21:30',
+            ai_practice_reminder_enabled: true,
+            permission_state: 'denied',
+          },
+          recent_notifications: [],
+        },
+      ],
+    },
+  }))
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+
+  const rows = page.locator('.admin-users__table tbody tr')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText('待客户端更新同步')
+  await expect(rows.nth(1)).toContainText('暂无已送达通知（等待下次到点）')
+  await expect(rows.nth(2)).toContainText('系统权限未开启，无法送达')
+
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await rows.nth(0).getByRole('button', { name: /详情/ }).click()
+  await expect(detailDialog).toContainText('待客户端打开热更新后同步，或尚未到首次提醒时间。')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  await rows.nth(1).getByRole('button', { name: /详情/ }).click()
+  await expect(detailDialog).toContainText('暂无已送达的通知记录（等待下次到点自动记录）。')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  await rows.nth(2).getByRole('button', { name: /详情/ }).click()
+  await expect(detailDialog).toContainText('系统通知权限未开启，无法向设备发送通知。')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })

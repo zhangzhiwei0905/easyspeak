@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
+from app.models.learn_session import LearnSessionDraft
 from app.models.user import User
 from app.schemas.daily import (
     CalendarItem, CalendarResponse, DailyContentListItem, DailyContentOut,
@@ -234,6 +235,22 @@ def _build_today_response(
                 "phrases_learned", "phrases_total", "words_learned", "words_total",
             )
         }
+        cutoff_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - 24 * 60 * 60 * 1000
+        draft_rows = (
+            db.query(LearnSessionDraft.learn_type, LearnSessionDraft.client_saved_at_ms)
+            .filter(
+                LearnSessionDraft.openid == openid,
+                LearnSessionDraft.content_id == content.id,
+                LearnSessionDraft.client_saved_at_ms >= cutoff_ms,
+            )
+            .order_by(LearnSessionDraft.client_saved_at_ms.desc())
+            .all()
+        )
+        for draft_type, draft_ts in draft_rows:
+            if draft_type in ("phrase", "word") and not learning.get(f"{draft_type}_completed"):
+                progress["active_draft_type"] = draft_type
+                progress["active_draft_updated_at"] = int(draft_ts)
+                break
 
     if db and openid:
         from app.models.user import UserProgress

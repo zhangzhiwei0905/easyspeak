@@ -11,6 +11,7 @@ import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import { onGateChange } from '../lib/auth'
 import { readConversationProviders } from '../lib/conversationProviders'
 import { difficultyMeta } from '../lib/difficulty'
+import { syncReminderSchedule } from '../lib/reminders'
 import { matchHitPhrases } from '../lib/scenarioMatch'
 import {
   LOW_QUOTA_SECONDS, MAX_SESSION_SECONDS, MIN_START_SECONDS,
@@ -227,7 +228,9 @@ function ConversationSession() {
       if (jwt) headers.Authorization = `Bearer ${jwt}`
       void fetch(`${API_BASE}/conversation/sessions/${conversationId}/end`, {
         method: 'POST', headers, body: JSON.stringify(payload), keepalive: true,
-      }).catch(() => { /* Reconciliation remains the fallback after leaving. */ })
+      })
+        .catch(() => { /* Reconciliation remains the fallback after leaving. */ })
+        .finally(() => { void syncReminderSchedule({ force: true }) })
       return
     }
     setSettlementNotice('正在结算本次对话…')
@@ -251,6 +254,7 @@ function ConversationSession() {
           setSettlementNotice(null)
           setSummary({ consumed: result.consumed_seconds, balance: result.balance_seconds })
           setQuota((current) => current ? { ...current, balance_seconds: result.balance_seconds } : current)
+          void syncReminderSchedule({ force: true })
           // Refetch authoritative totals rather than adding a deduction twice.
           try {
             const refreshed = await api.get<QuotaMe>('/quota/me')

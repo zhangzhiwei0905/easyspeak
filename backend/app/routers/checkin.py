@@ -56,6 +56,8 @@ def sync_reminder_schedule_endpoint(
         platform=platform,
         scheduled=[item.model_dump() for item in payload.scheduled],
         delivered_slot_ids=payload.delivered_slot_ids,
+        delivered_items=[item.model_dump() for item in payload.delivered_items],
+        preserve_schedule=payload.preserve_schedule,
     )
     db.commit()
     return ReminderScheduleSyncResponse(status="ok", scheduled_count=count)

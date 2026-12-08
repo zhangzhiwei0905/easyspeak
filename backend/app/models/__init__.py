@@ -5,7 +5,7 @@ from app.models.word import Word
 from app.models.user import User, UserProgress, UserAchievement, UserNotificationLog
 from app.models.email_otp import EmailOtp
 from app.models.quiz import QuizRecord
-from app.models.learn_session import LearnSession
+from app.models.learn_session import LearnSession, LearnSessionDraft
 from app.models.review_log import ReviewLog
 from app.models.distractor_cache import DistractorCache
 from app.models.dict_word import DictWord

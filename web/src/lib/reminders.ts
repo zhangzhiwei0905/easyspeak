@@ -57,6 +57,14 @@ interface SyncedScheduleRecord {
   scheduled_at: string
 }
 
+interface DeliveredNotificationRecord {
+  slot_id?: number
+  kind: string
+  title: string
+  body: string
+  sent_at?: string
+}
+
 const MORNING_FALLBACK_LINES = [
   '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
   '每天 5 个实用短语已就绪，花 3 分钟开口练起来。',
@@ -517,16 +525,51 @@ export function buildPersonalReminderForDay(
   }
 }
 
-async function readDeliveredManagedSlotIds(): Promise<number[]> {
-  if (!isNativeReminderSupported()) return []
+function inferKindFromNotification(id?: number, extra?: Record<string, unknown>): string {
+  if (typeof extra?.kind === 'string' && extra.kind.trim()) {
+    return extra.kind.trim()
+  }
+  if (typeof id === 'number') {
+    if (MORNING_IDS.includes(id)) return 'morning_theme'
+    if (EVENING_IDS.includes(id)) return 'daily_checkin'
+    if (id === LEGACY_COMEBACK_ID) return 'inactive_nudge'
+  }
+  return 'daily_checkin'
+}
+
+async function readDeliveredManagedNotifications(): Promise<{
+  slotIds: number[]
+  items: DeliveredNotificationRecord[]
+}> {
+  if (!isNativeReminderSupported()) return { slotIds: [], items: [] }
   try {
     const delivered = await LocalNotifications.getDeliveredNotifications()
-    const ids = (delivered?.notifications ?? [])
-      .map((item) => Number(item.id))
-      .filter((id) => Number.isFinite(id) && ALL_MANAGED_IDS.includes(id))
-    return Array.from(new Set(ids))
+    const slotIds = new Set<number>()
+    const items: DeliveredNotificationRecord[] = []
+    for (const item of delivered?.notifications ?? []) {
+      const id = Number(item.id)
+      if (id === TEST_ID) continue
+      if (Number.isFinite(id) && ALL_MANAGED_IDS.includes(id)) {
+        slotIds.add(id)
+      }
+      const title = typeof item.title === 'string' ? item.title.trim() : ''
+      const body = typeof item.body === 'string' ? item.body.trim() : ''
+      if (!title) continue
+      const extra = (item.extra && typeof item.extra === 'object'
+        ? item.extra
+        : undefined) as Record<string, unknown> | undefined
+      const sentAt = typeof extra?.scheduled_at === 'string' ? extra.scheduled_at : undefined
+      items.push({
+        ...(Number.isFinite(id) ? { slot_id: id } : {}),
+        kind: inferKindFromNotification(Number.isFinite(id) ? id : undefined, extra),
+        title,
+        body: body || title,
+        ...(sentAt ? { sent_at: sentAt } : {}),
+      })
+    }
+    return { slotIds: Array.from(slotIds), items }
   } catch {
-    return []
+    return { slotIds: [], items: [] }
   }
 }
 
@@ -534,6 +577,8 @@ async function syncScheduleWithServer(
   permissionState: NotificationPermissionState,
   scheduled: SyncedScheduleRecord[],
   deliveredSlotIds: number[],
+  deliveredItems: DeliveredNotificationRecord[] = [],
+  preserveSchedule = false,
 ): Promise<void> {
   const platform = Capacitor.isNativePlatform()
     ? (Capacitor.getPlatform() === 'ios' ? 'ios' : 'android')
@@ -544,25 +589,57 @@ async function syncScheduleWithServer(
       platform,
       scheduled,
       delivered_slot_ids: deliveredSlotIds,
+      delivered_items: deliveredItems,
+      preserve_schedule: preserveSchedule,
     })
   } catch {
     /* Non-blocking telemetry sync */
   }
 }
 
-async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
-  const settings = normalizeReminderSettings(plan.settings)
-  const perm = await getNotificationPermissionState()
+export async function reportDeliveredNotification(
+  notification: { id?: number; title?: string; body?: string; extra?: Record<string, unknown> } | null | undefined,
+): Promise<void> {
+  if (!isNativeReminderSupported() || !notification) return
+  const id = Number(notification.id)
+  if (id === TEST_ID) return
+  const title = typeof notification.title === 'string' ? notification.title.trim() : ''
+  if (!title) return
+  const body = typeof notification.body === 'string' ? notification.body.trim() : ''
+  const extra = (notification.extra && typeof notification.extra === 'object'
+    ? notification.extra
+    : undefined) as Record<string, unknown> | undefined
+  const sentAt = typeof extra?.scheduled_at === 'string'
+    ? extra.scheduled_at
+    : new Date().toISOString()
 
+  await syncScheduleWithServer(
+    'granted',
+    [],
+    Number.isFinite(id) ? [id] : [],
+    [
+      {
+        ...(Number.isFinite(id) ? { slot_id: id } : {}),
+        kind: inferKindFromNotification(Number.isFinite(id) ? id : undefined, extra),
+        title,
+        body: body || title,
+        sent_at: sentAt,
+      },
+    ],
+    true,
+  )
+}
+
+async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
   if (!isNativeReminderSupported()) {
-    if (isWebNotificationSupported()) {
-      void syncScheduleWithServer(perm, [], [])
-    }
     return
   }
 
+  const settings = normalizeReminderSettings(plan.settings)
+  const perm = await getNotificationPermissionState()
+
   await ensureReminderChannel()
-  const deliveredSlotIds = await readDeliveredManagedSlotIds()
+  const delivered = await readDeliveredManagedNotifications()
 
   try {
     await LocalNotifications.cancel({
@@ -573,7 +650,7 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
   }
 
   if (!settings.reminder_enabled || perm !== 'granted') {
-    void syncScheduleWithServer(perm, [], deliveredSlotIds)
+    void syncScheduleWithServer(perm, [], delivered.slotIds, delivered.items, false)
     return
   }
 
@@ -589,20 +666,21 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
       if (!skipTodayMorning && morningAt.getTime() > nowMs) {
         const copy = buildMorningCopy(day)
         const slotId = MORNING_IDS[index]
+        const scheduledIso = morningAt.toISOString()
         notifications.push({
           id: slotId,
           title: copy.title,
           body: copy.body,
           schedule: { at: morningAt, allowWhileIdle: true },
           channelId,
-          extra: { route: '/', kind: 'morning_theme' },
+          extra: { route: '/', kind: 'morning_theme', scheduled_at: scheduledIso },
         })
         syncedRecords.push({
           slot_id: slotId,
           kind: 'morning_theme',
           title: copy.title,
           body: copy.body,
-          scheduled_at: morningAt.toISOString(),
+          scheduled_at: scheduledIso,
         })
       }
     }
@@ -612,20 +690,21 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
       const personalAt = parseDateTimeInLocal(day.date, settings.evening_nudge_time)
       if (personalAt.getTime() > nowMs) {
         const slotId = EVENING_IDS[index]
+        const scheduledIso = personalAt.toISOString()
         notifications.push({
           id: slotId,
           title: personalCopy.title,
           body: personalCopy.body,
           schedule: { at: personalAt, allowWhileIdle: true },
           channelId,
-          extra: { route: personalCopy.route, kind: personalCopy.kind },
+          extra: { route: personalCopy.route, kind: personalCopy.kind, scheduled_at: scheduledIso },
         })
         syncedRecords.push({
           slot_id: slotId,
           kind: personalCopy.kind,
           title: personalCopy.title,
           body: personalCopy.body,
-          scheduled_at: personalAt.toISOString(),
+          scheduled_at: scheduledIso,
         })
       }
     }
@@ -634,7 +713,7 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
   if (notifications.length > 0) {
     await LocalNotifications.schedule({ notifications })
   }
-  void syncScheduleWithServer(perm, syncedRecords, deliveredSlotIds)
+  void syncScheduleWithServer(perm, syncedRecords, delivered.slotIds, delivered.items, false)
 }
 
 export async function syncReminderSchedule(

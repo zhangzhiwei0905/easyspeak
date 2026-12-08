@@ -5,7 +5,7 @@ import json
 import re
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.content_revision import ContentRevision
@@ -228,6 +228,7 @@ def cancel_future_user_notifications(
     openid: str,
     *,
     now: Optional[datetime] = None,
+    platform: Optional[str] = None,
 ) -> None:
     """Promote already-elapsed scheduled items to delivered and purge un-fired future items."""
     now_naive = to_naive_utc(now or datetime.now(timezone.utc))
@@ -243,15 +244,19 @@ def cancel_future_user_notifications(
             synchronize_session=False,
         )
     )
-    (
-        db.query(UserNotificationLog)
-        .filter(
-            UserNotificationLog.openid == openid,
-            UserNotificationLog.status == "scheduled",
-            UserNotificationLog.scheduled_at > now_naive,
-        )
-        .delete(synchronize_session=False)
+    delete_query = db.query(UserNotificationLog).filter(
+        UserNotificationLog.openid == openid,
+        UserNotificationLog.status == "scheduled",
+        UserNotificationLog.scheduled_at > now_naive,
     )
+    if platform is not None:
+        delete_query = delete_query.filter(
+            or_(
+                UserNotificationLog.platform == platform,
+                UserNotificationLog.platform.is_(None),
+            )
+        )
+    delete_query.delete(synchronize_session=False)
 
 
 def sync_user_notification_schedule(
@@ -262,11 +267,19 @@ def sync_user_notification_schedule(
     platform: Optional[str] = None,
     scheduled: Optional[list[dict]] = None,
     delivered_slot_ids: Optional[list[int]] = None,
+    delivered_items: Optional[list[dict]] = None,
+    preserve_schedule: bool = False,
     now: Optional[datetime] = None,
 ) -> int:
     """Record the device's active local notification queue while retaining delivered history."""
     now_naive = to_naive_utc(now or datetime.now(timezone.utc))
-    user.reminder_permission = permission_state
+    if platform == "web" and not scheduled and not delivered_items:
+        if getattr(user, "reminder_permission", None) != "granted":
+            user.reminder_permission = permission_state
+        return 0
+
+    if platform in ("ios", "android") or getattr(user, "reminder_permission", None) != "granted":
+        user.reminder_permission = permission_state
 
     delivered_slots = {int(s) for s in (delivered_slot_ids or []) if s is not None}
     if delivered_slots:
@@ -284,14 +297,72 @@ def sync_user_notification_schedule(
             )
         )
 
-    cancel_future_user_notifications(db, user.openid, now=now_naive)
-
     inserted = 0
-    if bool(getattr(user, "reminder_enabled", False)) and permission_state == "granted":
-        existing_delivered = {
-            (row.scheduled_at, row.kind)
-            for row in (
-                db.query(UserNotificationLog.scheduled_at, UserNotificationLog.kind)
+    for d_item in delivered_items or []:
+        title = str(d_item.get("title") or "").strip()[:200]
+        body = str(d_item.get("body") or "").strip()
+        if not title or not body:
+            continue
+        kind = str(d_item.get("kind") or "daily_checkin").strip()[:32] or "daily_checkin"
+        slot_id = d_item.get("slot_id")
+        raw_sent = d_item.get("sent_at")
+        sent_naive = to_naive_utc(raw_sent) if raw_sent is not None else now_naive
+        if sent_naive > now_naive:
+            sent_naive = now_naive
+        window_start = sent_naive - timedelta(minutes=15)
+        window_end = sent_naive + timedelta(minutes=15)
+        candidates = (
+            db.query(UserNotificationLog)
+            .filter(
+                UserNotificationLog.openid == user.openid,
+                UserNotificationLog.scheduled_at >= window_start,
+                UserNotificationLog.scheduled_at <= window_end,
+            )
+            .order_by(UserNotificationLog.scheduled_at.desc(), UserNotificationLog.id.desc())
+            .all()
+        )
+        matched = next(
+            (
+                row for row in candidates
+                if row.title == title or (slot_id is not None and row.slot_id == slot_id)
+            ),
+            None,
+        )
+        if matched is not None:
+            matched.status = "delivered"
+            matched.updated_at = now_naive
+            matched.title = title
+            matched.body = body
+            if platform and not matched.platform:
+                matched.platform = platform
+        else:
+            db.add(UserNotificationLog(
+                openid=user.openid,
+                slot_id=slot_id,
+                kind=kind,
+                title=title,
+                body=body,
+                scheduled_at=sent_naive,
+                status="delivered",
+                platform=platform,
+                created_at=now_naive,
+                updated_at=now_naive,
+            ))
+            inserted += 1
+
+    if delivered_items:
+        db.flush()
+
+    if not preserve_schedule:
+        cancel_future_user_notifications(db, user.openid, now=now_naive, platform=platform)
+
+        if bool(getattr(user, "reminder_enabled", False)) and permission_state == "granted":
+            recent_delivered = (
+                db.query(
+                    UserNotificationLog.scheduled_at,
+                    UserNotificationLog.kind,
+                    UserNotificationLog.title,
+                )
                 .filter(
                     UserNotificationLog.openid == user.openid,
                     UserNotificationLog.status == "delivered",
@@ -300,29 +371,36 @@ def sync_user_notification_schedule(
                 .limit(MAX_RETAINED_DELIVERED_LOGS)
                 .all()
             )
-        }
-        seen_keys: set[tuple[datetime, str]] = set(existing_delivered)
-        for item in scheduled or []:
-            sched_naive = to_naive_utc(item["scheduled_at"])
-            kind = str(item["kind"]).strip()
-            dedupe_key = (sched_naive, kind)
-            if dedupe_key in seen_keys:
-                continue
-            seen_keys.add(dedupe_key)
-            status_val = "delivered" if sched_naive <= now_naive else "scheduled"
-            db.add(UserNotificationLog(
-                openid=user.openid,
-                slot_id=item.get("slot_id"),
-                kind=kind,
-                title=str(item["title"]).strip()[:200],
-                body=str(item["body"]).strip(),
-                scheduled_at=sched_naive,
-                status=status_val,
-                platform=platform,
-                created_at=now_naive,
-                updated_at=now_naive,
-            ))
-            inserted += 1
+            seen_keys: set[tuple[datetime, str]] = {
+                (row.scheduled_at, row.kind) for row in recent_delivered
+            }
+            for item in scheduled or []:
+                sched_naive = to_naive_utc(item["scheduled_at"])
+                kind = str(item["kind"]).strip()
+                title = str(item["title"]).strip()[:200]
+                dedupe_key = (sched_naive, kind)
+                if dedupe_key in seen_keys:
+                    continue
+                if any(
+                    d_row.title == title and abs((d_row.scheduled_at - sched_naive).total_seconds()) <= 900
+                    for d_row in recent_delivered
+                ):
+                    continue
+                seen_keys.add(dedupe_key)
+                status_val = "delivered" if sched_naive <= now_naive else "scheduled"
+                db.add(UserNotificationLog(
+                    openid=user.openid,
+                    slot_id=item.get("slot_id"),
+                    kind=kind,
+                    title=title,
+                    body=str(item["body"]).strip(),
+                    scheduled_at=sched_naive,
+                    status=status_val,
+                    platform=platform,
+                    created_at=now_naive,
+                    updated_at=now_naive,
+                ))
+                inserted += 1
 
     db.flush()
     keep_ids = [

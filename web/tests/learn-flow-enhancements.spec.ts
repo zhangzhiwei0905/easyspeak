@@ -291,3 +291,134 @@ test('late-night window before 04:00 keeps yesterday learnable and 04:00-09:00 w
   await lock.getByRole('button', { name: '先去复习（5 项）' }).click()
   await expect(page).toHaveURL(/\/practice\/review$/)
 })
+
+test('resumes cross-device word draft from /daily/today and /learn/draft and clears it on report', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+
+  let deleteDraftCalls = 0
+  const wordItem = {
+    ...words[0],
+    type: 'word',
+    stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+    stage3_quiz: { question: '语境选择', options: choice.options, answer: 'A' },
+  }
+  const remoteDraft = {
+    version: 2,
+    session: {
+      session_id: 'sess-word-remote',
+      learn_type: 'word',
+      theme_zh: content.theme_zh,
+      theme_en: content.theme_en,
+      total_items: 1,
+      batch_size: 1,
+      already_completed: false,
+      other_type_completed: true,
+      items: [wordItem],
+    },
+    phase: 'quiz',
+    exposureIndex: 0,
+    quizQueue: [{ item: wordItem, stage: 2 }],
+    quizIndex: 0,
+    retryQueue: [],
+    attemptState: {},
+    recallOrder: [words[0].id],
+    recallIndex: 0,
+    masteryResults: {},
+    knownIds: [],
+    memoryDraft: {
+      context: { version: 2, activity_id: 'remote-word-act', source: 'learn' },
+      items: {},
+    },
+    savedAt: Date.now(),
+    startTime: Date.now() - 10_000,
+  }
+
+  await page.route('**/api/v1/daily/today*', (route) => route.fulfill({ json: {
+    content,
+    progress: {
+      phrases_total: 8,
+      phrases_learned: 8,
+      words_total: 16,
+      words_learned: 0,
+      active_draft_type: 'word',
+      active_draft_updated_at: 1733660000000,
+    },
+    review: { due_count: 12 },
+    tomorrow: { theme_zh: '城市漫步', theme_en: 'A Walk in the City', category_zh: '旅行出行' },
+    availability: 'available',
+    release_at: '2026-11-06T01:00:00Z',
+  } }))
+  await page.route('**/api/v1/learn/draft*', (route) => {
+    const method = route.request().method()
+    if (method === 'GET') {
+      return route.fulfill({ json: { draft: remoteDraft, saved_at_ms: remoteDraft.savedAt, already_completed: false } })
+    }
+    if (method === 'DELETE') {
+      deleteDraftCalls++
+      return route.fulfill({ json: { status: 'ok' } })
+    }
+    return route.fulfill({ json: { status: 'ok', saved_at_ms: remoteDraft.savedAt } })
+  })
+
+  await page.goto('/')
+  const resumeBtn = page.getByRole('button', { name: '继续上次学习' })
+  await expect(resumeBtn).toBeVisible()
+  await resumeBtn.click()
+  await expect(page).toHaveURL(/\/learn\/1\/word$/)
+
+  // Should resume directly in Stage 2 quiz and hydrate remote memoryDraft
+  await expect(page.locator('.learn-stage-tag')).toHaveText('第二阶段 · 理解')
+  await expect(page.getByText('选择正确释义')).toBeVisible()
+  const hydrated = await page.evaluate(
+    () => Object.entries(localStorage).find(([k]) => k.endsWith('memory:remote-word-act'))?.[1] ?? null,
+  )
+  expect(hydrated).toContain('remote-word-act')
+
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认', exact: true }).click()
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+
+  // Complete Stage 4 self-recall -> report deletes server draft
+  await page.getByRole('button', { name: '揭示答案', exact: true }).click()
+  await page.getByRole('button', { name: '记住了', exact: true }).click()
+
+  await expect(page.getByText('学习记录已保存')).toBeVisible()
+  await expect.poll(() => deleteDraftCalls).toBeGreaterThanOrEqual(1)
+})
+
+test('clicking 已掌握 advances cleanly to the next word without sticky focus or cascading marks', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+
+  await page.route('**/api/v1/learn/session', (route) => route.fulfill({ json: {
+    session_id: 'known-sticky-sess',
+    learn_type: 'word',
+    theme_zh: content.theme_zh,
+    theme_en: content.theme_en,
+    total_items: 2,
+    batch_size: 2,
+    items: [words[0], words[1]].map((w) => ({
+      ...w,
+      type: 'word',
+      stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+      stage3_quiz: { question: '语境选择', options: choice.options, answer: 'A' },
+    })),
+  } }))
+
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+
+  const firstKnownBtn = await page.locator('.learn-known-btn').elementHandle()
+  await page.locator('.learn-known-btn').click()
+
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await expect(page.locator('.learn-undo-toast')).toContainText('barista')
+  await expect(page.locator('.learn-known-btn')).toBeVisible()
+
+  await expect.poll(() => page.evaluate((el) => !el?.isConnected, firstKnownBtn)).toBe(true)
+  const knownStillFocused = await page.evaluate(
+    () => document.activeElement?.classList.contains('learn-known-btn') ?? false,
+  )
+  expect(knownStillFocused).toBe(false)
+})

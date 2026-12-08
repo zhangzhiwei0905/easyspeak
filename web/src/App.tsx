@@ -154,11 +154,13 @@ function Shell() {
     if (authReady && !authValidating && !gate) {
       void ensureFavoritesLoaded()
       void refreshFeedbackUnread(true)
-      void syncReminderSchedule().then((plan) => {
-        if (!needsOnboarding && !locationRef.current.pathname.startsWith('/admin')) {
-          maybeOpenNotificationGuideOnLaunch(plan)
-        }
-      })
+      if (!locationRef.current.pathname.startsWith('/admin')) {
+        void syncReminderSchedule().then((plan) => {
+          if (!needsOnboarding && !locationRef.current.pathname.startsWith('/admin')) {
+            maybeOpenNotificationGuideOnLaunch(plan)
+          }
+        })
+      }
     }
   }, [authReady, authValidating, gate, needsOnboarding])
 
@@ -167,7 +169,9 @@ function Shell() {
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
         void refreshFeedbackUnread(false)
-        void syncReminderSchedule()
+        if (!locationRef.current.pathname.startsWith('/admin')) {
+          void syncReminderSchedule()
+        }
       }
     }
     window.addEventListener('focus', handleResume)

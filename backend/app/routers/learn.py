@@ -6,11 +6,13 @@ Stage 3: Practice — fill-blank, reverse match, context
 Stage 4: Mastery — delayed recall
 """
 from app.schemas.memory_activity import MemoryActivityContext
+import json
 import random
 import re
 import uuid
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from datetime import date, datetime, time, timedelta, timezone
@@ -21,8 +23,10 @@ from app.models.word import Word
 from app.models.daily import DailyContent
 from app.models.memory import MemoryActivityReceipt, MemoryState
 from app.utils.publication import public_filters, public_item, study_business_date, visible_before
-from app.models.learn_session import LearnSession
+from app.models.learn_session import LearnSession, LearnSessionDraft
 from app.schemas.learn import (
+    LearnDraftResponse,
+    LearnDraftUpsertRequest,
     LearnSessionRequest,
     LearnSessionResponse,
     LearnPhraseItem,
@@ -57,6 +61,8 @@ from app.utils.memory import mark_memory_review_excluded, memory_projection
 router = APIRouter()
 
 CHINESE_DISTRACTOR_FALLBACKS = ["不太符合", "暂不确定", "无法判断"]
+DRAFT_TTL_MS = 24 * 60 * 60 * 1000
+MAX_DRAFT_BYTES = 512_000
 # 兜底也要与正确答案同形：单词题配单词，避免「三个词 + 一句话」一眼假的选项
 ENGLISH_SENTENCE_FALLBACKS = [
     "Sounds like a plan.",
@@ -927,6 +933,9 @@ async def submit_learn_report(
     if not claimed:
         feedback = event.finish(db, applied=False)
         checkin = checkin_feedback(db, user, local_date)
+        db.query(LearnSessionDraft).filter_by(
+            openid=user.openid, content_id=request.content_id, learn_type=request.learn_type,
+        ).delete(synchronize_session=False)
         db.commit()
         return LearnReportResponse(study_streak=user.study_streak or 0,
             total_study_days=user.total_study_days or 0, memory_results=decisions,
@@ -953,6 +962,9 @@ async def submit_learn_report(
     if today_learning_completed(db, user.openid, local_date):
         grant_learning_checkin(db, user, local_date)
         checkin = checkin_feedback(db, user, local_date)
+    db.query(LearnSessionDraft).filter_by(
+        openid=user.openid, content_id=request.content_id, learn_type=request.learn_type,
+    ).delete(synchronize_session=False)
     db.commit()
 
     return LearnReportResponse(
@@ -970,3 +982,125 @@ async def submit_learn_report(
 def _validate_learn_activity(activity, content_id, learn_type):
     if activity.manifest["context"] != {"content_id": content_id, "learn_type": learn_type}:
         raise ValueError("report does not match the issued lesson")
+
+
+@router.get("/draft", response_model=LearnDraftResponse)
+def get_learn_draft(
+    response: Response,
+    content_id: int = Query(..., ge=1),
+    learn_type: Literal["phrase", "word"] = Query(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Fetch cross-device learning draft if lesson type is still incomplete and TTL valid."""
+    response.headers["Cache-Control"] = "no-store"
+    content = db.query(DailyContent).filter_by(id=content_id).first()
+    already_completed = (
+        course_learning_progress(db, user.openid, content)[f"{learn_type}_completed"]
+        if content is not None
+        else False
+    )
+    row = (
+        db.query(LearnSessionDraft)
+        .filter_by(openid=user.openid, content_id=content_id, learn_type=learn_type)
+        .first()
+    )
+    if already_completed:
+        if row is not None:
+            db.delete(row)
+            db.commit()
+        return LearnDraftResponse(draft=None, saved_at_ms=None, already_completed=True)
+
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    if row is not None and now_ms - row.client_saved_at_ms <= DRAFT_TTL_MS:
+        try:
+            parsed = json.loads(row.draft_json)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            return LearnDraftResponse(
+                draft=parsed,
+                saved_at_ms=row.client_saved_at_ms,
+                already_completed=False,
+            )
+    return LearnDraftResponse(draft=None, saved_at_ms=None, already_completed=False)
+
+
+@router.put("/draft")
+def upsert_learn_draft(
+    payload: LearnDraftUpsertRequest,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Persist or update cross-device learning progress draft using monotonic client timestamps."""
+    response.headers["Cache-Control"] = "no-store"
+    raw = json.dumps(payload.draft, ensure_ascii=False)
+    if len(raw.encode("utf-8")) > MAX_DRAFT_BYTES:
+        raise HTTPException(status_code=413, detail="学习草稿过大")
+
+    now_naive = datetime.utcnow()
+    row = (
+        db.query(LearnSessionDraft)
+        .filter_by(openid=user.openid, content_id=payload.content_id, learn_type=payload.learn_type)
+        .first()
+    )
+    if row is not None:
+        if row.client_saved_at_ms > payload.saved_at_ms:
+            return {"status": "ok", "saved_at_ms": row.client_saved_at_ms}
+        row.phase = payload.phase
+        row.draft_json = raw
+        row.client_saved_at_ms = payload.saved_at_ms
+        row.updated_at = now_naive
+        db.commit()
+        return {"status": "ok", "saved_at_ms": row.client_saved_at_ms}
+
+    try:
+        new_row = LearnSessionDraft(
+            openid=user.openid,
+            content_id=payload.content_id,
+            learn_type=payload.learn_type,
+            phase=payload.phase,
+            draft_json=raw,
+            client_saved_at_ms=payload.saved_at_ms,
+            updated_at=now_naive,
+        )
+        db.add(new_row)
+        db.commit()
+        return {"status": "ok", "saved_at_ms": payload.saved_at_ms}
+    except IntegrityError:
+        db.rollback()
+        existing = (
+            db.query(LearnSessionDraft)
+            .filter_by(openid=user.openid, content_id=payload.content_id, learn_type=payload.learn_type)
+            .first()
+        )
+        if existing is not None:
+            if existing.client_saved_at_ms > payload.saved_at_ms:
+                return {"status": "ok", "saved_at_ms": existing.client_saved_at_ms}
+            existing.phase = payload.phase
+            existing.draft_json = raw
+            existing.client_saved_at_ms = payload.saved_at_ms
+            existing.updated_at = now_naive
+            db.commit()
+            return {"status": "ok", "saved_at_ms": existing.client_saved_at_ms}
+        raise
+
+
+@router.delete("/draft")
+def delete_learn_draft(
+    response: Response,
+    content_id: int = Query(..., ge=1),
+    learn_type: Literal["phrase", "word"] = Query(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remove a cross-device learning draft for the current user."""
+    response.headers["Cache-Control"] = "no-store"
+    (
+        db.query(LearnSessionDraft)
+        .filter_by(openid=user.openid, content_id=content_id, learn_type=learn_type)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"status": "ok"}

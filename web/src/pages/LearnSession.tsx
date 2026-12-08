@@ -21,13 +21,14 @@ import AnswerDetails from '../components/AnswerDetails'
 import { cancelTodayEveningReminder } from '../lib/reminders'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 import {
-  activityRequest, archiveActivity, beginMemoryActivity, markMemoryAssisted,
+  activityRequest, archiveActivity, beginMemoryActivity, hydrateMemoryActivity, markMemoryAssisted,
   markMemoryKnown, unmarkMemoryKnown, recordMemoryAnswer, flushMemoryCheckpoints,
   sealMemoryActivity, type MemoryActivityDraft,
 } from '../lib/memoryActivity'
 import DoubleClickLookupText from '../components/DoubleClickLookupText'
 import {
   learningOwnerScope, draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult, preserveLearningData,
+  fetchServerLearnDraft, saveServerLearnDraft, deleteServerLearnDraft,
   type LearnDraft as Draft, type LearnPhase as Phase, type QuizEntry, type Attempt, type SavedLearningResult,
 } from '../lib/learningPersistence'
 
@@ -119,6 +120,10 @@ function LearnSessionInner() {
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const stage4Assisted = useRef(false)
   const undoTimerRef = useRef<number | undefined>(undefined)
+  const latestDraftRef = useRef<Draft | null>(null)
+  const draftSyncTimerRef = useRef<number | undefined>(undefined)
+  const lastKnownTapRef = useRef<number>(0)
+  const isPracticeReplay = searchParams.has('practice')
   const recordFirst = (checkId: string, answer: string | boolean | null, failed: boolean, assisted = false, skipped = false) => {
     try {
       recordMemoryAnswer(memory.current, { check_id: checkId, answer, revealed: assisted, skipped }, failed || assisted || skipped)
@@ -149,7 +154,7 @@ function LearnSessionInner() {
     }
     let cancelled = false
     const key = draftKey(contentId, learnType)
-    const draft = readDraft(contentId, learnType)
+    const localDraft = readDraft(contentId, learnType)
     const pending = readLearningResult(contentId, learnType)
     const restoreMemory = (res: LearnSessionResponse) => {
       memory.current = beginMemoryActivity(res.memory_activity ?? undefined, res.items.map((item) => ({
@@ -168,20 +173,56 @@ function LearnSessionInner() {
       return
     }
 
-    let request: Record<string, unknown>
-    try {
-      if (draft && !draft.session) preserveLearningData(key)
-      if (!draft && localStorage.getItem(key)) preserveLearningData(key)
-      request = draft && !draft.session
-        ? { content_id: Number(contentId), learn_type: learnType }
-        : activityRequest(`learn:${contentId}:${learnType}`, { content_id: Number(contentId), learn_type: learnType })
-    } catch {
-      setLoadErr('无法保留本地活动，请检查设备存储后重试。原草稿未删除。')
-      return
-    }
-    const load = draft?.session ? Promise.resolve(draft.session) : api.post<LearnSessionResponse>('/learn/session', request)
-    load
-      .then((res) => {
+    const init = async () => {
+      const remote = isPracticeReplay
+        ? { draft: null, alreadyCompleted: false }
+        : await fetchServerLearnDraft(contentId, learnType)
+      if (cancelled) return
+
+      let draft: Draft | null = localDraft
+      let fromRemote = false
+      if (remote.alreadyCompleted && !isPracticeReplay) {
+        draft = null
+        try {
+          preserveLearningData(key)
+          localStorage.removeItem(key)
+        } catch { /* ignore */ }
+      } else if (remote.draft && (!localDraft || remote.draft.savedAt >= localDraft.savedAt)) {
+        draft = remote.draft
+        fromRemote = true
+      }
+
+      if (fromRemote && draft) {
+        if (draft.memoryDraft) {
+          hydrateMemoryActivity(
+            draft.memoryDraft,
+            `learn:${contentId}:${learnType}`,
+            { content_id: Number(contentId), learn_type: learnType },
+          )
+        }
+        try {
+          localStorage.setItem(key, JSON.stringify({ ...draft, ownerScope: learningOwnerScope() }))
+        } catch {
+          setDraftError(true)
+        }
+      }
+
+      let request: Record<string, unknown>
+      try {
+        if (draft && !draft.session) preserveLearningData(key)
+        if (!draft && localStorage.getItem(key)) preserveLearningData(key)
+        request = draft && !draft.session
+          ? { content_id: Number(contentId), learn_type: learnType }
+          : activityRequest(`learn:${contentId}:${learnType}`, { content_id: Number(contentId), learn_type: learnType })
+      } catch {
+        if (!cancelled) setLoadErr('无法保留本地活动，请检查设备存储后重试。原草稿未删除。')
+        return
+      }
+
+      try {
+        const res = draft?.session
+          ? draft.session
+          : await api.post<LearnSessionResponse>('/learn/session', request)
         if (cancelled) return
         if (!res.items.length) {
           setLoadErr('该主题暂时没有可学习的内容')
@@ -190,38 +231,40 @@ function LearnSessionInner() {
         restoreMemory(res)
         setSession(res)
         if (draft) {
-            const d = draft
-            const ids = new Set(res.items.map((item) => item.id))
-            const validPhaseBounds =
-              (d.phase === 'exposure' && d.exposureIndex >= 0 && d.exposureIndex < res.items.length)
-              || (d.phase === 'quiz' && d.quizIndex >= 0 && d.quizIndex < d.quizQueue.length)
-              || (d.phase === 'recall' && d.recallIndex >= 0 && d.recallIndex < d.recallOrder.length)
-            if (validPhaseBounds
-              && d.recallOrder.every((id) => ids.has(id))
-              && d.quizQueue.every((entry) => ids.has(entry.item.id))) {
-              setPhase(d.phase)
-              setExposureIndex(d.exposureIndex)
-              setQuizQueue(d.quizQueue)
-              setQuizIndex(d.quizIndex)
-              setRetryQueue(d.retryQueue)
-              setAttemptState(d.attemptState)
-              setRecallOrder(d.recallOrder)
-              setRecallIndex(d.recallIndex)
-              setMasteryResults(d.masteryResults)
-              setKnownIds(d.knownIds ?? [])
-              startTime.current = d.startTime
-              setResumed(true)
-              return
-            }
+          const d = draft
+          const ids = new Set(res.items.map((item) => item.id))
+          const validPhaseBounds =
+            (d.phase === 'exposure' && d.exposureIndex >= 0 && d.exposureIndex < res.items.length)
+            || (d.phase === 'quiz' && d.quizIndex >= 0 && d.quizIndex < d.quizQueue.length)
+            || (d.phase === 'recall' && d.recallIndex >= 0 && d.recallIndex < d.recallOrder.length)
+          if (validPhaseBounds
+            && d.recallOrder.every((id) => ids.has(id))
+            && d.quizQueue.every((entry) => ids.has(entry.item.id))) {
+            setPhase(d.phase)
+            setExposureIndex(d.exposureIndex)
+            setQuizQueue(d.quizQueue)
+            setQuizIndex(d.quizIndex)
+            setRetryQueue(d.retryQueue)
+            setAttemptState(d.attemptState)
+            setRecallOrder(d.recallOrder)
+            setRecallIndex(d.recallIndex)
+            setMasteryResults(d.masteryResults)
+            setKnownIds(d.knownIds ?? [])
+            startTime.current = d.startTime
+            setResumed(true)
+            return
+          }
         }
         // 新会话（非续学）：历史内容只允许查看详情，当天学当天的，养成打卡习惯
         if (res.content_date && res.content_date < todayCN()) {
           setHistorical(true)
+          latestDraftRef.current = null
           return
         }
         // 已学完的类型不开新会话（?practice=1 表示用户主动要求再练一遍）
-        if (res.already_completed && !searchParams.has('practice')) {
+        if ((res.already_completed || remote.alreadyCompleted) && !isPracticeReplay) {
           setAlreadyDone(true)
+          latestDraftRef.current = null
           try { preserveLearningData(key) } catch { setDraftError(true) }
           return
         }
@@ -234,19 +277,26 @@ function LearnSessionInner() {
         ])
         setRecallOrder(shuffle(res.items.map((it) => it.id)))
         try { preserveLearningData(key) } catch { setDraftError(true) }
-      })
-      .catch((e: unknown) => { if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败') })
+      } catch (e: unknown) {
+        if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败')
+      }
+    }
+
+    void init()
     return () => { cancelled = true }
-  }, [contentId, learnType, searchParams])
+  }, [contentId, learnType, isPracticeReplay])
 
   useEffect(() => () => {
     stopAudio()
     if (undoTimerRef.current !== undefined) window.clearTimeout(undoTimerRef.current)
   }, [])
 
-  /* ===== 草稿保存 ===== */
+  /* ===== 草稿保存（本地 + 跨端云端同步） ===== */
   useEffect(() => {
-    if (!contentId || !learnType || !session || phase === 'report') return
+    if (!contentId || !learnType || !session || phase === 'report' || alreadyDone || historical || isPracticeReplay) {
+      latestDraftRef.current = null
+      return
+    }
     const draft: Draft = {
       version: 2,
       session,
@@ -261,17 +311,48 @@ function LearnSessionInner() {
       recallIndex,
       masteryResults,
       knownIds,
+      memoryDraft: memory.current,
       startTime: startTime.current,
     }
+    latestDraftRef.current = draft
     try {
       localStorage.setItem(draftKey(contentId, learnType), JSON.stringify({ ...draft, ownerScope: learningOwnerScope() }))
     } catch {
       setDraftError(true)
     }
+    if (draftSyncTimerRef.current !== undefined) window.clearTimeout(draftSyncTimerRef.current)
+    draftSyncTimerRef.current = window.setTimeout(() => {
+      draftSyncTimerRef.current = undefined
+      if (latestDraftRef.current) {
+        void saveServerLearnDraft(contentId, learnType, latestDraftRef.current)
+      }
+    }, 600)
   }, [
-    contentId, learnType, session, phase, exposureIndex, quizQueue, quizIndex,
-    retryQueue, attemptState, recallOrder, recallIndex, masteryResults, knownIds,
+    contentId, learnType, session, phase, alreadyDone, historical, isPracticeReplay,
+    exposureIndex, quizQueue, quizIndex, retryQueue, attemptState, recallOrder, recallIndex, masteryResults, knownIds,
   ])
+
+  useEffect(() => {
+    if (!contentId || (learnType !== 'word' && learnType !== 'phrase') || isPracticeReplay) return
+    const flushDraft = () => {
+      if (!latestDraftRef.current) return
+      if (draftSyncTimerRef.current !== undefined) {
+        window.clearTimeout(draftSyncTimerRef.current)
+        draftSyncTimerRef.current = undefined
+      }
+      void saveServerLearnDraft(contentId, learnType, latestDraftRef.current, { keepalive: true })
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushDraft()
+    }
+    window.addEventListener('pagehide', flushDraft)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flushDraft)
+      document.removeEventListener('visibilitychange', onVisibility)
+      flushDraft()
+    }
+  }, [contentId, learnType, isPracticeReplay])
 
   /* ===== 曝光计时 + 自动发音 ===== */
   const exposureItem = items[exposureIndex]
@@ -591,6 +672,7 @@ function LearnSessionInner() {
         preserveLearningData(draftKey(current.content_id, current.learn_type))
         localStorage.removeItem(draftKey(current.content_id, current.learn_type))
         archiveActivity(`request:learn:${current.content_id}:${current.learn_type}`)
+        void deleteServerLearnDraft(current.content_id, current.learn_type as 'phrase' | 'word')
       } catch { /* Acknowledged result remains durable. */ }
     } catch {
       setSaveError('学习记录保存失败，当前结果已保留，请重试')
@@ -603,6 +685,11 @@ function LearnSessionInner() {
   const finishSession = useCallback((resultsOverride?: Record<number, number>, knownOverride?: number[]) => {
     if (!contentId || !learnType || submitting || pendingSave.current) return
     if (undoTimerRef.current !== undefined) window.clearTimeout(undoTimerRef.current)
+    if (draftSyncTimerRef.current !== undefined) {
+      window.clearTimeout(draftSyncTimerRef.current)
+      draftSyncTimerRef.current = undefined
+    }
+    latestDraftRef.current = null
     setUndoKnown(null)
     setPhase('report')
 
@@ -679,6 +766,9 @@ function LearnSessionInner() {
   const markCurrentKnown = (item: LearnItem) => {
     if (phase === 'report' || submitting || pendingSave.current) return
     if (knownIds.includes(item.id)) return
+    const now = Date.now()
+    if (now - lastKnownTapRef.current < 60) return
+    lastKnownTapRef.current = now
     stopAudio()
     answerAudio.cancel()
     const snapshot: KnownUndoState = {
@@ -934,7 +1024,15 @@ function LearnSessionInner() {
         <div className="learn-card anim-in" key={exposureItem.id}>
           <div className="learn-card__top">
             <span className="learn-card__top-spacer" aria-hidden />
-            <button type="button" className="learn-known-btn" onClick={() => markCurrentKnown(exposureItem)}>
+            <button
+              key={`known-exposure-${exposureItem.id}`}
+              type="button"
+              className="learn-known-btn"
+              onClick={(e) => {
+                e.currentTarget.blur()
+                markCurrentKnown(exposureItem)
+              }}
+            >
               <CheckCircle2 size={14} aria-hidden />
               已掌握
             </button>
@@ -982,7 +1080,15 @@ function LearnSessionInner() {
             <span className="type-badge">
               {activeQuizEntry.stage === 2 ? '理解' : '运用'}
             </span>
-            <button type="button" className="learn-known-btn" onClick={() => markCurrentKnown(activeQuizEntry.item)}>
+            <button
+              key={`known-quiz-${activeQuizEntry.item.id}-${activeQuizEntry.stage}-${quizIndex}`}
+              type="button"
+              className="learn-known-btn"
+              onClick={(e) => {
+                e.currentTarget.blur()
+                markCurrentKnown(activeQuizEntry.item)
+              }}
+            >
               <CheckCircle2 size={14} aria-hidden />
               已掌握
             </button>
@@ -1043,7 +1149,15 @@ function LearnSessionInner() {
                 ? (flipped ? '回忆自评' : '用英语怎么说？')
                 : (recallItem.type === 'word' ? '拼出这个单词' : '拼出这个短语')}
             </span>
-            <button type="button" className="learn-known-btn" onClick={() => markCurrentKnown(recallItem)}>
+            <button
+              key={`known-recall-${recallItem.id}`}
+              type="button"
+              className="learn-known-btn"
+              onClick={(e) => {
+                e.currentTarget.blur()
+                markCurrentKnown(recallItem)
+              }}
+            >
               <CheckCircle2 size={14} aria-hidden />
               已掌握
             </button>
@@ -1243,9 +1357,20 @@ function LearnSessionInner() {
       {confirmExit && (
         <Confirm
           title="退出学习？"
-          desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已保存在此设备，下次可以继续。'}
+          desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已自动同步，切换手机或网页端都可以继续学习。'}
           confirmText="退出"
-          onConfirm={() => safeBack(navigate, routerLocation, '/')}
+          onConfirm={() => {
+            if (draftSyncTimerRef.current !== undefined) {
+              window.clearTimeout(draftSyncTimerRef.current)
+              draftSyncTimerRef.current = undefined
+            }
+            if (contentId && (learnType === 'word' || learnType === 'phrase') && latestDraftRef.current) {
+              const pendingDraft = latestDraftRef.current
+              latestDraftRef.current = null
+              void saveServerLearnDraft(contentId, learnType, pendingDraft, { keepalive: true })
+            }
+            safeBack(navigate, routerLocation, '/')
+          }}
           onCancel={() => setConfirmExit(false)}
         />
       )}

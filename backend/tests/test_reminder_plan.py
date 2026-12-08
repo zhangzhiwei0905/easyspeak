@@ -307,6 +307,168 @@ class ReminderPlanTest(unittest.TestCase):
         del_res = self.client.delete("/api/v1/admin/users/rem-user")
         self.assertEqual(del_res.status_code, 200)
 
+    def test_web_empty_sync_preserves_ios_schedule_and_delivered_backfill(self):
+        from datetime import datetime, timedelta, timezone
+        from app.models.user import User
+
+        now_utc = datetime.now(timezone.utc).replace(microsecond=0)
+        slot1_iso = (now_utc + timedelta(hours=2)).isoformat()
+        slot2_iso = (now_utc + timedelta(hours=4)).isoformat()
+        delivered_iso = (now_utc - timedelta(minutes=10)).isoformat()
+        dup_iso = (now_utc - timedelta(minutes=5)).isoformat()
+
+        # Enable user reminders and sync initial iOS schedule with 2 future slots
+        settings_res = self.client.put("/api/v1/user/reminder-settings", json={
+            "reminder_enabled": True,
+            "morning_reminder_enabled": True,
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "21:15",
+            "ai_practice_reminder_enabled": True,
+        })
+        self.assertEqual(settings_res.status_code, 200, settings_res.text)
+        ios_sync = self.client.post("/api/v1/checkin/reminder-sync", json={
+            "permission_state": "granted",
+            "platform": "ios",
+            "scheduled": [
+                {
+                    "slot_id": 1001,
+                    "kind": "ai_practice",
+                    "title": "今日打卡已完成，来场 AI 场景实战？",
+                    "body": "趁热和 AI 聊两分钟",
+                    "scheduled_at": slot1_iso,
+                },
+                {
+                    "slot_id": 1002,
+                    "kind": "morning_theme",
+                    "title": "今日新主题：餐厅点餐",
+                    "body": "今日 5 个地道口语表达已解锁",
+                    "scheduled_at": slot2_iso,
+                },
+            ],
+            "delivered_slot_ids": [],
+        })
+        self.assertEqual(ios_sync.status_code, 200, ios_sync.text)
+        self.assertEqual(ios_sync.json()["scheduled_count"], 2)
+
+        # Web opening /admin or syncing with empty queue must NOT clear iOS rows or permission
+        web_sync = self.client.post("/api/v1/checkin/reminder-sync", json={
+            "permission_state": "unsupported",
+            "platform": "web",
+            "scheduled": [],
+            "delivered_slot_ids": [],
+        })
+        self.assertEqual(web_sync.status_code, 200, web_sync.text)
+
+        with self.Session() as db:
+            user = db.get(User, "rem-user")
+            self.assertEqual(user.reminder_permission, "granted")
+            scheduled_rows = (
+                db.query(UserNotificationLog)
+                .filter_by(openid="rem-user", status="scheduled")
+                .all()
+            )
+            self.assertEqual(len(scheduled_rows), 2)
+
+        # Backfilling popped native notifications with preserve_schedule=True keeps remaining schedule
+        backfill = self.client.post("/api/v1/checkin/reminder-sync", json={
+            "permission_state": "granted",
+            "platform": "ios",
+            "preserve_schedule": True,
+            "scheduled": [],
+            "delivered_slot_ids": [],
+            "delivered_items": [
+                {
+                    "slot_id": 1099,
+                    "kind": "ai_practice",
+                    "title": "今日打卡已完成，来场 AI 场景实战？",
+                    "body": "趁热和 AI 聊两分钟",
+                    "sent_at": delivered_iso,
+                }
+            ],
+        })
+        self.assertEqual(backfill.status_code, 200, backfill.text)
+
+        # Duplicate report within +-15 minutes must be deduped
+        backfill_dup = self.client.post("/api/v1/checkin/reminder-sync", json={
+            "permission_state": "granted",
+            "platform": "ios",
+            "preserve_schedule": True,
+            "scheduled": [],
+            "delivered_slot_ids": [],
+            "delivered_items": [
+                {
+                    "slot_id": 1099,
+                    "kind": "ai_practice",
+                    "title": "今日打卡已完成，来场 AI 场景实战？",
+                    "body": "趁热和 AI 聊两分钟",
+                    "sent_at": dup_iso,
+                }
+            ],
+        })
+        self.assertEqual(backfill_dup.status_code, 200, backfill_dup.text)
+
+        with self.Session() as db:
+            delivered_rows = (
+                db.query(UserNotificationLog)
+                .filter_by(openid="rem-user", status="delivered")
+                .all()
+            )
+            scheduled_slots = {
+                r.slot_id
+                for r in db.query(UserNotificationLog).filter_by(openid="rem-user", status="scheduled").all()
+            }
+            self.assertEqual(len(delivered_rows), 1)
+            self.assertEqual(delivered_rows[0].title, "今日打卡已完成，来场 AI 场景实战？")
+            self.assertEqual(scheduled_slots, {1001, 1002})
+
+    def test_ai_practice_session_suppresses_tonight_ai_reminder(self):
+        from datetime import datetime, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        from app.models.checkin import LearningCheckIn
+        from app.models.quota import ConversationSession
+
+        sh_now = datetime.now(ZoneInfo("Asia/Shanghai"))
+        biz_today = sh_now.date() if sh_now.hour >= 4 else sh_now.date() - timedelta(days=1)
+
+        settings_res = self.client.put("/api/v1/user/reminder-settings", json={
+            "reminder_enabled": True,
+            "morning_reminder_enabled": True,
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "23:55",
+            "ai_practice_reminder_enabled": True,
+        })
+        self.assertEqual(settings_res.status_code, 200, settings_res.text)
+
+        with self.Session() as db:
+            db.add(LearningCheckIn(
+                openid="rem-user",
+                local_date=biz_today,
+                streak_day=1,
+                reward_seconds=300,
+            ))
+            db.commit()
+
+        before_resp = self.client.get("/api/v1/checkin/reminder-plan")
+        self.assertEqual(before_resp.status_code, 200, before_resp.text)
+        before_plan = before_resp.json()
+        self.assertTrue(before_plan["checked_in_today"])
+        self.assertFalse(before_plan["practiced_ai_today"])
+
+        with self.Session() as db:
+            db.add(ConversationSession(
+                openid="rem-user",
+                session_id="conv-sess-today-1",
+                status="settled",
+                started_at=datetime.now(timezone.utc),
+            ))
+            db.commit()
+
+        plan_resp = self.client.get("/api/v1/checkin/reminder-plan")
+        self.assertEqual(plan_resp.status_code, 200, plan_resp.text)
+        plan = plan_resp.json()
+        self.assertTrue(plan["checked_in_today"])
+        self.assertTrue(plan["practiced_ai_today"])
+
 
 if __name__ == "__main__":
     unittest.main()

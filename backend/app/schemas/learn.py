@@ -125,3 +125,17 @@ class LearnReportResponse(BaseModel):
     message: str = "学习记录已保存"
     achievement_feedback: AchievementFeedback = Field(default_factory=AchievementFeedback)
     check_in: Optional[CheckInFeedback] = None
+
+
+class LearnDraftUpsertRequest(BaseModel):
+    content_id: int
+    learn_type: Literal["phrase", "word"]
+    phase: Literal["exposure", "quiz", "recall"]
+    saved_at_ms: int = Field(..., ge=0)
+    draft: dict
+
+
+class LearnDraftResponse(BaseModel):
+    draft: Optional[dict] = None
+    saved_at_ms: Optional[int] = None
+    already_completed: bool = False

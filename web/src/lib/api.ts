@@ -10,7 +10,7 @@ import type {
 } from '../types/api'
 
 /** Web 构建为同源相对路径；Capacitor 构建注入绝对地址（见根 package.json build:mobile） */
-export const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
+export const API_BASE = (import.meta.env ? import.meta.env.VITE_API_BASE : undefined) || '/api/v1'
 
 const BASE = API_BASE
 

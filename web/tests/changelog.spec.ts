@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.7 notification preference guide, priority reminders, and admin user notification insights', () => {
+test('current release notes describe v0.28.8 reminder sync isolation, delivered backfill, AI suppression, cross-device draft sync, and known button fix', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.7')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 19:08:30')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.8')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 21:12:15')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['每日学习提醒', '09:00', 'AI 场景实战', '系统通知设置', '用户管理', '两条通知']) {
+  for (const change of ['队列隔离', 'delivered_items', 'AI 场景对话', '跨端同步', '已掌握', '最近两条通知']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.7 release notes retain notification preference guide, priority reminders, and admin user notification insights', () => {
+  const v0287 = APP_CHANGELOG.find((entry) => entry.version === '0.28.7')
+  expect(v0287?.date).toBe('2026-12-08 19:08:30')
+  for (const change of ['每日学习提醒', '09:00', 'AI 场景实战', '系统通知设置', '用户管理', '两条通知']) {
+    expect(v0287?.summary).toContain(change)
   }
 })
 

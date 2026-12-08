@@ -86,6 +86,8 @@ export interface TodayResponse {
     phrases_total: number
     words_learned: number
     words_total: number
+    active_draft_type?: 'phrase' | 'word' | null
+    active_draft_updated_at?: number | null
   }
   review: { due_count: number }
   tomorrow: {

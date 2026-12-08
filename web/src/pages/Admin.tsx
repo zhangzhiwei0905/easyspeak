@@ -1634,6 +1634,22 @@ function fmtShortNotifTime(iso?: string | null): string {
   return full && full.length >= 16 ? full.slice(5, 16) : full
 }
 
+function emptyNotifReason(permissionState?: string | null, detailed = false): string {
+  if (permissionState === 'denied') {
+    return detailed
+      ? '系统通知权限未开启，无法向设备发送通知。'
+      : '系统权限未开启，无法送达'
+  }
+  if (permissionState === 'granted') {
+    return detailed
+      ? '暂无已送达的通知记录（等待下次到点自动记录）。'
+      : '暂无已送达通知（等待下次到点）'
+  }
+  return detailed
+    ? '待客户端打开热更新后同步，或尚未到首次提醒时间。'
+    : '待客户端更新同步'
+}
+
 function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete }: {
   user: AdminUser
   onClose: () => void
@@ -1758,9 +1774,12 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
               {(user.recent_notifications ?? []).length > 0 ? (
                 <div className="admin-notif-list">
                   {(user.recent_notifications ?? []).slice(0, 2).map((item, idx) => (
-                    <div key={`${item.sent_at}-${item.kind}-${idx}`} className="admin-notif-item">
+                    <div key={`${item.sent_at}-${item.kind}-${idx}`} className={`admin-notif-item is-${item.kind}`}>
                       <div className="admin-notif-item__meta">
-                        <span className="admin-notif-item__tag">{notificationKindLabel(item.kind)}</span>
+                        <span className="admin-notif-item__meta-left">
+                          <span className="admin-notif-item__seq">{idx === 0 ? '最新' : '上一条'}</span>
+                          <span className="admin-notif-item__tag">{notificationKindLabel(item.kind)}</span>
+                        </span>
                         <span className="admin-notif-item__time mono">{fmtDateTime(item.sent_at)}</span>
                       </div>
                       <div className="admin-notif-item__title">{item.title}</div>
@@ -1769,7 +1788,9 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
                   ))}
                 </div>
               ) : (
-                <p className="admin-user-notif-empty">暂无已送达的通知记录（到达用户设定提醒时间后自动记录）。</p>
+                <p className="admin-user-notif-empty">
+                  {emptyNotifReason(user.reminder_settings.permission_state, true)}
+                </p>
               )}
             </div>
           </>
@@ -2391,18 +2412,26 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                         {(u.recent_notifications ?? []).length > 0 ? (
                           <div className="admin-notif-list">
                             {(u.recent_notifications ?? []).slice(0, 2).map((item, idx) => (
-                              <div key={`${item.sent_at}-${item.kind}-${idx}`} className="admin-notif-item">
+                              <div
+                                key={`${item.sent_at}-${item.kind}-${idx}`}
+                                className={`admin-notif-item is-${item.kind}`}
+                                title={`${item.title}\n${item.body}`}
+                              >
                                 <div className="admin-notif-item__meta">
-                                  <span className="admin-notif-item__tag">{notificationKindLabel(item.kind)}</span>
+                                  <span className="admin-notif-item__meta-left">
+                                    <span className="admin-notif-item__tag">{notificationKindLabel(item.kind)}</span>
+                                  </span>
                                   <span className="admin-notif-item__time mono">{fmtShortNotifTime(item.sent_at)}</span>
                                 </div>
                                 <div className="admin-notif-item__title">{item.title}</div>
-                                <div className="admin-notif-item__body">{item.body}</div>
+                                <div className="admin-notif-item__body is-clamped">{item.body}</div>
                               </div>
                             ))}
                           </div>
                         ) : (
-                          <div className="admin-users__account-meta">暂未送达通知</div>
+                          <div className="admin-users__account-meta">
+                            {emptyNotifReason(u.reminder_settings.permission_state)}
+                          </div>
                         )}
                       </div>
                     ) : (

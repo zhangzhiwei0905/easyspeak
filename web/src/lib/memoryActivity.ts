@@ -47,6 +47,20 @@ export function beginMemoryActivity(context: MemoryActivityContext | undefined, 
   persistActivityValue(name, draft)
   return draft
 }
+export function hydrateMemoryActivity(
+  draft: MemoryActivityDraft | undefined,
+  requestName: string,
+  body: Record<string, unknown>,
+): MemoryActivityDraft | undefined {
+  if (!draft?.context?.activity_id) return undefined
+  persistActivityValue(`memory:${draft.context.activity_id}`, draft)
+  persistActivityValue(`request:${requestName}`, {
+    ...body,
+    activity_id: draft.context.activity_id,
+    memory_version: 2,
+  })
+  return draft
+}
 const persistMemory = (draft: MemoryActivityDraft) => persistActivityValue(`memory:${draft.context.activity_id}`, draft)
 
 export function markMemoryAssisted(draft: MemoryActivityDraft | undefined, checkId: string) {

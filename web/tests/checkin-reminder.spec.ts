@@ -290,3 +290,295 @@ test('native launch shows user-controlled preference guide modal, schedules fixe
 
   await pageNative.close()
 })
+
+test('web mode never posts empty reminder-sync to server', async ({ page }) => {
+  await mockApp(page)
+  let planCalls = 0
+  let syncCalls = 0
+
+  await page.route('**/api/v1/user/reminder-settings', (route) => route.fulfill({
+    json: {
+      reminder_enabled: true,
+      morning_reminder_enabled: true,
+      evening_nudge_enabled: true,
+      evening_nudge_time: '21:15',
+      ai_practice_reminder_enabled: true,
+      guide_completed: true,
+    },
+  }))
+  await page.route('**/api/v1/checkin/reminder-plan', (route) => {
+    planCalls++
+    return route.fulfill({
+      json: {
+        today: '2026-12-07',
+        checked_in_today: false,
+        streak_day: 1,
+        consecutive_checkin_days: 0,
+        days_since_last_checkin: null,
+        practiced_ai_today: false,
+        reward_seconds: 0,
+        next_reward_seconds: 300,
+        settings: {
+          reminder_enabled: true,
+          morning_reminder_enabled: true,
+          evening_nudge_enabled: true,
+          evening_nudge_time: '21:15',
+          ai_practice_reminder_enabled: true,
+          guide_completed: true,
+        },
+        days: [{ date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true }],
+      },
+    })
+  })
+  await page.route('**/api/v1/checkin/reminder-sync', (route) => {
+    syncCalls++
+    return route.fulfill({ json: { status: 'ok', scheduled_count: 0 } })
+  })
+
+  await page.goto('/')
+  await expect.poll(() => planCalls).toBeGreaterThanOrEqual(1)
+  await page.waitForTimeout(150)
+  expect(syncCalls).toBe(0)
+})
+
+test('native delivered notifications and localNotificationReceived backfill preserve schedule', async ({ browser }) => {
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  const syncRequests: Array<{
+    platform?: string
+    preserve_schedule?: boolean
+    delivered_items?: Array<{ slot_id?: number; kind: string; title: string; body: string }>
+    scheduled?: Array<{ slot_id: number; kind: string; title: string }>
+  }> = []
+
+  await page.addInitScript(() => {
+    const RealDate = Date
+    const fixed = new RealDate(2026, 11, 7, 14, 0, 0, 0).getTime()
+    class MockDate extends RealDate {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) super(fixed)
+        else if (args.length === 1) super(args[0] as number)
+        else super(
+          args[0] as number,
+          args[1] as number,
+          (args[2] as number) ?? 1,
+          (args[3] as number) ?? 0,
+          (args[4] as number) ?? 0,
+          (args[5] as number) ?? 0,
+          (args[6] as number) ?? 0,
+        )
+      }
+      static now() { return fixed }
+    }
+    Object.assign(window, { Date: MockDate })
+
+    const listeners: Record<string, (data: unknown) => void> = {}
+    const win = window as typeof window & {
+      __notifCallbacks?: Record<string, (data: unknown) => void>
+      webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
+      Capacitor?: Record<string, unknown>
+    }
+    win.__notifCallbacks = listeners
+    win.webkit = { messageHandlers: { bridge: {} } }
+    win.Capacitor = {
+      PluginHeaders: [
+        { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
+        { name: 'Preferences', methods: [{ name: 'get', rtype: 'promise' }, { name: 'set', rtype: 'promise' }, { name: 'remove', rtype: 'promise' }] },
+        {
+          name: 'LocalNotifications',
+          methods: [
+            { name: 'checkPermissions', rtype: 'promise' },
+            { name: 'requestPermissions', rtype: 'promise' },
+            { name: 'getDeliveredNotifications', rtype: 'promise' },
+            { name: 'schedule', rtype: 'promise' },
+            { name: 'cancel', rtype: 'promise' },
+            { name: 'createChannel', rtype: 'promise' },
+            { name: 'addListener', rtype: 'callback' },
+          ],
+        },
+      ],
+      nativePromise: async (pluginName: string, method: string) => {
+        if (pluginName === 'Preferences' && method === 'get') return { value: null }
+        if (pluginName === 'LocalNotifications') {
+          if (method === 'checkPermissions') return { display: 'granted' }
+          if (method === 'getDeliveredNotifications') {
+            return {
+              notifications: [
+                {
+                  id: 10201,
+                  title: '今日打卡已完成，来场 AI 场景实战？',
+                  body: '趁热和 AI 聊两分钟',
+                  extra: { kind: 'ai_practice', scheduled_at: '2026-12-07T12:30:00.000Z' },
+                },
+              ],
+            }
+          }
+          return { notifications: [] }
+        }
+        return {}
+      },
+      nativeCallback: (pluginName: string, method: string, options: { eventName?: string }, callback: (d: unknown) => void) => {
+        if (pluginName === 'LocalNotifications' && method === 'addListener' && options?.eventName) {
+          listeners[options.eventName] = callback
+        }
+        return `cb-${pluginName}-${method}`
+      },
+    }
+  })
+
+  await mockApp(page)
+  const settings = {
+    reminder_enabled: true,
+    morning_reminder_enabled: true,
+    evening_nudge_enabled: true,
+    evening_nudge_time: '21:30',
+    ai_practice_reminder_enabled: true,
+    guide_completed: true,
+  }
+  await page.route('**/api/v1/user/reminder-settings', (route) => route.fulfill({ json: settings }))
+  await page.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
+    json: {
+      today: '2026-12-07',
+      checked_in_today: true,
+      streak_day: 1,
+      consecutive_checkin_days: 5,
+      days_since_last_checkin: 0,
+      practiced_ai_today: false,
+      reward_seconds: 300,
+      next_reward_seconds: 360,
+      settings,
+      days: [
+        { date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true },
+        { date: '2026-12-08', theme_zh: '餐厅点餐', category_zh: '生活', is_today: false },
+      ],
+    },
+  }))
+  await page.route('**/api/v1/checkin/reminder-sync', (route) => {
+    syncRequests.push(route.request().postDataJSON() as (typeof syncRequests)[number])
+    return route.fulfill({ json: { status: 'ok', scheduled_count: 1 } })
+  })
+
+  await page.goto('/')
+  await expect.poll(() => syncRequests.some((r) =>
+    (r.delivered_items ?? []).some((d) => d.title === '今日打卡已完成，来场 AI 场景实战？'),
+  )).toBe(true)
+
+  await page.evaluate(() => {
+    const callbacks = Reflect.get(window, '__notifCallbacks') as Record<string, (d: unknown) => void> | undefined
+    callbacks?.localNotificationReceived?.({
+      id: 10102,
+      title: '今日新主题：餐厅点餐',
+      body: '今日 5 个地道口语表达已解锁',
+      extra: { kind: 'morning_theme', scheduled_at: '2026-12-08T01:00:00.000Z' },
+    })
+  })
+
+  await expect.poll(() => syncRequests.some((r) =>
+    r.preserve_schedule === true
+    && (r.delivered_items ?? []).some((d) => d.kind === 'morning_theme' && d.title === '今日新主题：餐厅点餐'),
+  )).toBe(true)
+
+  await ctx.close()
+})
+
+test('practiced_ai_today=true omits tonight ai_practice notification from native schedule', async ({ browser }) => {
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  let syncedQueue: Array<{ kind: string; title: string; body: string }> = []
+
+  await page.addInitScript(() => {
+    const RealDate = Date
+    const fixed = new RealDate(2026, 11, 7, 14, 0, 0, 0).getTime()
+    class MockDate extends RealDate {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) super(fixed)
+        else if (args.length === 1) super(args[0] as number)
+        else super(
+          args[0] as number,
+          args[1] as number,
+          (args[2] as number) ?? 1,
+          (args[3] as number) ?? 0,
+          (args[4] as number) ?? 0,
+          (args[5] as number) ?? 0,
+          (args[6] as number) ?? 0,
+        )
+      }
+      static now() { return fixed }
+    }
+    Object.assign(window, { Date: MockDate })
+
+    const win = window as typeof window & {
+      webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
+      Capacitor?: Record<string, unknown>
+    }
+    win.webkit = { messageHandlers: { bridge: {} } }
+    win.Capacitor = {
+      PluginHeaders: [
+        { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
+        { name: 'Preferences', methods: [{ name: 'get', rtype: 'promise' }, { name: 'set', rtype: 'promise' }, { name: 'remove', rtype: 'promise' }] },
+        {
+          name: 'LocalNotifications',
+          methods: [
+            { name: 'checkPermissions', rtype: 'promise' },
+            { name: 'requestPermissions', rtype: 'promise' },
+            { name: 'getDeliveredNotifications', rtype: 'promise' },
+            { name: 'schedule', rtype: 'promise' },
+            { name: 'cancel', rtype: 'promise' },
+            { name: 'createChannel', rtype: 'promise' },
+            { name: 'addListener', rtype: 'callback' },
+          ],
+        },
+      ],
+      nativePromise: async (pluginName: string, method: string) => {
+        if (pluginName === 'Preferences' && method === 'get') return { value: null }
+        if (pluginName === 'LocalNotifications') {
+          if (method === 'checkPermissions') return { display: 'granted' }
+          return { notifications: [] }
+        }
+        return {}
+      },
+      nativeCallback: () => 'cb-1',
+    }
+  })
+
+  await mockApp(page)
+  const settings = {
+    reminder_enabled: true,
+    morning_reminder_enabled: true,
+    evening_nudge_enabled: true,
+    evening_nudge_time: '21:30',
+    ai_practice_reminder_enabled: true,
+    guide_completed: true,
+  }
+  await page.route('**/api/v1/user/reminder-settings', (route) => route.fulfill({ json: settings }))
+  await page.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
+    json: {
+      today: '2026-12-07',
+      checked_in_today: true,
+      streak_day: 1,
+      consecutive_checkin_days: 5,
+      days_since_last_checkin: 0,
+      practiced_ai_today: true,
+      reward_seconds: 300,
+      next_reward_seconds: 360,
+      settings,
+      days: [
+        { date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true },
+        { date: '2026-12-08', theme_zh: '餐厅点餐', category_zh: '生活', is_today: false },
+        { date: '2026-12-09', theme_zh: '酒店入住', category_zh: '旅行', is_today: false },
+      ],
+    },
+  }))
+  await page.route('**/api/v1/checkin/reminder-sync', (route) => {
+    const body = route.request().postDataJSON() as { scheduled?: typeof syncedQueue }
+    syncedQueue = body.scheduled ?? []
+    return route.fulfill({ json: { status: 'ok', scheduled_count: syncedQueue.length } })
+  })
+
+  await page.goto('/')
+  await expect.poll(() => syncedQueue.length).toBeGreaterThanOrEqual(3)
+  expect(syncedQueue.some((n) => n.kind === 'ai_practice')).toBe(false)
+  expect(syncedQueue.some((n) => n.kind === 'morning_theme')).toBe(true)
+
+  await ctx.close()
+})

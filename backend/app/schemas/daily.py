@@ -1,5 +1,5 @@
 """Pydantic schemas for daily content."""
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 from typing import Literal, Optional
 from datetime import date, datetime
 
@@ -200,6 +200,16 @@ class ProgressInfo(BaseModel):
     phrases_total: int = 0
     words_learned: int = 0
     words_total: int = 0
+    active_draft_type: Optional[Literal["phrase", "word"]] = None
+    active_draft_updated_at: Optional[int] = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        data = handler(self)
+        if data.get("active_draft_type") is None:
+            data.pop("active_draft_type", None)
+            data.pop("active_draft_updated_at", None)
+        return data
 
 
 class ReviewInfo(BaseModel):

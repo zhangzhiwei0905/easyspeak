@@ -2329,7 +2329,7 @@ def delete_user(
 ):
     """永久删除测试用户及其业务数据，保留已使用兑换码的核销事实。"""
     from app.models.favorite import Favorite
-    from app.models.learn_session import LearnSession
+    from app.models.learn_session import LearnSession, LearnSessionDraft
     from app.models.quota import (
         ConversationSession, ConversationStartAttempt, QuotaTransaction, UserQuota,
     )
@@ -2388,6 +2388,7 @@ def delete_user(
             Favorite,
             ReviewLog,
             QuizRecord,
+            LearnSessionDraft,
             LearnSession,
             UserNotificationLog,
             UserAchievement,

@@ -1,8 +1,10 @@
 import type {
   AchievementFeedback, CheckInFeedback, LearnItem, LearnSessionResponse, MemorySubmission,
 } from '../types/api'
+import { API_BASE, api, storage } from './api'
 import { activityStorageKey } from './activityStorage'
 import { mergeAchievementFeedback, readAchievementFeedback } from './achievementFeedback'
+import type { MemoryActivityDraft } from './memoryActivity'
 
 export type LearnType = 'phrase' | 'word'
 export type LearnPhase = 'exposure' | 'quiz' | 'recall' | 'report'
@@ -29,6 +31,7 @@ export interface LearnDraft {
   recallIndex: number
   masteryResults: Record<number, number>
   knownIds?: number[]
+  memoryDraft?: MemoryActivityDraft
   startTime: number
 }
 export interface SavedLearningResult {
@@ -78,26 +81,88 @@ function readOwnedRecord(key: string, legacyKey: string) {
   return legacy
 }
 
+export function isValidLearnDraft(raw: unknown): raw is LearnDraft {
+  const draft = raw as LearnDraft | null
+  if (!draft || typeof draft !== 'object' || !Number.isFinite(draft.savedAt) || !Number.isFinite(draft.startTime)
+    || draft.phase === 'report') return false
+  return Boolean(
+    ['exposure', 'quiz', 'recall'].includes(draft.phase)
+    && Array.isArray(draft.quizQueue) && Array.isArray(draft.recallOrder)
+    && Array.isArray(draft.retryQueue) && draft.attemptState && draft.masteryResults
+    && Number.isInteger(draft.exposureIndex) && Number.isInteger(draft.quizIndex)
+    && Number.isInteger(draft.recallIndex)
+    && draft.exposureIndex >= 0 && draft.quizIndex >= 0 && draft.recallIndex >= 0
+    && draft.recallOrder.every((id) => Number.isInteger(id))
+    && [...draft.quizQueue, ...draft.retryQueue].every((entry) =>
+      entry?.item && Number.isInteger(entry.item.id) && (entry.stage === 2 || entry.stage === 3))
+    && Object.values(draft.masteryResults).every((mastery) => Number.isInteger(mastery) && mastery >= 0 && mastery <= 5)
+    && (draft.knownIds === undefined || (Array.isArray(draft.knownIds) && draft.knownIds.every((id) => Number.isInteger(id)))),
+  )
+}
+
 export function readDraft(contentId: string | number, type: string): LearnDraft | null {
   try {
-    const draft = readOwnedRecord(draftKey(contentId, type), `easyspeak_learn_draft:${contentId}:${type}`) as LearnDraft | null
-    if (!draft || !Number.isFinite(draft.savedAt) || !Number.isFinite(draft.startTime)
-      || draft.phase === 'report') return null
-    if (!['exposure', 'quiz', 'recall'].includes(draft.phase)
-      || !Array.isArray(draft.quizQueue) || !Array.isArray(draft.recallOrder)
-      || !Array.isArray(draft.retryQueue) || !draft.attemptState || !draft.masteryResults
-      || !Number.isInteger(draft.exposureIndex) || !Number.isInteger(draft.quizIndex)
-      || !Number.isInteger(draft.recallIndex)
-      || draft.exposureIndex < 0 || draft.quizIndex < 0 || draft.recallIndex < 0
-      || !draft.recallOrder.every((id) => Number.isInteger(id))
-      || ![...draft.quizQueue, ...draft.retryQueue].every((entry) =>
-        entry?.item && Number.isInteger(entry.item.id) && (entry.stage === 2 || entry.stage === 3))
-      || !Object.values(draft.masteryResults).every((mastery) => Number.isInteger(mastery) && mastery >= 0 && mastery <= 5)
-      || (draft.knownIds !== undefined && (!Array.isArray(draft.knownIds) || !draft.knownIds.every((id) => Number.isInteger(id))))) return null
-    return draft
+    const draft = readOwnedRecord(draftKey(contentId, type), `easyspeak_learn_draft:${contentId}:${type}`)
+    return isValidLearnDraft(draft) ? draft : null
   } catch {
     return null
   }
+}
+
+export async function fetchServerLearnDraft(
+  contentId: string | number,
+  type: LearnType,
+): Promise<{ draft: LearnDraft | null; alreadyCompleted: boolean }> {
+  try {
+    const res = await api.get<{
+      draft?: unknown
+      saved_at_ms?: number | null
+      already_completed?: boolean
+    }>(`/learn/draft?content_id=${encodeURIComponent(String(contentId))}&learn_type=${encodeURIComponent(type)}`)
+    return {
+      draft: isValidLearnDraft(res?.draft) ? res.draft : null,
+      alreadyCompleted: Boolean(res?.already_completed),
+    }
+  } catch {
+    return { draft: null, alreadyCompleted: false }
+  }
+}
+
+export async function saveServerLearnDraft(
+  contentId: string | number,
+  type: LearnType,
+  draft: LearnDraft,
+  options: { keepalive?: boolean } = {},
+): Promise<void> {
+  const numericId = Number(contentId)
+  if (!Number.isFinite(numericId) || draft.phase === 'report') return
+  const payload = {
+    content_id: numericId,
+    learn_type: type,
+    phase: draft.phase,
+    saved_at_ms: draft.savedAt,
+    draft,
+  }
+  if (options.keepalive) {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    const jwt = storage.getToken()
+    if (jwt) headers.Authorization = `Bearer ${jwt}`
+    await fetch(`${API_BASE}/learn/draft`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {})
+    return
+  }
+  await api.put('/learn/draft', payload).catch(() => {})
+}
+
+export async function deleteServerLearnDraft(
+  contentId: string | number,
+  type: LearnType,
+): Promise<void> {
+  await api.del(`/learn/draft?content_id=${encodeURIComponent(String(contentId))}&learn_type=${encodeURIComponent(type)}`).catch(() => {})
 }
 
 export function readLearningResult(contentId: string | number, type: string): SavedLearningResult | null {
@@ -131,7 +196,14 @@ export interface LearnEntry {
 export function resolveLearnEntry(
   contentId: string | number,
   phraseCount: number,
-  progress: { phrases_learned?: number; phrases_total?: number; words_learned?: number; words_total?: number } | null | undefined,
+  progress: {
+    phrases_learned?: number
+    phrases_total?: number
+    words_learned?: number
+    words_total?: number
+    active_draft_type?: 'phrase' | 'word' | null
+    active_draft_updated_at?: number | null
+  } | null | undefined,
 ): LearnEntry {
   const savedDone = (type: 'phrase' | 'word') => {
     const result = readLearningResult(contentId, type)
@@ -143,15 +215,33 @@ export function resolveLearnEntry(
     ? (progress.phrases_total === 0 || phraseDone) && (progress.words_total === 0 || wordDone)
     : phraseDone && wordDone
   const active = (['phrase', 'word'] as const)
-    .map((type) => ({ type, done: type === 'phrase' ? phraseDone : wordDone, draft: readDraft(contentId, type), result: readLearningResult(contentId, type) }))
-    .filter(({ done, draft, result }) =>
+    .map((type) => {
+      const done = type === 'phrase' ? phraseDone : wordDone
+      const draft = readDraft(contentId, type)
+      const hasServerDraft = !done && progress?.active_draft_type === type
+      const serverTs = hasServerDraft ? (progress?.active_draft_updated_at ?? Date.now()) : 0
+      const draftSavedAt = Math.max(draft?.savedAt ?? 0, serverTs)
+      return {
+        type,
+        done,
+        draft,
+        hasServerDraft,
+        draftSavedAt,
+        result: readLearningResult(contentId, type),
+      }
+    })
+    .filter(({ done, draft, hasServerDraft, result }) =>
       (result && (!result.progressSaved || !result.reportSaved))
-      || (!done && draft))
-    .sort((a, b) => (b.draft?.savedAt ?? Infinity) - (a.draft?.savedAt ?? Infinity))
+      || (!done && (draft || hasServerDraft)))
+    .sort((a, b) => {
+      const aScore = a.result && (!a.result.progressSaved || !a.result.reportSaved) ? Infinity : a.draftSavedAt
+      const bScore = b.result && (!b.result.progressSaved || !b.result.reportSaved) ? Infinity : b.draftSavedAt
+      return bScore - aScore
+    })
   const recent = active[0]
   return {
     type: recent?.type ?? (!phraseDone && phraseCount > 0 ? 'phrase' : 'word'),
-    resumable: !!recent?.draft,
+    resumable: Boolean(recent && (recent.draft || recent.hasServerDraft)),
     pendingSave: !!recent?.result && (!recent.result.progressSaved || !recent.result.reportSaved),
     phraseDone,
     wordDone,

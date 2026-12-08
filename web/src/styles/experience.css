@@ -1665,12 +1665,23 @@ html[data-theme='dark'] .update-modal {
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.1s ease;
 }
-.learn-known-btn:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: var(--tint-primary);
+@media (hover: hover) and (pointer: fine) {
+  .learn-known-btn:hover {
+    border-color: var(--color-outline);
+    color: var(--color-text-primary);
+    background: var(--color-surface);
+  }
+}
+.learn-known-btn:active {
+  transform: scale(0.97);
+}
+.learn-known-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 .learn-undo-toast {
   position: fixed;

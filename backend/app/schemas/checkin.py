@@ -76,11 +76,21 @@ class SyncedNotificationItem(BaseModel):
     scheduled_at: datetime
 
 
+class DeliveredNotificationItem(BaseModel):
+    slot_id: Optional[int] = None
+    kind: str = Field(default="daily_checkin", max_length=32)
+    title: str = Field(..., min_length=1, max_length=200)
+    body: str = Field(..., min_length=1, max_length=1000)
+    sent_at: Optional[datetime] = None
+
+
 class ReminderScheduleSyncRequest(BaseModel):
     permission_state: Literal["granted", "denied", "prompt", "unsupported"] = "granted"
     platform: Optional[Literal["ios", "android", "web"]] = None
     scheduled: list[SyncedNotificationItem] = Field(default_factory=list, max_length=24)
     delivered_slot_ids: list[int] = Field(default_factory=list, max_length=24)
+    delivered_items: list[DeliveredNotificationItem] = Field(default_factory=list, max_length=24)
+    preserve_schedule: bool = False
 
 
 class ReminderScheduleSyncResponse(BaseModel):

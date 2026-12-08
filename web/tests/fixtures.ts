@@ -104,7 +104,9 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace('/api/v1', '')
-    const body = request.method() === 'POST' ? request.postDataJSON() : undefined
+    const body = (request.method() === 'POST' || request.method() === 'PUT') && request.postData()
+      ? request.postDataJSON()
+      : undefined
     calls.push({ path, body })
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
     if (path === '/auth/web-login') return json({ token: 'test-token', openid: 'test-user', is_new_user: false })
@@ -211,6 +213,17 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       })
     }
     if (path === '/learn/progress') return json({ ok: true })
+    if (path === '/learn/draft') {
+      if (request.method() === 'GET') {
+        return json({ draft: null, saved_at_ms: null, already_completed: false })
+      }
+      if (request.method() === 'PUT') {
+        return json({ status: 'ok', saved_at_ms: body?.saved_at_ms ?? Date.now() })
+      }
+      if (request.method() === 'DELETE') {
+        return json({ status: 'ok' })
+      }
+    }
     if (path === '/learn/report') {
       if (reportFailures-- > 0) return json({ detail: '暂时无法保存报告' }, 503)
       return json({ study_streak: 7, total_study_days: 24, daily_completed: true, message: '已保存',

@@ -289,11 +289,8 @@ test('admin content review displays cross-model audit report, replacement diff, 
   await page.goto('/admin')
   await expect(page.getByText('AI 已精修（换 1 条）· 72 → 93分')).toBeVisible()
   await expect(page.getByText('AI 预警 · 51分')).toBeVisible()
-  // Direct inline AI summary and replacement preview chip are visible without expanding
-  await expect(page.getByText('原稿第1条短语偏基础，已替换为地道B2表达。')).toBeVisible()
-  await expect(page.getByRole('button', { name: /take off shoes.*declare at customs/ })).toBeVisible()
 
-  // Pill bar filters by audit_state
+  // Pill bar filters outer date-theme cards by audit_state
   const auditBar = page.getByRole('group', { name: 'AI 审计筛选' })
   await auditBar.getByRole('button', { name: 'AI 预警' }).click()
   await expect(page.getByText('商业谈判')).toBeVisible()
@@ -302,9 +299,15 @@ test('admin content review displays cross-model audit report, replacement diff, 
   await auditBar.getByRole('button', { name: 'AI 已精修' }).click()
   await expect(page.getByText('机场安检')).toBeVisible()
 
-  // Click replacement quick chip -> opens inline drawer directly to 替换对比 tab
-  await page.getByRole('button', { name: /take off shoes.*declare at customs/ }).click()
-  const drawer = page.getByRole('region', { name: '草稿详情与替换对比' })
+  // Click outer date-theme card to open the day focus review modal
+  await page.locator('.admin-day-card[data-date="2026-12-08"] .admin-day-card__title-btn').click()
+  const dialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('原稿第1条短语偏基础，已替换为地道B2表达。')).toBeVisible()
+
+  // Click replacement quick chip inside modal -> switches directly to 替换对比 tab
+  await dialog.getByRole('button', { name: /take off shoes.*declare at customs/ }).click()
+  const drawer = dialog.getByRole('region', { name: '草稿详情与替换对比' })
   await expect(drawer).toBeVisible()
   await expect(drawer.getByRole('tab', { name: '替换对比 (1)' })).toHaveAttribute('aria-selected', 'true')
   await expect(drawer.getByText('替换前原稿', { exact: true })).toBeVisible()
@@ -314,7 +317,7 @@ test('admin content review displays cross-model audit report, replacement diff, 
   await drawer.getByRole('tab', { name: '短语 (1)' }).click()
   await expect(drawer.getByText('AI 评语：偏基础且缺少交际语境')).toBeVisible()
 
-  await drawer.getByRole('button', { name: '恢复替换前原稿' }).click()
+  await dialog.getByRole('button', { name: '恢复替换前原稿' }).click()
   await expect.poll(() => revertCalls).toBe(1)
   await expect(drawer.getByText('1. take off shoes')).toBeVisible()
 })
@@ -323,6 +326,23 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
   await page.setViewportSize({ width: 375, height: 812 })
+  const mobRevision = {
+    id: 'rev-mob', date: '2026-12-09', difficulty: 'intermediate', cefr_level: 'B1-B2',
+    status: 'pending', theme_zh: '机场安检', theme_en: 'Airport Security',
+    category: 'travel', category_zh: '旅行出行', phrase_count: 10, word_count: 10,
+    created_at: '2026-12-07T00:00:00Z', reviewed_at: null, released_at: null,
+    release_at: '2026-12-09T01:00:00Z', rejection_reason: null, content_id: null,
+    generation_model: 'qwen3.5-plus', audit_status: 'revised',
+    audit: {
+      id: 'a1', revision_id: 'rev-mob', auditor_model: 'gemini-4-neon-high',
+      generator_model: 'qwen3.5-plus', verdict: 'revised', overall_score: 76, post_revision_score: 92,
+      dimension_scores: { topic_relevance: 80, difficulty_fit: 72, authenticity: 78, quiz_readiness: 74, accuracy: 76 },
+      summary: '已优化一条低质表达并对齐难度。', cross_tier_note: '',
+      replaced_phrase_count: 1, replaced_word_count: 0,
+      replacements_preview: [{ kind: 'phrase', index: 0, before: 'take off shoes', after: 'declare at customs' }],
+      can_revert: true, created_at: '2026-12-07T01:00:00Z',
+    },
+  }
   await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 4, missing_count: 0, last_run: null, last_result: null } }))
   await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
   await page.route('**/api/v1/admin/content/categories', (route) => route.fulfill({ json: [{ key: 'travel', label: '旅行出行' }] }))
@@ -338,32 +358,52 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
       total: 1, page: 1, size: 10, pages: 1,
     },
   }))
-  await page.route('**/api/v1/admin/content/revisions**', (route) => route.fulfill({
-    json: {
-      items: [{
-        id: 'rev-mob', date: '2026-12-09', difficulty: 'intermediate', cefr_level: 'B1-B2',
-        status: 'pending', theme_zh: '机场安检', theme_en: 'Airport Security',
-        category: 'travel', category_zh: '旅行出行', phrase_count: 10, word_count: 10,
-        created_at: '2026-12-07T00:00:00Z', reviewed_at: null, released_at: null,
-        release_at: '2026-12-09T01:00:00Z', rejection_reason: null, content_id: null,
-        generation_model: 'qwen3.5-plus', audit_status: 'revised',
-        audit: {
-          id: 'a1', revision_id: 'rev-mob', auditor_model: 'gemini-4-neon-high',
-          generator_model: 'qwen3.5-plus', verdict: 'revised', overall_score: 76, post_revision_score: 92,
-          dimension_scores: { topic_relevance: 80, difficulty_fit: 72, authenticity: 78, quiz_readiness: 74, accuracy: 76 },
-          summary: '已优化一条低质表达并对齐难度。', cross_tier_note: '',
-          replaced_phrase_count: 1, replaced_word_count: 0,
-          replacements_preview: [{ kind: 'phrase', index: 0, before: 'take off shoes', after: 'declare at customs' }],
-          can_revert: true, created_at: '2026-12-07T01:00:00Z',
+  await page.route('**/api/v1/admin/content/revisions**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/rev-mob')) {
+      return route.fulfill({
+        json: {
+          ...mobRevision,
+          content: {
+            date: '2026-12-09',
+            difficulty: 'intermediate',
+            cefr_level: 'B1-B2',
+            theme_zh: '机场安检',
+            theme_en: 'Airport Security',
+            category: 'travel',
+            category_zh: '旅行出行',
+            introduction: 'Intro',
+            practice_tips: 'Tips',
+            phrases: [
+              {
+                phrase: 'declare at customs',
+                meaning: '向海关申报',
+                explanation: '入境申报表达',
+                examples: [{ en: 'Declare gifts at customs.', cn: '申报礼物。' }],
+                source: '场景编写',
+              },
+            ],
+            words: [],
+          },
         },
-      }],
-      total: 1, page: 1,
-    },
-  }))
+      })
+    }
+    return route.fulfill({ json: { items: [mobRevision], total: 1, page: 1 } })
+  })
 
   await page.goto('/admin')
-  await expect(page.getByText('已优化一条低质表达并对齐难度。')).toBeVisible()
+  await expect(page.getByText('AI 已精修（换 1 条）· 76 → 92分')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  await page.getByRole('button', { name: '聚焦审核' }).click()
+  const dialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('已优化一条低质表达并对齐难度。')).toBeVisible()
+  expect(await dialog.locator('.admin-day-focus-modal').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  await dialog.getByRole('button', { name: '关闭内容审核弹框' }).click()
+  await expect(dialog).toBeHidden()
 
   await page.getByRole('tab', { name: '内容库' }).click()
   await expect(page.getByText('机场安检与行李申报沟通')).toBeVisible()
@@ -1162,18 +1202,166 @@ test('admin daily review focuses 3-tier final push content with AI scores, dedup
     },
   })
 
+  const nextDate = '2026-12-13'
+  const nextDayRevision = {
+    id: 'rev-coffee',
+    date: nextDate,
+    difficulty: 'intermediate' as const,
+    cefr_level: 'B1-B2',
+    status: 'pending' as const,
+    theme_zh: '咖啡点单',
+    theme_en: 'Ordering Coffee',
+    category: 'life',
+    category_zh: '生活场景',
+    introduction: '练习在精品咖啡馆点单与备注偏好。',
+    phrase_count: 1,
+    word_count: 1,
+    phrases_preview: [{ index: 0, phrase: 'oat milk latte', meaning: '燕麦奶拿铁', source: '场景编写' }],
+    words_preview: [{ index: 0, word: 'decaf', part_of_speech: 'adj.', phonetic: '/ˈdiːkæf/', meaning: '低因的' }],
+    created_at: '2026-12-07T09:30:00Z',
+    reviewed_at: null,
+    released_at: null,
+    release_at: '2026-12-13T01:00:00Z',
+    rejection_reason: null,
+    content_id: null,
+    audit_status: 'pass' as const,
+    audit: {
+      id: 'audit-coffee',
+      revision_id: 'rev-coffee',
+      auditor_model: 'claude-sonnet-4-5',
+      generator_model: 'qwen3.5-plus',
+      verdict: 'pass' as const,
+      overall_score: 91,
+      post_revision_score: 91,
+      dimension_scores: { topic_relevance: 92, difficulty_fit: 90, authenticity: 92, quiz_readiness: 90, accuracy: 91 },
+      summary: '咖啡点单贴近日常生活。',
+      cross_tier_note: '',
+      replaced_phrase_count: 0,
+      replaced_word_count: 0,
+      replacements_preview: [],
+      can_revert: false,
+      created_at: '2026-12-07T09:35:00Z',
+    },
+  }
+
   // Intentionally include an older approved duplicate for intermediate to verify defensive deduplication keeps only the newest canonical item
   const revisionsPayload = [
     baseRevision('rev-beg', 'beginner', 'A1-A2', 'pending', '2026-12-07T08:00:00Z', 90, 'show your passport', 'boarding'),
     baseRevision('rev-int-old', 'intermediate', 'B1-B2', 'approved', '2026-12-07T07:00:00Z', 80, 'old approved phrase', 'oldword'),
     baseRevision('rev-int-new', 'intermediate', 'B1-B2', 'pending', '2026-12-07T09:00:00Z', 93, 'declare at customs', 'confiscate', 'revised'),
     baseRevision('rev-adv', 'advanced', 'C1-C2', 'approved', '2026-12-07T08:30:00Z', 94, 'expedite screening', 'contraband'),
+    nextDayRevision,
   ]
 
   let pollCount = 0
   await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } }))
   await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
-  await page.route('**/api/v1/admin/content/revisions**', (route) => route.fulfill({ json: { items: revisionsPayload, total: revisionsPayload.length, page: 1 } }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/rev-int-new')) {
+      const item = revisionsPayload.find((r) => r.id === 'rev-int-new')!
+      return route.fulfill({
+        json: {
+          ...item,
+          audit: {
+            ...item.audit,
+            phrase_reviews: [
+              {
+                index: 0,
+                original_text: 'take off shoes',
+                action: 'replace',
+                score: 70,
+                estimated_cefr: 'A2',
+                issues: ['difficulty_too_low'],
+                comment: '偏基础',
+                replace_reason: '替换为更地道 B1-B2 海关申报表达',
+                before: {
+                  phrase: 'take off shoes',
+                  meaning: '脱鞋',
+                  explanation: '过安检脱鞋',
+                  examples: [{ en: 'Please take off shoes.', cn: '请脱鞋。' }],
+                  source: '场景编写',
+                },
+              },
+            ],
+            word_reviews: [],
+          },
+          content: {
+            date: targetDate,
+            difficulty: 'intermediate',
+            cefr_level: 'B1-B2',
+            theme_zh: '机场安检',
+            theme_en: 'Airport Security',
+            category: 'travel',
+            category_zh: '旅行出行',
+            introduction: item.introduction,
+            practice_tips: '跟读海关申报例句。',
+            phrases: [
+              {
+                phrase: 'declare at customs',
+                meaning: '向海关申报',
+                explanation: '入境申报高频表达',
+                examples: [{ en: 'Declare gifts at customs.', cn: '向海关申报礼物。' }],
+                source: '场景编写',
+              },
+            ],
+            words: [
+              {
+                word: 'confiscate',
+                phonetic: '/ˈkɒnfɪskeɪt/',
+                part_of_speech: 'v.',
+                meaning: '没收',
+                example: 'Officers may confiscate liquids.',
+                example_cn: '安检人员可能没收液体。',
+                usage_note: '正式用语',
+                context_meanings: [],
+              },
+            ],
+          },
+        },
+      })
+    }
+    if (url.pathname.endsWith('/rev-coffee')) {
+      return route.fulfill({
+        json: {
+          ...nextDayRevision,
+          content: {
+            date: nextDate,
+            difficulty: 'intermediate',
+            cefr_level: 'B1-B2',
+            theme_zh: '咖啡点单',
+            theme_en: 'Ordering Coffee',
+            category: 'life',
+            category_zh: '生活场景',
+            introduction: nextDayRevision.introduction,
+            practice_tips: '注意连读点单节奏。',
+            phrases: [
+              {
+                phrase: 'oat milk latte',
+                meaning: '燕麦奶拿铁',
+                explanation: '植物奶饮品常见说法',
+                examples: [{ en: 'Can I get an iced oat milk latte?', cn: '可以来一杯冰燕麦奶拿铁吗？' }],
+                source: '场景编写',
+              },
+            ],
+            words: [
+              {
+                word: 'decaf',
+                phonetic: '/ˈdiːkæf/',
+                part_of_speech: 'adj.',
+                meaning: '低因的',
+                example: 'I prefer decaf after 4 p.m.',
+                example_cn: '我下午四点后偏爱低因咖啡。',
+                usage_note: '口语常缩写',
+                context_meanings: [],
+              },
+            ],
+          },
+        },
+      })
+    }
+    return route.fulfill({ json: { items: revisionsPayload, total: revisionsPayload.length, page: 1 } })
+  })
   await page.route('**/api/v1/admin/ai/providers', (route) => route.fulfill({ json: { items: [] } }))
   await page.route(`**/api/v1/admin/content/day/${targetDate}/audit-preview`, (route) => route.fulfill({
     json: {
@@ -1271,32 +1459,189 @@ test('admin daily review focuses 3-tier final push content with AI scores, dedup
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin')
 
-  const dayGroup = page.locator('.admin-day-group').first()
-  await expect(dayGroup).toBeVisible()
-  // Deduplicated to strictly 3 tier cards (old approved intermediate is suppressed)
-  await expect(dayGroup.locator('.admin-review__card')).toHaveCount(3)
-  await expect(dayGroup).not.toContainText('old approved phrase')
+  // Outer list shows compact date-theme cards, deduplicated to strictly 3 tier chips on 2026-12-12
+  const dayCards = page.locator('.admin-day-card')
+  await expect(dayCards).toHaveCount(2)
+  const targetCard = page.locator(`.admin-day-card[data-date="${targetDate}"]`)
+  await expect(targetCard).toBeVisible()
+  await expect(targetCard.locator('.admin-day-tier-chip')).toHaveCount(3)
+  await expect(targetCard).not.toContainText('最终推送内容')
 
-  // Inline final push content preview is immediately visible alongside AI score & opinion
-  await expect(dayGroup).toContainText('show your passport')
-  await expect(dayGroup).toContainText('declare at customs')
-  await expect(dayGroup).toContainText('expedite screening')
-  await expect(dayGroup).toContainText('最终推送内容')
+  // Outer date-theme search filters by theme or date and clears back
+  const searchInput = page.getByLabel('按日期或主题筛选')
+  await searchInput.fill('咖啡')
+  await expect(dayCards).toHaveCount(1)
+  await expect(dayCards.first()).toContainText('咖啡点单')
+  await searchInput.fill(targetDate)
+  await expect(dayCards).toHaveCount(1)
+  await expect(dayCards.first()).toContainText('机场安检')
+  await page.getByRole('button', { name: '清空日期或主题筛选' }).click()
+  await expect(dayCards).toHaveCount(2)
 
-  // 3-tier focus switcher isolates a single tier and returns to all 3
-  const tierStrip = page.getByRole('group', { name: `${targetDate} 三档难度聚焦` })
-  await tierStrip.getByRole('button', { name: /中级/ }).click()
-  await expect(dayGroup.locator('.admin-review__card')).toHaveCount(1)
-  await expect(dayGroup.locator('.admin-review__card')).toContainText('declare at customs')
-  await tierStrip.getByRole('button', { name: /三档全览/ }).click()
-  await expect(dayGroup.locator('.admin-review__card')).toHaveCount(3)
+  // Click outer date-theme card -> opens DayReviewFocusModal focusing all 3 tiers of that day
+  await targetCard.locator('.admin-day-card__title-btn').click()
+  const focusDialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
+  await expect(focusDialog).toBeVisible()
+  await expect(focusDialog.locator('.admin-review__card')).toHaveCount(3)
+  await expect(focusDialog).not.toContainText('old approved phrase')
 
-  // Trigger AI day audit and verify live 4-step progress text + per-tier states
-  await dayGroup.getByRole('button', { name: 'AI 审核本日' }).click()
-  const dialog = page.getByRole('dialog', { name: 'AI 按日联合审计' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole('button', { name: '开始三档联合 AI 审核' }).click()
-  await expect(dialog).toContainText('第 3/4 步 · 并发生成五维评分与低质词条精修方案（已完成 1/3 档）')
-  await expect(dialog).toContainText('深度推理与跨档比对中')
-  await expect(dialog).toContainText('已原位更新并转回待审批')
+  // Inline final push content preview for all 3 tiers is immediately visible in modal overview
+  await expect(focusDialog).toContainText('show your passport')
+  await expect(focusDialog).toContainText('declare at customs')
+  await expect(focusDialog).toContainText('expedite screening')
+  await expect(focusDialog).toContainText('最终推送内容')
+
+  // Switch to a single tier inside modal and return to 3-tier overview
+  const tierTabs = focusDialog.getByRole('tablist', { name: `${targetDate} 三档难度聚焦` })
+  await tierTabs.getByRole('tab', { name: /中级/ }).click()
+  await expect(focusDialog.getByRole('region', { name: '草稿详情与替换对比' })).toContainText('declare at customs')
+  await tierTabs.getByRole('tab', { name: /三档总览/ }).click()
+  await expect(focusDialog.locator('.admin-review__card')).toHaveCount(3)
+
+  // Switch between dates inside the modal, then back to 2026-12-12
+  await focusDialog.getByLabel('切换审核日期与主题').selectOption(nextDate)
+  await expect(focusDialog).toContainText('咖啡点单')
+  await expect(focusDialog).toContainText('oat milk latte')
+  await focusDialog.getByRole('button', { name: '上一日课程' }).click()
+  await expect(focusDialog).toContainText('机场安检')
+
+  // Trigger AI day audit from inside focus modal -> opens AdminDayAuditModal stacked on top
+  await focusDialog.getByRole('button', { name: 'AI 审核本日' }).click()
+  const auditDialog = page.getByRole('dialog', { name: 'AI 按日联合审计' })
+  await expect(auditDialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(focusDialog).toBeVisible()
+  await auditDialog.getByRole('button', { name: '开始三档联合 AI 审核' }).click()
+  await expect(auditDialog).toContainText('第 3/4 步 · 并发生成五维评分与低质词条精修方案（已完成 1/3 档）')
+  await expect(auditDialog).toContainText('深度推理与跨档比对中')
+  await expect(auditDialog).toContainText('已原位更新并转回待审批')
+})
+
+test('admin review today shortcut focuses today modal and auto-advances pending tiers on publish', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-12T04:00:00Z') })
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  const todayDate = '2026-12-12'
+  let begStatus: 'pending' | 'approved' = 'pending'
+  let intStatus: 'pending' | 'approved' = 'pending'
+
+  const makeItem = (id: string, difficulty: 'beginner' | 'intermediate', cefr: string, phrase: string, status: 'pending' | 'approved') => ({
+    id,
+    date: todayDate,
+    difficulty,
+    cefr_level: cefr,
+    status,
+    theme_zh: '机场安检',
+    theme_en: 'Airport Security',
+    category: 'travel',
+    category_zh: '旅行出行',
+    introduction: `围绕${cefr}练习。`,
+    phrase_count: 1,
+    word_count: 0,
+    phrases_preview: [{ index: 0, phrase, meaning: '安检表达', source: '场景编写' }],
+    words_preview: [],
+    created_at: '2026-12-11T08:00:00Z',
+    reviewed_at: status === 'approved' ? '2026-12-12T03:00:00Z' : null,
+    released_at: null,
+    release_at: '2026-12-12T01:00:00Z',
+    rejection_reason: null,
+    content_id: null,
+    audit_status: 'pass' as const,
+    audit: {
+      id: `audit-${id}`,
+      revision_id: id,
+      auditor_model: 'claude-sonnet-4-5',
+      generator_model: 'qwen3.5-plus',
+      verdict: 'pass' as const,
+      overall_score: 91,
+      post_revision_score: 91,
+      dimension_scores: { topic_relevance: 92, difficulty_fit: 90, authenticity: 92, quiz_readiness: 90, accuracy: 91 },
+      summary: `${cefr} 档符合定位。`,
+      cross_tier_note: '',
+      replaced_phrase_count: 0,
+      replaced_word_count: 0,
+      replacements_preview: [],
+      can_revert: false,
+      created_at: '2026-12-11T09:00:00Z',
+      phrase_reviews: [],
+      word_reviews: [],
+    },
+  })
+
+  await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } }))
+  await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/rev-today-beg/publish')) {
+      begStatus = 'approved'
+      return route.fulfill({ json: makeItem('rev-today-beg', 'beginner', 'A1-A2', 'show passport', begStatus) })
+    }
+    if (url.pathname.endsWith('/rev-today-beg')) {
+      const base = makeItem('rev-today-beg', 'beginner', 'A1-A2', 'show passport', begStatus)
+      return route.fulfill({
+        json: {
+          ...base,
+          content: {
+            date: todayDate,
+            difficulty: 'beginner',
+            cefr_level: 'A1-A2',
+            theme_zh: '机场安检',
+            theme_en: 'Airport Security',
+            category: 'travel',
+            category_zh: '旅行出行',
+            introduction: base.introduction,
+            practice_tips: 'Tips',
+            phrases: [{ phrase: 'show passport', meaning: '出示护照', explanation: '基础表达', examples: [{ en: 'Show your passport.', cn: '出示护照。' }], source: '场景编写' }],
+            words: [],
+          },
+        },
+      })
+    }
+    if (url.pathname.endsWith('/rev-today-int')) {
+      const base = makeItem('rev-today-int', 'intermediate', 'B1-B2', 'declare at customs', intStatus)
+      return route.fulfill({
+        json: {
+          ...base,
+          content: {
+            date: todayDate,
+            difficulty: 'intermediate',
+            cefr_level: 'B1-B2',
+            theme_zh: '机场安检',
+            theme_en: 'Airport Security',
+            category: 'travel',
+            category_zh: '旅行出行',
+            introduction: base.introduction,
+            practice_tips: 'Tips',
+            phrases: [{ phrase: 'declare at customs', meaning: '向海关申报', explanation: '中级表达', examples: [{ en: 'Declare at customs.', cn: '向海关申报。' }], source: '场景编写' }],
+            words: [],
+          },
+        },
+      })
+    }
+    const items = [
+      makeItem('rev-today-beg', 'beginner', 'A1-A2', 'show passport', begStatus),
+      makeItem('rev-today-int', 'intermediate', 'B1-B2', 'declare at customs', intStatus),
+    ]
+    return route.fulfill({ json: { items, total: items.length, page: 1 } })
+  })
+
+  await page.goto('/admin')
+  const todayCard = page.locator(`.admin-day-card[data-date="${todayDate}"]`)
+  await expect(todayCard).toContainText('今日')
+
+  await page.getByRole('button', { name: '聚焦审核今日' }).click()
+  const focusDialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
+  await expect(focusDialog).toBeVisible()
+  await expect(focusDialog).toContainText('show passport')
+  await expect(focusDialog).toContainText('declare at customs')
+
+  // Open beginner tier deep view and publish -> auto-advances to intermediate pending tier
+  const tierTabs = focusDialog.getByRole('tablist', { name: `${todayDate} 三档难度聚焦` })
+  await tierTabs.getByRole('tab', { name: /初级/ }).click()
+  await expect(focusDialog.getByRole('region', { name: '草稿详情与替换对比' })).toContainText('show passport')
+  await focusDialog.getByRole('button', { name: '通过并发布' }).click()
+
+  await expect(tierTabs.getByRole('tab', { name: /中级/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(focusDialog.getByRole('region', { name: '草稿详情与替换对比' })).toContainText('declare at customs')
 })

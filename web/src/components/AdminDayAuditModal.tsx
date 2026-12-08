@@ -231,7 +231,7 @@ function AdminDayAuditModalInner({
 
   return (
     <div
-      className="modal-mask"
+      className="modal-mask admin-day-audit-mask"
       role="dialog"
       aria-modal="true"
       aria-label="AI 按日联合审计"

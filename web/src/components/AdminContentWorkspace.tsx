@@ -153,7 +153,13 @@ export default function AdminContentWorkspace({ onPick }: {
         ))}
       </div>
 
-      {view === 'review' && <ContentReviewQueue onAuditDay={openDayAudit} refreshSignal={refreshSignal} />}
+      {view === 'review' && (
+        <ContentReviewQueue
+          onAuditDay={openDayAudit}
+          refreshSignal={refreshSignal}
+          auditModalOpen={auditOpen}
+        />
+      )}
       {view === 'library' && <ContentLibrary onPick={onPick} onAuditDay={openDayAudit} />}
       {view === 'issues' && <GenerationIssues />}
 

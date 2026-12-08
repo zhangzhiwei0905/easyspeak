@@ -48,6 +48,7 @@ class UserProgress(Base):
     word_id = Column(Integer, ForeignKey("words.id"), nullable=True, index=True)
     phrase_id = Column(Integer, ForeignKey("phrases.id"), nullable=True, index=True)
     mastery = Column(Integer, default=0)  # 0-5
+    review_excluded = Column(Boolean, nullable=False, default=False, server_default="false")
     review_count = Column(Integer, default=0)
     last_review = Column(DateTime)
     next_review = Column(DateTime)

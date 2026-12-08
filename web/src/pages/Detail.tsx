@@ -1,13 +1,15 @@
+import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { ArrowRight, Mic } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import type { DailyContent } from '../types/api'
+import type { DailyContent, TodayResponse } from '../types/api'
 import { todayCN } from '../lib/format'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import Navbar from '../components/Navbar'
 import ThemeCover from '../components/ThemeCover'
 import { resolveLearnEntry } from '../lib/learningPersistence'
+import { backTo } from '../lib/navigation'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
 
@@ -22,6 +24,23 @@ export default function Detail() {
     () => api.get<DailyContent>(`/daily/content/${contentId}`),
     [contentId],
   )
+  const [serverProgress, setServerProgress] = useState<{ contentId: number; progress: TodayResponse['progress'] } | null>(null)
+  const isTodayContent = Boolean(data?.date && data.date === todayCN())
+  useEffect(() => {
+    if (!isTodayContent || !data?.id) return
+    let cancelled = false
+    void api.get<TodayResponse>('/daily/today')
+      .then((res) => {
+        if (!cancelled && res.content?.id === data.id) {
+          setServerProgress({ contentId: data.id, progress: res.progress })
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [isTodayContent, data?.id])
+  const effectiveProgress = isTodayContent && data?.id && serverProgress && serverProgress.contentId === data.id
+    ? serverProgress.progress
+    : null
 
   if (loading) return <div className="page page-full"><LoadingDots /></div>
   if (error && error !== '__AUTH__')
@@ -52,7 +71,7 @@ export default function Detail() {
               历史内容仅支持查看，每天的内容当天学
             </div>
             <div className="push-card__btns">
-              <button className="push-card__btn" onClick={() => navigate('/', { replace: true })}>
+              <button className="push-card__btn" onClick={() => backTo(navigate, location, '/')}>
                 回今天学习
               </button>
               {__CONVERSATION_ENABLED__ && (
@@ -70,7 +89,7 @@ export default function Detail() {
           <div className="push-card__btns">
             <button
               className="push-card__btn"
-              onClick={() => navigate(`/learn/${data.id}/${resolveLearnEntry(data.id, data.phrases.length, null).type}`)}
+              onClick={() => navigate(`/learn/${data.id}/${resolveLearnEntry(data.id, data.phrases.length, effectiveProgress).type}`)}
               disabled={data.phrases.length === 0 && data.words.length === 0}
             >
               开始学习

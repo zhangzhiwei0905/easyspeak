@@ -139,7 +139,7 @@ class ReminderPlanTest(unittest.TestCase):
         })
 
     def test_reminder_plan_returns_seven_days_approved_titles_without_leaking_phrases(self):
-        with patch("app.utils.checkin.visible_before", return_value=self.today):
+        with patch("app.utils.checkin.study_business_date", return_value=self.today):
             res = self.client.get("/api/v1/checkin/reminder-plan")
         self.assertEqual(res.status_code, 200)
         self.assertIn("no-store", res.headers["cache-control"])
@@ -158,7 +158,7 @@ class ReminderPlanTest(unittest.TestCase):
         with self.Session() as db:
             db.add(LearningCheckIn(openid="rem-user", local_date=self.today, streak_day=1, reward_seconds=300))
             db.commit()
-        with patch("app.utils.checkin.visible_before", return_value=self.today):
+        with patch("app.utils.checkin.study_business_date", return_value=self.today):
             after = self.client.get("/api/v1/checkin/reminder-plan")
         self.assertTrue(after.json()["checked_in_today"])
 

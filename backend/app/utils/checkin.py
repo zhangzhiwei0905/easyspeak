@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.checkin import LearningCheckIn
 from app.models.quota import QuotaTransaction
 from app.models.user import User
-from app.utils.publication import visible_before
+from app.utils.publication import study_business_date
 from app.utils.quota import ensure_quota
 
 
@@ -28,7 +28,7 @@ def reward_for_streak_day(streak_day: int) -> int:
 
 def checkin_status(db: Session, openid: str, today: Optional[date] = None) -> dict:
     """Return this week's Mon-Sun consecutive reward cycle, today's state and history."""
-    today = today or visible_before()
+    today = today or study_business_date()
     week_start = week_start_for(today)
     rows = (
         db.query(LearningCheckIn)

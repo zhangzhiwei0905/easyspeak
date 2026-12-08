@@ -120,6 +120,7 @@ class MemoryCounts(BaseModel):
     correction_today: int = 0
     checked_today: int = 0
     passed_today: int = 0
+    review_excluded: int = 0
 
 
 class MemoryQueueResponse(BaseModel):
@@ -192,6 +193,7 @@ class ReviewOverviewResponse(BaseModel):
     review_schedule: list[ReviewScheduleCount] = Field(default_factory=list)
     projection_version: int = 1
     due_count: int = 0
+    excluded_count: int = 0
     today_review_count: int = 0
     calendar_dates: list[CalendarDayDetail] = []
     memory_summary: ReviewMemorySummary = ReviewMemorySummary()
@@ -238,3 +240,20 @@ class ReviewDueResponse(BaseModel):
     memory_activity: Optional[MemoryActivityContext] = None
     items: list[ReviewItem] = []
     total: int = 0
+
+
+class ExcludedReviewItem(BaseModel):
+    item_type: Literal["word", "phrase"]
+    item_id: int
+    text: str
+    meaning: Optional[str] = None
+
+
+class ExcludedReviewListResponse(BaseModel):
+    items: list[ExcludedReviewItem] = Field(default_factory=list)
+    total: int = 0
+
+
+class RestoreReviewRequest(BaseModel):
+    item_type: Literal["word", "phrase"]
+    item_id: int = Field(gt=0)

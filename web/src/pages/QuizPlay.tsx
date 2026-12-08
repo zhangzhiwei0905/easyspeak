@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, X, Timer, Volume2, Flame, Clock3, LoaderCircle } from 'lucide-react'
 import { api } from '../lib/api'
-import { hasAppHistory } from '../lib/navigation'
+import { backTo } from '../lib/navigation'
 import type { QuizQuestion, QuizResult } from '../types/api'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
@@ -65,26 +65,21 @@ export default function QuizPlay() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmExit, setConfirmExit] = useState(false)
   const finished = useRef(false)
+  const archived = useRef(false)
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const finalBody = useRef<unknown>(undefined)
   const completedResult = useRef<QuizResult | undefined>(undefined)
   const remainingRef = useRef(LIGHTNING_SECONDS)
   const draftName = `quiz:${modeParam}:${categoryParam ?? ''}`
   const persistQuiz = (extra: Partial<QuizDraft> = {}) => {
-    if (!questions) return
+    if (!questions || archived.current) return
     persistActivityValue(draftName, { questions, idx, selectedKey, submitted, streak,
       reorderWords, tilePool, answers, remaining: remainingRef.current, finalBody: finalBody.current, result: completedResult.current, ...extra })
   }
   const persistQuizRef = useRef(persistQuiz)
   persistQuizRef.current = persistQuiz
-  const exitToQuiz = () => {
-    const fromQuiz = (location.state as { from?: string } | null)?.from === '/practice/quiz'
-    if (fromQuiz && hasAppHistory(location)) {
-      navigate(-1)
-    } else {
-      navigate('/practice/quiz', { replace: true })
-    }
-  }
+  const from = (location.state as { from?: string } | null)?.from
+  const exitToQuiz = () => backTo(navigate, location, '/practice/quiz')
   const loadRequestId = useRef(0)
   const playCompletion = useCompletionAudio(`${modeParam}:${categoryParam}:${loadAttempt}`)
 
@@ -111,8 +106,12 @@ export default function QuizPlay() {
     try { request = activityRequest(draftName, body) }
     catch { setLoadErr('无法保留本地活动，请检查设备存储后重试'); return }
     if (saved?.result) {
-      try { archiveActivity(draftName); archiveActivity(`request:${draftName}`) } catch { /* Retain the acknowledged result if storage is full. */ }
-      navigate('/quiz-result', { state: { result: saved.result, mode: modeParam, category: categoryParam }, replace: true })
+      try {
+        archiveActivity(draftName)
+        archiveActivity(`request:${draftName}`)
+        archived.current = true
+      } catch { /* Retain the acknowledged result if storage is full. */ }
+      navigate('/quiz-result', { state: { result: saved.result, mode: modeParam, category: categoryParam, from }, replace: true })
       return
     }
     const load = saved?.questions ? Promise.resolve(saved.questions) : api.post<QuizQuestion[]>('/quiz/generate', request)
@@ -151,7 +150,7 @@ export default function QuizPlay() {
     return () => {
       if (requestCounter.current === requestId) requestCounter.current++
     }
-  }, [isLightning, isWrong, categoryParam, loadAttempt, draftName, modeParam, navigate])
+  }, [isLightning, isWrong, categoryParam, loadAttempt, draftName, modeParam, navigate, from])
 
   useEffect(() => {
     remainingRef.current = remaining
@@ -310,9 +309,13 @@ export default function QuizPlay() {
       // QuizPlay owns this bounded playback before handoff. Historical result
       // routes never own a sound or a persisted navigation token.
       if (!await playCompletion()) return
-      try { archiveActivity(draftName); archiveActivity(`request:${draftName}`) } catch { /* Keep acknowledged result for quiet recovery. */ }
+      try {
+        archiveActivity(draftName)
+        archiveActivity(`request:${draftName}`)
+        archived.current = true
+      } catch { /* Keep acknowledged result for quiet recovery. */ }
       navigate('/quiz-result', {
-        state: { result, mode: modeParam, category: categoryParam },
+        state: { result, mode: modeParam, category: categoryParam, from },
         replace: true,
       })
     } catch (e) {
@@ -388,7 +391,7 @@ export default function QuizPlay() {
             desc="还没有开始答题，也没有产生学习记录。"
             action={<div className="quiz-load-actions">
               <button className="btn btn-primary btn-block" onClick={retryLoad}>重新准备</button>
-              <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz')}>返回练习中心</button>
+              <button className="btn btn-ghost btn-block" onClick={exitToQuiz}>返回练习中心</button>
             </div>}
           />
         ) : (

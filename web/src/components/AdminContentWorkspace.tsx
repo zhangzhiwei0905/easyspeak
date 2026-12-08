@@ -98,7 +98,7 @@ export default function AdminContentWorkspace({ onPick }: {
       const next = new URLSearchParams(previous)
       next.set('view', key)
       return next
-    })
+    }, { replace: true })
   }
 
   const openDayAudit = (dateStr?: string) => {
@@ -194,7 +194,7 @@ function ContentLibrary({ onPick, onAuditDay }: {
     else next.delete(key)
     if (key !== 'lib_page') next.delete('lib_page')
     return next
-  })
+  }, { replace: true })
   const result = data.data
 
   return (

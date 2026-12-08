@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Search, X } from 'lucide-react'
 import type { PhraseOut, WordOut } from '../types/api'
 import { api } from '../lib/api'
@@ -11,6 +11,7 @@ import {
   subscribeFavorites,
 } from '../lib/favorites'
 import PageHeader from '../components/PageHeader'
+import { getPreviousRouteEntry, hasAppHistory } from '../lib/navigation'
 import FavoriteStar from '../components/FavoriteStar'
 import DictFavoriteStar from '../components/DictFavoriteStar'
 import SpeakButton from '../components/SpeakButton'
@@ -33,6 +34,7 @@ const isItemFavorited = (item: PhraseOut | WordOut) =>
 
 export default function Vocab() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const tab = params.get('type') === 'word' ? 'word' : 'phrase'
   const query = params.get('q') ?? ''
@@ -161,7 +163,12 @@ export default function Vocab() {
           </section>
           <aside className="vocab-detail-pane" aria-label="收藏详情">
             <button className="text-action vocab-mobile-back" onClick={() => {
-              const next = new URLSearchParams(params); next.delete('item'); setParams(next, { replace: true })
+              const prev = getPreviousRouteEntry(location)
+              if (hasAppHistory(location) && prev && prev.pathname === '/vocab' && !new URLSearchParams(prev.search).has('item')) {
+                navigate(-1)
+              } else {
+                const next = new URLSearchParams(params); next.delete('item'); setParams(next, { replace: true })
+              }
             }}><ChevronLeft size={18} />返回生词本</button>
             <div className="eyebrow">YOUR COLLECTION</div>
             {selected && 'phrase' in selected

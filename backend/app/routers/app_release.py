@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.routers.admin import verify_admin
 from app.schemas.app_release import (
+    AppDownloadPlatformInfo,
+    AppDownloadsResponse,
     AppReleaseConfig,
     AppReleaseNotesResponse,
     AppUpdateCheckResponse,
@@ -20,6 +22,8 @@ from app.schemas.app_release import (
 from app.utils.provider import get_setting, set_setting
 
 APP_RELEASE_KEY = "app.mobile_release"
+DEFAULT_ANDROID_APK_URL = "https://easyspeak.amazingzz.xyz/downloads/easyspeak-latest.apk"
+DEFAULT_IOS_TESTFLIGHT_URL = "https://testflight.apple.com/join/Cn6PTJf7"
 _SEMVER_CORE_RE = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 
 router = APIRouter()
@@ -164,6 +168,33 @@ async def list_public_release_notes(
         min_version=MIN_PUBLIC_RELEASE_NOTE_VERSION,
         current_version=cfg.ota.version if cfg.ota is not None else None,
         items=_build_release_notes_list(cfg.release_notes_history, cfg.ota),
+    )
+
+
+@router.get("/downloads", response_model=AppDownloadsResponse)
+async def get_public_app_downloads(
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Return public Android APK and iOS TestFlight/App Store download entries for Web promotion."""
+    response.headers["Cache-Control"] = "no-store"
+    cfg = _load_release_config(db)
+    android_url = (cfg.android.url if cfg.android and cfg.android.url else "").strip() or DEFAULT_ANDROID_APK_URL
+    ios_url = (cfg.ios.url if cfg.ios and cfg.ios.url else "").strip() or DEFAULT_IOS_TESTFLIGHT_URL
+    ios_channel = "testflight" if "testflight" in ios_url.lower() else "appstore"
+    return AppDownloadsResponse(
+        android=AppDownloadPlatformInfo(
+            url=android_url,
+            latest_version=cfg.android.latest_version if cfg.android else None,
+            notes=(cfg.android.notes if cfg.android else "") or "",
+            channel="apk",
+        ),
+        ios=AppDownloadPlatformInfo(
+            url=ios_url,
+            latest_version=cfg.ios.latest_version if cfg.ios else None,
+            notes=(cfg.ios.notes if cfg.ios else "") or "",
+            channel=ios_channel,
+        ),
     )
 
 

@@ -240,7 +240,12 @@ class RemoteRelease:
             raise RuntimeError("Backend must be healthy before frontend activation")
         if str((self.root / "web").resolve()) != state["previous_web"]:
             raise RuntimeError("Frontend changed during staging; do not replace another release")
-        atomic_link(Path(state["staged_web"]), self.root / "web", self.release)
+        staged_web = Path(state["staged_web"])
+        downloads = self.root / "downloads"
+        staged_downloads = staged_web / "downloads"
+        if downloads.is_dir() and not staged_downloads.exists() and not staged_downloads.is_symlink():
+            staged_downloads.symlink_to(downloads)
+        atomic_link(staged_web, self.root / "web", self.release)
         state["phase"] = "live"
         self.save(state)
         print(json.dumps({"phase": state["phase"], "web": state["staged_web"]}))
@@ -251,10 +256,12 @@ class RemoteRelease:
         restored = self.root / "releases" / f"web-rollback-{self.release}"
         if not restored.exists():
             temporary = Path(tempfile.mkdtemp(prefix=f"web-rollback-{self.release}-", dir=self.root / "releases"))
-            shutil.copytree(previous, temporary, dirs_exist_ok=True)
+            shutil.copytree(previous, temporary, symlinks=True, dirs_exist_ok=True)
             # A new index may have reached a browser just before rollback.
             for source in Path(state["staged_web"]).rglob("*"):
                 relative = source.relative_to(state["staged_web"])
+                if "downloads" in relative.parts or source.is_symlink():
+                    continue
                 destination = temporary / relative
                 if source.is_file() and relative.as_posix() not in ("index.html", "sw.js", "manifest.webmanifest") and not destination.exists():
                     destination.parent.mkdir(parents=True, exist_ok=True)

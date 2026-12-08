@@ -369,6 +369,76 @@ class MemoryActivityTests(unittest.TestCase):
             "words_learned": 0, "words_total": 4,
         })
 
+    def test_old_learn_receipt_repairs_only_missing_progress_without_replaying_activity(self):
+        self.db.add(Phrase(id=2, content_id=1, phrase="check out", meaning="退房", explanation="退房"))
+        self.db.commit()
+        session = self.post("learn/session", {
+            "content_id": 1, "learn_type": "phrase",
+            "memory_version": 2, "activity_id": "old-phrase-receipt",
+        })
+        memory = {**session["memory_activity"], "items": [{
+            "item_type": "phrase", "item_id": item["id"], "answers": [
+                {"check_id": f"phrase:{item['id']}:stage2", "answer": item["stage2_quiz"]["answer"]},
+                {"check_id": f"phrase:{item['id']}:stage3", "answer": item["stage3_quiz"]["answer"]},
+                {"check_id": f"phrase:{item['id']}:stage4", "answer": item["stage4_quiz"]["correct_phrase"]},
+            ],
+        } for item in session["items"]]}
+        progress = {"content_id": 1, "learn_type": "phrase", "memory": memory,
+            "items": [{"item_type": "phrase", "item_id": item["id"], "mastery": 4}
+                      for item in session["items"]]}
+
+        first = self.post("learn/progress", progress)
+        self.assertEqual((first["created"], first["updated"]), (2, 2))
+        self.db.query(UserProgress).delete()
+        self.db.commit()
+        Clock.value = NOW + timedelta(days=1)
+
+        with patch.object(learn, "calculate_next_review_at", side_effect=AssertionError("legacy scheduler called")) as scheduler:
+            repaired = self.post("learn/progress", progress)
+        scheduler.assert_not_called()
+        self.assertEqual((repaired["created"], repaired["updated"]), (2, 0))
+        rows = self.db.query(UserProgress).order_by(UserProgress.phrase_id).all()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual((row.review_count, row.last_review, row.created_at),
+                             (1, NOW.replace(tzinfo=None), NOW.replace(tzinfo=None)))
+
+        existing, missing = rows
+        existing.mastery = 3
+        existing.review_count = 7
+        existing.last_review = NOW.replace(tzinfo=None) - timedelta(days=2)
+        existing.next_review = NOW.replace(tzinfo=None) + timedelta(days=99)
+        self.db.delete(missing)
+        self.db.commit()
+        existing_before = (existing.mastery, existing.review_count, existing.last_review,
+                           existing.next_review, existing.created_at)
+        awards_before = self.db.query(UserAchievement).count()
+        sessions_before = self.db.query(LearnSession).count()
+        Clock.value = NOW + timedelta(days=1, hours=2)
+
+        partial = self.post("learn/progress", progress)
+        self.assertEqual((partial["created"], partial["updated"]), (1, 0))
+        self.db.refresh(existing)
+        self.assertEqual((existing.mastery, existing.review_count, existing.last_review,
+                          existing.next_review, existing.created_at), existing_before)
+        repaired_missing = self.db.query(UserProgress).filter_by(phrase_id=missing.phrase_id).one()
+        self.assertEqual((repaired_missing.review_count, repaired_missing.last_review,
+                          repaired_missing.created_at),
+                         (1, NOW.replace(tzinfo=None), NOW.replace(tzinfo=None)))
+        self.assertEqual(self.db.query(UserAchievement).count(), awards_before)
+        self.assertEqual(self.db.query(LearnSession).count(), sessions_before)
+
+        snapshot = [(row.phrase_id, row.mastery, row.review_count, row.last_review,
+                     row.next_review, row.created_at)
+                    for row in self.db.query(UserProgress).order_by(UserProgress.phrase_id)]
+        replay = self.post("learn/progress", progress)
+        self.assertEqual((replay["created"], replay["updated"]), (0, 0))
+        self.assertEqual([(row.phrase_id, row.mastery, row.review_count, row.last_review,
+                           row.next_review, row.created_at)
+                          for row in self.db.query(UserProgress).order_by(UserProgress.phrase_id)], snapshot)
+        self.assertEqual(self.db.query(UserAchievement).count(), awards_before)
+        self.assertEqual(self.db.query(LearnSession).count(), sessions_before)
+
     def test_review_issued_checkset_and_binary_finalization_not_accuracy(self):
         self.state(step=0, formal=True)
         response = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-issued")
@@ -609,6 +679,113 @@ class MemoryActivityTests(unittest.TestCase):
         replay_after_pass = self.post("memory/checkpoint", failure)
         self.assertEqual(replay_after_pass["memory_results"][0]["receipt_id"], receipt)
         self.assertFalse(self.db.query(MemoryState).filter_by(item_type="word", item_id=target).one().pending_error)
+
+    def test_learn_known_mastery_skips_checks_excludes_from_review_and_restores(self):
+        session = self.post("learn/session", {
+            "content_id": 1, "learn_type": "word", "memory_version": 2, "activity_id": "learn-known-v2",
+        })
+        self.assertFalse(session["other_type_completed"])
+        items = session["items"]
+        # Word 1: marked known immediately without answering checks;
+        # Word 2: failed stage2 checkpoint first, then marked known;
+        # Words 4 & 5: completed normally.
+        early_fail = {**session["memory_activity"], "items": [{
+            "item_type": "word", "item_id": items[1]["id"],
+            "answers": [{"check_id": f"word:{items[1]['id']}:stage2", "answer": "wrong"}],
+        }]}
+        fail_receipt = self.post("memory/checkpoint", early_fail)["memory_results"][0]["receipt_id"]
+
+        memory_items = [
+            {"item_type": "word", "item_id": items[0]["id"], "known": True, "answers": []},
+            {"item_type": "word", "item_id": items[1]["id"], "known": True, "receipt_id": fail_receipt,
+             "completion_answers": [{"check_id": f"word:{items[1]['id']}:stage2", "answer": "wrong"}]},
+        ]
+        for item in items[2:]:
+            memory_items.append({"item_type": "word", "item_id": item["id"], "answers": [
+                {"check_id": f"word:{item['id']}:stage2", "answer": item["stage2_quiz"]["answer"]},
+                {"check_id": f"word:{item['id']}:stage3", "answer": item["stage3_quiz"]["answer"]},
+                {"check_id": f"word:{item['id']}:stage4", "answer": item["stage4_quiz"]["correct_phrase"]},
+            ]})
+        memory = {**session["memory_activity"], "items": memory_items}
+        progress_body = {
+            "content_id": 1, "learn_type": "word", "memory": memory,
+            "items": [
+                {"item_type": "word", "item_id": item["id"], "mastery": 5 if idx < 2 else 4, "known": idx < 2}
+                for idx, item in enumerate(items)
+            ],
+        }
+        first_prog = self.post("learn/progress", progress_body)
+        self.assertEqual((first_prog["created"], first_prog["updated"]), (4, 4))
+        self.post("learn/report", {
+            "content_id": 1, "learn_type": "word", "memory": memory, "total_items": len(items),
+            "first_pass_correct": 2, "retry_correct": 0, "duration_seconds": 25,
+            "mastery_distribution": {"forgot": 0, "fuzzy": 0, "remembered": 0, "solid": 4},
+        })
+
+        # Phrase session now sees other_type_completed == True
+        phrase_session = self.post("learn/session", {
+            "content_id": 1, "learn_type": "phrase", "memory_version": 2, "activity_id": "learn-phrase-after-word",
+        })
+        self.assertTrue(phrase_session["other_type_completed"])
+
+        # Both known items stay mastered & excluded from review even 100 days later
+        Clock.value = NOW + timedelta(days=100)
+        overview = self.client.get("/api/v1/review/overview?year=2027&month=2").json()
+        self.assertEqual(overview["due_count"], 2)
+        self.assertEqual(overview["excluded_count"], 2)
+        self.assertEqual(overview["memory"]["mastered"], 2)
+        due_ids = {item["id"] for item in self.client.get("/api/v1/review/due?memory_version=2&activity_id=due-check").json()["items"]}
+        self.assertEqual(due_ids, {items[2]["id"], items[3]["id"]})
+
+        excluded = self.client.get("/api/v1/review/excluded").json()
+        self.assertEqual(excluded["total"], 2)
+        self.assertEqual({it["item_id"] for it in excluded["items"]}, {items[0]["id"], items[1]["id"]})
+
+        # Replay progress with missing UserProgress preserves review_excluded
+        self.db.query(UserProgress).filter_by(word_id=items[0]["id"]).delete()
+        self.db.commit()
+        repaired = self.post("learn/progress", progress_body)
+        self.assertEqual((repaired["created"], repaired["updated"]), (1, 0))
+        repaired_row = self.db.query(UserProgress).filter_by(word_id=items[0]["id"]).one()
+        self.assertTrue(repaired_row.review_excluded)
+        self.assertIsNone(repaired_row.next_review)
+
+        # Restore word 1 into the review queue (due tomorrow from current Clock)
+        restored = self.post("review/restore", {"item_type": "word", "item_id": items[0]["id"]})
+        self.assertTrue(restored["restored"])
+        self.assertEqual(self.client.get("/api/v1/review/excluded").json()["total"], 1)
+        Clock.value = Clock.value + timedelta(days=1)
+        due_after_restore = {item["id"] for item in self.client.get("/api/v1/review/due?memory_version=2&activity_id=due-restored").json()["items"]}
+        self.assertIn(items[0]["id"], due_after_restore)
+        self.assertNotIn(items[1]["id"], due_after_restore)
+
+    def test_legacy_disabled_learn_known_skip_and_restore(self):
+        self.db.query(MemoryPolicy).filter_by(id=1).update({"mode": "disabled"})
+        self.db.commit()
+        session = self.post("learn/session", {"content_id": 1, "learn_type": "word"})
+        items = session["items"]
+        self.post("learn/progress", {
+            "content_id": 1, "learn_type": "word",
+            "items": [
+                {"item_type": "word", "item_id": item["id"], "mastery": 5 if idx == 0 else 4, "known": idx == 0}
+                for idx, item in enumerate(items)
+            ],
+        })
+        excluded_row = self.db.query(UserProgress).filter_by(word_id=items[0]["id"]).one()
+        self.assertTrue(excluded_row.review_excluded)
+        self.assertIsNone(excluded_row.next_review)
+
+        Clock.value = NOW + timedelta(days=30)
+        overview = self.client.get("/api/v1/review/overview?year=2026&month=12").json()
+        self.assertEqual(overview["excluded_count"], 1)
+        self.assertEqual(overview["due_count"], 3)
+        self.assertEqual([it["item_id"] for it in self.client.get("/api/v1/review/excluded").json()["items"]], [items[0]["id"]])
+
+        self.post("review/restore", {"item_type": "word", "item_id": items[0]["id"]})
+        self.assertEqual(self.client.get("/api/v1/review/excluded").json()["total"], 0)
+        Clock.value = Clock.value + timedelta(days=2)
+        due_ids = {item["id"] for item in self.client.get("/api/v1/review/due").json()["items"]}
+        self.assertIn(items[0]["id"], due_ids)
 
 
 if __name__ == "__main__":

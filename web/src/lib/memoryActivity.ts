@@ -9,6 +9,7 @@ export interface MemoryActivityDraft {
   items: TypedItem[]
   firstAnswers: Record<string, MemoryAnswer>
   assistedChecks?: Record<string, boolean>
+  knownItems?: Record<string, boolean>
   checkpoints: Record<string, MemorySubmission>
   receipts: Record<string, number>
   final?: MemorySubmission
@@ -51,6 +52,20 @@ const persistMemory = (draft: MemoryActivityDraft) => persistActivityValue(`memo
 export function markMemoryAssisted(draft: MemoryActivityDraft | undefined, checkId: string) {
   if (!draft) return
   draft.assistedChecks = { ...draft.assistedChecks, [checkId]: true }
+  persistMemory(draft)
+}
+
+export function markMemoryKnown(draft: MemoryActivityDraft | undefined, itemType: 'word' | 'phrase', itemId: number) {
+  if (!draft || draft.final) return
+  draft.knownItems = { ...draft.knownItems, [`${itemType}:${itemId}`]: true }
+  persistMemory(draft)
+}
+
+export function unmarkMemoryKnown(draft: MemoryActivityDraft | undefined, itemType: 'word' | 'phrase', itemId: number) {
+  if (!draft || draft.final || !draft.knownItems) return
+  const next = { ...draft.knownItems }
+  delete next[`${itemType}:${itemId}`]
+  draft.knownItems = next
   persistMemory(draft)
 }
 
@@ -123,13 +138,23 @@ export async function sealMemoryActivity(draft: MemoryActivityDraft | undefined,
   await flushMemoryCheckpoints(draft, post)
   if (!draft.final) {
     const items = draft.items.map((item) => {
+      const key = itemKey(item)
+      const receipt = draft.receipts[key]
+      if (draft.knownItems?.[key]) {
+        const recorded = item.check_ids.flatMap((id) => draft.firstAnswers[id] ? [draft.firstAnswers[id]] : [])
+        return {
+          item_type: item.item_type,
+          item_id: item.item_id,
+          known: true,
+          ...(receipt ? { receipt_id: receipt, completion_answers: recorded } : { answers: recorded }),
+        }
+      }
       const answers = item.check_ids.map((id) => {
         const answer = draft.firstAnswers[id]
         if (answer) return answer
         if (!allowSkips) throw new Error('还有首次检查尚未完成，草稿已保留')
         return { check_id: id, skipped: true } satisfies MemoryAnswer
       })
-      const receipt = draft.receipts[itemKey(item)]
       return { item_type: item.item_type, item_id: item.item_id,
         ...(receipt ? { receipt_id: receipt, completion_answers: answers } : { answers }) }
     })

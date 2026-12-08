@@ -44,8 +44,20 @@ def invalidate_publication_cache(bind=None) -> None:
                 _no_due_cache.pop(key, None)
 
 
+LATE_NIGHT_CUTOFF_HOUR = 4
+
+
 def release_time(day):
     return datetime.combine(day, time(9), tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+
+
+def checkin_deadline(day):
+    return datetime.combine(day + timedelta(days=1), time(LATE_NIGHT_CUTOFF_HOUR), tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+
+
+def study_business_date(now=None):
+    local = _as_utc_datetime(now or datetime.now(timezone.utc)).astimezone(SHANGHAI_TZ)
+    return local.date() if local.hour >= LATE_NIGHT_CUTOFF_HOUR else local.date() - timedelta(days=1)
 
 
 def visible_before(now=None):

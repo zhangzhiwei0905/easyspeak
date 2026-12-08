@@ -50,7 +50,7 @@ class PublicMemory:
 
 
 QUEUE_FILTERS = {"due", "overdue", "pending_error", "legacy_pending", "correction_today",
-                 "mastered", "consolidating", "all"}
+                 "mastered", "consolidating", "review_excluded", "all"}
 
 
 def public_memory(db: Session, openid: str, now: datetime | None = None) -> PublicMemory:
@@ -79,17 +79,35 @@ def public_memory(db: Session, openid: str, now: datetime | None = None) -> Publ
         ).all()
         for state, target in rows:
             data = memory_projection(state)
-            data.update(
-                due=state.due_on <= today, overdue=state.due_on < today,
-                correction_today=state.pending_error and state.last_failure_on == today,
-                checked_today=state.checked_on == today, passed_today=state.passed_on == today,
-                text=target.word if item_type == "word" else target.phrase,
-                meaning=target.meaning,
-            )
+            excluded = bool(getattr(state, "review_excluded", False))
+            if excluded:
+                data.update(
+                    phase="mastered",
+                    due=False,
+                    overdue=False,
+                    pending_error=False,
+                    legacy_pending=False,
+                    correction_today=False,
+                    checked_today=state.checked_on == today,
+                    passed_today=state.passed_on == today,
+                    review_excluded=True,
+                    text=target.word if item_type == "word" else target.phrase,
+                    meaning=target.meaning,
+                )
+            else:
+                data.update(
+                    due=state.due_on <= today, overdue=state.due_on < today,
+                    correction_today=state.pending_error and state.last_failure_on == today,
+                    checked_today=state.checked_on == today, passed_today=state.passed_on == today,
+                    review_excluded=False,
+                    text=target.word if item_type == "word" else target.phrase,
+                    meaning=target.meaning,
+                )
             items.append(PublicMemoryItem(state, target, data))
     items.sort(key=lambda item: (item.state.due_on, item.state.item_type, item.state.item_id))
     counts = {key: sum(bool(item.data[key]) for item in items) for key in (
-        "due", "overdue", "pending_error", "legacy_pending", "correction_today", "checked_today", "passed_today",
+        "due", "overdue", "pending_error", "legacy_pending", "correction_today",
+        "checked_today", "passed_today", "review_excluded",
     )}
     counts.update(total=len(items), unlearned=course_count - len(items))
     for phase in ("mastered", "consolidating"):

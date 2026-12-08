@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react'
+import { Download } from 'lucide-react'
 import { closeGate, loginWithEmail, loginWithPhone, onGateChange, sendEmailCode, sendSmsCode } from '../lib/auth'
 import { getAuthSessionRevision, storage } from '../lib/api'
+import { isWebAppDownloadVisible } from '../lib/appDownload'
+import AppDownloadModal from './AppDownloadModal'
 
 const PHONE_RE = /^1[3-9]\d{9}$/
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
@@ -40,6 +43,8 @@ export default function AccessGate({ notice = null }: { notice?: string | null }
   const [sending, setSending] = useState(false)
   const [countdown, setCountdown] = useState(0)
   const [success, setSuccess] = useState(false)
+  const [downloadOpen, setDownloadOpen] = useState(false)
+  const showDownload = isWebAppDownloadVisible()
   const activeNotice = notice && notice !== dismissedNotice ? notice : null
 
   const successTimer = useRef(0)
@@ -441,6 +446,17 @@ export default function AccessGate({ notice = null }: { notice?: string | null }
           {sending ? '发送中…' : '获取验证码'}
         </button>
       </form>
+      {showDownload && (
+        <button
+          type="button"
+          className="gate__download-btn"
+          onClick={() => setDownloadOpen(true)}
+        >
+          <Download size={14} aria-hidden />
+          下载移动端 App（Android / iOS）
+        </button>
+      )}
+      {downloadOpen && <AppDownloadModal onClose={() => setDownloadOpen(false)} />}
     </div>
   )
 }

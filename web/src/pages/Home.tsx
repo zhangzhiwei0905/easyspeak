@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock, RotateCcw, WifiOff } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Clock, Download, MoonStar, RotateCcw, WifiOff } from 'lucide-react'
 import { api } from '../lib/api'
 import { getAuthProfile, onAuthProfileChange } from '../lib/auth'
 import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useApi } from '../hooks/useApi'
 import type { CheckInStatus, TodayResponse } from '../types/api'
-import { formatDateCn, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
+import { formatDateCn, isLateNightWindow, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
+import { isWebAppDownloadVisible } from '../lib/appDownload'
 import { minutesText } from '../lib/quota'
 import { ErrorState, EmptyState } from '../components/States'
 import {
@@ -14,6 +15,7 @@ import {
 } from '../lib/homeCache'
 import PhraseCard from '../components/PhraseCard'
 import WordRow from '../components/WordRow'
+import AppDownloadModal from '../components/AppDownloadModal'
 
 import { resolveLearnEntry } from '../lib/learningPersistence'
 import ThemeCover from '../components/ThemeCover'
@@ -54,7 +56,10 @@ export default function Home() {
     return p.effectiveDifficultyToday ?? p.difficultyPreference
   })
   const [slowFlag, setSlowFlag] = useState(false)
+  const [downloadOpen, setDownloadOpen] = useState(false)
   const refreshedRelease = useRef<string | null>(null)
+  const refreshedDeadline = useRef<string | null>(null)
+  const showDownload = isWebAppDownloadVisible()
   const today = todayStr()
   const isTodayView = isToday(date)
 
@@ -151,6 +156,31 @@ export default function Home() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [locked, data?.release_at, refresh])
+  useEffect(() => {
+    if (!isTodayView || locked || !data?.checkin_deadline_at) return
+    const deadlineAt = Date.parse(data.checkin_deadline_at)
+    if (!Number.isFinite(deadlineAt)) return
+    const deadlineKey = data.checkin_deadline_at
+    const delay = deadlineAt - Date.now()
+    const refreshCutoff = () => {
+      if (refreshedDeadline.current === deadlineKey) return
+      refreshedDeadline.current = deadlineKey
+      setDate(todayStr())
+      refresh()
+      refreshCheckIn()
+    }
+    const timer = window.setTimeout(
+      refreshCutoff, Math.max(0, Math.min(delay + 100, 2_147_483_647)),
+    )
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= deadlineAt) refreshCutoff()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [isTodayView, locked, data?.checkin_deadline_at, refresh, refreshCheckIn])
   const p = data?.progress
   const phraseProgress = p?.phrases_total ? (p.phrases_learned / p.phrases_total) * 100 : 0
   const wordProgress = p?.words_total ? (p.words_learned / p.words_total) * 100 : 0
@@ -186,22 +216,34 @@ export default function Home() {
           <div className="eyebrow">EasySpeak / DAILY PRACTICE</div>
           <h1>今日学习</h1>
         </div>
-        <div className="datebar">
-          <button className="datebar__nav" aria-label="前一天" onClick={() => shiftDate(-1)}>
-            <ChevronLeft size={17} />
-          </button>
-          <span className="datebar__date" aria-label="当前日期">
-            <CalendarDays size={15} />
-            {dateCn} {weekday}
-          </span>
-          <button
-            className="datebar__nav"
-            aria-label="后一天"
-            disabled={date >= today}
-            onClick={() => shiftDate(1)}
-          >
-            <ChevronRight size={17} />
-          </button>
+        <div className="home-topbar__actions">
+          {showDownload && (
+            <button
+              type="button"
+              className="home-download-btn"
+              onClick={() => setDownloadOpen(true)}
+            >
+              <Download size={14} aria-hidden />
+              下载 App
+            </button>
+          )}
+          <div className="datebar">
+            <button className="datebar__nav" aria-label="前一天" onClick={() => shiftDate(-1)}>
+              <ChevronLeft size={17} />
+            </button>
+            <span className="datebar__date" aria-label="当前日期">
+              <CalendarDays size={15} />
+              {dateCn} {weekday}
+            </span>
+            <button
+              className="datebar__nav"
+              aria-label="后一天"
+              disabled={date >= today}
+              onClick={() => shiftDate(1)}
+            >
+              <ChevronRight size={17} />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -247,7 +289,12 @@ export default function Home() {
       )}
 
       {!loading && !error && locked && (
-        <DailyReleaseNotice releaseAt={data?.release_at} />
+        <DailyReleaseNotice
+          releaseAt={data?.release_at}
+          previousContent={data?.previous_content}
+          reviewDueCount={data?.review?.due_count ?? 0}
+          onViewYesterday={() => shiftDate(-1)}
+        />
       )}
 
       {!loading && !error && !content && !locked && (
@@ -259,6 +306,12 @@ export default function Home() {
 
       {content && (
         <>
+          {isTodayView && !todayDone && isLateNightWindow() && (
+            <div className="home-late-night-note" role="status">
+              <MoonStar size={14} aria-hidden />
+              <span>深夜打卡时段 · 04:00 前完成将计入当日打卡</span>
+            </div>
+          )}
           {isTodayView && !todayDone && checkinStatus && !checkinStatus.checked_in && (
             <InAppStreakNudge
               status={checkinStatus}
@@ -473,6 +526,7 @@ export default function Home() {
         </div>
         </>
       )}
+      {downloadOpen && <AppDownloadModal onClose={() => setDownloadOpen(false)} />}
     </div>
   )
 }

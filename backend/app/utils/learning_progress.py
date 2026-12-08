@@ -51,8 +51,8 @@ def today_learning_completed(db: Session, openid: str, local_date=None) -> bool:
     Supports multi-difficulty daily content: completing the user's chosen tier
     (or any released tier for that business date) qualifies for daily check-in.
     """
-    from app.utils.publication import PUBLIC_STATUSES, visible_before
-    local_date = local_date or visible_before()
+    from app.utils.publication import PUBLIC_STATUSES, study_business_date
+    local_date = local_date or study_business_date()
     contents = (
         db.query(DailyContent)
         .filter(DailyContent.date == local_date, DailyContent.status.in_(PUBLIC_STATUSES))

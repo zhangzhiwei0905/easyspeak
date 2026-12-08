@@ -21,11 +21,12 @@ from app.models.user import User
 from app.models.word import Word
 from app.schemas.memory_activity import MemorySubmission
 from app.utils.memory import (
-    CheckEvidence, MemoryConflict, MemoryDisabled, apply_memory_outcome,
-    claim_memory_activity, open_memory_assessment, reference_memory_receipt,
+    CheckEvidence, MemoryConflict, MemoryDisabled, apply_known_mastery,
+    apply_memory_outcome, claim_memory_activity, open_memory_assessment,
+    reference_memory_receipt,
 )
 from app.utils.activity import _shanghai_date
-from app.utils.publication import public_item
+from app.utils.publication import public_item, study_business_date
 
 
 def activity_transaction(handler):
@@ -87,7 +88,7 @@ def enforce_learn_activity_window(db: Session, activity, now: datetime):
     """Expired drafts stay sealed unless the whole-lesson progress was already accepted."""
     context = activity.manifest.get("context", {})
     content = db.query(DailyContent).filter_by(id=context.get("content_id")).first()
-    if content is None or content.date == _shanghai_date(now):
+    if content is None or content.date == study_business_date(now):
         return
     accepted = db.query(MemoryActivityReceipt.id).filter_by(
         openid=activity.openid,
@@ -152,6 +153,31 @@ def apply_submission(db: Session, user: User, payload: MemorySubmission, source:
         required = checks_by_item.get((item.item_type, item.item_id))
         if not required:
             raise ValueError("item was not issued")
+        if item.known:
+            if source != "learn" or checkpoint:
+                raise ValueError("known skip is only allowed when finalizing a learn session")
+            final_answers = item.completion_answers if item.receipt_id is not None else item.answers
+            ids = [a.check_id for a in final_answers]
+            if len(set(ids)) != len(ids) or not set(ids).issubset(required):
+                raise ValueError("unknown or duplicate question")
+            if item.receipt_id is not None:
+                if item.answers:
+                    raise ValueError("receipt reference cannot rewrite evidence")
+                decision = reference_memory_receipt(db, user, payload.activity_id, item.item_type, item.item_id, now)
+                if decision.receipt_id != item.receipt_id:
+                    raise ValueError("receipt does not belong to this item")
+                for answer in item.completion_answers:
+                    grade_answer(required[answer.check_id], answer)
+                    remember_first_answer(db, activity, answer)
+            else:
+                if item.completion_answers:
+                    raise ValueError("completion answers require an existing sealed receipt")
+                for answer in item.answers:
+                    grade_answer(required[answer.check_id], answer)
+                    remember_first_answer(db, activity, answer)
+                decision = apply_known_mastery(db, user, payload.activity_id, item.item_type, item.item_id, now)
+            decisions.append({"item_type": item.item_type, "item_id": item.item_id, **asdict(decision)})
+            continue
         final_answers = item.completion_answers if item.receipt_id is not None else item.answers
         if not checkpoint and {a.check_id for a in final_answers} != set(required):
             raise ValueError("final item requires all issued first answers or explicit skips")

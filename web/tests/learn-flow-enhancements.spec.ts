@@ -1,0 +1,293 @@
+import { expect, test, type Page } from '@playwright/test'
+import { choice, content, mockApp, phrases, words } from './fixtures'
+
+async function installInstantMedia(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = function () {
+      this.dispatchEvent(new Event('playing'))
+      window.setTimeout(() => this.dispatchEvent(new Event('ended')), 15)
+      return Promise.resolve()
+    }
+    HTMLMediaElement.prototype.pause = function () {
+      this.dispatchEvent(new Event('pause'))
+    }
+  })
+}
+
+test('completing phrases and clicking 继续单词打卡 enters word Stage 1 immediately without looping', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+
+  let reportCalls = 0
+  await page.route('**/api/v1/learn/session', async (route) => {
+    const body = route.request().postDataJSON() as { learn_type: 'phrase' | 'word' }
+    const item = body.learn_type === 'word'
+      ? { ...words[0], type: 'word' }
+      : { ...phrases[0], type: 'phrase', example_en: phrases[0].examples[0].en, example_cn: phrases[0].examples[0].cn }
+    return route.fulfill({ json: {
+      session_id: `sess-${body.learn_type}`,
+      learn_type: body.learn_type,
+      theme_zh: content.theme_zh,
+      theme_en: content.theme_en,
+      total_items: 1,
+      batch_size: 1,
+      already_completed: false,
+      other_type_completed: false,
+      items: [{
+        ...item,
+        stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+        stage3_quiz: { question: '语境选择', options: choice.options, answer: 'A' },
+      }],
+    } })
+  })
+  await page.route('**/api/v1/learn/report', async (route) => {
+    reportCalls++
+    const body = route.request().postDataJSON() as { learn_type: string }
+    const dailyCompleted = body.learn_type === 'word'
+    return route.fulfill({ json: {
+      study_streak: dailyCompleted ? 1 : 0,
+      total_study_days: 1,
+      daily_completed: dailyCompleted,
+      message: '已保存',
+      check_in: dailyCompleted
+        ? { checked_in: true, streak_day: 1, reward_seconds: 300, next_reward_seconds: 360, reward_days: 7 }
+        : null,
+    } })
+  })
+
+  await page.goto('/learn/1/phrase')
+  await expect(page.locator('.learn-card__en')).toHaveText(phrases[0].phrase)
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+
+  // Stage 2 & Stage 3
+  for (let i = 0; i < 2; i++) {
+    await page.locator('.opt').first().click()
+    await page.getByRole('button', { name: '确认', exact: true }).click()
+    await page.getByRole('button', { name: '继续', exact: true }).click()
+  }
+
+  // Stage 4 self-recall
+  await page.getByRole('button', { name: '揭示答案', exact: true }).click()
+  await page.getByRole('button', { name: '记住了', exact: true }).click()
+
+  await expect(page.getByText('短语打卡', { exact: true })).toBeVisible()
+  const nextWordBtn = page.getByRole('button', { name: /继续单词打卡/ })
+  await expect(nextWordBtn).toBeVisible()
+  await nextWordBtn.click()
+
+  await expect(page).toHaveURL(/\/learn\/1\/word$/)
+  await expect(page.locator('.learn-stage-tag')).toHaveText('第一阶段 · 听与看')
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+  await expect(page.getByText('继续短语打卡')).toHaveCount(0)
+  await expect(page.getByText('今天已学完短语')).toHaveCount(0)
+  expect(reportCalls).toBe(1)
+})
+
+test('alreadyDone fallback offers direct shortcut to the remaining learn type', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+  await page.route('**/api/v1/learn/session', async (route) => {
+    const body = route.request().postDataJSON() as { learn_type: 'phrase' | 'word' }
+    const isPhrase = body.learn_type === 'phrase'
+    const item = isPhrase
+      ? { ...phrases[0], type: 'phrase', example_en: phrases[0].examples[0].en, example_cn: phrases[0].examples[0].cn }
+      : { ...words[0], type: 'word' }
+    return route.fulfill({ json: {
+      session_id: `sess-${body.learn_type}`,
+      learn_type: body.learn_type,
+      theme_zh: content.theme_zh,
+      theme_en: content.theme_en,
+      total_items: 1,
+      batch_size: 1,
+      already_completed: isPhrase,
+      other_type_completed: false,
+      items: [{
+        ...item,
+        stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+        stage3_quiz: { question: '语境选择', options: choice.options, answer: 'A' },
+      }],
+    } })
+  })
+
+  await page.goto('/learn/1/phrase')
+  await expect(page.getByText('今天已学完短语')).toBeVisible()
+  await page.getByRole('button', { name: '去学单词', exact: true }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word$/)
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+})
+
+test('marking items as 已掌握 skips remaining tests, supports undo, and restores from Review', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+
+  let submittedProgress: { items: Array<{ item_id: number; mastery: number; known?: boolean }> } | null = null
+  let excludedRequests = 0
+  let restoredPayload: { item_type: string; item_id: number } | null = null
+  let excludedItems = [
+    { item_type: 'word', item_id: 1, text: 'barista', meaning: '咖啡师' },
+    { item_type: 'word', item_id: 2, text: 'espresso', meaning: '浓缩咖啡' },
+  ]
+
+  await page.route('**/api/v1/learn/session', (route) => route.fulfill({ json: {
+    session_id: 'known-sess',
+    learn_type: 'word',
+    theme_zh: content.theme_zh,
+    theme_en: content.theme_en,
+    total_items: 2,
+    batch_size: 2,
+    items: [words[0], words[1]].map((w) => ({
+      ...w,
+      type: 'word',
+      stage2_quiz: { question: '选择正确释义', options: choice.options, answer: 'A' },
+      stage3_quiz: { question: '语境选择', options: choice.options, answer: 'A' },
+    })),
+  } }))
+  await page.route('**/api/v1/learn/progress', (route) => {
+    submittedProgress = route.request().postDataJSON() as typeof submittedProgress
+    return route.fulfill({ json: { created: 2, updated: 2 } })
+  })
+  await page.route('**/api/v1/review/overview?*', (route) => route.fulfill({ json: {
+    due_count: 0,
+    excluded_count: excludedItems.length,
+    today_review_count: 0,
+    calendar_dates: [],
+    memory_summary: { forgetting_count: 0, consolidating_count: 0, mastered_count: excludedItems.length, new_count: 0 },
+  } }))
+  await page.route('**/api/v1/review/excluded', (route) => {
+    excludedRequests++
+    return route.fulfill({ json: { items: excludedItems, total: excludedItems.length } })
+  })
+  await page.route('**/api/v1/review/restore', (route) => {
+    restoredPayload = route.request().postDataJSON() as typeof restoredPayload
+    excludedItems = excludedItems.filter((it) => !(it.item_type === restoredPayload?.item_type && it.item_id === restoredPayload?.item_id))
+    return route.fulfill({ json: { restored: true, ...restoredPayload } })
+  })
+
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+
+  // Mark barista known -> advances to espresso and offers undo
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await expect(page.locator('.learn-undo-toast')).toContainText('barista')
+
+  // Undo restores barista
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+  await expect(page.locator('.learn-undo-toast')).toHaveCount(0)
+
+  // Mark barista known again, then finish espresso by marking it known in Stage 2
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.locator('.learn-stage-tag')).toHaveText('第二阶段 · 理解')
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+
+  await expect(page.getByText('学习记录已保存')).toBeVisible()
+  await expect(page.locator('.learn-result-summary')).toContainText('已掌握2项')
+  expect(submittedProgress?.items).toEqual([
+    { item_id: 1, item_type: 'word', mastery: 5, known: true },
+    { item_id: 2, item_type: 'word', mastery: 5, known: true },
+  ])
+
+  // Visit Review: excluded list is NOT fetched on load, only when clicking 管理
+  await page.goto('/practice/review')
+  await expect(page.locator('.mem-row')).toHaveCount(2)
+  expect(excludedRequests).toBe(0)
+  await page.getByRole('button', { name: /已标记免复习（2 项）/ }).click()
+  expect(excludedRequests).toBe(1)
+  const dialog = page.getByRole('dialog', { name: '已标记免复习内容' })
+  await expect(dialog).toContainText('barista')
+  await dialog.getByRole('button', { name: '恢复复习' }).first().click()
+  expect(restoredPayload).toEqual({ item_type: 'word', item_id: 1 })
+  await expect(dialog).not.toContainText('barista')
+  await expect(dialog).toContainText('espresso')
+})
+
+test('web shows App download modal with Android APK & iOS TestFlight links, hidden in native shell', async ({ page }) => {
+  await mockApp(page)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/')
+    const btn = page.getByRole('button', { name: '下载 App', exact: true }).first()
+    await expect(btn).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy()
+    await btn.click()
+    const modal = page.getByRole('dialog', { name: '在手机上使用 EasySpeak' })
+    await expect(modal).toBeVisible()
+    await expect(modal.locator('a[href$="easyspeak-latest.apk"]')).toBeVisible()
+    await expect(modal.locator('a[href="https://testflight.apple.com/join/Cn6PTJf7"]')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(modal).toHaveCount(0)
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: /下载移动端 App/ })).toBeVisible()
+
+  // Native Capacitor shell hides all download entry points
+  await page.addInitScript(() => {
+    const win = window as typeof window & {
+      webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
+      Capacitor?: Record<string, unknown>
+    }
+    win.webkit = { messageHandlers: { bridge: {} } }
+    win.Capacitor = {
+      PluginHeaders: [{ name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }] }],
+      nativePromise: async () => ({ version: '0.28.3', build: '9' }),
+      nativeCallback: () => 'cb',
+    }
+  })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: '下载 App' })).toHaveCount(0)
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: /下载移动端 App/ })).toHaveCount(0)
+})
+
+test('late-night window before 04:00 keeps yesterday learnable and 04:00-09:00 wait card offers shortcuts', async ({ page }) => {
+  // 02:30 Shanghai on Nov 7 -> business date is Nov 6
+  await page.clock.install({ time: new Date('2026-11-06T18:30:00Z') })
+  await page.clock.pauseAt(new Date('2026-11-06T18:30:00Z'))
+  await mockApp(page)
+  await page.route('**/api/v1/daily/today', (route) => route.fulfill({ json: {
+    content: { ...content, date: '2026-11-06' },
+    progress: { phrases_total: 8, phrases_learned: 0, words_total: 16, words_learned: 0 },
+    review: { due_count: 3 },
+    tomorrow: null,
+    availability: 'available',
+    release_at: '2026-11-06T01:00:00Z',
+    business_date: '2026-11-06',
+    checkin_deadline_at: '2026-11-06T20:00:00Z',
+  } }))
+  await page.goto('/')
+  await expect(page.getByLabel('当前日期')).toContainText('11月6日')
+  await expect(page.getByText('深夜打卡时段 · 04:00 前完成将计入当日打卡')).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始学习', exact: true })).toBeVisible()
+
+  // 06:30 Shanghai on Nov 7 -> business date is Nov 7, before 09:00 release with shortcuts
+  await page.clock.setFixedTime(new Date('2026-11-06T22:30:00Z'))
+  await page.route('**/api/v1/daily/today', (route) => route.fulfill({ json: {
+    content: null,
+    progress: { phrases_total: 0, phrases_learned: 0, words_total: 0, words_learned: 0 },
+    review: { due_count: 5 },
+    tomorrow: null,
+    availability: 'before_release',
+    release_at: '2026-11-07T01:00:00Z',
+    business_date: '2026-11-07',
+    previous_content: {
+      id: 1,
+      date: '2026-11-06',
+      theme_zh: '咖啡馆与寒暄',
+      theme_en: 'Coffee & Small Talk',
+      category_zh: '生活场景',
+    },
+  } }))
+  await page.goto('/')
+  const lock = page.locator('.daily-lock')
+  await expect(lock).toContainText('今日内容将在 09:00 解锁')
+  await expect(lock.getByRole('button', { name: '回顾昨日「咖啡馆与寒暄」' })).toBeVisible()
+  await expect(lock.getByRole('button', { name: '先去复习（5 项）' })).toBeVisible()
+  await lock.getByRole('button', { name: '先去复习（5 项）' }).click()
+  await expect(page).toHaveURL(/\/practice\/review$/)
+})

@@ -28,6 +28,7 @@ export interface LearnDraft {
   recallOrder: number[]
   recallIndex: number
   masteryResults: Record<number, number>
+  knownIds?: number[]
   startTime: number
 }
 export interface SavedLearningResult {
@@ -37,7 +38,7 @@ export interface SavedLearningResult {
     memory?: MemorySubmission
     content_id: number
     learn_type: string
-    items: { item_id: number; item_type: string; mastery: number }[]
+    items: { item_id: number; item_type: string; mastery: number; known?: boolean }[]
   }
   report: {
     memory?: MemorySubmission
@@ -91,7 +92,8 @@ export function readDraft(contentId: string | number, type: string): LearnDraft 
       || !draft.recallOrder.every((id) => Number.isInteger(id))
       || ![...draft.quizQueue, ...draft.retryQueue].every((entry) =>
         entry?.item && Number.isInteger(entry.item.id) && (entry.stage === 2 || entry.stage === 3))
-      || !Object.values(draft.masteryResults).every((mastery) => Number.isInteger(mastery) && mastery >= 0 && mastery <= 4)) return null
+      || !Object.values(draft.masteryResults).every((mastery) => Number.isInteger(mastery) && mastery >= 0 && mastery <= 5)
+      || (draft.knownIds !== undefined && (!Array.isArray(draft.knownIds) || !draft.knownIds.every((id) => Number.isInteger(id))))) return null
     return draft
   } catch {
     return null

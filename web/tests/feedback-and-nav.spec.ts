@@ -164,3 +164,211 @@ test('top-level tabs are independent and back returns to active tab directly', a
   await page.getByRole('button', { name: '返回' }).click()
   await expect(page).toHaveURL(/\/profile$/)
 })
+
+test('admin back exits cleanly without looping through settings or bloating history', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/admin/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/users/new-summary')) return route.fulfill({ json: { new_count: 0 } })
+    if (path.endsWith('/feedback/summary')) return route.fulfill({ json: { pending_count: 0, unread_admin_count: 0 } })
+    if (path.endsWith('/autofill')) return route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } })
+    if (path.endsWith('/generate/issues')) return route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } })
+    if (path.endsWith('/content/categories')) return route.fulfill({ json: [{ key: 'life', label: '生活场景' }] })
+    if (path.endsWith('/content/library')) return route.fulfill({ json: { items: [], total: 0, page: 1, size: 10, pages: 1 } })
+    return route.fulfill({ json: { items: [], total: 0, page: 1 } })
+  })
+
+  // 1) Unauthenticated key gate: Back goes to app root '/'
+  await page.goto('/admin')
+  await expect(page.locator('.admin-keygate')).toBeVisible()
+  await page.getByRole('button', { name: '返回应用' }).click()
+  await expect(page).toHaveURL(/\/$/)
+
+  // 2) Authenticated Admin: filter/view changes replace URL without inflating history,
+  //    and Back exits to '/' without leaving '/admin' behind '/settings'
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'nav-test-key'))
+  await page.goto('/admin')
+  const startLen = await page.evaluate(() => window.history.length)
+  await page.getByRole('tab', { name: '内容库', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin\?view=library/)
+  await page.getByLabel('大主题', { exact: true }).selectOption('life')
+  await expect(page).toHaveURL(/lib_category=life/)
+  expect(await page.evaluate(() => window.history.length)).toBe(startLen)
+
+  await page.getByRole('button', { name: '返回应用' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+
+  // 3) Navigating to Profile -> Settings -> Back always returns to Profile, never back to Admin
+  await page.getByRole('link', { name: '我的' }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+  await page.getByRole('button', { name: '打开设置' }).click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByRole('button', { name: '返回' }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+
+  // 4) Clicking tab button matching immediate previous entry pops instead of duplicating
+  await page.getByRole('button', { name: '打开设置' }).click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByRole('link', { name: '我的' }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+})
+
+test('learn completion conversation transition replaces learn route and returns cleanly to today', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({
+    json: { available: true, default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified' },
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: /继续学习|开始学习/ }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/phrase$/)
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+  await expect(page.getByText('今日打卡完成')).toBeVisible()
+
+  await page.getByRole('button', { name: /练今日场景实战/ }).click()
+  await expect(page).toHaveURL(/\/conversation\?mode=topic&contentId=1/)
+  await expect(page.getByRole('heading', { name: '口语对话' })).toBeVisible()
+  await page.getByRole('button', { name: '返回', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+
+  // Starting learn again and exiting via report '返回今日' pops cleanly back to '/'
+  await page.getByRole('button', { name: /继续学习|开始学习/ }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word$/)
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+  await expect(page.getByRole('button', { name: '返回今日' })).toBeEnabled()
+  await page.getByRole('button', { name: '返回今日' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+})
+
+test('quiz cancel, replay rounds, and result exit pop back cleanly to quiz center', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/practice/quiz')
+  await page.getByRole('button', { name: /闪电测验/ }).click()
+  await expect(page).toHaveURL(/\/quiz-play\?mode=lightning/)
+
+  await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+  await page.getByRole('button', { name: '确认答案' }).click()
+  await page.getByRole('button', { name: '下一题' }).click()
+  for (const word of ['For', 'here', 'or', 'to', 'go?']) {
+    await page.locator('.tiles').getByRole('button', { name: word, exact: true }).click()
+  }
+  await page.getByRole('button', { name: '确认答案' }).click()
+  await page.getByRole('button', { name: '查看结果' }).click()
+  await expect(page).toHaveURL(/\/quiz-result/)
+
+  // Replay round preserves 'from' so cancelling or returning from round 2 still pops cleanly
+  await page.getByRole('button', { name: '再来一轮' }).click()
+  await expect(page).toHaveURL(/\/quiz-play\?mode=lightning/)
+  await expect(page.locator('.qplay-meta')).toBeVisible()
+  await page.getByRole('button', { name: '返回', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '退出', exact: true }).click()
+  await expect(page).toHaveURL(/\/practice\/quiz$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+})
+
+test('deleting conversation history detail pops back so one click returns to conversation', async ({ page }) => {
+  await mockApp(page)
+  let deleted = false
+  await page.route('**/api/v1/conversation/providers', (route) => route.fulfill({
+    json: { available: true, default_provider: 'elevenlabs', providers: ['elevenlabs'], history_view: 'unified' },
+  }))
+  await page.route('**/api/v1/conversation/history**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/sess-1')) {
+      if (route.request().method() === 'DELETE') {
+        deleted = true
+        return route.fulfill({ json: { deleted: true } })
+      }
+      return route.fulfill({
+        json: {
+          session_id: 'sess-1',
+          mode: 'free',
+          scenario: null,
+          started_at: '2026-12-01T10:00:00Z',
+          ended_at: '2026-12-01T10:01:00Z',
+          duration_seconds: 60,
+          transcript_status: 'ready',
+          message_count: 1,
+          messages: [{ sequence: 0, role: 'user', text: 'Hello!', interrupted: false }],
+        },
+      })
+    }
+    const items = deleted ? [] : [{
+      session_id: 'sess-1',
+      mode: 'free',
+      scenario: null,
+      started_at: '2026-12-01T10:00:00Z',
+      ended_at: '2026-12-01T10:01:00Z',
+      duration_seconds: 60,
+      transcript_status: 'ready',
+      message_count: 1,
+    }]
+    return route.fulfill({ json: { items, total: items.length, page: 1, size: 20, pages: 1 } })
+  })
+
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '对话历史' }).click()
+  await expect(page).toHaveURL(/\/conversation\/history$/)
+  await page.getByRole('link', { name: /1 条对话/ }).click()
+  await expect(page).toHaveURL(/\/conversation\/history\/sess-1$/)
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: '删除这条复盘记录' }).click()
+  await expect(page).toHaveURL(/\/conversation\/history$/)
+  await page.getByRole('button', { name: '返回口语对话' }).click()
+  await expect(page).toHaveURL(/\/conversation$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+})
+
+test('vocab mobile back button and in-settings feedback banner keep history minimal', async ({ page }) => {
+  await mockApp(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/v1/feedback/unread', (route) => route.fulfill({
+    json: {
+      unread_count: 1,
+      unread_threads: 1,
+      latest_feedback_id: 88,
+      latest_status: 'pending',
+      latest_reward_seconds: 0,
+      latest_preview: '收到你的建议',
+      latest_at: '2026-12-04T03:05:00Z',
+    },
+  }))
+  await page.route('**/api/v1/feedback/mine', (route) => route.fulfill({
+    json: {
+      items: [{
+        id: 88, content: '建议', image_urls: [], status: 'pending', reward_seconds: 0,
+        admin_note: null, messages: [], user_unread_count: 1, admin_unread_count: 0,
+        last_sender_role: 'admin', last_message_at: '2026-12-04T03:05:00Z',
+        created_at: '2026-12-04T03:00:00Z', reviewed_at: null,
+      }],
+      reward_minutes: 10,
+      unread_count: 1,
+    },
+  }))
+  await page.route('**/api/v1/feedback/88/read', (route) => route.fulfill({ json: { ok: true, unread_count: 0 } }))
+
+  // Vocab mobile detail '返回生词本' pops idx cleanly back to 0
+  await page.goto('/vocab?type=word')
+  await page.getByRole('button', { name: '查看 barista' }).click()
+  await expect(page).toHaveURL(/item=w1/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(1)
+  await page.getByRole('button', { name: '返回生词本' }).click()
+  await expect(page).toHaveURL(/\/vocab\?type=word$/)
+  expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+
+  // Feedback banner clicked while already on /settings replaces rather than pushing duplicate /settings
+  await page.goto('/profile')
+  await page.getByRole('button', { name: '打开设置' }).click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.locator('.feedback-reply-banner__main').click()
+  const dialog = page.getByRole('dialog', { name: '意见反馈' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('button', { name: '返回', exact: true }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+})
+

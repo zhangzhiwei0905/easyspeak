@@ -25,7 +25,7 @@ from app.models.quota import QuotaTransaction, UserQuota
 from app.models.review_log import ReviewLog
 from app.models.user import User, UserProgress
 from app.models.word import Word
-from app.routers import checkin, learn
+from app.routers import checkin, daily, learn
 from app.routers.auth import get_current_user
 from app.utils import activity as activity_utils
 from app.utils import checkin as checkin_utils
@@ -80,6 +80,7 @@ class CheckInTest(unittest.TestCase):
         self.client = TestClient(app)
         Clock.value = NOW
         self.patches = [
+            patch("app.routers.daily.datetime", Clock),
             patch("app.routers.learn.datetime", Clock),
             patch("app.utils.publication.datetime", Clock),
             patch("app.routers.learn._learn_distractors", AsyncMock(return_value=["错误一", "错误二", "错误三"])),
@@ -222,12 +223,61 @@ class CheckInTest(unittest.TestCase):
         self.assertEqual(self.db.query(LearningCheckIn).count(), 0)
         self.assertEqual(self.db.query(QuotaTransaction).count(), 0)
 
-    def test_checkin_day_follows_the_nine_am_release_gate(self):
-        Clock.value = datetime(2026, 11, 30, 0, 30, tzinfo=timezone.utc)  # 08:30 Shanghai
+    def test_checkin_day_follows_the_four_am_late_night_cutoff(self):
+        Clock.value = datetime(2026, 11, 29, 19, 59, tzinfo=timezone.utc)  # 03:59 Shanghai Nov 30
         self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"], DAY.isoformat())
-        Clock.value = datetime(2026, 11, 30, 2, 0, tzinfo=timezone.utc)   # 10:00 Shanghai
+        Clock.value = datetime(2026, 11, 29, 20, 0, tzinfo=timezone.utc)   # 04:00 Shanghai Nov 30
         self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"],
                          (DAY + timedelta(days=1)).isoformat())
+        Clock.value = datetime(2026, 11, 30, 2, 0, tzinfo=timezone.utc)   # 10:00 Shanghai Nov 30
+        self.assertEqual(checkin_utils.checkin_status(self.db, OPENID)["today"],
+                         (DAY + timedelta(days=1)).isoformat())
+
+    def test_late_night_window_allows_learning_until_four_am_then_blocks_until_nine_am(self):
+        app = self.client.app
+        app.include_router(daily.router, prefix="/api/v1/daily")
+
+        # 02:30 Shanghai on Nov 30 -> still business date Nov 29 (DAY), lesson is open and check-in counts for DAY
+        Clock.value = datetime(2026, 11, 29, 18, 30, tzinfo=timezone.utc)
+        today_late = self.client.get("/api/v1/daily/today")
+        self.assertEqual(today_late.status_code, 200, today_late.text)
+        late_body = today_late.json()
+        self.assertEqual(late_body["availability"], "available")
+        self.assertEqual(late_body["business_date"], DAY.isoformat())
+        self.assertEqual(late_body["content"]["id"], 1)
+        self.assertIsNotNone(late_body["checkin_deadline_at"])
+
+        for learn_type in ("phrase", "word"):
+            sess = self.client.post("/api/v1/learn/session", json={"content_id": 1, "learn_type": learn_type})
+            self.assertEqual(sess.status_code, 200, sess.text)
+            item_id = sess.json()["items"][0]["id"]
+            prog = self.client.post("/api/v1/learn/progress", json={
+                "content_id": 1, "learn_type": learn_type,
+                "items": [{"item_type": learn_type, "item_id": item_id, "mastery": 4}],
+            })
+            self.assertEqual(prog.status_code, 200, prog.text)
+            rep = self.client.post("/api/v1/learn/report", json={
+                "content_id": 1, "learn_type": learn_type, "total_items": 1,
+                "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 30,
+                "mastery_distribution": {"solid": 1},
+            })
+            self.assertEqual(rep.status_code, 200, rep.text)
+
+        row = self.db.query(LearningCheckIn).filter_by(openid=OPENID).one()
+        self.assertEqual(row.local_date, DAY)
+
+        # 04:00 and 08:30 Shanghai on Nov 30 -> previous day closed, today locked until 09:00, previous_content surfaced
+        for utc_hour, utc_min in ((20, 0), (0, 30)):
+            day_offset = 0 if utc_hour == 20 else 1
+            Clock.value = datetime(2026, 11, 29 + day_offset, utc_hour, utc_min, tzinfo=timezone.utc)
+            wait_resp = self.client.get("/api/v1/daily/today")
+            self.assertEqual(wait_resp.status_code, 200, wait_resp.text)
+            wait_body = wait_resp.json()
+            self.assertEqual(wait_body["availability"], "before_release")
+            self.assertIsNone(wait_body["content"])
+            self.assertEqual(wait_body["previous_content"]["id"], 1)
+            expired = self.client.post("/api/v1/learn/session", json={"content_id": 1, "learn_type": "word"})
+            self.assertEqual(expired.status_code, 422, expired.text)
 
     def test_completing_today_lesson_grants_reward_through_report(self):
         self.db.add(UserProgress(openid=OPENID, phrase_id=1, mastery=4))
@@ -259,7 +309,7 @@ class CheckInTest(unittest.TestCase):
             return completed(db, openid, local_date)
 
         completed = learning_progress_utils.today_learning_completed
-        with patch("app.routers.learn.visible_before", return_value=DAY), patch(
+        with patch("app.routers.learn.study_business_date", return_value=DAY), patch(
             "app.routers.learn.today_learning_completed", side_effect=crossed,
         ), patch("app.routers.learn.datetime", Clock):
             response = self.client.post("/api/v1/learn/report", json={

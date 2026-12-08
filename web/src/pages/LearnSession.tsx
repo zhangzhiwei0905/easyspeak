@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, Check, Clock, Flame } from 'lucide-react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Check, CheckCircle2, Clock, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts, getAudioState, cleanTtsText } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, durationText, todayCN } from '../lib/format'
+import { backTo, safeBack } from '../lib/navigation'
 import { minutesText } from '../lib/quota'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
@@ -19,7 +20,11 @@ import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { cancelTodayEveningReminder } from '../lib/reminders'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
-import { activityRequest, archiveActivity, beginMemoryActivity, markMemoryAssisted, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryActivity, type MemoryActivityDraft } from '../lib/memoryActivity'
+import {
+  activityRequest, archiveActivity, beginMemoryActivity, markMemoryAssisted,
+  markMemoryKnown, unmarkMemoryKnown, recordMemoryAnswer, flushMemoryCheckpoints,
+  sealMemoryActivity, type MemoryActivityDraft,
+} from '../lib/memoryActivity'
 import DoubleClickLookupText from '../components/DoubleClickLookupText'
 import {
   learningOwnerScope, draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult, preserveLearningData,
@@ -33,6 +38,25 @@ import {
  */
 
 const MIN_EXPOSURE_MS = 2000
+const EXPOSURE_EXAMPLE_DELAY_MS = 700
+
+interface KnownUndoState {
+  item: LearnItem
+  phase: Phase
+  exposureIndex: number
+  quizQueue: QuizEntry[]
+  quizIndex: number
+  retryQueue: QuizEntry[]
+  recallOrder: number[]
+  recallIndex: number
+  masteryResults: Record<number, number>
+  knownIds: number[]
+  selectedKey: string | null
+  submitted: boolean
+  flipped: boolean
+  wordSelectDone: boolean
+  wordSelectOk: boolean
+}
 
 function itemText(item: LearnItem) {
   return item.type === 'phrase' ? item.phrase : item.word
@@ -48,6 +72,14 @@ function newAttempt(): Attempt {
 
 export default function LearnSession() {
   const { contentId, learnType } = useParams<{ contentId: string; learnType: 'phrase' | 'word' }>()
+  const { search } = useLocation()
+  return <LearnSessionInner key={`${contentId ?? ''}:${learnType ?? ''}:${search}`} />
+}
+
+function LearnSessionInner() {
+  const { contentId, learnType } = useParams<{ contentId: string; learnType: 'phrase' | 'word' }>()
+  const [searchParams] = useSearchParams()
+  const routerLocation = useLocation()
   const navigate = useNavigate()
 
   const [session, setSession] = useState<LearnSessionResponse | null>(null)
@@ -67,6 +99,8 @@ export default function LearnSession() {
   const [recallOrder, setRecallOrder] = useState<number[]>([])
   const [recallIndex, setRecallIndex] = useState(0)
   const [masteryResults, setMasteryResults] = useState<Record<number, number>>({})
+  const [knownIds, setKnownIds] = useState<number[]>([])
+  const [undoKnown, setUndoKnown] = useState<KnownUndoState | null>(null)
   const [flipped, setFlipped] = useState(false)
   const [slots, setSlots] = useState<(string | null)[]>([])
   const [tiles, setTiles] = useState<{ text: string; used: boolean }[]>([])
@@ -84,6 +118,7 @@ export default function LearnSession() {
   const saving = useRef(false)
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const stage4Assisted = useRef(false)
+  const undoTimerRef = useRef<number | undefined>(undefined)
   const recordFirst = (checkId: string, answer: string | boolean | null, failed: boolean, assisted = false, skipped = false) => {
     try {
       recordMemoryAnswer(memory.current, { check_id: checkId, answer, revealed: assisted, skipped }, failed || assisted || skipped)
@@ -157,11 +192,13 @@ export default function LearnSession() {
         if (draft) {
             const d = draft
             const ids = new Set(res.items.map((item) => item.id))
-            if (d.exposureIndex >= 0 && d.exposureIndex < res.items.length
+            const validPhaseBounds =
+              (d.phase === 'exposure' && d.exposureIndex >= 0 && d.exposureIndex < res.items.length)
+              || (d.phase === 'quiz' && d.quizIndex >= 0 && d.quizIndex < d.quizQueue.length)
+              || (d.phase === 'recall' && d.recallIndex >= 0 && d.recallIndex < d.recallOrder.length)
+            if (validPhaseBounds
               && d.recallOrder.every((id) => ids.has(id))
-              && d.quizQueue.every((entry) => ids.has(entry.item.id))
-              && d.quizIndex >= 0 && d.quizIndex < d.quizQueue.length
-              && d.recallIndex >= 0 && d.recallIndex < d.recallOrder.length) {
+              && d.quizQueue.every((entry) => ids.has(entry.item.id))) {
               setPhase(d.phase)
               setExposureIndex(d.exposureIndex)
               setQuizQueue(d.quizQueue)
@@ -171,6 +208,7 @@ export default function LearnSession() {
               setRecallOrder(d.recallOrder)
               setRecallIndex(d.recallIndex)
               setMasteryResults(d.masteryResults)
+              setKnownIds(d.knownIds ?? [])
               startTime.current = d.startTime
               setResumed(true)
               return
@@ -182,7 +220,7 @@ export default function LearnSession() {
           return
         }
         // 已学完的类型不开新会话（?practice=1 表示用户主动要求再练一遍）
-        if (res.already_completed && !new URLSearchParams(window.location.search).has('practice')) {
+        if (res.already_completed && !searchParams.has('practice')) {
           setAlreadyDone(true)
           try { preserveLearningData(key) } catch { setDraftError(true) }
           return
@@ -199,7 +237,12 @@ export default function LearnSession() {
       })
       .catch((e: unknown) => { if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败') })
     return () => { cancelled = true }
-  }, [contentId, learnType])
+  }, [contentId, learnType, searchParams])
+
+  useEffect(() => () => {
+    stopAudio()
+    if (undoTimerRef.current !== undefined) window.clearTimeout(undoTimerRef.current)
+  }, [])
 
   /* ===== 草稿保存 ===== */
   useEffect(() => {
@@ -217,6 +260,7 @@ export default function LearnSession() {
       recallOrder,
       recallIndex,
       masteryResults,
+      knownIds,
       startTime: startTime.current,
     }
     try {
@@ -226,7 +270,7 @@ export default function LearnSession() {
     }
   }, [
     contentId, learnType, session, phase, exposureIndex, quizQueue, quizIndex,
-    retryQueue, attemptState, recallOrder, recallIndex, masteryResults,
+    retryQueue, attemptState, recallOrder, recallIndex, masteryResults, knownIds,
   ])
 
   /* ===== 曝光计时 + 自动发音 ===== */
@@ -234,13 +278,21 @@ export default function LearnSession() {
   useEffect(() => {
     if (phase !== 'exposure' || !exposureItem) return
     setExposureReady(false)
+    let cancelled = false
+    let exampleTimer: number | undefined
     const target = itemText(exposureItem)
     const example = itemExample(exposureItem)
     const el = speak(target)
     if (example) prefetchTts(example, 2, 'fish')
     const onTargetEnded = example ? () => {
       // A manual playback change or a new card owns the shared element now.
-      if (getAudioState().text === cleanTtsText(target)) speak(example, 2, 'fish')
+      if (cancelled || getAudioState().text !== cleanTtsText(target)) return
+      exampleTimer = window.setTimeout(() => {
+        if (cancelled) return
+        const audio = getAudioState()
+        if (audio.text !== cleanTtsText(target) || audio.playing || audio.loading) return
+        speak(example, 2, 'fish')
+      }, EXPOSURE_EXAMPLE_DELAY_MS)
     } : undefined
     if (onTargetEnded) el.addEventListener('ended', onTargetEnded, { once: true })
     // Warm both audio files for the next card without prefetching the whole lesson.
@@ -252,7 +304,9 @@ export default function LearnSession() {
     }
     const t = window.setTimeout(() => setExposureReady(true), MIN_EXPOSURE_MS)
     return () => {
+      cancelled = true
       window.clearTimeout(t)
+      if (exampleTimer !== undefined) window.clearTimeout(exampleTimer)
       if (onTargetEnded) el.removeEventListener('ended', onTargetEnded)
     }
   }, [phase, exposureIndex, exposureItem, items])
@@ -476,12 +530,7 @@ export default function LearnSession() {
     e.preventDefault()
     if (phase === 'exposure') {
       if (!exposureReady || !exposureItem) return
-      stopAudio()
-      if (exposureIndex + 1 < items.length) setExposureIndex(exposureIndex + 1)
-      else {
-        setPhase('quiz')
-        setQuizIndex(0)
-      }
+      advanceExposure()
     } else if (phase === 'quiz' && activeQuizEntry && quiz) {
       if (submitted) void answerAudio.advance(nextQuiz)
       else if (selectedKey) submitQuiz()
@@ -551,15 +600,19 @@ export default function LearnSession() {
     }
   }, [playCompletion])
 
-  const finishSession = useCallback((resultsOverride?: Record<number, number>) => {
+  const finishSession = useCallback((resultsOverride?: Record<number, number>, knownOverride?: number[]) => {
     if (!contentId || !learnType || submitting || pendingSave.current) return
+    if (undoTimerRef.current !== undefined) window.clearTimeout(undoTimerRef.current)
+    setUndoKnown(null)
     setPhase('report')
 
     const results = resultsOverride ?? masteryResults
+    const activeKnown = new Set(knownOverride ?? knownIds)
     const progressItems = Object.entries(results).map(([id, m]) => ({
       item_id: Number(id),
       item_type: learnType,
       mastery: m,
+      ...(activeKnown.has(Number(id)) ? { known: true } : {}),
     }))
     const dist = { forgot: 0, fuzzy: 0, remembered: 0, solid: 0 }
     Object.values(results).forEach((m) => {
@@ -598,14 +651,171 @@ export default function LearnSession() {
     if (!persistLearningResult(pendingSave.current)) setDraftError(true)
     void saveSession()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contentId, learnType, masteryResults, attemptState, submitting, items.length, saveSession, session])
+  }, [contentId, learnType, masteryResults, knownIds, attemptState, submitting, items.length, saveSession, session])
+
+  const advanceExposure = () => {
+    stopAudio()
+    const knownSet = new Set(knownIds)
+    let nextIdx = -1
+    for (let i = exposureIndex + 1; i < items.length; i++) {
+      if (!knownSet.has(items[i].id)) {
+        nextIdx = i
+        break
+      }
+    }
+    if (nextIdx !== -1) {
+      setExposureIndex(nextIdx)
+    } else if (quizQueue.length > 0) {
+      setPhase('quiz')
+      setQuizIndex(0)
+    } else if (recallOrder.length > 0) {
+      setPhase('recall')
+      setRecallIndex(0)
+    } else {
+      finishSession()
+    }
+  }
+
+  const markCurrentKnown = (item: LearnItem) => {
+    if (phase === 'report' || submitting || pendingSave.current) return
+    if (knownIds.includes(item.id)) return
+    stopAudio()
+    answerAudio.cancel()
+    const snapshot: KnownUndoState = {
+      item,
+      phase,
+      exposureIndex,
+      quizQueue,
+      quizIndex,
+      retryQueue,
+      recallOrder,
+      recallIndex,
+      masteryResults,
+      knownIds,
+      selectedKey,
+      submitted,
+      flipped,
+      wordSelectDone,
+      wordSelectOk,
+    }
+    try {
+      markMemoryKnown(memory.current, item.type, item.id)
+    } catch {
+      setDraftError(true)
+      return
+    }
+    const nextKnownIds = [...knownIds, item.id]
+    const nextKnownSet = new Set(nextKnownIds)
+    const nextMasteryResults = { ...masteryResults, [item.id]: 5 }
+    const nextQuizQueue = phase === 'exposure'
+      ? quizQueue.filter((entry) => entry.item.id !== item.id)
+      : quizQueue.filter((entry, idx) => idx < quizIndex || entry.item.id !== item.id)
+    const nextRetryQueue = retryQueue.filter((entry) => entry.item.id !== item.id)
+    const nextRecallOrder = phase === 'recall'
+      ? recallOrder.filter((id, idx) => idx < recallIndex || id !== item.id)
+      : recallOrder.filter((id) => id !== item.id)
+
+    setKnownIds(nextKnownIds)
+    setMasteryResults(nextMasteryResults)
+    setQuizQueue(nextQuizQueue)
+    setRetryQueue(nextRetryQueue)
+    setRecallOrder(nextRecallOrder)
+
+    let keptSessionOpen = true
+    if (phase === 'exposure') {
+      let nextExpIdx = -1
+      for (let i = exposureIndex + 1; i < items.length; i++) {
+        if (!nextKnownSet.has(items[i].id)) {
+          nextExpIdx = i
+          break
+        }
+      }
+      if (nextExpIdx !== -1) {
+        setExposureIndex(nextExpIdx)
+      } else if (nextQuizQueue.length > 0) {
+        setPhase('quiz')
+        setQuizIndex(0)
+        setSelectedKey(null)
+        setSubmitted(false)
+      } else if (nextRecallOrder.length > 0) {
+        setPhase('recall')
+        setRecallIndex(0)
+      } else {
+        keptSessionOpen = false
+        finishSession(nextMasteryResults, nextKnownIds)
+      }
+    } else if (phase === 'quiz') {
+      setSelectedKey(null)
+      setSubmitted(false)
+      if (quizIndex < nextQuizQueue.length) {
+        // quizIndex now points to the next item after filtering
+      } else if (nextRetryQueue.length > 0) {
+        const dedup: QuizEntry[] = []
+        for (const entry of nextRetryQueue) {
+          if (!dedup.some((d) => d.item.id === entry.item.id && d.stage === entry.stage)) dedup.push(entry)
+        }
+        setQuizQueue([...nextQuizQueue, ...shuffle(dedup)])
+        setQuizIndex(nextQuizQueue.length)
+        setRetryQueue([])
+      } else if (nextRecallOrder.length > 0) {
+        setPhase('recall')
+        setRecallIndex(0)
+      } else {
+        keptSessionOpen = false
+        finishSession(nextMasteryResults, nextKnownIds)
+      }
+    } else if (phase === 'recall') {
+      setFlipped(false)
+      setWordSelectDone(false)
+      setWordSelectOk(false)
+      if (recallIndex >= nextRecallOrder.length) {
+        keptSessionOpen = false
+        finishSession(nextMasteryResults, nextKnownIds)
+      }
+    }
+
+    if (keptSessionOpen) {
+      if (undoTimerRef.current !== undefined) window.clearTimeout(undoTimerRef.current)
+      setUndoKnown(snapshot)
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoKnown(null)
+        undoTimerRef.current = undefined
+      }, 5000)
+    }
+  }
+
+  const handleUndoKnown = () => {
+    if (!undoKnown || phase === 'report') return
+    if (undoTimerRef.current !== undefined) {
+      window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = undefined
+    }
+    stopAudio()
+    answerAudio.cancel()
+    unmarkMemoryKnown(memory.current, undoKnown.item.type, undoKnown.item.id)
+    setPhase(undoKnown.phase)
+    setExposureIndex(undoKnown.exposureIndex)
+    setQuizQueue(undoKnown.quizQueue)
+    setQuizIndex(undoKnown.quizIndex)
+    setRetryQueue(undoKnown.retryQueue)
+    setRecallOrder(undoKnown.recallOrder)
+    setRecallIndex(undoKnown.recallIndex)
+    setMasteryResults(undoKnown.masteryResults)
+    setKnownIds(undoKnown.knownIds)
+    setSelectedKey(undoKnown.selectedKey)
+    setSubmitted(undoKnown.submitted)
+    setFlipped(undoKnown.flipped)
+    setWordSelectDone(undoKnown.wordSelectDone)
+    setWordSelectOk(undoKnown.wordSelectOk)
+    setUndoKnown(null)
+  }
 
   /* ===== 渲染 ===== */
   if (loadErr)
     return (
         <div className="page page-full learn-session-page">
         <Navbar title="沉浸学习" />
-        <ErrorState message={loadErr} onRetry={() => location.reload()} />
+        <ErrorState message={loadErr} onRetry={() => window.location.reload()} />
       </div>
     )
   if (!session)
@@ -617,12 +827,12 @@ export default function LearnSession() {
   if (historical)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" onBack={() => navigate('/', { replace: true })} />
+        <Navbar title="沉浸学习" fallback="/" />
         <EmptyState
           title="历史内容不能重复学习"
           desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
           action={
-            <button className="btn btn-primary" onClick={() => navigate('/', { replace: true })}>
+            <button className="btn btn-primary" onClick={() => backTo(navigate, routerLocation, '/')}>
               回今天学习
             </button>
           }
@@ -632,16 +842,32 @@ export default function LearnSession() {
   if (alreadyDone)
     return (
       <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" onBack={() => navigate('/', { replace: true })} />
+        <Navbar title="沉浸学习" fallback="/" />
         <EmptyState
           title={`今天已学完${learnType === 'phrase' ? '短语' : '单词'}`}
-          desc="这部分今天已经学习过了，去学剩下的内容吧。"
+          desc={session.other_type_completed
+            ? '今日该部分已学习完成，可以回首页查看或再练一遍。'
+            : `这部分今天已经学习过了，可以直接去学${nextTypeLabel}。`}
           action={
-            <div className="row" style={{ gap: 10 }}>
-              <button className="btn btn-primary" onClick={() => navigate('/', { replace: true })}>
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {!session.other_type_completed && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`, { replace: true })}
+                >
+                  去学{nextTypeLabel}
+                </button>
+              )}
+              <button
+                className={session.other_type_completed ? 'btn btn-primary' : 'btn btn-outline'}
+                onClick={() => backTo(navigate, routerLocation, '/')}
+              >
                 回今天学习
               </button>
-              <button className="btn btn-outline" onClick={() => location.assign(`?practice=1`)}>
+              <button
+                className="btn btn-outline"
+                onClick={() => navigate(`/learn/${contentId}/${learnType}?practice=1`, { replace: true })}
+              >
                 再练一遍
               </button>
             </div>
@@ -706,6 +932,13 @@ export default function LearnSession() {
       {/* ===== 阶段 1：曝光 ===== */}
       {phase === 'exposure' && exposureItem && (
         <div className="learn-card anim-in" key={exposureItem.id}>
+          <div className="learn-card__top">
+            <span className="learn-card__top-spacer" aria-hidden />
+            <button type="button" className="learn-known-btn" onClick={() => markCurrentKnown(exposureItem)}>
+              <CheckCircle2 size={14} aria-hidden />
+              已掌握
+            </button>
+          </div>
           <DoubleClickLookupText text={itemText(exposureItem)} className="learn-card__en" />
           {exposureItem.type === 'word' && <div className="muted">{exposureItem.phonetic} · {exposureItem.part_of_speech}</div>}
           <div className="row" style={{ gap: 12 }}>
@@ -732,14 +965,7 @@ export default function LearnSession() {
           <div className="focus-actions"><button
             className="btn btn-primary btn-block btn-lg"
             disabled={!exposureReady}
-            onClick={() => {
-              stopAudio()
-              if (exposureIndex + 1 < items.length) setExposureIndex(exposureIndex + 1)
-              else {
-                setPhase('quiz')
-                setQuizIndex(0)
-              }
-            }}
+            onClick={advanceExposure}
           >
             {exposureReady ? '继续' : '阅读中…'}
           </button></div>
@@ -752,9 +978,15 @@ export default function LearnSession() {
           className={`quiz-card-main anim-in${submitted ? (selectedKey === quiz.answer ? ' is-ok' : ' is-bad') : ''}`}
           key={`${activeQuizEntry.item.id}-${activeQuizEntry.stage}-${quizIndex}`}
         >
-          <span className="type-badge">
-            {activeQuizEntry.stage === 2 ? '理解' : '运用'}
-          </span>
+          <div className="learn-card__top">
+            <span className="type-badge">
+              {activeQuizEntry.stage === 2 ? '理解' : '运用'}
+            </span>
+            <button type="button" className="learn-known-btn" onClick={() => markCurrentKnown(activeQuizEntry.item)}>
+              <CheckCircle2 size={14} aria-hidden />
+              已掌握
+            </button>
+          </div>
           <div className="prompt" style={{ textAlign: 'left' }}>{quiz.question}</div>
           <div className="opts">
             {quiz.options.map((opt) => {
@@ -805,6 +1037,17 @@ export default function LearnSession() {
           className={`learn-card learn-flip anim-in${wordSelectDone ? (wordSelectOk ? ' is-ok' : ' is-bad') : ''}`}
           key={recallItem.id}
         >
+          <div className="learn-card__top">
+            <span className="learn-stage-tag">
+              {slots.length === 0
+                ? (flipped ? '回忆自评' : '用英语怎么说？')
+                : (recallItem.type === 'word' ? '拼出这个单词' : '拼出这个短语')}
+            </span>
+            <button type="button" className="learn-known-btn" onClick={() => markCurrentKnown(recallItem)}>
+              <CheckCircle2 size={14} aria-hidden />
+              已掌握
+            </button>
+          </div>
           {slots.length === 0 ? (
             /* 自评翻卡 */
             flipped ? (
@@ -827,7 +1070,6 @@ export default function LearnSession() {
               </>
             ) : (
               <>
-                <div className="learn-stage-tag">用英语怎么说？</div>
                 <div className="learn-card__zh" style={{ fontSize: 20, fontWeight: 600 }}>
                   {recallItem.meaning}
                 </div>
@@ -836,7 +1078,6 @@ export default function LearnSession() {
           ) : (
             /* 拼写：短语按词块、单词按字母 */
             <>
-              <div className="learn-stage-tag">{recallItem.type === 'word' ? '拼出这个单词' : '拼出这个短语'}</div>
               <div className="learn-card__zh" style={{ fontSize: 18, fontWeight: 600 }}>
                 {recallItem.meaning}
               </div>
@@ -943,8 +1184,12 @@ export default function LearnSession() {
               <p className="result-hero__streak"><Flame size={16} aria-hidden />已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天</p>
             )}
           </div>
-          <div className="learn-result-summary" aria-label="本次学习结果">
+          <div
+            className={`learn-result-summary${countDist(masteryResults, 5) > 0 ? ' learn-result-summary--three' : ''}`}
+            aria-label="本次学习结果"
+          >
             {[
+              ...(countDist(masteryResults, 5) > 0 ? [{ label: '已掌握', n: countDist(masteryResults, 5) }] : []),
               { label: '记住了', n: countDist(masteryResults, 4) + countDist(masteryResults, 3) },
               { label: '待复习', n: countDist(masteryResults, 0) + countDist(masteryResults, 1) },
             ].map((r) => (
@@ -967,7 +1212,7 @@ export default function LearnSession() {
                   <button
                     className="learning-checkin-receipt__action"
                     type="button"
-                    onClick={() => navigate(`/conversation?mode=topic&contentId=${contentId}`)}
+                    onClick={() => navigate(`/conversation?mode=topic&contentId=${contentId}`, { replace: true })}
                   >
                     练今日场景实战<ArrowRight size={14} aria-hidden />
                   </button>
@@ -985,16 +1230,22 @@ export default function LearnSession() {
               去复习 <span aria-hidden>→</span>
             </button>
           )}
-          <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => navigate('/', { replace: true })}>返回今日</button>
+          <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => backTo(navigate, routerLocation, '/')}>返回今日</button>
         </div>
       )}
 
+      {undoKnown && phase !== 'report' && (
+        <div className="learn-undo-toast" role="status">
+          <span>已标记「{itemText(undoKnown.item)}」为已掌握，不再进入复习</span>
+          <button type="button" className="learn-undo-toast__btn" onClick={handleUndoKnown}>撤销</button>
+        </div>
+      )}
       {confirmExit && (
         <Confirm
           title="退出学习？"
           desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已保存在此设备，下次可以继续。'}
           confirmText="退出"
-          onConfirm={() => navigate('/', { replace: true })}
+          onConfirm={() => safeBack(navigate, routerLocation, '/')}
           onCancel={() => setConfirmExit(false)}
         />
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
   Copy, Download, Eye, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
@@ -22,6 +22,7 @@ import AdminAppReleasePanel from '../components/AdminAppReleasePanel'
 import AdminUsersDashboardPanel, { type UserQuickFilter } from '../components/AdminUsersDashboard'
 import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
+import { backTo } from '../lib/navigation'
 import { DIFFICULTY_OPTIONS, LEARNING_SCENARIOS, difficultyMeta, normalizeDifficultyTier, scenarioLabel } from '../lib/difficulty'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type { DifficultyTier } from '../types/api'
@@ -109,6 +110,8 @@ const NAV_GROUPS: Array<{
 
 export default function Admin() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const exitAdmin = () => backTo(navigate, location, '/')
   const [hasKey, setHasKey] = useState(() => Boolean(adminStorage.get()))
   const [keyInput, setKeyInput] = useState('')
   const [checking, setChecking] = useState(false)
@@ -170,7 +173,7 @@ export default function Admin() {
   if (!hasKey) {
     return (
       <div className="page page-full">
-        <Navbar title="管理后台" onBack={() => navigate('/settings')} />
+        <Navbar title="管理后台" backLabel="返回应用" onBack={exitAdmin} />
         <div className="admin-panel admin-keygate">
           <div className="admin-keygate__title">输入管理密钥</div>
           <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
@@ -212,7 +215,7 @@ export default function Admin() {
               className="icon-button admin-sidebar__back"
               aria-label="返回应用"
               title="返回应用"
-              onClick={() => navigate('/settings')}
+              onClick={exitAdmin}
             >
               <ArrowLeft size={16} />
             </button>

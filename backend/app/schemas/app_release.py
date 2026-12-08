@@ -148,3 +148,15 @@ class AppReleaseNotesResponse(BaseModel):
     min_version: str = MIN_PUBLIC_RELEASE_NOTE_VERSION
     current_version: Optional[str] = None
     items: list[OtaReleaseNoteEntry] = Field(default_factory=list)
+
+
+class AppDownloadPlatformInfo(BaseModel):
+    url: str
+    latest_version: Optional[str] = None
+    notes: str = ""
+    channel: Literal["apk", "testflight", "appstore"]
+
+
+class AppDownloadsResponse(BaseModel):
+    android: AppDownloadPlatformInfo
+    ios: AppDownloadPlatformInfo

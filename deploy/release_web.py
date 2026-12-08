@@ -34,9 +34,11 @@ def health():
 def merge_missing(source, destination):
     copied = 0
     for item in sorted(source.rglob("*")):
+        relative = item.relative_to(source)
+        if relative.as_posix() == "downloads" and item.is_symlink():
+            continue
         if item.is_symlink():
             raise ValueError(f"Unexpected symlink in static tree: {item}")
-        relative = item.relative_to(source)
         if relative.as_posix() in CONTROL_FILES or item.name.startswith("._"):
             continue
         target = destination / relative
@@ -153,8 +155,17 @@ class Release:
         verify(self.staged, manifest)
         retained = merge_missing(previous, self.staged)
         # Rollback keeps the previous entry/SW while serving new hashed assets too.
-        shutil.copytree(previous, self.rollback_web, symlinks=False)
+        shutil.copytree(
+            previous,
+            self.rollback_web,
+            symlinks=False,
+            ignore=lambda directory, names: ["downloads"] if Path(directory) == previous else [],
+        )
         merge_missing(self.staged, self.rollback_web)
+        downloads = self.root / "downloads"
+        rollback_downloads = self.rollback_web / "downloads"
+        if downloads.is_dir() and not rollback_downloads.exists() and not rollback_downloads.is_symlink():
+            rollback_downloads.symlink_to(downloads)
         if digest(self.rollback_web / "index.html") != previous_index:
             raise RuntimeError("Rollback entry was modified")
         state = {
@@ -176,6 +187,10 @@ class Release:
             raise RuntimeError("Live files changed after preparation")
         verify(self.staged, state["manifest"])
         health()
+        downloads = self.root / "downloads"
+        staged_downloads = self.staged / "downloads"
+        if downloads.is_dir() and not staged_downloads.exists() and not staged_downloads.is_symlink():
+            staged_downloads.symlink_to(downloads)
         self.atomic_link(self.staged)
         state["phase"] = "live"
         save(self.state_path, state)

@@ -214,6 +214,14 @@ class TomorrowInfo(BaseModel):
     cefr_level: str = "B1-B2"
 
 
+class PreviousContentInfo(BaseModel):
+    id: int
+    date: date
+    theme_zh: str
+    theme_en: str = ""
+    category_zh: str = ""
+
+
 class TodayResponse(BaseModel):
     content: Optional[DailyContentOut] = None
     progress: ProgressInfo = ProgressInfo()
@@ -221,6 +229,9 @@ class TodayResponse(BaseModel):
     tomorrow: Optional[TomorrowInfo] = None
     availability: Literal["available", "before_release", "unavailable"] = "unavailable"
     release_at: Optional[datetime] = None
+    business_date: Optional[date] = None
+    checkin_deadline_at: Optional[datetime] = None
+    previous_content: Optional[PreviousContentInfo] = None
     difficulty: str = "intermediate"
     cefr_level: str = "B1-B2"
     fallback_from_difficulty: Optional[str] = None

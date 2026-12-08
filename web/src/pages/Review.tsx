@@ -3,7 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import type { AchievementFeedback, ReviewOverview, ReviewItem, QuizQuestion, CalendarDayDetail } from '../types/api'
+import type {
+  AchievementFeedback, CalendarDayDetail, ExcludedReviewItem,
+  ExcludedReviewListResponse, QuizQuestion, ReviewItem, ReviewOverview,
+} from '../types/api'
 import { shuffle, todayStr, parseDate } from '../lib/format'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
@@ -65,11 +68,55 @@ export default function Review() {
   const now = parseDate(todayStr())
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 })
   const [dayDetail, setDayDetail] = useState<CalendarDayDetail | null>(null)
+  const [excludedOpen, setExcludedOpen] = useState(false)
+  const [excludedLoading, setExcludedLoading] = useState(false)
+  const [excludedItems, setExcludedItems] = useState<ExcludedReviewItem[]>([])
+  const [excludedErr, setExcludedErr] = useState<string | null>(null)
+  const [restoringKey, setRestoringKey] = useState<string | null>(null)
 
   const overview = useApi<ReviewOverview>(
     () => api.get<ReviewOverview>(`/review/overview?year=${ym.y}&month=${ym.m}`),
     [ym],
   )
+
+  useEffect(() => {
+    if (!excludedOpen) return
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setExcludedOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [excludedOpen])
+
+  const openExcludedSheet = async () => {
+    setExcludedOpen(true)
+    setExcludedLoading(true)
+    setExcludedErr(null)
+    try {
+      const res = await api.get<ExcludedReviewListResponse>('/review/excluded')
+      setExcludedItems(res.items ?? [])
+    } catch (e) {
+      setExcludedErr(e instanceof Error ? e.message : '加载失败，请重试')
+    } finally {
+      setExcludedLoading(false)
+    }
+  }
+
+  const handleRestoreExcluded = async (item: ExcludedReviewItem) => {
+    const key = `${item.item_type}:${item.item_id}`
+    if (restoringKey) return
+    setRestoringKey(key)
+    try {
+      await api.post('/review/restore', { item_type: item.item_type, item_id: item.item_id })
+      setExcludedItems((prev) => prev.filter((it) => !(it.item_type === item.item_type && it.item_id === item.item_id)))
+      toast('已恢复加入复习计划，明天起进入复习')
+      overview.refresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '恢复失败，请重试')
+    } finally {
+      setRestoringKey(null)
+    }
+  }
 
   /* ===== 会话 ===== */
   const [entries, setEntries] = useState<QueueEntry[]>([])
@@ -386,6 +433,16 @@ export default function Review() {
                 </div>
               ))}
             </div>
+            {(ov.excluded_count ?? 0) > 0 && (
+              <button
+                type="button"
+                className="review-excluded-btn"
+                onClick={() => void openExcludedSheet()}
+              >
+                <span>已标记免复习（{ov.excluded_count} 项）</span>
+                <span>管理</span>
+              </button>
+            )}
             {!!ov.review_schedule?.length && (
               <div className="review-schedule">
                 <h3>复习节奏</h3>
@@ -484,6 +541,54 @@ export default function Review() {
               )}
               {!dayDetail.reviewed && !dayDetail.has_content && (
                 <div className="hint" style={{ textAlign: 'center', padding: 20 }}>该日暂无学习记录</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {excludedOpen && (
+          <div className="sheet-mask" onClick={() => setExcludedOpen(false)}>
+            <div
+              className="sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label="已标记免复习内容"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="cal__head">
+                <span className="cal__title">已标记免复习</span>
+                <button type="button" className="hint" aria-label="关闭" onClick={() => setExcludedOpen(false)}>✕</button>
+              </div>
+              <p className="hint" style={{ fontSize: 13, marginTop: 4 }}>
+                这些内容已在学习中标记为「已掌握」，不会出现在待复习队列中。
+              </p>
+              {excludedLoading && <LoadingDots />}
+              {excludedErr && <ErrorState message={excludedErr} onRetry={() => void openExcludedSheet()} />}
+              {!excludedLoading && !excludedErr && excludedItems.length === 0 && (
+                <div className="hint" style={{ textAlign: 'center', padding: 20 }}>暂无免复习内容</div>
+              )}
+              {!excludedLoading && !excludedErr && excludedItems.length > 0 && (
+                <div className="review-excluded-list">
+                  {excludedItems.map((item) => {
+                    const key = `${item.item_type}:${item.item_id}`
+                    return (
+                      <div key={key} className="review-excluded-item">
+                        <div className="review-excluded-item__copy">
+                          <strong>{item.text}</strong>
+                          <span>{item.meaning || (item.item_type === 'phrase' ? '短语' : '单词')}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-outline review-excluded-item__btn"
+                          disabled={restoringKey === key}
+                          onClick={() => void handleRestoreExcluded(item)}
+                        >
+                          {restoringKey === key ? '恢复中…' : '恢复复习'}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
               )}
             </div>
           </div>

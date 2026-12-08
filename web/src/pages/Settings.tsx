@@ -5,8 +5,10 @@ import {
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import ReleaseNotesSheet from '../components/ReleaseNotesSheet'
+import AppDownloadModal from '../components/AppDownloadModal'
 import { Confirm } from '../components/Toast'
 import UserFeedbackSheet from '../components/UserFeedbackSheet'
+import { isWebAppDownloadVisible } from '../lib/appDownload'
 import { toast } from '../lib/toast'
 import { api, storage } from '../lib/api'
 import { useApi } from '../hooks/useApi'
@@ -63,6 +65,7 @@ export default function Settings() {
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
+  const [downloadOpen, setDownloadOpen] = useState(false)
   const [theme, setTheme] = useState<ThemePreference>(() => getThemePreference())
   const [profile, setProfile] = useState<AuthProfile | null>(null)
   const [savingTier, setSavingTier] = useState(false)
@@ -161,6 +164,7 @@ export default function Settings() {
   const isEmailAccount = profile?.accountType === 'email' || (!phone && Boolean(emailDisplay))
   const currentTier = profile?.difficultyPreference ?? 'intermediate'
   const showMobileUpdateRow = isNativeMobile()
+  const showWebDownloadRow = !showMobileUpdateRow && isWebAppDownloadVisible()
   const legacyNative = isLegacyNativeShell()
 
   const applyReminderChange = async (next: ReminderSettings) => {
@@ -466,6 +470,21 @@ export default function Settings() {
         </button>
       )}
 
+      {showWebDownloadRow && (
+        <button
+          type="button"
+          className="setting-row"
+          onClick={() => setDownloadOpen(true)}
+        >
+          <Download size={16} color="var(--color-text-secondary)" />
+          <span className="grow">下载移动端 App</span>
+          <span className="hint" style={{ fontSize: 12.5, fontWeight: 400 }}>
+            Android / iOS
+          </span>
+          <ChevronRight size={15} color="var(--color-text-hint)" />
+        </button>
+      )}
+
       <div className="version-info" style={{ marginTop: 'auto' }}>
         <b>EasySpeak</b>
         <br />
@@ -509,6 +528,7 @@ export default function Settings() {
           refreshReleaseNotes()
         }} />
       )}
+      {downloadOpen && <AppDownloadModal onClose={() => setDownloadOpen(false)} />}
     </div>
   )
 }

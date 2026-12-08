@@ -34,7 +34,7 @@ async function mockMedia(page: Page) {
       timers.set(this, window.setTimeout(() => {
         marks.push({ src, event: 'ended', time: performance.now() })
         this.dispatchEvent(new Event('ended'))
-      }, src.includes('/tts?') ? 700 : 200))
+      }, src.includes('/tts?') ? ((window as typeof window & { ttsDurationMs?: number }).ttsDurationMs ?? 700) : 200))
       return Promise.resolve()
     }
     HTMLMediaElement.prototype.pause = function () {
@@ -124,18 +124,48 @@ test('stalled answer audio releases one queued Continue at the safety timeout', 
   await expect(page.locator('.qplay-meta')).toContainText('2 / 2', { timeout: 18000 })
 })
 
-test('exposure plays the matching example once after the target pronunciation', async ({ page }) => {
+test('exposure plays the matching example once after a 700ms pause following target pronunciation', async ({ page }) => {
   await mockApp(page)
   await mockMedia(page)
   await page.goto('/learn/1/word')
   await expect.poll(async () => (await mediaMarks(page)).filter((mark) =>
     mark.event === 'play' && mark.src.includes('/tts?')).length).toBe(2)
   await page.waitForTimeout(750)
-  const plays = (await mediaMarks(page)).filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))
+  const marks = await mediaMarks(page)
+  const plays = marks.filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))
+  const targetEnd = marks.find((mark) => mark.event === 'ended' && mark.src === plays[0].src)!
   expect(plays).toHaveLength(2)
   expect(new URL(plays[0].src).searchParams.get('text')).toBe('barista')
   expect(new URL(plays[1].src).searchParams.get('text')).toBe('The barista remembers my order')
   expect(new URL(plays[1].src).searchParams.get('source')).toBe('fish')
+  expect(plays[1].time - targetEnd.time).toBeGreaterThanOrEqual(550)
+})
+
+test('cancelling exposure during the 700ms pause prevents delayed example playback', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => Object.assign(window, { ttsDurationMs: 2200 }))
+  await mockMedia(page)
+  await page.route('**/api/v1/learn/session', (route) => {
+    const quiz = { question: '选择正确释义', options: choice.options, answer: 'A' }
+    const first = { ...content.words[0], type: 'word', stage2_quiz: quiz, stage3_quiz: quiz }
+    const second = { ...content.words[1], type: 'word', example: null, stage2_quiz: quiz, stage3_quiz: quiz }
+    return route.fulfill({ json: {
+      session_id: 'cancel-delay', learn_type: 'word', theme_zh: content.theme_zh, theme_en: content.theme_en,
+      total_items: 2, batch_size: 2, items: [first, second],
+    } })
+  })
+  await page.goto('/learn/1/word')
+  // 继续 enables at 2000ms; barista ends at 2200ms and schedules example for 2900ms.
+  // Poll every 50ms so click lands immediately inside the [2200ms, 2900ms] gap.
+  await expect.poll(
+    async () => (await mediaMarks(page)).some((mark) => mark.event === 'ended' && mark.src.includes('barista')),
+    { intervals: [50] },
+  ).toBe(true)
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await page.waitForTimeout(900)
+  const plays = (await mediaMarks(page)).filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))
+  expect(plays.map((mark) => new URL(mark.src).searchParams.get('text'))).toEqual(['barista', 'espresso'])
 })
 
 test('manual example playback does not retrigger the exposure chain', async ({ page }) => {

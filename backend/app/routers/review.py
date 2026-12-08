@@ -7,7 +7,7 @@ import random
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -26,8 +26,11 @@ from app.schemas.user import (
     MemoryQueueResponse,
     CalendarDay,
     CalendarDayDetail,
+    ExcludedReviewItem,
+    ExcludedReviewListResponse,
     MasteryUpdate,
     ProgressSummary,
+    RestoreReviewRequest,
     ReviewCompleteResponse,
     ReviewDueResponse,
     ReviewItem,
@@ -35,7 +38,7 @@ from app.schemas.user import (
     ReviewOverviewResponse,
     ReviewScheduleCount,
 )
-from app.utils.memory import INTERVALS
+from app.utils.memory import INTERVALS, restore_memory_review
 from app.utils.memory_projection import QUEUE_FILTERS, memory_enabled, public_memory
 from app.utils.learning_progress import has_formal_progress
 from app.utils.spaced_repetition import (
@@ -375,6 +378,7 @@ def _get_memory_summary(user: User, db: Session, now: datetime, *, projection=No
         db.query(func.count(UserProgress.id))
         .filter(
             UserProgress.openid == user.openid,
+            UserProgress.review_excluded == False,
             public_progress(),
             UserProgress.next_review.isnot(None),
             UserProgress.next_review <= due_soon_cutoff,
@@ -386,6 +390,7 @@ def _get_memory_summary(user: User, db: Session, now: datetime, *, projection=No
         db.query(func.count(UserProgress.id))
         .filter(
             UserProgress.openid == user.openid,
+            UserProgress.review_excluded == False,
             public_progress(),
             UserProgress.next_review.isnot(None),
             UserProgress.next_review > due_soon_cutoff,
@@ -399,9 +404,14 @@ def _get_memory_summary(user: User, db: Session, now: datetime, *, projection=No
         .filter(
             UserProgress.openid == user.openid,
             public_progress(),
-            UserProgress.mastery >= 4,
-            UserProgress.next_review.isnot(None),
-            UserProgress.next_review > consolidating_cutoff,
+            or_(
+                UserProgress.review_excluded == True,
+                and_(
+                    UserProgress.mastery >= 4,
+                    UserProgress.next_review.isnot(None),
+                    UserProgress.next_review > consolidating_cutoff,
+                ),
+            ),
         )
         .scalar()
         or 0
@@ -478,6 +488,7 @@ def get_review_overview(
             .filter(
                 UserProgress.openid == user.openid,
                 UserProgress.next_review.isnot(None),
+                UserProgress.review_excluded == False,
                 UserProgress.next_review <= review_cutoff,
                 public_progress(),
             )
@@ -676,11 +687,29 @@ def get_review_overview(
 
     from app.models.memory import MemoryPolicy
     policy = db.query(MemoryPolicy).filter_by(id=1).first()
+    if use_memory and projection is not None:
+        excluded_count = projection.counts.get("review_excluded", 0)
+    else:
+        excluded_rows = (
+            db.query(UserProgress.phrase_id, UserProgress.word_id)
+            .filter(
+                UserProgress.openid == user.openid,
+                UserProgress.review_excluded == True,
+                public_progress(),
+            )
+            .all()
+        )
+        excluded_count = len({
+            ("phrase", row.phrase_id) if row.phrase_id else ("word", row.word_id)
+            for row in excluded_rows
+            if row.phrase_id or row.word_id
+        })
     return ReviewOverviewResponse(
         policy_mode=policy.mode if policy else "disabled",
         memory=MemoryCounts(**projection.counts) if projection is not None else None,
         review_schedule=_review_schedule(projection),
         due_count=due_count,
+        excluded_count=excluded_count,
         today_review_count=today_review_count,
         calendar_dates=calendar_dates,
         memory_summary=_get_memory_summary(user, db, now, projection=projection),
@@ -757,6 +786,7 @@ def get_due_reviews(
         .filter(
             UserProgress.openid == user.openid,
             UserProgress.next_review.isnot(None),
+            UserProgress.review_excluded == False,
             UserProgress.next_review <= review_cutoff,
             public_progress(),
         )
@@ -1043,3 +1073,82 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
         issue_activity(db, user, activity_id, "review", checks, {"queue_filter": queue_filter, "item_keys": item_keys}, response.model_dump(mode="json"), now)
     db.commit()
     return response
+
+
+@router.get("/excluded", response_model=ExcludedReviewListResponse)
+def get_excluded_reviews(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List items marked as known/mastered and excluded from future reviews."""
+    items: list[ExcludedReviewItem] = []
+    if memory_enabled(db):
+        for projected in public_memory(db, user.openid).select("review_excluded"):
+            items.append(ExcludedReviewItem(
+                item_type=projected.state.item_type,
+                item_id=projected.state.item_id,
+                text=projected.data["text"],
+                meaning=projected.data.get("meaning"),
+            ))
+    else:
+        rows = (
+            db.query(UserProgress)
+            .filter(
+                UserProgress.openid == user.openid,
+                UserProgress.review_excluded == True,
+                public_progress(),
+            )
+            .order_by(UserProgress.id.desc())
+            .all()
+        )
+        seen: set[tuple[str, int]] = set()
+        word_ids = [r.word_id for r in rows if r.word_id]
+        phrase_ids = [r.phrase_id for r in rows if r.phrase_id]
+        words = {w.id: w for w in db.query(Word).filter(Word.id.in_(word_ids)).all()} if word_ids else {}
+        phrases = {p.id: p for p in db.query(Phrase).filter(Phrase.id.in_(phrase_ids)).all()} if phrase_ids else {}
+        for row in rows:
+            if row.word_id and row.word_id in words and ("word", row.word_id) not in seen:
+                seen.add(("word", row.word_id))
+                w = words[row.word_id]
+                items.append(ExcludedReviewItem(item_type="word", item_id=w.id, text=w.word, meaning=w.meaning))
+            elif row.phrase_id and row.phrase_id in phrases and ("phrase", row.phrase_id) not in seen:
+                seen.add(("phrase", row.phrase_id))
+                p = phrases[row.phrase_id]
+                items.append(ExcludedReviewItem(item_type="phrase", item_id=p.id, text=p.phrase, meaning=p.meaning))
+    return ExcludedReviewListResponse(items=items, total=len(items))
+
+
+@router.post("/restore")
+@activity_transaction
+def restore_excluded_review(
+    payload: RestoreReviewRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Restore an excluded item back into the review schedule (due tomorrow)."""
+    now = datetime.now(timezone.utc)
+    user = lock_achievement_user(user, db)
+    public_typed_item(db, payload.item_type, payload.item_id)
+    progress_col = UserProgress.phrase_id if payload.item_type == "phrase" else UserProgress.word_id
+    records = (
+        db.query(UserProgress)
+        .filter(UserProgress.openid == user.openid, progress_col == payload.item_id)
+        .all()
+    )
+    if memory_enabled(db):
+        current = restore_memory_review(db, user, payload.item_type, payload.item_id, now)
+        due_dt = datetime.combine(date.fromisoformat(current["due_on"]), time.min, tzinfo=SHANGHAI_TZ)
+        for rec in records:
+            rec.review_excluded = False
+            rec.mastery = current["step"]
+            rec.next_review = due_dt
+    else:
+        if not records:
+            raise HTTPException(status_code=404, detail="未找到学习记录")
+        due_dt = now + timedelta(days=1)
+        for rec in records:
+            rec.review_excluded = False
+            rec.mastery = 3
+            rec.next_review = due_dt
+    db.commit()
+    return {"restored": True, "item_type": payload.item_type, "item_id": payload.item_id}

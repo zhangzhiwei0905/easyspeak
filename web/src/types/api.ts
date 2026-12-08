@@ -71,6 +71,14 @@ export interface DailyListItem {
   image_url?: string | null
 }
 
+export interface PreviousContentInfo {
+  id: number
+  date: string
+  theme_zh: string
+  theme_en: string
+  category_zh: string | null
+}
+
 export interface TodayResponse {
   content: DailyContent | null
   progress: {
@@ -89,6 +97,9 @@ export interface TodayResponse {
   } | null
   availability?: 'available' | 'before_release' | 'unavailable'
   release_at?: string | null
+  business_date?: string | null
+  checkin_deadline_at?: string | null
+  previous_content?: PreviousContentInfo | null
   difficulty?: DifficultyTier
   cefr_level?: string
   fallback_from_difficulty?: DifficultyTier | null
@@ -163,7 +174,7 @@ export interface MemoryAnswer {
 }
 export interface MemorySubmission extends MemoryActivityContext {
   items: { item_type: 'word' | 'phrase'; item_id: number; answers?: MemoryAnswer[];
-    receipt_id?: number; completion_answers?: MemoryAnswer[] }[]
+    receipt_id?: number; completion_answers?: MemoryAnswer[]; known?: boolean }[]
 }
 export interface MemoryResult {
   item_type: 'word' | 'phrase'
@@ -300,6 +311,7 @@ export interface LearnSessionResponse {
   content_date?: string | null
   /** 服务器端该类型已全部有学习记录（换设备/旧缓存兜底） */
   already_completed?: boolean
+  other_type_completed?: boolean
 }
 
 export interface LearnReportResponse {
@@ -349,6 +361,7 @@ export interface MemoryCounts {
   mastered_words: number; mastered_phrases: number
   due: number; overdue: number; pending_error: number; legacy_pending: number
   correction_today: number; checked_today: number; passed_today: number
+  review_excluded?: number
 }
 
 export interface MemoryItem {
@@ -357,6 +370,7 @@ export interface MemoryItem {
   due_on: string; version: number; policy_version: string
   pending_error: boolean; legacy_pending: boolean; due: boolean; overdue: boolean
   correction_today: boolean; checked_today: boolean; passed_today: boolean
+  review_excluded?: boolean
   quiz_type_history?: string[]
 }
 
@@ -405,6 +419,7 @@ export interface ReviewOverview {
   review_schedule?: ReviewScheduleCount[]
   projection_version?: number
   due_count: number
+  excluded_count?: number
   today_review_count: number
   calendar_dates: CalendarDayDetail[]
   memory_summary: {
@@ -413,6 +428,18 @@ export interface ReviewOverview {
     mastered_count: number
     new_count: number
   }
+}
+
+export interface ExcludedReviewItem {
+  item_type: 'word' | 'phrase'
+  item_id: number
+  text: string
+  meaning: string | null
+}
+
+export interface ExcludedReviewListResponse {
+  items: ExcludedReviewItem[]
+  total: number
 }
 
 export interface ReviewScheduleCount {
@@ -965,6 +992,18 @@ export interface AppReleaseNotesResponse {
   min_version: string
   current_version?: string | null
   items: OtaReleaseNoteEntry[]
+}
+
+export interface AppDownloadPlatformInfo {
+  url: string
+  latest_version?: string | null
+  notes: string
+  channel: 'apk' | 'testflight' | 'appstore'
+}
+
+export interface AppDownloadsResponse {
+  android: AppDownloadPlatformInfo
+  ios: AppDownloadPlatformInfo
 }
 
 /* ===== Check-in Reminders ===== */

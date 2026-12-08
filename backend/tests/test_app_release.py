@@ -490,6 +490,46 @@ class AppReleaseApiTest(unittest.TestCase):
         self.assertEqual([item["version"] for item in legacy["items"]], ["0.27.7"])
         self.assertEqual(legacy["items"][0]["notes"], "旧字段兼容说明")
 
+    def test_public_app_downloads_defaults_and_configured_urls(self):
+        defaults = self.client.get("/api/v1/app/downloads")
+        self.assertEqual(defaults.status_code, 200, defaults.text)
+        body = defaults.json()
+        self.assertEqual(body["android"]["url"], app_release.DEFAULT_ANDROID_APK_URL)
+        self.assertEqual(body["android"]["channel"], "apk")
+        self.assertEqual(body["ios"]["url"], app_release.DEFAULT_IOS_TESTFLIGHT_URL)
+        self.assertEqual(body["ios"]["channel"], "testflight")
+
+        put_res = self.client.put(
+            "/api/v1/admin/app-release",
+            headers=ADMIN_KEY,
+            json={
+                "android": {
+                    "latest_version": "0.28.3",
+                    "latest_build": 9,
+                    "min_version": "0.26.1",
+                    "min_build": 4,
+                    "url": "https://easyspeak.amazingzz.xyz/downloads/EasySpeak-v0.28.3-release.apk",
+                    "sha256": VALID_APK_SHA,
+                    "notes": "Android 最新包",
+                },
+                "ios": {
+                    "latest_version": "0.28.3",
+                    "latest_build": 9,
+                    "min_version": "0.26.1",
+                    "min_build": 4,
+                    "url": "https://testflight.apple.com/join/CustomCode",
+                    "notes": "TestFlight 最新版",
+                },
+            },
+        )
+        self.assertEqual(put_res.status_code, 200, put_res.text)
+        configured = self.client.get("/api/v1/app/downloads").json()
+        self.assertEqual(configured["android"]["latest_version"], "0.28.3")
+        self.assertEqual(configured["android"]["url"], "https://easyspeak.amazingzz.xyz/downloads/EasySpeak-v0.28.3-release.apk")
+        self.assertEqual(configured["ios"]["latest_version"], "0.28.3")
+        self.assertEqual(configured["ios"]["url"], "https://testflight.apple.com/join/CustomCode")
+        self.assertEqual(configured["ios"]["channel"], "testflight")
+
 
 if __name__ == "__main__":
     unittest.main()

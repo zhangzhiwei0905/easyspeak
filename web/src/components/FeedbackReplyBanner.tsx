@@ -1,10 +1,11 @@
 import { ArrowRight, MessageSquareReply, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { dismissFeedbackBanner, useFeedbackUnread } from '../lib/feedbackNotifications'
 import { minutesText } from '../lib/quota'
 
 export default function FeedbackReplyBanner() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { summary, dismissedAt } = useFeedbackUnread()
 
   if (!summary || summary.unread_count <= 0) return null
@@ -23,7 +24,7 @@ export default function FeedbackReplyBanner() {
       <button
         type="button"
         className="feedback-reply-banner__main"
-        onClick={() => navigate(target)}
+        onClick={() => navigate(target, { replace: location.pathname === '/settings' })}
       >
         <span className="feedback-reply-banner__icon" aria-hidden>
           <MessageSquareReply size={18} />

@@ -241,6 +241,25 @@ def _ensure_feedback_conversation_columns():
         ))
 
 
+def _ensure_review_excluded_columns():
+    """Idempotently add review_excluded to user_progress and memory_states."""
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    for table_name in ("user_progress", "memory_states"):
+        if table_name not in table_names:
+            continue
+        existing = {col["name"] for col in inspector.get_columns(table_name)}
+        if "review_excluded" in existing:
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN review_excluded BOOLEAN NOT NULL DEFAULT FALSE"))
+        except SQLAlchemyError as exc:
+            refreshed = {col["name"] for col in inspect(engine).get_columns(table_name)}
+            if "review_excluded" not in refreshed:
+                raise exc
+
+
 def _ensure_performance_indexes():
     """Create composite indexes to eliminate full-table scans on hot endpoints."""
     inspector = inspect(engine)
@@ -278,6 +297,7 @@ async def lifespan(app: FastAPI):
     _ensure_generation_revision_column()
     _ensure_revision_image_column()
     _ensure_user_email_and_preference_columns()
+    _ensure_review_excluded_columns()
     _ensure_difficulty_columns_and_constraints()
     _ensure_feedback_conversation_columns()
     _ensure_performance_indexes()

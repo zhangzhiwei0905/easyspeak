@@ -17,6 +17,7 @@ class MemoryState(Base):
     phrase_id = Column(Integer, ForeignKey("phrases.id"))
     step = Column(Integer, nullable=False)
     due_on = Column(Date, nullable=False, index=True)
+    review_excluded = Column(Boolean, nullable=False, default=False, server_default="false")
     pending_error = Column(Boolean, nullable=False, default=False)
     legacy_pending = Column(Boolean, nullable=False, default=False)
     acquired_on = Column(Date, nullable=False)

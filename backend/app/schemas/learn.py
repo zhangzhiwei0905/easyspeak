@@ -84,13 +84,15 @@ class LearnSessionResponse(BaseModel):
     # 该类型在服务器端已全部有学习记录。换设备或旧缓存让入口误判时，
     # 前端据此提示「今天已学完」，而不是让用户从头再学一遍
     already_completed: bool = False
+    other_type_completed: bool = False
 
 
 class LearnProgressItem(BaseModel):
     """Progress update for a single item."""
     item_id: int
     item_type: str  # 'phrase' or 'word'
-    mastery: int  # 0-4: 0=forgot, 1=fuzzy, 3=remembered, 4=solid
+    mastery: int  # 0-4: 0=forgot, 1=fuzzy, 3=remembered, 4=solid (5=known/excluded)
+    known: bool = False
 
 
 class LearnProgressRequest(BaseModel):

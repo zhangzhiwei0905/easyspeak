@@ -63,7 +63,7 @@ export default function SearchPage() {
 
   return (
     <div className="page page-full">
-      <Navbar title="搜索" />
+      <Navbar title="搜索" fallback="/library" />
 
       <form
         className="search-bar"

@@ -20,7 +20,7 @@ from app.models.daily import DailyContent
 from app.models.user import User
 from app.schemas.daily import (
     CalendarItem, CalendarResponse, DailyContentListItem, DailyContentOut,
-    PaginatedResponse, TodayResponse, TomorrowInfo,
+    PaginatedResponse, PreviousContentInfo, TodayResponse, TomorrowInfo,
 )
 from app.utils import image_gen, oss
 from app.utils.difficulty import (
@@ -31,7 +31,14 @@ from app.utils.difficulty import (
 )
 from app.utils.image_gen import IMAGE_NAME
 from app.utils.learning_progress import course_learning_progress
-from app.utils.publication import PUBLIC_STATUSES, public_progress, release_time
+from app.utils.memory_projection import memory_enabled, public_memory
+from app.utils.publication import (
+    LATE_NIGHT_CUTOFF_HOUR,
+    PUBLIC_STATUSES,
+    checkin_deadline,
+    public_progress,
+    release_time,
+)
 from app.utils.spaced_repetition import today_review_cutoff
 
 router = APIRouter()
@@ -78,6 +85,12 @@ def _visible_before_date():
     """
     now = _now_shanghai()
     return now.date() if now.hour >= 9 else now.date() - timedelta(days=1)
+
+
+def _study_business_date():
+    """Return the active study business date with a 04:00 Asia/Shanghai cutoff."""
+    now = _now_shanghai()
+    return now.date() if now.hour >= LATE_NIGHT_CUTOFF_HOUR else now.date() - timedelta(days=1)
 
 
 def _visible_content_filter(query):
@@ -203,6 +216,7 @@ def _build_today_response(
     progress = {}
     review = {}
     tomorrow = None
+    previous_content = None
     today = _today_shanghai()
     before_release = bool(
         target_date == today and _now_shanghai().hour < 9
@@ -221,16 +235,39 @@ def _build_today_response(
             )
         }
 
-    if openid:
+    if db and openid:
         from app.models.user import UserProgress
 
-        due_rows = db.query(UserProgress.phrase_id, UserProgress.word_id).filter(
-            UserProgress.openid == openid,
-            UserProgress.next_review <= today_review_cutoff(datetime.now(timezone.utc)),
-            public_progress(),
-        ).all()
-        due_count = len({(row.phrase_id, row.word_id) for row in due_rows})
+        now_utc = _now_shanghai().astimezone(timezone.utc)
+        if memory_enabled(db):
+            due_count = public_memory(db, openid, now_utc).counts["due"]
+        else:
+            due_rows = db.query(UserProgress.phrase_id, UserProgress.word_id).filter(
+                UserProgress.openid == openid,
+                UserProgress.next_review.isnot(None),
+                UserProgress.review_excluded == False,
+                UserProgress.next_review <= today_review_cutoff(now_utc),
+                public_progress(),
+            ).all()
+            due_count = len({(row.phrase_id, row.word_id) for row in due_rows})
         review = {"due_count": due_count}
+
+    if before_release and db and target_date:
+        prev_date = (
+            _visible_content_filter(db.query(func.max(DailyContent.date)))
+            .filter(DailyContent.date < target_date)
+            .scalar()
+        )
+        if prev_date is not None:
+            prev_row, _ = _fetch_date_content(db, prev_date, preferred_diff, eager=False)
+            if prev_row is not None:
+                previous_content = PreviousContentInfo(
+                    id=prev_row.id,
+                    date=prev_row.date,
+                    theme_zh=prev_row.theme_zh,
+                    theme_en=prev_row.theme_en or "",
+                    category_zh=prev_row.category_zh or "",
+                )
 
     # Fetch tomorrow's theme (respecting any scheduled next-day difficulty change)
     if db and target_date:
@@ -271,6 +308,9 @@ def _build_today_response(
         tomorrow=tomorrow,
         availability=availability,
         release_at=release_time(target_date) if target_date else None,
+        business_date=target_date,
+        checkin_deadline_at=checkin_deadline(target_date) if (target_date and content is not None) else None,
+        previous_content=previous_content,
         difficulty=actual_diff,
         cefr_level=actual_cefr,
         fallback_from_difficulty=fallback_from_difficulty,
@@ -285,7 +325,7 @@ def get_today(
     db: Session = Depends(get_db),
 ):
     """Get today's push content for user's effective difficulty preference (or explicit query)."""
-    target = target_date or _today_shanghai()
+    target = target_date or _study_business_date()
     preferred = _resolve_difficulty(difficulty, user, target_date=target)
     content, fallback_from = _fetch_date_content(db, target, preferred, eager=True)
     return _build_today_response(

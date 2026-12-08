@@ -181,12 +181,14 @@ def _snapshot(state: MemoryState) -> StateSnapshot:
 
 def memory_projection(state: MemoryState) -> dict:
     """Private scalar projection; callers must gate public scopes before exposing it."""
+    excluded = bool(getattr(state, "review_excluded", False))
     return {
         **{key: value.isoformat() if isinstance(value, date) else value
            for key, value in asdict(_snapshot(state)).items()},
         "item_type": state.item_type, "item_id": state.item_id,
-        "phase": "mastered" if state.step == 4 else "consolidating",
+        "phase": "mastered" if (state.step == 4 or excluded) else "consolidating",
         "interval_days": INTERVALS[state.step], "policy_version": state.policy_version,
+        "review_excluded": excluded,
     }
 
 
@@ -332,6 +334,116 @@ def reference_memory_receipt(db: Session, user: User, activity_id: str,
     ).one()
     state = _state(db, user.openid, item_type, item_id)
     return MemoryDecision(receipt.id, True, receipt.result, memory_projection(state))
+
+
+def apply_known_mastery(db: Session, user: User, activity_id: str,
+                        item_type: ItemType, item_id: int, now: datetime) -> MemoryDecision:
+    """Seal an explicit 'already mastered' skip during Learn, excluding from future reviews."""
+    _public_item(db, item_type, item_id, now)
+    with db.no_autoflush:
+        lock_achievement_user(user, db)
+    context = db.query(MemoryAssessment).filter_by(
+        openid=user.openid, activity_id=activity_id, item_type=item_type, item_id=item_id,
+    ).one_or_none()
+    if context is None:
+        raise ValueError("server assessment context required")
+    if context.source != "learn":
+        raise ValueError("known skip is only allowed in learn sessions")
+    evidence = [{"check_id": "__known__", "known": True}]
+    fingerprint = _fingerprint(evidence)
+    state = _state(db, user.openid, item_type, item_id)
+    receipt = db.query(MemoryEvent).filter_by(assessment_id=context.id).one_or_none()
+    if receipt:
+        if receipt.fingerprint != fingerprint:
+            raise MemoryConflict("immutable memory receipt payload conflict")
+        return MemoryDecision(receipt.id, True, receipt.result, memory_projection(state))
+    _require_active(db)
+    today = _shanghai_date(now)
+    due_on = today + timedelta(days=INTERVALS[4])
+    if state is None:
+        state = MemoryState(
+            openid=user.openid, item_type=item_type, item_id=item_id,
+            word_id=item_id if item_type == "word" else None,
+            phrase_id=item_id if item_type == "phrase" else None,
+            step=4, due_on=due_on, review_excluded=True,
+            pending_error=False, legacy_pending=False,
+            acquired_on=today, acquired_at=_as_utc_datetime(now),
+            version=1, policy_version=POLICY_VERSION, origin="known_skip",
+        )
+        db.add(state)
+    else:
+        state.step = 4
+        state.due_on = due_on
+        state.review_excluded = True
+        state.pending_error = False
+        state.legacy_pending = False
+        state.version += 1
+    db.flush()
+    accepted = {
+        "decision": "known_mastered", "counted_check": False,
+        "passed_check": False, "accepted_on": today.isoformat(),
+        "state": memory_projection(state),
+    }
+    receipt = MemoryEvent(
+        assessment_id=context.id, openid=user.openid, activity_id=activity_id,
+        item_type=item_type, item_id=item_id, source=context.source,
+        fingerprint=fingerprint, evidence=evidence, accepted_at=_as_utc_datetime(now),
+        accepted_on=today, result=accepted,
+    )
+    db.add(receipt)
+    db.flush()
+    return MemoryDecision(receipt.id, False, accepted, memory_projection(state))
+
+
+def mark_memory_review_excluded(db: Session, user: User, item_type: ItemType, item_id: int, now: datetime) -> dict:
+    """Mark an existing or new MemoryState as mastered and excluded from review."""
+    _public_item(db, item_type, item_id, now)
+    with db.no_autoflush:
+        lock_achievement_user(user, db)
+    _require_active(db)
+    state = _state(db, user.openid, item_type, item_id)
+    today = _shanghai_date(now)
+    due_on = today + timedelta(days=INTERVALS[4])
+    if state is None:
+        state = MemoryState(
+            openid=user.openid, item_type=item_type, item_id=item_id,
+            word_id=item_id if item_type == "word" else None,
+            phrase_id=item_id if item_type == "phrase" else None,
+            step=4, due_on=due_on, review_excluded=True,
+            pending_error=False, legacy_pending=False,
+            acquired_on=today, acquired_at=_as_utc_datetime(now),
+            version=1, policy_version=POLICY_VERSION, origin="known_skip",
+        )
+        db.add(state)
+    else:
+        state.step = 4
+        state.due_on = due_on
+        state.review_excluded = True
+        state.pending_error = False
+        state.legacy_pending = False
+        state.version += 1
+    db.flush()
+    return memory_projection(state)
+
+
+def restore_memory_review(db: Session, user: User, item_type: ItemType, item_id: int, now: datetime) -> dict:
+    """Restore an excluded MemoryState back into the review schedule (due tomorrow)."""
+    _public_item(db, item_type, item_id, now)
+    with db.no_autoflush:
+        lock_achievement_user(user, db)
+    _require_active(db)
+    state = _state(db, user.openid, item_type, item_id)
+    if state is None:
+        raise ValueError("未找到该词条的记忆记录")
+    today = _shanghai_date(now)
+    state.review_excluded = False
+    state.step = 0
+    state.due_on = today + timedelta(days=1)
+    state.pending_error = False
+    state.legacy_pending = False
+    state.version += 1
+    db.flush()
+    return memory_projection(state)
 
 
 def claim_memory_activity(db: Session, user: User, activity_id: str, source: Source,

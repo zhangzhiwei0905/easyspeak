@@ -13,9 +13,30 @@ export function todayStr(): string {
   return todayCN()
 }
 
-/** 业务时区（Asia/Shanghai）的今天，YYYY-MM-DD；内容日期与它比较判断是否历史内容 */
+export const LATE_NIGHT_CUTOFF_HOUR = 4
+
+export function shanghaiHour(now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  return Number(parts.find((p) => p.type === 'hour')?.value ?? '0')
+}
+
+export function isLateNightWindow(now: Date = new Date()): boolean {
+  return shanghaiHour(now) < LATE_NIGHT_CUTOFF_HOUR
+}
+
+/** 学习打卡业务日期（Asia/Shanghai，凌晨 04:00 切日，照顾深夜打卡党）。 */
+export function studyDateCN(now: Date = new Date()): string {
+  const shifted = new Date(now.getTime() - LATE_NIGHT_CUTOFF_HOUR * 3_600_000)
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(shifted)
+}
+
+/** 业务时区（Asia/Shanghai）的今天，YYYY-MM-DD；凌晨 04:00 前归属前一天 */
 export function todayCN(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  return studyDateCN()
 }
 
 /** Legacy timestamp fields are UTC even when their offset was omitted. */

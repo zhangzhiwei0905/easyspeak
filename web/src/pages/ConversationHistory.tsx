@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Clock3, MessageCircle, Trash2 } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import { api, getAuthSessionRevision } from '../lib/api'
 import { onGateChange } from '../lib/auth'
 import { conversationHistoryView } from '../lib/conversationProviders'
+import { backTo } from '../lib/navigation'
 import { formatQuotaClock } from '../lib/quota'
 import type { ConversationHistoryDetail as HistoryDetail, ConversationHistoryPage, ConversationHistorySummary } from '../types/api'
 import './ConversationHistory.css'
@@ -109,6 +110,7 @@ export function ConversationHistoryDetail() {
 
 function HistoryDetailPage({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const [data, setData] = useState<HistoryDetail | null>(null)
   const historyPath = useRef('')
   const [error, setError] = useState<string | null>(null)
@@ -150,7 +152,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
     setError(null)
     try {
       await api.del(historyPath.current)
-      if (current()) navigate('/conversation/history', { replace: true })
+      if (current()) backTo(navigate, location, '/conversation/history')
     } catch (caught) {
       if (!current()) return
       setError(caught instanceof Error ? caught.message : '删除失败，请重试')

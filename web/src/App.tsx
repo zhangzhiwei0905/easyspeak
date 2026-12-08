@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { isTabRootPath, useNavigationHistoryTracker } from './lib/navigation'
 import {
   ensureAuth,
   getAuthProfile,
@@ -99,11 +100,23 @@ function Shell() {
   const [needsOnboarding, setNeedsOnboarding] = useState(() => getAuthProfile().needsOnboarding)
   const location = useLocation()
   const navigate = useNavigate()
+  const locationRef = useRef(location)
+
+  useEffect(() => {
+    locationRef.current = location
+  })
+
+  useNavigationHistoryTracker()
 
   useEffect(() => {
     const onNativeNav = (event: Event) => {
       const route = (event as CustomEvent<{ route?: string }>).detail?.route
-      if (route) navigate(route)
+      if (!route) return
+      const current = locationRef.current
+      const currentFull = `${current.pathname}${current.search}`
+      if (route === currentFull) return
+      const targetPath = route.split('?')[0]
+      navigate(route, { replace: isTabRootPath(targetPath) && isTabRootPath(current.pathname) })
     }
     window.addEventListener('easyspeak:navigate', onNativeNav)
     return () => window.removeEventListener('easyspeak:navigate', onNativeNav)

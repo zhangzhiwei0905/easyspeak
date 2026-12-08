@@ -26,6 +26,7 @@ class MemoryItemSubmission(BaseModel):
     receipt_id: Optional[int] = None
     # Final completion history is separate from the already sealed failure evidence.
     completion_answers: list[MemoryAnswer] = Field(default_factory=list)
+    known: bool = False
 
 
 class MemorySubmission(MemoryActivityContext):

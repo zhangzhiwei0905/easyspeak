@@ -306,6 +306,10 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
         status: 'settled', consumed_seconds: 65, verified: true, balance_seconds: 685 })
     }
     if (path === '/app/release-notes') return json({ min_version: '0.27.7', current_version: null, items: [] })
+    if (path === '/app/downloads') return json({
+      android: { url: 'https://easyspeak.amazingzz.xyz/downloads/easyspeak-latest.apk', latest_version: '0.28.3', notes: '', channel: 'apk' },
+      ios: { url: 'https://testflight.apple.com/join/Cn6PTJf7', latest_version: '0.28.3', notes: '', channel: 'testflight' },
+    })
     if (path === '/tts') return route.fulfill({ contentType: 'audio/wav', body: silentWave() })
     return json({ detail: `Unhandled fixture: ${path}` }, 404)
   })

@@ -34,7 +34,7 @@ from app.schemas.user import ReviewCompleteResponse
 from app.utils.achievements import (
     ACHIEVEMENTS, STANDARD_ACHIEVEMENTS, ULTIMATE_ACHIEVEMENT_ID, AchievementEvent,
 )
-from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, activity_snapshot
+from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, _shanghai_date, activity_snapshot
 from app.utils.publication import public_filters as actual_public_filters
 
 NOW = datetime(2026, 11, 2, 16, 5, tzinfo=timezone.utc)  # Nov 3, 00:05 in Shanghai.
@@ -96,12 +96,18 @@ class AchievementFeedbackTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         # Keep the activity clock at 00:05 while making the day's 09:00 release visible.
-        p = patch.object(
-            learn, "public_filters",
-            lambda now=None: actual_public_filters(FixedDateTime.current + timedelta(hours=9)),
-        )
-        p.start()
-        self.addCleanup(p.stop)
+        for target_patch in (
+            patch.object(
+                learn, "public_filters",
+                lambda now=None: actual_public_filters(FixedDateTime.current + timedelta(hours=9)),
+            ),
+            patch.object(
+                learn, "study_business_date",
+                lambda now=None: _shanghai_date(FixedDateTime.current),
+            ),
+        ):
+            target_patch.start()
+            self.addCleanup(target_patch.stop)
         with self.sessions() as db:
             db.add(User(openid=OPENID, study_streak=99, total_study_days=0))
             db.add(DailyContent(

@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.3 3-tier daily review workbench, parallel AI audit, and active draft deduplication', () => {
+test('current release notes describe v0.28.4 learn continuation, known mastery, web download modal, late-night 04:00 cutoff, and clean back navigation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.3')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-07 17:40:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.4')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 10:10:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['每日课程', '最终推送内容', '三档', 'asyncio.gather', 'on_thinking', '已审批未发布']) {
+  for (const change of ['继续单词打卡', '已掌握', 'TestFlight', '700ms', '04:00', '返回栈']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.3 release notes retain 3-tier daily review workbench, parallel AI audit, and active draft deduplication', () => {
+  const v0283 = APP_CHANGELOG.find((entry) => entry.version === '0.28.3')
+  expect(v0283?.date).toBe('2026-12-07 17:40:00')
+  for (const change of ['每日课程', '最终推送内容', '三档', 'asyncio.gather', 'on_thinking', '已审批未发布']) {
+    expect(v0283?.summary).toContain(change)
   }
 })
 

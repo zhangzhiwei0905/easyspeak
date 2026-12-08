@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import type { QuizResult } from '../types/api'
 import { quizTypeMeta } from '../lib/format'
+import { backTo } from '../lib/navigation'
 import Navbar from '../components/Navbar'
 import { EmptyState } from '../components/States'
 import CountUp from '../components/CountUp'
@@ -13,7 +14,8 @@ import { readAchievementFeedback } from '../lib/achievementFeedback'
 export default function QuizResult() {
   const navigate = useNavigate()
   const location = useLocation()
-  const result = (location.state as { result?: QuizResult } | null)?.result
+  const state = location.state as { result?: QuizResult; mode?: string; category?: string; from?: string } | null
+  const result = state?.result
   const [drawn, setDrawn] = useState(false)
 
   useEffect(() => {
@@ -31,7 +33,7 @@ export default function QuizResult() {
   if (!result)
     return (
       <div className="page page-full focus-page">
-        <Navbar title="测验结果" />
+        <Navbar title="测验结果" fallback="/practice/quiz" />
         <EmptyState title="没有结果数据" desc="请从测验中心重新开始" />
       </div>
     )
@@ -45,7 +47,7 @@ export default function QuizResult() {
 
   return (
     <div className="page page-full focus-page">
-      <Navbar title="测验结果" />
+      <Navbar title="测验结果" fallback="/practice/quiz" />
 
       <div className="result-hero">
         {pct >= 60 && <Confetti />}
@@ -146,20 +148,20 @@ export default function QuizResult() {
       <button
         className="btn btn-primary btn-block btn-lg"
         onClick={() => {
-          const mode = (location.state as { mode?: string } | null)?.mode || 'lightning'
-          const category = (location.state as { category?: string } | null)?.category
+          const mode = state?.mode || 'lightning'
+          const category = state?.category
           navigate(
             `/quiz-play?mode=${mode}${category ? `&category=${category}` : ''}`,
-            { replace: true },
+            { state: state?.from ? { from: state.from } : undefined, replace: true },
           )
         }}
       >
         再来一轮
       </button>
-      <button className="btn btn-outline btn-block" onClick={() => navigate('/practice/quiz', { replace: true })}>
+      <button className="btn btn-outline btn-block" onClick={() => backTo(navigate, location, '/practice/quiz')}>
         返回测验中心
       </button>
-      <button className="btn btn-ghost btn-block" onClick={() => navigate('/', { replace: true })}>
+      <button className="btn btn-ghost btn-block" onClick={() => backTo(navigate, location, '/')}>
         回首页
       </button>
     </div>

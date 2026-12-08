@@ -49,7 +49,9 @@ export async function initNative(): Promise<void> {
 
   CapApp.addListener('backButton', () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx
-    if ((idx !== undefined && idx > 0) || window.history.length > 1) {
+    const atHomeRoot = window.location.pathname === '/'
+    const canGoBack = !atHomeRoot && (idx !== undefined ? idx > 0 : window.history.length > 1)
+    if (canGoBack) {
       window.history.back()
     } else {
       CapApp.exitApp()

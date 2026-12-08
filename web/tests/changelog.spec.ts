@@ -2,13 +2,21 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.4 learn continuation, known mastery, web download modal, late-night 04:00 cutoff, and clean back navigation', () => {
+test('current release notes describe v0.28.5 same-day audit target pinning and UK/US IPA prompt relaxation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.4')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 10:10:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.5')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 11:16:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['继续单词打卡', '已掌握', 'TestFlight', '700ms', '04:00', '返回栈']) {
+  for (const change of ['target_date', '同一目标日', '09:00', '18:00', '英式 IPA', '美式 IPA']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.4 release notes retain learn continuation, known mastery, web download modal, late-night 04:00 cutoff, and clean back navigation', () => {
+  const v0284 = APP_CHANGELOG.find((entry) => entry.version === '0.28.4')
+  expect(v0284?.date).toBe('2026-12-08 10:10:00')
+  for (const change of ['继续单词打卡', '已掌握', 'TestFlight', '700ms', '04:00', '返回栈']) {
+    expect(v0284?.summary).toContain(change)
   }
 })
 

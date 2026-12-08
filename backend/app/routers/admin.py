@@ -1112,10 +1112,11 @@ def list_content_revisions(
 def get_content_audit_queue(
     limit: int = Query(3, ge=1, le=9),
     revision_id: Optional[str] = Query(None),
+    target_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    return build_audit_queue(db, limit=limit, revision_id=revision_id)
+    return build_audit_queue(db, limit=limit, revision_id=revision_id, target_date=target_date)
 
 
 @router.get("/content/revisions/{revision_id}")

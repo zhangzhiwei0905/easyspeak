@@ -231,10 +231,28 @@ class ContentAuditTest(unittest.TestCase):
         self.assertNotIn("qwen3.5-plus", json.dumps(body["items"], ensure_ascii=False))
         self.assertNotIn("{guide_beginner}", body["audit_prompt"])
         self.assertIn("CEFR A1", body["audit_prompt"])
+        self.assertIn("美式 IPA 与英式 IPA 均可接受", body["audit_prompt"])
 
         inter_item = body["items"][1]
         self.assertIn("check your bag", inter_item["recent_phrases"])
         self.assertEqual(len(inter_item["sibling_tiers"]), 2)
+
+        # Filtering by target_date strictly scopes to that date
+        res_d2 = self.client.get(
+            f"/api/v1/admin/content/revisions/audit-queue?limit=3&target_date={d2.isoformat()}",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(res_d2.status_code, 200, res_d2.text)
+        body_d2 = res_d2.json()
+        self.assertEqual(body_d2["total_unaudited"], 1)
+        self.assertEqual([i["date"] for i in body_d2["items"]], [d2.isoformat()])
+
+        res_none = self.client.get(
+            "/api/v1/admin/content/revisions/audit-queue?limit=3&target_date=2099-12-28",
+            headers=ADMIN_KEY,
+        )
+        self.assertEqual(res_none.status_code, 200, res_none.text)
+        self.assertEqual(res_none.json()["items"], [])
 
     def test_pass_revised_flag_revert_and_filter_flow(self):
         d1 = date(2099, 12, 12)

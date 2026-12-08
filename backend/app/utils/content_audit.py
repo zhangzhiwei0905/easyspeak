@@ -92,7 +92,7 @@ DEFAULT_AUDIT_PROMPT = """你是 EasySpeak 的资深英语教研主编与内容�
      * context_meanings 至少 1 条 {context, meaning}；meaning 须为该词本身在该场景的自然中文短语，严禁以「指」「指的是」开头，严禁把关联动作当词义（如把 leftover 写成"打包"）。
      * example 为自然完整句（非残缺标题片段），example_cn 非空且翻译自然准确。
 5. accuracy（语言与事实严谨性，权重 15%）
-   - 国际音标 phonetic（默认美式 IPA）须与当前 part_of_speech 对应（如 refund 名词与动词重音不同，不得混用）。
+   - 国际音标 phonetic 须准确且与当前 part_of_speech 对应（如 refund 名词与动词重音不同，不得混用）；美式 IPA 与英式 IPA 均可接受，严禁仅因英式/美式音标口音差异而扣分或触发替换/精修。
    - 单词 meaning 必须是该单词本身的含义，不得把整个搭配意思安在单词头上（如把 impulse 译成"冲动购物"）。
    - 例句中的数字、金额单位（如 $10 off vs 10% off）、冠词、介词搭配与中文翻译一一对应。
    - 影视 source 仅允许 0–3 条且必须确有可信出处并贴合主题；存疑一律改写为 "场景编写"。
@@ -103,7 +103,7 @@ DEFAULT_AUDIT_PROMPT = """你是 EasySpeak 的资深英语教研主编与内容�
 - 必须替换（action: "replace"），只要满足以下任一条件：
   1. 单条评分 < 75；
   2. 触发任意硬伤：完整句子当短语、词数不在 2–6 范围、严重跑题、明显错档（偏差 ≥ 1 个大档）、例句不含 phrase 原串导致无法出填空题、音标/词性/释义事实错误、与同篇或历史重复、context_meanings 释义错误或定义腔。
-- 保留（action: "keep"）：评分 ≥ 75 且无硬伤。若仅有轻微瑕疵（如 explanation 超 60 字、例句微调对齐原串、去掉未核实影视出处、补全缺失 example_cn），同样标为 action: "replace" 并在 issues 注明为"精修"，提交修正后的完整对象。
+- 保留（action: "keep"）：评分 ≥ 75 且无硬伤（英式/美式音标口音差异不算瑕疵，直接保留）。若仅有轻微瑕疵（如 explanation 超 60 字、例句微调对齐原串、去掉未核实影视出处、补全缺失 example_cn），同样标为 action: "replace" 并在 issues 注明为"精修"，提交修正后的完整对象。
 - 【精简输出原则（大幅提速）】：phrase_reviews 与 word_reviews 只输出需要替换/精修（action: "replace"）或存在瑕疵需提醒（单条评分 < 82）的条目；完全达标保留（action: "keep" 且评分 ≥ 82）的条目直接省略，切勿逐条重复输出无问题的 20 条保留对象。
 - 整篇判定 verdict：
   - "pass"：0 条需替换/精修，且原稿综合分 ≥ 80；
@@ -437,7 +437,13 @@ def _sibling_tier_summaries(db: Session, target_date, exclude_revision_id: str) 
     return summaries
 
 
-def build_audit_queue(db: Session, *, limit: int = 3, revision_id: Optional[str] = None) -> dict:
+def build_audit_queue(
+    db: Session,
+    *,
+    limit: int = 3,
+    revision_id: Optional[str] = None,
+    target_date: Optional[date] = None,
+) -> dict:
     """Fetch earliest unaudited pending revisions grouped by target_date for blind audit."""
     run_id = uuid.uuid4().hex[:12]
 
@@ -456,9 +462,11 @@ def build_audit_queue(db: Session, *, limit: int = 3, revision_id: Optional[str]
             (ContentRevision.difficulty == "advanced", 2),
             else_=3,
         )
+        pending_query = db.query(ContentRevision).filter(ContentRevision.status == "pending")
+        if target_date is not None:
+            pending_query = pending_query.filter(ContentRevision.target_date == target_date)
         pending = (
-            db.query(ContentRevision)
-            .filter(ContentRevision.status == "pending")
+            pending_query
             .order_by(
                 ContentRevision.target_date.asc(),
                 tier_order.asc(),

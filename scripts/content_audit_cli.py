@@ -402,6 +402,9 @@ def cmd_fetch(args: argparse.Namespace) -> int:
             state_path = resolve_state_path(args.state_file, args.lock_file)
             state = load_state(state_path)
 
+            explicit_target_date = str(getattr(args, "target_date", None) or "").strip() or None
+            same_day_target: Optional[str] = None
+
             if not args.force:
                 lease = get_active_lease(state, now)
                 if lease is not None:
@@ -410,37 +413,78 @@ def cmd_fetch(args: argparse.Namespace) -> int:
                         f"(run_id={lease.get('run_id')}, expires_at={lease.get('expires_at')})，跳过本次"
                     )
                     return 0
-                if args.skip_if_done_today and not args.revision_id and state.get("last_completed_date") == today:
-                    print(
-                        f"SKIPPED: 今日（{today}）已完成审计检查且队列已清空 "
-                        f"(last_run_id={state.get('last_run_id')})，跳过本次"
-                    )
-                    return 0
+                if (
+                    args.skip_if_done_today
+                    and not args.revision_id
+                    and not explicit_target_date
+                    and state.get("last_completed_date") == today
+                ):
+                    saved_target = str(state.get("last_target_date") or "").strip() or None
+                    if not saved_target:
+                        print(
+                            f"SKIPPED: 今日（{today}）已完成审计检查且队列已清空 "
+                            f"(last_run_id={state.get('last_run_id')})，跳过本次"
+                        )
+                        return 0
+                    same_day_target = saved_target
+
+            pinned_target_date = explicit_target_date or same_day_target
 
             base, api_key = load_config()
             params = {"limit": str(args.limit)}
             if args.revision_id:
                 params["revision_id"] = args.revision_id
+            elif pinned_target_date:
+                params["target_date"] = pinned_target_date
             query = urllib.parse.urlencode(params)
             data = api_request(base, api_key, "GET", f"/admin/content/revisions/audit-queue?{query}")
+
+            raw_items = data.get("items") or []
+            if pinned_target_date and not args.revision_id:
+                items = [
+                    item
+                    for item in raw_items
+                    if isinstance(item, dict) and str(item.get("date") or "").strip() == pinned_target_date
+                ]
+                data = {**data, "items": items}
+            else:
+                items = raw_items
+
+            if not items:
+                state["active_lease"] = None
+                if same_day_target:
+                    save_state(state_path, state)
+                    print(
+                        f"SKIPPED: 今日（{today}）目标日 {same_day_target} 已完成审计且无新改动 "
+                        f"(last_run_id={state.get('last_run_id')})，跳过本次"
+                    )
+                    return 0
+                if explicit_target_date:
+                    save_state(state_path, state)
+                    print(f"EMPTY: 目标日 {explicit_target_date} 暂无待审计草稿 (run_id={data.get('run_id')})")
+                    return 0
+                if not args.revision_id:
+                    state["last_completed_date"] = today
+                    state["last_completed_at"] = now.isoformat(timespec="seconds")
+                    state["last_target_date"] = None
+                    state["last_run_id"] = data.get("run_id")
+                    state["last_submitted_count"] = 0
+                    state["last_remaining_unaudited"] = 0
+                save_state(state_path, state)
+                out_path = Path(args.out)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"EMPTY: 暂无待审计草稿 (run_id={data.get('run_id')})")
+                return 0
 
             out_path = Path(args.out)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
-            items = data.get("items") or []
-            if not items:
-                state["active_lease"] = None
-                if not args.revision_id:
-                    state["last_completed_date"] = today
-                    state["last_completed_at"] = now.isoformat(timespec="seconds")
-                    state["last_run_id"] = data.get("run_id")
-                    state["last_submitted_count"] = 0
-                    state["last_remaining_unaudited"] = 0
-                save_state(state_path, state)
-                print(f"EMPTY: 暂无待审计草稿 (run_id={data.get('run_id')})")
-                return 0
-
+            batch_target_date = next(
+                (str(item.get("date") or "").strip() for item in items if isinstance(item, dict) and item.get("date")),
+                None,
+            )
             if args.lease_ttl > 0:
                 state["active_lease"] = {
                     "run_id": data.get("run_id"),
@@ -448,6 +492,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
                     "started_at": now.isoformat(timespec="seconds"),
                     "expires_at": (now + timedelta(seconds=args.lease_ttl)).isoformat(timespec="seconds"),
                     "batch_path": str(out_path),
+                    "target_date": batch_target_date,
                     "revision_ids": [item.get("revision_id") for item in items if isinstance(item, dict)],
                     "scoped_to_revision": bool(args.revision_id),
                 }
@@ -554,15 +599,33 @@ def cmd_submit(args: argparse.Namespace) -> int:
                 if isinstance(total_unaudited, int)
                 else 0
             )
+            batch_target_date = next(
+                (
+                    str(item.get("date") or "").strip()
+                    for item in (batch.get("items") or [])
+                    if isinstance(item, dict) and item.get("date")
+                ),
+                None,
+            )
             state["last_run_id"] = run_id
             state["last_submitted_count"] = submitted_count
             state["last_remaining_unaudited"] = remaining
-            if not scoped_to_revision and remaining == 0:
+            if not scoped_to_revision:
                 state["last_completed_date"] = today
                 state["last_completed_at"] = now.isoformat(timespec="seconds")
-                print(f"QUEUE DRAINED: 今日（{today}）待审计草稿已清空，同日后续定时任务将自动跳过")
-            elif not scoped_to_revision and remaining > 0:
-                print(f"QUEUE REMAINING: 仍有约 {remaining} 篇待审计草稿（同日后续定时任务将继续清理）")
+                state["last_target_date"] = batch_target_date
+                if remaining == 0:
+                    target_label = f"目标日 {batch_target_date} " if batch_target_date else ""
+                    print(
+                        f"QUEUE DRAINED: 今日（{today}）{target_label}已审计完成且队列已清空"
+                        f"（若无手动调整，同日后续定时任务将自动跳过）"
+                    )
+                else:
+                    target_label = f"目标日 {batch_target_date} " if batch_target_date else ""
+                    print(
+                        f"TARGET COMPLETED: 今日（{today}）{target_label}已审计完成"
+                        f"（队列尚余约 {remaining} 篇后续草稿；若该目标日无手动调整，同日后续定时任务将自动跳过）"
+                    )
             save_state(state_path, state)
     except RuntimeError as exc:
         if str(exc) == "LOCKED":
@@ -590,6 +653,7 @@ def cmd_unlock(args: argparse.Namespace) -> int:
             if args.clear_done_today:
                 state.pop("last_completed_date", None)
                 state.pop("last_completed_at", None)
+                state.pop("last_target_date", None)
             save_state(state_path, state)
     except RuntimeError as exc:
         if str(exc) == "LOCKED":
@@ -612,6 +676,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch = sub.add_parser("fetch", help="拉取待审计草稿批次")
     p_fetch.add_argument("--limit", type=int, default=3)
     p_fetch.add_argument("--revision-id", default=None)
+    p_fetch.add_argument("--target-date", default=None, help="仅拉取指定目标日（YYYY-MM-DD）的待审计草稿")
     p_fetch.add_argument("--out", default=DEFAULT_BATCH_PATH)
     p_fetch.add_argument("--lock-file", default=DEFAULT_LOCK_PATH)
     p_fetch.add_argument("--state-file", default=None)

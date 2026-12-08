@@ -73,7 +73,7 @@ DEFAULT_DAILY_PROMPT = """你是英语学习内容编辑。为中文母语的英
      不确定出处的一律用 "场景编写"，严禁编造。其余 source 写 "场景编写"。
    - 每条含：phrase(英文短表达), meaning(中文), explanation(用法/语境深度解析, 中文, 不超过60字),
      examples(1条英中对照), source。
-2. words：恰好 {word_count} 个与小主题相关、符合 {cefr_level} 难度的单词，含：word, phonetic(国际音标),
+2. words：恰好 {word_count} 个与小主题相关、符合 {cefr_level} 难度的单词，含：word, phonetic(标准国际音标，须与当前词性重音对应，英式或美式均可),
    part_of_speech, meaning(中文), example(英文例句), example_cn(例句的中文翻译),
    usage_note(中文用法注记), context_meanings(1条: context+meaning。
    context 是中文场景标签；meaning 是与 meaning 字段同风格的自然中文短语，

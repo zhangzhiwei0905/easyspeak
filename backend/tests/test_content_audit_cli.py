@@ -263,7 +263,7 @@ class ContentAuditCliTest(unittest.TestCase):
     @contextmanager
     def _mock_audit_env(self, batch_factory):
         """Spin up a local HTTP mock server and temporary state/config paths."""
-        state = {"get_calls": 0, "post_calls": 0}
+        state = {"get_calls": 0, "post_calls": 0, "get_paths": []}
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
@@ -273,6 +273,7 @@ class ContentAuditCliTest(unittest.TestCase):
                     return
                 if self.path.startswith("/api/v1/admin/content/revisions/audit-queue"):
                     state["get_calls"] += 1
+                    state["get_paths"].append(self.path)
                     payload = json.dumps(batch_factory(state["get_calls"])).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -398,7 +399,13 @@ class ContentAuditCliTest(unittest.TestCase):
             self.assertEqual(state_after["active_lease"]["run_id"], "run-2")
 
     def test_strategy_a_skips_after_drain_and_respects_force_and_revision_id(self):
-        with self._mock_audit_env(lambda _n: _sample_batch()) as ctx:
+        def factory(call_idx: int) -> dict:
+            if call_idx == 2:
+                # Same-day evening check for target_date=2099-12-20 sees no manual edits
+                return {"run_id": "run-empty", "audit_prompt": "audit", "total_unaudited": 0, "items": []}
+            return _sample_batch()
+
+        with self._mock_audit_env(factory) as ctx:
             rc_f, _ = self._run_cli([
                 "fetch",
                 "--skip-if-done-today",
@@ -422,11 +429,10 @@ class ContentAuditCliTest(unittest.TestCase):
             today = content_audit_cli.shanghai_today_str()
             self.assertIsNone(state["active_lease"])
             self.assertEqual(state["last_completed_date"], today)
+            self.assertEqual(state["last_target_date"], "2099-12-20")
             self.assertEqual(state["last_remaining_unaudited"], 0)
 
-            # Skip must fire BEFORE load_config() / HTTP even if env file is missing
-            missing_env = ctx["dir"] / "nonexistent.env"
-            os.environ["EASYSPEAK_AUDIT_ENV"] = str(missing_env)
+            # Same-day evening trigger checks target_date=2099-12-20; no edits -> SKIPPED
             rc_skip, out_skip = self._run_cli([
                 "fetch",
                 "--skip-if-done-today",
@@ -436,10 +442,11 @@ class ContentAuditCliTest(unittest.TestCase):
             ])
             self.assertEqual(rc_skip, 0)
             self.assertTrue(out_skip.startswith("SKIPPED:"), out_skip)
-            self.assertEqual(ctx["counts"]["get_calls"], 1)
+            self.assertIn("2099-12-20", out_skip)
+            self.assertEqual(ctx["counts"]["get_calls"], 2)
+            self.assertIn("target_date=2099-12-20", ctx["counts"]["get_paths"][1])
 
-            # Restore env for --force and --revision-id checks
-            os.environ["EASYSPEAK_AUDIT_ENV"] = str(ctx["env_file"])
+            # --force bypasses same-day target pin and omits target_date
             rc_force, out_force = self._run_cli([
                 "fetch",
                 "--skip-if-done-today",
@@ -450,7 +457,8 @@ class ContentAuditCliTest(unittest.TestCase):
             ])
             self.assertEqual(rc_force, 0)
             self.assertIn("FETCHED 1 revision(s)", out_force)
-            self.assertEqual(ctx["counts"]["get_calls"], 2)
+            self.assertEqual(ctx["counts"]["get_calls"], 3)
+            self.assertNotIn("target_date=", ctx["counts"]["get_paths"][2])
 
             # Clear done mark & active lease, verify --revision-id bypasses skip and does not set done mark
             rc_u, _ = self._run_cli([
@@ -482,13 +490,31 @@ class ContentAuditCliTest(unittest.TestCase):
             self.assertNotIn("QUEUE DRAINED:", out_rev_s)
             state_rev = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
             self.assertNotIn("last_completed_date", state_rev)
+            self.assertNotIn("last_target_date", state_rev)
 
-    def test_strategy_a_does_not_skip_when_backlog_remains(self):
+    def test_same_day_pins_target_date_skips_next_day_backlog_and_catches_manual_edit(self):
         def make_backlog_batch(call_idx: int) -> dict:
-            b = _sample_batch()
-            b["run_id"] = f"run-{call_idx}"
-            b["total_unaudited"] = 4 if call_idx == 1 else 3
-            return b
+            if call_idx == 1:
+                # 09:00 fetches 2099-12-20 while 2099-12-21 backlog also exists (total_unaudited=4)
+                b = _sample_batch()
+                b["run_id"] = "run-1"
+                b["total_unaudited"] = 4
+                return b
+            if call_idx == 2:
+                # 18:00 check: even if an older server ignores target_date and returns 2099-12-21,
+                # CLI must filter it out and SKIP instead of advancing to 2099-12-21.
+                b_next = _sample_batch()
+                b_next["run_id"] = "run-2"
+                b_next["total_unaudited"] = 3
+                b_next["items"][0]["date"] = "2099-12-21"
+                b_next["items"][0]["content"]["date"] = "2099-12-21"
+                return b_next
+            # Call 3: manual edit happened on 2099-12-20 -> server returns 2099-12-20 again
+            b_edited = _sample_batch()
+            b_edited["run_id"] = "run-3"
+            b_edited["total_unaudited"] = 1
+            b_edited["items"][0]["payload_hash"] = "editedhash999"
+            return b_edited
 
         with self._mock_audit_env(make_backlog_batch) as ctx:
             rc_f1, _ = self._run_cli([
@@ -508,13 +534,17 @@ class ContentAuditCliTest(unittest.TestCase):
                 "--state-file", str(ctx["state_path"]),
             ])
             self.assertEqual(rc_s1, 0)
-            self.assertIn("QUEUE REMAINING: 仍有约 3 篇待审计草稿", out_s1)
+            self.assertIn("TARGET COMPLETED:", out_s1)
+            self.assertIn("2099-12-20", out_s1)
 
             state = json.loads(ctx["state_path"].read_text(encoding="utf-8"))
+            today = content_audit_cli.shanghai_today_str()
             self.assertIsNone(state["active_lease"])
             self.assertEqual(state["last_remaining_unaudited"], 3)
-            self.assertNotIn("last_completed_date", state)
+            self.assertEqual(state["last_completed_date"], today)
+            self.assertEqual(state["last_target_date"], "2099-12-20")
 
+            # 18:00 check with no edits on 2099-12-20 must SKIP (never touch 2099-12-21)
             rc_f2, out_f2 = self._run_cli([
                 "fetch",
                 "--skip-if-done-today",
@@ -523,8 +553,23 @@ class ContentAuditCliTest(unittest.TestCase):
                 "--state-file", str(ctx["state_path"]),
             ])
             self.assertEqual(rc_f2, 0)
-            self.assertIn("FETCHED 1 revision(s)", out_f2)
-            self.assertEqual(ctx["counts"]["get_calls"], 2)
+            self.assertTrue(out_f2.startswith("SKIPPED:"), out_f2)
+            self.assertIn("2099-12-20", out_f2)
+            self.assertFalse(ctx["batch_path"].exists())
+            self.assertIn("target_date=2099-12-20", ctx["counts"]["get_paths"][1])
+
+            # After a manual edit on 2099-12-20, same-day run fetches the edited 2099-12-20 revision
+            rc_f3, out_f3 = self._run_cli([
+                "fetch",
+                "--skip-if-done-today",
+                "--out", str(ctx["batch_path"]),
+                "--lock-file", str(ctx["lock_path"]),
+                "--state-file", str(ctx["state_path"]),
+            ])
+            self.assertEqual(rc_f3, 0)
+            self.assertIn("FETCHED 1 revision(s)", out_f3)
+            self.assertIn("2099-12-20", out_f3)
+            self.assertIn("target_date=2099-12-20", ctx["counts"]["get_paths"][2])
 
     def test_empty_queue_marks_today_done_and_unlock_behavior(self):
         def empty_batch(call_idx: int) -> dict:

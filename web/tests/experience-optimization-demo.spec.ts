@@ -13,8 +13,8 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
       await page.getByRole('button', { name: theme === 'light' ? '浅色' : '深色', exact: true }).click()
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       await expect(page.locator('.comparison-pane--after .demo-award-reveal')).toBeVisible()
-      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /concept-20261106/)
-      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /learning-1.svg/)
+      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /banana3-20261209/)
+      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /learning-1\.webp/)
       await page.screenshot({ path: testInfo.outputPath(`celebration-${theme}-${width}.png`), fullPage: true })
 
       await page.locator('.comparison-pane--after').getByRole('button', { name: '收好这枚足迹' }).click()
@@ -23,9 +23,9 @@ for (const width of [360, 390, 768, 1024, 1440, 1920]) {
       await expect(page.locator('.comparison-pane--after .demo-award-reveal')).toBeVisible()
       await page.getByRole('button', { name: '连续 3 天', exact: true }).click()
       await expect(page.locator('.comparison-pane--after .demo-award-reveal__copy h2')).toHaveText('三天的小约定')
-      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /streak-1.svg/)
+      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /streak-3\.webp/)
       await page.getByRole('button', { name: '掌握 10 词', exact: true }).click()
-      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /word-1.svg/)
+      await expect(page.locator('.comparison-pane--after .demo-celebration-art__badge img')).toHaveAttribute('src', /word-10\.webp/)
 
       await page.getByRole('button', { name: '加载与弱网' }).click()
       await expect(page.locator('.comparison-pane--after .demo-network-copy')).toBeVisible()

@@ -158,10 +158,6 @@
   height: 112px;
 }
 
-.achievement-streak__badge img {
-  mix-blend-mode: multiply;
-}
-
 .achievement-streak__milestone {
   display: flex;
   align-items: baseline;
@@ -816,9 +812,6 @@ html[data-theme='dark'] .achievement-unlock {
 html[data-theme='dark'] .achievement-streak,
 html[data-theme='dark'] .achievement-streak__milestone {
   border-color: #322620;
-}
-html[data-theme='dark'] .achievement-streak__badge img {
-  mix-blend-mode: normal;
 }
 html[data-theme='dark'] .achievement-collection .profile-achievement.is-unlocked .achievement-progress__track {
   background: var(--tint-success);

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { choice, mockApp, review } from './fixtures'
 
-const completion = '/audio/completion-20261110.mp3'
+const completion = '/audio/completion-20261209.mp3'
 type Mark = { src: string; event: string; time: number }
 type CompletionMode = 'normal' | 'denied' | 'error' | 'stalled' | 'native'
 
@@ -264,25 +264,26 @@ test('real completion MP3 decodes, plays to ended, and retains legacy asset URLs
         peak = Math.max(peak, amplitude)
         if (amplitude > 0.001) lastAboveSilence = i
       }
-      const legacy = await Promise.all(['correct.mp3', 'correct-20261110.mp3', 'error.mp3', 'error-20261106.mp3'].map(async (file) => (await fetch(`/audio/${file}`)).status))
+      const legacy = await Promise.all(['correct.mp3', 'correct-20261110.mp3', 'error.mp3', 'error-20261106.mp3', 'completion-20261110.mp3'].map(async (file) => (await fetch(`/audio/${file}`)).status))
       return { duration: audio.duration, peak, quietTail: audio.duration - lastAboveSilence / audio.sampleRate, legacy }
     } finally { await context.close() }
   }, completion)
-  expect(decoded.duration).toBeGreaterThanOrEqual(1.49)
-  expect(decoded.duration).toBeLessThanOrEqual(1.52)
+  expect(decoded.duration).toBeGreaterThanOrEqual(1.36)
+  expect(decoded.duration).toBeLessThanOrEqual(1.43)
   expect(decoded.peak).toBeGreaterThan(0.1)
   expect(decoded.quietTail).toBeLessThan(0.16)
-  expect(decoded.legacy).toEqual([200, 200, 200, 200])
+  expect(decoded.legacy).toEqual([200, 200, 200, 200, 200])
 })
 
 test('completion asset checksum and transformation match secret-free provenance and explicit precache', async () => {
-  const provenance = JSON.parse(await readFile('../design/achievement-redesign/completion-sound-20261110-attempt3.json', 'utf8'))
-  const raw = await readFile('../design/achievement-redesign/completion-sound-20261110-attempt3-raw.mp3')
+  const provenance = JSON.parse(await readFile('../design/achievement-redesign/completion-sfx-demo-20261209/v3/provenance/v3-01-morning-triumph.json', 'utf8'))
+  const raw = await readFile('../design/achievement-redesign/completion-sfx-demo-20261209/v3/raw/v3-01-morning-triumph.mp3')
   const asset = await readFile(`public${completion}`)
   expect(createHash('sha256').update(raw).digest('hex')).toBe(provenance.sha256)
   expect(createHash('sha256').update(asset).digest('hex')).toBe(provenance.processing.sha256)
-  expect(provenance.processing.decoded_duration_seconds).toBe(1.5)
+  expect(provenance.processing.decoded_duration_seconds).toBe(1.379)
+  expect(provenance.request.model_id).toBe('eleven_text_to_sound_v3')
   expect(provenance.request.loop).toBe(false)
   const config = await readFile('vite.config.ts', 'utf8')
-  for (const file of ['audio/completion-20261110.mp3', 'audio/correct.mp3', 'audio/correct-20261110.mp3', 'audio/error.mp3', 'audio/error-20261106.mp3']) expect(config).toContain(`'${file}'`)
+  for (const file of ['audio/completion-20261209.mp3', 'audio/completion-20261110.mp3', 'audio/correct.mp3', 'audio/correct-20261110.mp3', 'audio/error.mp3', 'audio/error-20261106.mp3']) expect(config).toContain(`'${file}'`)
 })

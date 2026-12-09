@@ -1,0 +1,34 @@
+{
+  "slug": "v3-03-heartfelt-sunrise",
+  "title": "暖心坚持回响",
+  "subtitle": "钢琴琶音＋温暖弦乐日出",
+  "scenario": "checkin",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Warm felt piano plays a hopeful ascending arpeggio, then swells smoothly with lush acoustic strings and gentle acoustic guitar harmonics into a proud glowing major chord with delicate bell sparkles. Moving daily habit chime, no vocals.",
+    "model_id": "eleven_text_to_sound_v3",
+    "duration_seconds": 2.4,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/raw/v3-03-heartfelt-sunrise.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 39331,
+  "sha256": "37effb69322c6de8d7237ba6dfca2b5e297e16be381b209babbb3f7006bfb678",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.70",
+    "final_filter": "volume=11.00dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.8960:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/processed/v3-03-heartfelt-sunrise.mp3",
+    "decoded_duration_seconds": 1.966,
+    "mean_volume_db": -16.0,
+    "max_volume_db": -1.2,
+    "bytes": 32644,
+    "sha256": "d8f9f602adbd7342698ae83c2e52e7c8e4a13014b15baa42386ca50f6bcb15dd"
+  }
+}

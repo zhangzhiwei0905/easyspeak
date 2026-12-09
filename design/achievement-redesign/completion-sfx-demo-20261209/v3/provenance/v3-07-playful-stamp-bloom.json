@@ -1,0 +1,34 @@
+{
+  "slug": "v3-07-playful-stamp-bloom",
+  "title": "贴纸盖章绽放",
+  "subtitle": "实体盖章触感＋拇指琴星辉",
+  "scenario": "achievement",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Crisp tactile wooden stamp thump with a tiny pop, then bright kalimba and sparkling chime notes spiral upward into a cheerful blooming major chord with delicate bell sparkles. Tactile sticker achievement unlock sound, no vocals.",
+    "model_id": "eleven_text_to_sound_v3",
+    "duration_seconds": 1.9,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/raw/v3-07-playful-stamp-bloom.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 30972,
+  "sha256": "1a89720b5c6dd0072c2a4b5b693528c81a271c68111f45015e05fd94e95e787f",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.70",
+    "final_filter": "volume=6.40dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.0790:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/processed/v3-07-playful-stamp-bloom.mp3",
+    "decoded_duration_seconds": 1.149,
+    "mean_volume_db": -20.0,
+    "max_volume_db": -2.2,
+    "bytes": 19270,
+    "sha256": "67a5506cc547724cef95ff86cacd957392d0fda254752ea5d92f18a712f4b63f"
+  }
+}

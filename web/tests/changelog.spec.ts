@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.9 friendly theme intro notifications, cross-platform dedupe, and client version tracking', () => {
+test('current release notes describe v0.28.10 Nano Banana 3 achievement icons and SFX v3 completion audio', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.9')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 10:39:06')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.10')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 14:08:35')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['主题简介', 'Android', 'iOS', '兜底去重', '底座', 'OTA', 'Web', '用户管理']) {
+  for (const change of ['Nano Banana 3', '19 枚', 'WebP', 'ElevenLabs SFX v3', '晨光满格打卡', 'completion-20261209.mp3']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.9 release notes retain friendly theme intro notifications, cross-platform dedupe, and client version tracking', () => {
+  const v0289 = APP_CHANGELOG.find((entry) => entry.version === '0.28.9')
+  expect(v0289?.date).toBe('2026-12-09 10:39:06')
+  expect(v0289?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['主题简介', 'Android', 'iOS', '兜底去重', '底座', 'OTA', 'Web', '用户管理']) {
+    expect(v0289?.summary).toContain(change)
   }
 })
 

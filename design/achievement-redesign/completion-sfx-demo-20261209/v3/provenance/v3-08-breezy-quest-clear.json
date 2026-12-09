@@ -1,0 +1,34 @@
+{
+  "slug": "v3-08-breezy-quest-clear",
+  "title": "清爽通关小号角",
+  "subtitle": "拨弦跳音＋风铃拍手收官",
+  "scenario": "task",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Light bouncy plucked pizzicato strings play a playful rising riff, then resolve cleanly into a bright cheerful wind-chime and marimba major chord with a crisp clap accent. Upbeat task clear jingle, clean studio mix, no vocals.",
+    "model_id": "eleven_text_to_sound_v3",
+    "duration_seconds": 2.0,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/raw/v3-08-breezy-quest-clear.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 33061,
+  "sha256": "e74e5c7d4f25f21e6590ee7521a3eef07928b1d59e7b7c039c7cf9519e56f00c",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.70",
+    "final_filter": "volume=7.40dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.2460:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/processed/v3-08-breezy-quest-clear.mp3",
+    "decoded_duration_seconds": 1.316,
+    "mean_volume_db": -16.5,
+    "max_volume_db": -1.6,
+    "bytes": 22195,
+    "sha256": "1392bdd3145abfce58f07d53374574b6a2069b03874a4d25b03fa9aa6ba00459"
+  }
+}

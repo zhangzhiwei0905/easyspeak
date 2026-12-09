@@ -236,7 +236,7 @@ test('learning ceremony uses current artwork and reduced motion keeps every cont
   const ceremony = page.locator('.achievement-celebration--ceremony')
   await expect(ceremony).toBeVisible()
   const artwork = ceremony.locator('.is-primary img')
-  await expect(artwork).toHaveAttribute('src', '/achievements/concept-20261106/learning-1.svg')
+  await expect(artwork).toHaveAttribute('src', '/achievements/banana3-20261209/learning-1.webp')
   await expect(artwork).toHaveCSS('animation-iteration-count', '1')
   await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy()

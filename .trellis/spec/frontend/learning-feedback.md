@@ -67,8 +67,9 @@ administrative review controls, and timestamp/date presentation.
   asset, never guess an early playback cutoff or overlap target pronunciation.
   Wrong SFX remains `/audio/error-20261106.mp3`, with about 20 ms leading silence
   rather than 605 ms and about 25 ms quiet ending.
-- Completion SFX is `/audio/completion-20261110.mp3` (1.500s, final 60ms fade,
-  approximately 110ms below -60dB at the end). It is a static generated asset,
+- Completion SFX is `/audio/completion-20261209.mp3` (`eleven_text_to_sound_v3`
+  `v3-01-morning-triumph`, 1.379s, final 70ms fade, mean -16.0 dB / peak -1.7 dB;
+  legacy `/audio/completion-20261110.mp3` retained & precached). It is a static generated asset,
   never a runtime ElevenLabs call. Preserve raw generation, secret-free attempt
   provenance/hashes and the exact offline transform. Paid requests require
   explicit authorization per attempt; failures never trigger an automatic retry.
@@ -198,8 +199,8 @@ and Review header alignment across six widths. `completion-audio.spec.ts` covers
 all saved-flow gates/retries, duplicate/stale callbacks, session resets,
 history/reload silence, cancellation and no late Quiz navigation, failed media
 and bounded handoff. It also decodes/plays the actual completion MP3 through
-`ended`, verifies 1.49–1.52s decoded duration and <160ms quiet suffix, raw/final
-provenance hashes, explicit precache and four retained legacy URLs. Offline
+`ended`, verifies 1.36–1.43s decoded duration and <160ms quiet suffix, raw/final
+provenance hashes, explicit precache and five retained legacy URLs. Offline
 `design/achievement-redesign/test_generate_completion_sound.py` must never call
 paid services. Machine audio checks do not establish subjective quality/vocals.
 `achievement-feedback.spec.ts` verifies

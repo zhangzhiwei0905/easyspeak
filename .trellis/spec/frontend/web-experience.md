@@ -194,9 +194,12 @@ learning persistence, development proxies or PWA behavior.
   simulate a preview or override backend unlock flags on the client.
 - Achievement visuals default to `collection` in Profile and demo; `classic`
   is an internal fallback, not a competing user-facing mode. Artwork lives under
-  `/achievements/concept-20261106/`, with eight category mappings and sixteen
-  unique progressive images. Ultimate art is `ultimate.svg`, copied unchanged
-  from the approved `design/achievement-redesign/ultimate-20261110/ultimate.svg`.
+  `/achievements/banana3-20261209/` (19 transparent 512×512 WebP badges generated
+  by Nano Banana 3: eight category mappings, sixteen progressive tiers, plus
+  `quiz-accuracy.webp`, `comeback.webp`, and `ultimate.webp`, verified via
+  `design/achievement-redesign/banana3-20261209/manifest.json`; legacy
+  `/achievements/concept-20261106/` artwork is retained on disk for cached and
+  rollback clients).
   Tier definitions and family-specific `stageName` values live in
   `lib/achievementTiers.ts`; `quiz_accuracy`, comeback and ultimate are single-tier.
   `ultimate_all` progress counts permanent prerequisite awards (currently 17),
@@ -400,8 +403,8 @@ recovery without repeated progress, per-session merging, old-server compatibilit
 actual detail versus preview labels, learning-only finite/reduced-motion ceremony,
 current artwork and native/PWA icon dimensions.
 
-`tests/ultimate-achievement.spec.ts` checks the approved SVG checksum, 40 real
-vector paths, separate ultimate wall section, locked 16/17 progress and 17/17
+`tests/ultimate-achievement.spec.ts` checks the approved Banana 3 WebP manifest
+checksum (`design/achievement-redesign/banana3-20261209/manifest.json`), separate ultimate wall section, locked 16/17 progress and 17/17
 server-flag authority, six widths, both themes, Escape/focus restoration,
 reduced motion, two-save final-standard/ultimate feedback without extra GET,
 and earned-ultimate priority in the Profile preview.

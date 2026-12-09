@@ -358,8 +358,8 @@ for (const width of [360, 390, 768, 1440]) {
       expect(narration.filter((mark) => mark.event === 'play' && mark.src.includes('/tts?'))).toHaveLength(1)
       expect(narration.some((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))).toBe(true)
       // Recall remains narration-only; the saved report owns a separate completion.
-      expect(narration.some((mark) => mark.src.includes('/audio/') && !mark.src.endsWith('/audio/completion-20261110.mp3'))).toBe(false)
-      const completions = narration.filter((mark) => mark.event === 'play' && mark.src.endsWith('/audio/completion-20261110.mp3'))
+      expect(narration.some((mark) => mark.src.includes('/audio/') && !mark.src.endsWith('/audio/completion-20261209.mp3'))).toBe(false)
+      const completions = narration.filter((mark) => mark.event === 'play' && mark.src.endsWith('/audio/completion-20261209.mp3'))
       expect(completions).toHaveLength(1)
       expect(completions[0].time).toBeGreaterThanOrEqual(narration.find((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))!.time)
     })

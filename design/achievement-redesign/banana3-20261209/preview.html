@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EasySpeak · Nano Banana 3 成就图标预览</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --color-primary: #6434df;
+      --color-bg: #fffdf5;
+      --color-surface: #ffffff;
+      --color-card: #f7f5fc;
+      --color-hero: #f1ebff;
+      --color-text-primary: #253044;
+      --color-text-secondary: #59657c;
+      --color-text-hint: #6d7080;
+      --color-border: #cdc9d6;
+      --color-outline: #252b3a;
+      --color-mint: #9bf1cd;
+      --color-shadow: #252b3a;
+      --tint-success: #e9fff5;
+      --shadow-offset: 3px 3px 0 var(--color-shadow);
+      --font-sans: 'Host Grotesk', -apple-system, BlinkMacSystemFont, 'Hiragino Sans GB', 'PingFang SC', sans-serif;
+    }
+    html[data-theme='dark'] {
+      color-scheme: dark;
+      --color-primary: #c6aeff;
+      --color-bg: #121318;
+      --color-surface: #1b1d23;
+      --color-card: #202229;
+      --color-hero: #242431;
+      --color-text-primary: #f0ecf7;
+      --color-text-secondary: #b9b2c5;
+      --color-text-hint: #918a9e;
+      --color-border: #343640;
+      --color-outline: #514a5f;
+      --color-shadow: #07080b;
+      --tint-success: #183029;
+      --shadow-offset: 2px 2px 0 var(--color-shadow);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px 64px;
+      background: var(--color-bg);
+      color: var(--color-text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .hero {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 20px 22px; margin-bottom: 24px;
+      background: var(--color-hero);
+      border: 2px solid var(--color-outline);
+      border-radius: 10px;
+      box-shadow: var(--shadow-offset);
+    }
+    .hero-brand { display: flex; align-items: center; gap: 14px; }
+    .hero-brand img { width: 52px; height: 52px; border-radius: 12px; border: 2px solid var(--color-outline); }
+    .hero h1 { margin: 0; font-size: 20px; }
+    .hero p { margin: 4px 0 0; font-size: 13px; color: var(--color-text-secondary); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      padding: 8px 14px; border-radius: 8px;
+      border: 2px solid var(--color-outline);
+      background: var(--color-surface); color: var(--color-text-primary);
+      font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+      box-shadow: 2px 2px 0 var(--color-shadow);
+    }
+    .btn.is-active { background: var(--color-primary); color: #fff; }
+    html[data-theme='dark'] .btn.is-active { color: #211530; }
+    .group { margin-bottom: 26px; }
+    .group-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    .group-head h2 { margin: 0; font-size: 17px; }
+    .group-head span { font-size: 13px; color: var(--color-text-secondary); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 14px;
+    }
+    .grid.compare { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+    .tile {
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
+      padding: 18px 12px 15px;
+      border: 2px solid var(--color-outline);
+      border-radius: 8px;
+      background: var(--tint-success);
+      box-shadow: 2px 2px 0 var(--color-shadow);
+      cursor: pointer;
+      transition: transform 0.14s ease;
+    }
+    .tile:hover { transform: translateY(-2px); }
+    .tile.is-locked { background: var(--color-surface); }
+    .tile img.badge { width: 92px; height: 92px; object-fit: contain; }
+    .tile.is-locked img.badge { filter: grayscale(1); opacity: 0.55; }
+    .pair { display: flex; align-items: center; gap: 12px; }
+    .pair img { width: 92px; height: 92px; object-fit: contain; }
+    .pair span { font-size: 11px; color: var(--color-text-secondary); display: block; }
+    .tile h3 { margin: 0; font-size: 14px; font-weight: 600; }
+    .tile p { margin: 0; font-size: 12px; color: var(--color-text-secondary); }
+    dialog {
+      border: 2px solid var(--color-outline);
+      border-radius: 10px;
+      background: var(--color-surface);
+      color: var(--color-text-primary);
+      box-shadow: 5px 5px 0 var(--color-shadow);
+      padding: 24px 28px;
+      width: min(380px, calc(100% - 32px));
+      text-align: center;
+    }
+    dialog::backdrop { background: rgba(18, 19, 24, 0.55); }
+    dialog img { width: 164px; height: 164px; object-fit: contain; }
+    dialog.is-locked img { filter: grayscale(1); opacity: 0.55; }
+    dialog h2 { margin: 10px 0 6px; font-size: 24px; }
+    dialog p { margin: 0 0 18px; color: var(--color-text-secondary); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="hero-brand">
+        <img src="../../../web/public/icons/app-20261106-180.png" alt="EasySpeak" />
+        <div>
+          <h1>EasySpeak · Nano Banana 3 成就图标预览</h1>
+          <p>Playful Geometric 贴纸风 · 全套 18 枚 · 点击任意徽章可放大查看 164px 弹窗效果</p>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="btn-theme" type="button">切换深色 / 浅色</button>
+        <button class="btn" id="btn-lock" type="button">切换已点亮 / 置灰</button>
+        <button class="btn is-active" data-view="new" type="button">Banana 3 新版</button>
+        <button class="btn" data-view="compare" type="button">新旧并排对比</button>
+        <button class="btn" data-view="old" type="button">仅看旧版</button>
+      </div>
+    </header>
+    <main id="root"></main>
+  </div>
+  <dialog id="modal">
+    <img id="m-img" alt="" />
+    <h2 id="m-title"></h2>
+    <p id="m-desc"></p>
+    <button class="btn is-active" id="m-close" type="button">关闭预览</button>
+  </dialog>
+  <script>
+    const ITEMS = [{"slug": "learning-1", "name": "翻开第一页", "desc": "完成首次学习", "category_zh": "累计学习", "newImg": "./badges/learning-1.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/learning-1.png"}, {"slug": "learning-10", "name": "渐入佳境", "desc": "累计完成 10 次学习", "category_zh": "累计学习", "newImg": "./badges/learning-10.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/learning-2.png"}, {"slug": "learning-30", "name": "知识成林", "desc": "累计完成 30 次学习", "category_zh": "累计学习", "newImg": "./badges/learning-30.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/learning-4.png"}, {"slug": "streak-3", "name": "小小火光", "desc": "连续学习 3 天", "category_zh": "连续学习", "newImg": "./badges/streak-3.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/streak-1.png"}, {"slug": "streak-7", "name": "温暖一周", "desc": "连续学习 7 天", "category_zh": "连续学习", "newImg": "./badges/streak-7.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/streak-2.png"}, {"slug": "streak-14", "name": "日日有光", "desc": "连续学习 14 天", "category_zh": "连续学习", "newImg": "./badges/streak-14.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/streak-3.png"}, {"slug": "streak-30", "name": "一月长明", "desc": "连续学习 30 天", "category_zh": "连续学习", "newImg": "./badges/streak-30.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/streak-4.png"}, {"slug": "word-10", "name": "拾起新词", "desc": "掌握 10 个单词", "category_zh": "单词掌握", "newImg": "./badges/word-10.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/word-1.png"}, {"slug": "word-50", "name": "词语渐丰", "desc": "掌握 50 个单词", "category_zh": "单词掌握", "newImg": "./badges/word-50.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/word-3.png"}, {"slug": "word-100", "name": "百词成诗", "desc": "掌握 100 个单词", "category_zh": "单词掌握", "newImg": "./badges/word-100.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/word-4.png"}, {"slug": "phrase-10", "name": "一句心意", "desc": "掌握 10 个短语", "category_zh": "短语表达", "newImg": "./badges/phrase-10.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/phrase-1.png"}, {"slug": "phrase-30", "name": "聊得自然", "desc": "掌握 30 个短语", "category_zh": "短语表达", "newImg": "./badges/phrase-30.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/phrase-2.png"}, {"slug": "phrase-50", "name": "言语生花", "desc": "掌握 50 个短语", "category_zh": "短语表达", "newImg": "./badges/phrase-50.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/phrase-4.png"}, {"slug": "quiz-20", "name": "初有把握", "desc": "累计答题 20 道", "category_zh": "答题练习", "newImg": "./badges/quiz-20.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/quiz-2.png"}, {"slug": "quiz-100", "name": "心中有数", "desc": "累计答题 100 道", "category_zh": "答题练习", "newImg": "./badges/quiz-100.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/quiz-3.png"}, {"slug": "quiz-500", "name": "稳稳向前", "desc": "累计答题 500 道", "category_zh": "答题练习", "newImg": "./badges/quiz-500.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/quiz-4.png"}, {"slug": "quiz-accuracy", "name": "认真又准确", "desc": "累计答题≥20题且正确率≥80%", "category_zh": "特别与终极成就", "newImg": "./badges/quiz-accuracy.png", "oldImg": "../../../design/achievement-redesign/vector-20261106/concept-selected/png/quiz-accuracy.png"}, {"slug": "ultimate", "name": "满载星光", "desc": "解锁其余全部成就", "category_zh": "特别与终极成就", "newImg": "./badges/ultimate.png", "oldImg": "../../../design/achievement-redesign/ultimate-20261110/ultimate-480.png"}];
+    let locked = false;
+    let view = 'new';
+    const root = document.getElementById('root');
+    const modal = document.getElementById('modal');
+
+    function render() {
+      const groups = [];
+      const byCat = new Map();
+      for (const item of ITEMS) {
+        if (!byCat.has(item.category_zh)) {
+          const arr = [];
+          byCat.set(item.category_zh, arr);
+          groups.push([item.category_zh, arr]);
+        }
+        byCat.get(item.category_zh).push(item);
+      }
+      root.innerHTML = groups.map(([cat, list]) => `
+        <section class="group">
+          <div class="group-head">
+            <h2>${cat}</h2>
+            <span>${list.length} 枚</span>
+          </div>
+          <div class="grid ${view === 'compare' ? 'compare' : ''}">
+            ${list.map((it) => `
+              <div class="tile ${locked ? 'is-locked' : ''}" data-slug="${it.slug}">
+                ${view === 'compare' ? `
+                  <div class="pair">
+                    <div><img class="badge" src="${it.oldImg}" alt="${it.name} 旧版" /><span>旧版</span></div>
+                    <strong>→</strong>
+                    <div><img class="badge" src="${it.newImg}" alt="${it.name} Banana 3" /><span>Banana 3</span></div>
+                  </div>
+                ` : `<img class="badge" src="${view === 'old' ? it.oldImg : it.newImg}" alt="${it.name}" />`}
+                <h3>${it.name}</h3>
+                <p>${it.desc}</p>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `).join('');
+
+      root.querySelectorAll('.tile').forEach((el) => {
+        el.addEventListener('click', () => {
+          const item = ITEMS.find((x) => x.slug === el.dataset.slug);
+          document.getElementById('m-img').src = view === 'old' ? item.oldImg : item.newImg;
+          document.getElementById('m-title').textContent = item.name;
+          document.getElementById('m-desc').textContent = `${item.category_zh} · ${item.desc}`;
+          modal.classList.toggle('is-locked', locked);
+          modal.showModal();
+        });
+      });
+    }
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      const htmlEl = document.documentElement;
+      htmlEl.dataset.theme = htmlEl.dataset.theme === 'dark' ? 'light' : 'dark';
+    });
+    document.getElementById('btn-lock').addEventListener('click', (e) => {
+      locked = !locked;
+      e.currentTarget.classList.toggle('is-active', locked);
+      render();
+    });
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        view = btn.dataset.view;
+        document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        render();
+      });
+    });
+    document.getElementById('m-close').addEventListener('click', () => modal.close());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+    render();
+  </script>
+</body>
+</html>

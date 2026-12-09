@@ -1,0 +1,33 @@
+{
+  "slug": "04-warm-acoustic",
+  "title": "暖阳原声吉他",
+  "subtitle": "温暖陪伴与成就感",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Emotionally inspiring warm completion chime for an English study app. Bright fingerpicked acoustic guitar harmonics and warm piano notes rising swiftly into a rich uplifting acoustic chord with gentle shaker lift, warm bass, and sparkling bells ringing cleanly at climax. Heartwarming studio polish. Pure sound effect only, no speech, no vocals, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 2.4,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/raw/04-warm-acoustic.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 39331,
+  "sha256": "35e9147caed691b1d1cb8c6aae78e7387a5c56a1dfbc62f86d32d52cea56fb14",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.60",
+    "final_filter": "volume=20.80dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.1460:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/processed/04-warm-acoustic.mp3",
+    "decoded_duration_seconds": 1.216,
+    "mean_volume_db": -17.9,
+    "max_volume_db": -0.3,
+    "bytes": 20524,
+    "sha256": "a45f47aa6fe935ae9f00f8322f4feac43e5a730e4ccedc73082fd543fb2e0ab8"
+  }
+}

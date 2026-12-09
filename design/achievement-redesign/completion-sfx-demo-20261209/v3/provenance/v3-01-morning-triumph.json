@@ -1,0 +1,34 @@
+{
+  "slug": "v3-01-morning-triumph",
+  "title": "晨光满格打卡",
+  "subtitle": "马林巴＋铜管钟琴高潮",
+  "scenario": "checkin",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Bright playful marimba plays four rising notes, then blooms into a warm joyful major-ninth chord with soft brass, acoustic guitar strum, and crisp sparkling glockenspiel shimmer. Infectious daily victory chime, studio polish, no speech, no vocals.",
+    "model_id": "eleven_text_to_sound_v3",
+    "duration_seconds": 2.2,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/raw/v3-01-morning-triumph.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 36405,
+  "sha256": "a45c5ba19ffa8a11187c0959621cefb8b0b35cbedd713b2e163e346f5501a016",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.70",
+    "final_filter": "volume=5.20dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.3090:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/processed/v3-01-morning-triumph.mp3",
+    "decoded_duration_seconds": 1.379,
+    "mean_volume_db": -16.0,
+    "max_volume_db": -1.7,
+    "bytes": 23031,
+    "sha256": "31068f1261a430798ad519c849f3941cf4c00ca74a75c81ee8587286a5f5c00e"
+  }
+}

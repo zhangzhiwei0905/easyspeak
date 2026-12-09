@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.10',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-09 14:08:35',
+    summary: '全量升级成就徽章视觉与打卡完成音效：1. 使用 Nano Banana 3 重绘并全量替换 18 枚正式成就及「欢迎归来」共 19 枚透明 WebP 贴纸徽章（贴合 Playful Geometric 主题色板与白边硬阴影、移除浅色卡片 multiply 染色并保留旧版路径兼容缓存）；2. 使用 ElevenLabs SFX v3「晨光满格打卡」替换打卡完成音效（completion-20261209.mp3），提升完成时刻的情绪张力与仪式感，并保留旧版音频文件兼容预缓存。',
+  },
+  {
     version: '0.28.9',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-09 10:39:06',

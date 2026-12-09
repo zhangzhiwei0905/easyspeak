@@ -15,8 +15,6 @@
   font-family: var(--font-sans, sans-serif);
   letter-spacing: 0;
   line-height: 1;
-  /* Blend the complete artwork group into the surrounding tinted surface. */
-  mix-blend-mode: multiply;
 }
 
 .achievement-tier-badge__art {
@@ -52,9 +50,4 @@
 .achievement-tier-badge--locked .achievement-tier-badge__art img {
   filter: grayscale(1);
   opacity: 0.55;
-}
-
-/* 深色主题：multiply 会把插画吞进深底 */
-html[data-theme='dark'] .achievement-tier-badge {
-  mix-blend-mode: normal;
 }

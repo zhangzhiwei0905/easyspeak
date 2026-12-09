@@ -1,0 +1,33 @@
+{
+  "slug": "05-crisp-punchy",
+  "title": "利落高燃短章",
+  "subtitle": "干脆有力百听不腻",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Punchy satisfying short victory chime for completing a daily study streak. Snappy bright rising three-note synth-bell and marimba hook hitting a bold resonant major chord climax with airy shimmer, subtle whoosh swell, and crisp sparkling bell resolution. High energy UI polish. Pure sound effect only, no speech, no vocals, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 1.8,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/raw/05-crisp-punchy.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 29300,
+  "sha256": "565a4c8fa5d363eb305f0a168e7e7b521a2ae438b3be445d42be9184e198aad5",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.60",
+    "final_filter": "volume=10.80dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=0.8380:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/processed/05-crisp-punchy.mp3",
+    "decoded_duration_seconds": 0.908,
+    "mean_volume_db": -16.5,
+    "max_volume_db": -0.5,
+    "bytes": 15508,
+    "sha256": "50c93fa73dfb02f4c865f0c3ad9eb9aecccb0fc229030abe4e42f2767880c2c4"
+  }
+}

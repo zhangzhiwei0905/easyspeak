@@ -5,7 +5,7 @@ import path from 'node:path'
 import { mockApp } from './fixtures'
 import type { Achievement } from '../src/types/api'
 
-const imagePath = '/achievements/concept-20261106/ultimate.svg'
+const imagePath = '/achievements/banana3-20261209/ultimate.webp'
 const ultimate: Achievement = {
   id: 'ultimate_all', name: '满载星光', icon: '🏆', desc: '解锁其余全部成就',
   category: 'ultimate', category_zh: '终极成就', unlocked: false, unlocked_at: null,
@@ -40,15 +40,16 @@ const standardAwards: Achievement[] = [
 const lastAward = standardAwards.find((award) => award.id === 'word_100')!
 const screenshotDirectory = path.resolve(process.env.EASYSPEAK_SCREENSHOT_DIR ?? '/tmp/easyspeak-ultimate-screenshots')
 
-test('published ultimate SVG exactly matches the approved flat vector artwork', async () => {
-  const approved = await readFile(path.resolve('../design/achievement-redesign/ultimate-20261110/ultimate.svg'))
+test('published ultimate WebP exactly matches the approved Banana 3 manifest', async () => {
+  const manifest = JSON.parse(await readFile(path.resolve('../design/achievement-redesign/banana3-20261209/manifest.json'), 'utf8'))
+  const entry = manifest.assets.find((item: { name: string }) => item.name === 'ultimate')
+  expect(entry).toBeTruthy()
   const published = await readFile(path.resolve('public', imagePath.slice(1)))
   const checksum = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-  expect(checksum(published)).toBe(checksum(approved))
-  const svg = published.toString('utf8')
-  expect(svg).toContain('viewBox="0 0 240 240"')
-  expect(svg.match(/<path\b/g)).toHaveLength(40)
-  expect(svg).not.toMatch(/<(image|filter|linearGradient|radialGradient)\b/)
+  expect(published.length).toBeGreaterThan(1000)
+  expect(published.subarray(0, 4).toString('ascii')).toBe('RIFF')
+  expect(published.subarray(8, 12).toString('ascii')).toBe('WEBP')
+  expect(checksum(published)).toBe(entry.sha256)
 })
 
 test('locked ultimate shows permanent-award progress and accessible details across widths and themes', async ({ page }) => {

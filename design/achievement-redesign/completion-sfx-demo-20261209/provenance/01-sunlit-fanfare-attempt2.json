@@ -1,0 +1,33 @@
+{
+  "slug": "01-sunlit-fanfare",
+  "title": "阳光欢呼号角",
+  "subtitle": "经典活力高光",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Uplifting celebratory fanfare jingle for completing a daily learning milestone. Crisp ascending marimba and harp arpeggio building swiftly into a lush triumphant major-ninth chord with warm brass swell, sparkling glockenspiel chimes, crisp handclap pop at peak, and shimmering bell finish. High emotional payoff. Sound effect only, no speech, no vocals, no crowd, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 2.3,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/raw/01-sunlit-fanfare.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 37659,
+  "sha256": "bbf0bfccf79c4d081d1ecbb6737bda4899204623f1ca21d540483b8a98b1c261",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.60",
+    "final_filter": "volume=-1.40dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=2.2100:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/processed/01-sunlit-fanfare.mp3",
+    "decoded_duration_seconds": 2.28,
+    "mean_volume_db": -16.0,
+    "max_volume_db": -1.7,
+    "bytes": 37660,
+    "sha256": "14bf3f7bc19ec459f1ff92e86e93aa85a4909835e4b003d9115545f3e31a6aa9"
+  }
+}

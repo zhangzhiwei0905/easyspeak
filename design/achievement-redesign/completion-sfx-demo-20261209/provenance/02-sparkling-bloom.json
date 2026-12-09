@@ -1,0 +1,33 @@
+{
+  "slug": "02-sparkling-bloom",
+  "title": "星光绽放和弦",
+  "subtitle": "通透点亮徽章感",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Magical heartwarming achievement unlock fanfare for a joyful app. Rising crystalline celesta and bright kalimba notes accelerating into a radiant blooming major chord with warm string swell, shimmering harp glissando, and sparkling bell chimes resolving warmly. Nintendo-inspired polish. Pure sound effect only, no speech, no vocals, no noise, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 2.2,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/raw/02-sparkling-bloom.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 36405,
+  "sha256": "73e8ae8922f30387ef387708d8d3743bd2d55a62a506dd222eca8d60bafce731",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.60",
+    "final_filter": "volume=8.40dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=2.1300:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/processed/02-sparkling-bloom.mp3",
+    "decoded_duration_seconds": 2.2,
+    "mean_volume_db": -16.4,
+    "max_volume_db": -1.6,
+    "bytes": 36406,
+    "sha256": "c90b57816aa03400981dbd7fbe20056e736e81e25c28b1defdfecdf03e6e5a23"
+  }
+}

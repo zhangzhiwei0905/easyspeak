@@ -1,0 +1,19 @@
+{
+  "slug": "01-sunlit-fanfare",
+  "title": "阳光欢呼号角",
+  "subtitle": "经典活力高光",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "An uplifting, joyful celebratory victory fanfare jingle for completing a daily learning milestone in a modern playful app. Starts with a crisp energetic ascending arpeggio on bright marimba and plucked acoustic harp, builds swiftly into a lush triumphant major-ninth chord bloom with warm soft brass swell, sparkling glockenspiel chimes, and a crisp celebratory handclap pop at the peak, resolving cleanly with shimmering bell harmonics. Infectious, heartwarming, polished and modern, high emotional payoff. Sound effect only, no speech, no vocals, no crowd noise, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 2.3,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/raw/01-sunlit-fanfare.mp3",
+  "status": "failed; generation blocked; do not retry",
+  "failure_type": "HTTPError",
+  "http_status": 400
+}

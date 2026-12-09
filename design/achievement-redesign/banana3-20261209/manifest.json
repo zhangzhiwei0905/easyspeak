@@ -1,0 +1,268 @@
+{
+  "artRoot": "/achievements/banana3-20261209",
+  "assets": [
+    {
+      "name": "learning-1",
+      "file": "learning-1.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 25376,
+      "sha256": "8d04d44bd51e2974df3d46cd9b1f9715ee0ba711ba6d2fc63f1c53e7614d72db"
+    },
+    {
+      "name": "learning-10",
+      "file": "learning-10.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 27376,
+      "sha256": "ccb7f138799eb328137b26526cb1e1abcd0727cac8fe682aca20257f2519fc4a"
+    },
+    {
+      "name": "learning-30",
+      "file": "learning-30.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 41712,
+      "sha256": "3ccddf13c9cb87481c562e9281809d12256eb690979616d44718ee957c623c94"
+    },
+    {
+      "name": "streak-3",
+      "file": "streak-3.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 25848,
+      "sha256": "681a05b2f924ecfc5ccf2106060ffb713f3969ec3f42d087b42300bc3365bd13"
+    },
+    {
+      "name": "streak-7",
+      "file": "streak-7.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 30228,
+      "sha256": "a08342e50a94aa377dd80995d4a287cb86485e2f19bc9db78d80c5b3f8d2ae20"
+    },
+    {
+      "name": "streak-14",
+      "file": "streak-14.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 29868,
+      "sha256": "8e026a5aa108dd5374418d8695234d8453d679ae296b6a3620b9c769c176cacc"
+    },
+    {
+      "name": "streak-30",
+      "file": "streak-30.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 40948,
+      "sha256": "7b5847dac286ced058138bdc80cefc46007c562fc52834798906bf06c7569966"
+    },
+    {
+      "name": "word-10",
+      "file": "word-10.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 23104,
+      "sha256": "75b3e5259b1d1e1d044545edc8cb9e6b6672c0144e68df9094ddbd5b14c85714"
+    },
+    {
+      "name": "word-50",
+      "file": "word-50.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 32520,
+      "sha256": "06e3e1d62ae4d38c6d9b0f27d00b88cebdd53ef41f1c65f00dd31645fdf70e67"
+    },
+    {
+      "name": "word-100",
+      "file": "word-100.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 19596,
+      "sha256": "497ea8eacfa1114445362b874c462ef5609b291657edbfdf5d035be7e8809f02"
+    },
+    {
+      "name": "phrase-10",
+      "file": "phrase-10.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 23252,
+      "sha256": "1b2dd2b594042b3b3ae967fe69a62e5feabd1df94adab671f0ed3eefd689f198"
+    },
+    {
+      "name": "phrase-30",
+      "file": "phrase-30.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 24196,
+      "sha256": "2ea9dcd33ef3dc267b65661a6e732c223d7ddaddb72fc7600a0483c70fd910e7"
+    },
+    {
+      "name": "phrase-50",
+      "file": "phrase-50.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 26440,
+      "sha256": "28775d028108b3c429beb2ee2fe8e523ece51746fb681060f6ccce40dc677c9e"
+    },
+    {
+      "name": "quiz-20",
+      "file": "quiz-20.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 35788,
+      "sha256": "14f64fe9ec941bfffcd2425b555c636fa6538771900e61fd0636b10cf0d71ffa"
+    },
+    {
+      "name": "quiz-100",
+      "file": "quiz-100.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 39532,
+      "sha256": "2171c30c8e904aa33d691c56030fccbd7eb615faad89e535334c46ab0482c363"
+    },
+    {
+      "name": "quiz-500",
+      "file": "quiz-500.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 41134,
+      "sha256": "3e172f6fcc3b3419838f3c152dcb94fc2958c580ee180e62d63de2ae884bd3b2"
+    },
+    {
+      "name": "quiz-accuracy",
+      "file": "quiz-accuracy.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 30216,
+      "sha256": "0438aee0b23dbb9b4c22020f9933f79bc6967d71f631b899fc9aa4e395fe5965"
+    },
+    {
+      "name": "ultimate",
+      "file": "ultimate.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 36002,
+      "sha256": "75a2709ec08e4b604ef1748ff2b42023d7dee64e0a38cfda597e0269e50d25a2"
+    },
+    {
+      "name": "comeback",
+      "file": "comeback.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 22382,
+      "sha256": "d3fa7b2eff43a663502e1567604e1180c6d468ed2d0dc4092454ac43212c6fa0"
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first_learn",
+      "category": "learning",
+      "target": 1,
+      "file": "learning-1.webp"
+    },
+    {
+      "id": "learn_10",
+      "category": "learning",
+      "target": 10,
+      "file": "learning-10.webp"
+    },
+    {
+      "id": "learn_30",
+      "category": "learning",
+      "target": 30,
+      "file": "learning-30.webp"
+    },
+    {
+      "id": "streak_3",
+      "category": "streak",
+      "target": 3,
+      "file": "streak-3.webp"
+    },
+    {
+      "id": "streak_7",
+      "category": "streak",
+      "target": 7,
+      "file": "streak-7.webp"
+    },
+    {
+      "id": "streak_14",
+      "category": "streak",
+      "target": 14,
+      "file": "streak-14.webp"
+    },
+    {
+      "id": "streak_30",
+      "category": "streak",
+      "target": 30,
+      "file": "streak-30.webp"
+    },
+    {
+      "id": "word_10",
+      "category": "word",
+      "target": 10,
+      "file": "word-10.webp"
+    },
+    {
+      "id": "word_50",
+      "category": "word",
+      "target": 50,
+      "file": "word-50.webp"
+    },
+    {
+      "id": "word_100",
+      "category": "word",
+      "target": 100,
+      "file": "word-100.webp"
+    },
+    {
+      "id": "phrase_10",
+      "category": "phrase",
+      "target": 10,
+      "file": "phrase-10.webp"
+    },
+    {
+      "id": "phrase_30",
+      "category": "phrase",
+      "target": 30,
+      "file": "phrase-30.webp"
+    },
+    {
+      "id": "phrase_50",
+      "category": "phrase",
+      "target": 50,
+      "file": "phrase-50.webp"
+    },
+    {
+      "id": "quiz_20",
+      "category": "quiz",
+      "target": 20,
+      "file": "quiz-20.webp"
+    },
+    {
+      "id": "quiz_100",
+      "category": "quiz",
+      "target": 100,
+      "file": "quiz-100.webp"
+    },
+    {
+      "id": "quiz_500",
+      "category": "quiz",
+      "target": 500,
+      "file": "quiz-500.webp"
+    },
+    {
+      "id": "quiz_accuracy",
+      "category": "quiz",
+      "target": 80,
+      "file": "quiz-accuracy.webp"
+    },
+    {
+      "id": "ultimate_all",
+      "category": "ultimate",
+      "target": 17,
+      "file": "ultimate.webp"
+    }
+  ],
+  "comeback": "comeback.webp"
+}

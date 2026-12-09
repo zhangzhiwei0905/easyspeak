@@ -1,0 +1,33 @@
+{
+  "slug": "03-playful-groove",
+  "title": "轻快彩带律动",
+  "subtitle": "俏皮贴纸画风",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Vibrant catchy completion jingle for a playful learning app. Bouncy syncopated electric piano and woody xylophone riff with a crisp confetti pop accent, bursting into a bright warm synth-brass and lush Rhodes major chord stab with sparkling chime tail. Energetic and gratifying. Instrumental sound effect only, no speech, no vocals, no loop.",
+    "model_id": "eleven_text_to_sound_v2",
+    "duration_seconds": 2.2,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/raw/03-playful-groove.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 36405,
+  "sha256": "8b51f4e05b7995ad736a2acc266f56761c4bc5295e6d536ed2cf41e627c678b1",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.60",
+    "final_filter": "volume=11.40dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.2240:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/processed/03-playful-groove.mp3",
+    "decoded_duration_seconds": 1.294,
+    "mean_volume_db": -16.5,
+    "max_volume_db": -1.5,
+    "bytes": 21777,
+    "sha256": "4095b688669a9f4fae9db6a7b89cf37116be2cdc77d96facd51e39a0d25929dc"
+  }
+}

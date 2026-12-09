@@ -1,0 +1,34 @@
+{
+  "slug": "v3-05-starlight-badge",
+  "title": "星光徽章点亮",
+  "subtitle": "钢片琴竖琴滑音＋管弦绽放",
+  "scenario": "achievement",
+  "provider": "ElevenLabs",
+  "documentation": "https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert",
+  "endpoint": "POST /v1/sound-generation?output_format=mp3_44100_128",
+  "request": {
+    "text": "Crystalline celesta and harp sweep upward in a magical glissando, then burst into a radiant shimmering orchestral-pop achievement chord with warm lush strings and twinkling high bells fading softly. Nintendo-style unlock joy, no vocals.",
+    "model_id": "eleven_text_to_sound_v3",
+    "duration_seconds": 2.4,
+    "prompt_influence": 0.45,
+    "loop": false
+  },
+  "raw_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/raw/v3-05-starlight-badge.mp3",
+  "status": "generated with exactly one paid POST",
+  "bytes": 39331,
+  "sha256": "d55f042b3acd00289b5956a52c362efe431ddca21524454e3be64919eabb72a2",
+  "processing": {
+    "tool": "ffmpeg",
+    "trim_filter": "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.005,areverse,silenceremove=start_periods=1:start_threshold=-52dB:start_silence=0.05,areverse,atrim=duration=2.70",
+    "final_filter": "volume=5.20dB,alimiter=limit=-1.2dB:attack=2:release=40:level=disabled,afade=t=out:st=1.9880:d=0.07",
+    "codec": "libmp3lame",
+    "bitrate": "128k",
+    "sample_rate": 44100,
+    "processed_asset": "design/achievement-redesign/completion-sfx-demo-20261209/v3/processed/v3-05-starlight-badge.mp3",
+    "decoded_duration_seconds": 2.058,
+    "mean_volume_db": -16.1,
+    "max_volume_db": -1.3,
+    "bytes": 33898,
+    "sha256": "d856d79eb8a5bec6f98a9c119f907c5b22b0abaa46fac4e0d9c84ccd62f5a577"
+  }
+}

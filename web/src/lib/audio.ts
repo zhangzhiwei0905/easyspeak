@@ -37,7 +37,7 @@ const SILENCE_WAV =
 const SFX_SRC = {
   correct: '/audio/correct-20261110.mp3',
   wrong: '/audio/error-20261106.mp3',
-  completion: '/audio/completion-20261110.mp3',
+  completion: '/audio/completion-20261209.mp3',
 }
 
 /** 离线响度实测校准（相对 TTS 全音量 1.0，使音效均匀柔和、不压过发音） */

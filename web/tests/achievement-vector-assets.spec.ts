@@ -2,29 +2,30 @@ import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { achievementTier } from '../src/lib/achievementTiers'
+import { ACHIEVEMENT_BADGE_IMAGES, achievementTier } from '../src/lib/achievementTiers'
 import { mockApp } from './fixtures'
 import type { Achievement } from '../src/types/api'
 
-const selected = path.resolve('../design/achievement-redesign/vector-20261106/concept-selected')
+const selected = path.resolve('../design/achievement-redesign/banana3-20261209')
 const checksum = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
-test('published artwork exactly matches the selected concept and its 17-award mapping', async () => {
+test('published artwork exactly matches the Banana 3 manifest and its 18-award mapping', async () => {
   const manifest = JSON.parse(await readFile(path.join(selected, 'manifest.json'), 'utf8'))
-  expect(manifest.assets).toHaveLength(21)
-  expect(manifest.achievements).toHaveLength(17)
+  expect(manifest.assets).toHaveLength(19)
+  expect(manifest.achievements).toHaveLength(18)
   for (const asset of manifest.assets) {
-    const published = await readFile(path.resolve('public/achievements/concept-20261106', `${asset.name}.svg`))
-    expect(checksum(published)).toBe(checksum(await readFile(path.join(selected, asset.svg))))
+    const published = await readFile(path.resolve('public/achievements/banana3-20261209', asset.file))
+    expect(published.subarray(0, 4).toString('ascii')).toBe('RIFF')
+    expect(published.subarray(8, 12).toString('ascii')).toBe('WEBP')
+    expect(checksum(published)).toBe(asset.sha256)
   }
   for (const award of manifest.achievements) {
-    if (award.id === 'quiz_accuracy') continue
-    const category = award.id === 'first_learn' || award.id.startsWith('learn_')
-      ? 'learning' : award.id.split('_')[0]
-    const target = award.id === 'first_learn' ? 1 : Number(award.id.split('_')[1])
-    const tier = achievementTier({ id: award.id, category, target } as Achievement)
-    expect(tier?.image).toBe(`/achievements/concept-20261106/${path.basename(award.svg)}`)
+    if (award.id === 'quiz_accuracy' || award.id === 'ultimate_all') continue
+    const tier = achievementTier({ id: award.id, category: award.category, target: award.target } as Achievement)
+    expect(tier?.image).toBe(`/achievements/banana3-20261209/${award.file}`)
   }
+  expect(ACHIEVEMENT_BADGE_IMAGES.quiz_accuracy).toBe('/achievements/banana3-20261209/quiz-accuracy.webp')
+  expect(ACHIEVEMENT_BADGE_IMAGES.ultimate).toBe('/achievements/banana3-20261209/ultimate.webp')
 })
 
 test('accuracy award uses its target artwork without changing unlock conditions', async ({ page }) => {
@@ -40,7 +41,7 @@ test('accuracy award uses its target artwork without changing unlock conditions'
   const tile = page.locator('.wall-tile')
   await expect(tile).toHaveClass(/is-locked/)
   const image = tile.locator('img')
-  await expect(image).toHaveAttribute('src', '/achievements/concept-20261106/quiz-accuracy.svg')
+  await expect(image).toHaveAttribute('src', '/achievements/banana3-20261209/quiz-accuracy.webp')
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
   await tile.getByRole('button').click()
   await expect(page.getByRole('dialog')).toContainText('至少 20 题')

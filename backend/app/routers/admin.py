@@ -3,6 +3,7 @@ import json
 import hashlib
 import hmac
 import logging
+import math
 import re
 import secrets
 import uuid
@@ -43,9 +44,11 @@ from app.schemas.admin import (
     AIProviderCreate, AIProviderOut, AIProviderTestRequest, AIProviderUpdate,
     AutofillUpdate, DayAIAuditRequest, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptModelBindingOut, PromptOut,
-    WordCreate, WordUpdate, AdminDailyMetricPoint, AdminSurveySummary,
-    AdminUserList, AdminUserNotificationItem, AdminUserOut, AdminUserReminderPrefs,
-    AdminUsersDashboard, AdminUsersNewSummary,
+    WordCreate, WordUpdate,
+    AdminActivityBreakdown, AdminDailyMetricPoint, AdminQuotaBuckets, AdminRetentionCohortRow,
+    AdminStreakBreakdown, AdminSurveySummary, AdminUserList, AdminUserNotificationItem,
+    AdminUserOut, AdminUserReminderPrefs, AdminUsersAnalyticsResponse, AdminUsersDashboard,
+    AdminUsersNewSummary, AdminVersionHealth,
     AdminQuotaAdjustRequest, AdminQuotaAdjustResponse, RevisionAuditSubmitRequest,
 )
 from app.schemas.daily import ContentImport, ContentImportBatch
@@ -2042,12 +2045,267 @@ def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
     return learns, quizzes, reviews, active_dates_by_user
 
 
-@router.get("/users", response_model=AdminUserList)
-def list_users(
-    db: Session = Depends(get_db),
-    _: str = Depends(verify_admin),
-):
-    """注册用户与使用情况：学习/复习/测验/成就按 openid 聚合。"""
+def _platform_search_tokens(platform: Optional[str]) -> str:
+    if platform == "ios":
+        return "ios"
+    if platform == "android":
+        return "android"
+    if platform == "web":
+        return "web"
+    if platform == "wechat":
+        return "wechat 小程序"
+    return "历史未知 unknown"
+
+
+def _matches_user_version(
+    item: AdminUserOut,
+    version_filter: str,
+    app_ver: Optional[str],
+) -> bool:
+    cv = item.client_version
+    has_any = bool(cv and (cv.native_version or cv.ota_version or cv.web_version))
+    target_web = app_ver or (cv.target_ota_version if cv else None)
+    is_out_native = bool(cv and cv.native_latest is False)
+    is_out_ota = bool(
+        cv and (
+            cv.ota_latest is False
+            or (
+                not cv.native_version
+                and not cv.ota_version
+                and cv.web_version
+                and target_web
+                and cv.web_version != target_web
+            )
+        )
+    )
+    if version_filter == "outdated_native":
+        return is_out_native
+    if version_filter == "outdated_ota":
+        return is_out_ota
+    if version_filter == "pending_report":
+        return not has_any
+    if version_filter == "latest":
+        return has_any and not is_out_native and not is_out_ota
+    return True
+
+
+def _classify_quota_bucket(item: AdminUserOut) -> str:
+    if not item.quota_initialized:
+        return "uninitialized"
+    if item.balance_seconds == 0:
+        return "zero"
+    if item.balance_seconds < 300:
+        return "low"
+    if item.balance_seconds < 1800:
+        return "mid"
+    return "high"
+
+
+def _compute_retention_cohorts(
+    reg_dates_by_user: dict[str, date],
+    active_dates_by_user: dict[str, set[date]],
+    today: date,
+) -> list[AdminRetentionCohortRow]:
+    cohorts: list[AdminRetentionCohortRow] = []
+    for offset in range(7, 0, -1):
+        cohort_day = today - timedelta(days=offset)
+        cohort_openids = [oid for oid, rday in reg_dates_by_user.items() if rday == cohort_day]
+        size = len(cohort_openids)
+
+        def _window_stats(days_after: int) -> tuple[Optional[int], Optional[int]]:
+            target_day = cohort_day + timedelta(days=days_after)
+            if target_day > today:
+                return None, None
+            retained = sum(
+                1 for oid in cohort_openids
+                if target_day in active_dates_by_user.get(oid, ())
+            )
+            rate = round((retained * 100) / size) if size > 0 else None
+            return retained, rate
+
+        d1_count, d1_rate = _window_stats(1)
+        d3_count, d3_rate = _window_stats(3)
+        d7_count, d7_rate = _window_stats(7)
+        cohorts.append(AdminRetentionCohortRow(
+            date=cohort_day.isoformat(),
+            size=size,
+            d1_count=d1_count,
+            d1_rate=d1_rate,
+            d3_count=d3_count,
+            d3_rate=d3_rate,
+            d7_count=d7_count,
+            d7_rate=d7_rate,
+        ))
+    return cohorts
+
+
+def _filter_admin_users(
+    items: list[AdminUserOut],
+    *,
+    app_ver: Optional[str],
+    q: Optional[str] = None,
+    only_new: bool = False,
+    activity: Optional[str] = None,
+    streak: Optional[str] = None,
+    platform: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    version: Optional[str] = None,
+    has_conversation: Optional[str] = None,
+    quota_bucket: Optional[str] = None,
+    reminder: Optional[str] = None,
+    survey: Optional[str] = None,
+) -> list[AdminUserOut]:
+    needle = (q or "").strip().lower()
+    result: list[AdminUserOut] = []
+    for item in items:
+        if only_new and not item.is_new:
+            continue
+        if activity == "registered_today" and not item.registered_today:
+            continue
+        if activity == "checked_in_today" and not item.checked_in_today:
+            continue
+        if activity == "active_today" and not item.active_today:
+            continue
+        if activity == "active_7d" and not item.active_7d:
+            continue
+        if activity == "dormant" and item.active_7d:
+            continue
+
+        if streak == "0" and item.active_streak_days != 0:
+            continue
+        if streak == "1" and item.active_streak_days != 1:
+            continue
+        if streak == "2_6" and not (2 <= item.active_streak_days <= 6):
+            continue
+        if streak == "2_plus" and item.active_streak_days < 2:
+            continue
+        if streak == "7_plus" and item.active_streak_days < 7:
+            continue
+
+        if platform == "unknown":
+            if item.register_platform is not None:
+                continue
+        elif platform in ("ios", "android", "web", "wechat"):
+            if (
+                item.register_platform != platform
+                and item.last_study_platform != platform
+                and platform not in item.study_platforms
+            ):
+                continue
+
+        if difficulty == "unset":
+            if item.difficulty_preference:
+                continue
+        elif difficulty in DIFFICULTIES:
+            if item.difficulty_preference != difficulty:
+                continue
+
+        if version and version != "all" and not _matches_user_version(item, version, app_ver):
+            continue
+
+        if has_conversation == "yes" and item.conversation_seconds <= 0:
+            continue
+        if has_conversation == "no" and item.conversation_seconds > 0:
+            continue
+
+        if quota_bucket and quota_bucket != "all" and _classify_quota_bucket(item) != quota_bucket:
+            continue
+
+        if reminder == "on" and not item.reminder_settings.reminder_enabled:
+            continue
+        if reminder == "off" and item.reminder_settings.reminder_enabled:
+            continue
+        if reminder == "denied" and item.reminder_settings.permission_state != "denied":
+            continue
+
+        if survey == "completed" and not item.survey_completed:
+            continue
+        if survey == "skipped" and not item.survey_skipped:
+            continue
+        if survey == "pending" and (item.survey_completed or item.survey_skipped):
+            continue
+
+        if needle:
+            cv = item.client_version
+            study_tokens = " ".join(_platform_search_tokens(p) for p in item.study_platforms)
+            ver_tokens = " ".join(
+                tok for tok in (
+                    cv.native_version if cv else None,
+                    cv.ota_version if cv else None,
+                    cv.web_version if cv else None,
+                )
+                if tok
+            )
+            haystack = " ".join(
+                part for part in (
+                    item.phone or "",
+                    item.email or "",
+                    item.account_label,
+                    item.openid,
+                    item.nickname,
+                    _platform_search_tokens(item.register_platform),
+                    study_tokens,
+                    ver_tokens,
+                )
+                if part
+            ).lower()
+            if needle not in haystack:
+                continue
+
+        result.append(item)
+    return result
+
+
+def _sort_admin_users(
+    items: list[AdminUserOut],
+    sort_by: Optional[str],
+    sort_dir: Literal["asc", "desc"],
+) -> list[AdminUserOut]:
+    if not sort_by:
+        return items
+    reverse = sort_dir == "desc"
+
+    def _iso_key(val: Optional[str]) -> Optional[str]:
+        return val or None
+
+    def _nullable_sort(key_fn):
+        present = [item for item in items if key_fn(item) is not None]
+        missing = [item for item in items if key_fn(item) is None]
+        present.sort(key=key_fn, reverse=reverse)
+        return present + missing
+
+    if sort_by == "created_at":
+        return _nullable_sort(lambda item: _iso_key(item.created_at))
+    if sort_by == "last_active":
+        return _nullable_sort(
+            lambda item: item.last_learn_at or (f"{item.last_study_date}T00:00:00Z" if item.last_study_date else None),
+        )
+    if sort_by == "avg_mastery":
+        return _nullable_sort(lambda item: item.avg_mastery)
+    if sort_by == "difficulty":
+        rank_map = {"beginner": 1, "intermediate": 2, "advanced": 3}
+        return _nullable_sort(lambda item: rank_map.get(item.difficulty_preference or ""))
+
+    numeric_keys = {
+        "active_streak_days": lambda item: item.active_streak_days,
+        "learned_items": lambda item: item.learned_items,
+        "balance_seconds": lambda item: item.balance_seconds,
+        "conversation_seconds": lambda item: item.conversation_seconds,
+    }
+    key_fn = numeric_keys.get(sort_by)
+    if key_fn is None:
+        return items
+    return sorted(items, key=key_fn, reverse=reverse)
+
+
+def _build_admin_users_snapshot(
+    db: Session,
+    *,
+    trend_days: int = 14,
+    load_notifications: bool = True,
+    include_breakdowns: bool = False,
+) -> dict:
+    """Aggregate per-user metrics and dashboard summaries in O(1) SQL queries."""
     from collections import Counter, defaultdict
 
     from sqlalchemy import func
@@ -2120,7 +2378,7 @@ def list_users(
     yesterday = today - timedelta(days=1)
     day_7_start = today - timedelta(days=6)
     day_30_start = today - timedelta(days=29)
-    trend_start = today - timedelta(days=13)
+    trend_start = today - timedelta(days=trend_days - 1)
     _, today_end = _shanghai_day_range(today)
 
     checkin_today = visible_before(now)
@@ -2136,14 +2394,16 @@ def list_users(
     if not users:
         daily_trend = [
             AdminDailyMetricPoint(date=(today - timedelta(days=offset)).isoformat())
-            for offset in range(13, -1, -1)
+            for offset in range(trend_days - 1, -1, -1)
         ]
-        return AdminUserList(
-            total=0,
-            new_count=0,
-            today_count=0,
-            last_seen_at=stored_iso,
-            survey_summary=AdminSurveySummary(
+        return {
+            "now": now,
+            "app_ver": app_ver,
+            "total": 0,
+            "new_count": 0,
+            "today_count": 0,
+            "last_seen_at": stored_iso,
+            "survey_summary": AdminSurveySummary(
                 total_users=0,
                 completed_count=0,
                 skipped_count=0,
@@ -2151,13 +2411,22 @@ def list_users(
                 difficulty_counts=difficulty_counts,
                 scenario_counts=scenario_counts,
             ),
-            dashboard=AdminUsersDashboard(
+            "dashboard": AdminUsersDashboard(
                 as_of_date=today.isoformat(),
                 checkin_date=checkin_today.isoformat(),
+                app_version=app_ver,
+                latest_ota_version=target_ota_version,
+                latest_ios_native=latest_ios_label,
+                latest_android_native=latest_android_label,
                 daily_trend=daily_trend,
             ),
-            items=[],
-        )
+            "items": [],
+            "retention_cohorts": _compute_retention_cohorts({}, {}, today) if include_breakdowns else [],
+            "activity_breakdown": AdminActivityBreakdown(),
+            "streak_breakdown": AdminStreakBreakdown(),
+            "version_health": AdminVersionHealth(),
+            "quota_buckets": AdminQuotaBuckets(),
+        }
 
     if memory_enabled(db):
         # Learning metrics intentionally share PUBLIC course scope; editorial inventory is separate.
@@ -2215,11 +2484,14 @@ def list_users(
     enabled_openids = [
         u.openid for u in users if bool(getattr(u, "reminder_enabled", False))
     ]
-    recent_notifs_by_user = load_recent_received_notifications(
-        db, enabled_openids, now=now, limit_per_user=2,
+    recent_notifs_by_user = (
+        load_recent_received_notifications(db, enabled_openids, now=now, limit_per_user=2)
+        if load_notifications
+        else {}
     )
 
-    items = []
+    items: list[AdminUserOut] = []
+    reg_dates_by_user: dict[str, date] = {}
     new_count = 0
     today_count = 0
     new_yesterday = 0
@@ -2248,6 +2520,7 @@ def list_users(
     conversation_users = 0
     outdated_native_users = 0
     outdated_ota_users = 0
+
     for user in users:
         identity = admin_user_identity(user.openid, email=user.email)
         created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
@@ -2257,6 +2530,7 @@ def list_users(
         registered_today_flag = False
         if created_utc is not None and created_utc < today_end:
             reg_day = _shanghai_date(created_utc)
+            reg_dates_by_user[user.openid] = reg_day
             new_users_by_date[reg_day] += 1
             if reg_day == today:
                 today_count += 1
@@ -2352,7 +2626,7 @@ def list_users(
                 )
                 for n in recent_notifs_by_user.get(user.openid, [])
             ]
-            if rem_enabled
+            if (load_notifications and rem_enabled)
             else []
         )
 
@@ -2444,6 +2718,7 @@ def list_users(
                 updated_at=ver_updated_at,
             ),
         ))
+
     daily_trend = [
         AdminDailyMetricPoint(
             date=trend_day.isoformat(),
@@ -2451,55 +2726,229 @@ def list_users(
             checkins=checkins_by_date[trend_day],
             active_users=active_users_by_date[trend_day],
         )
-        for offset in range(13, -1, -1)
+        for offset in range(trend_days - 1, -1, -1)
         for trend_day in (today - timedelta(days=offset),)
     ]
+
+    survey_summary = AdminSurveySummary(
+        total_users=len(items),
+        completed_count=completed_count,
+        skipped_count=skipped_count,
+        pending_count=pending_count,
+        difficulty_counts=difficulty_counts,
+        scenario_counts=scenario_counts,
+    )
+    dashboard = AdminUsersDashboard(
+        as_of_date=today.isoformat(),
+        checkin_date=checkin_today.isoformat(),
+        total_users=len(items),
+        new_today=today_count,
+        new_yesterday=new_yesterday,
+        new_7d=new_7d,
+        new_30d=new_30d,
+        checked_in_today=checked_in_today,
+        checked_in_yesterday=checked_in_yesterday,
+        checked_in_7d_users=checked_in_7d_users,
+        total_checkin_users=total_checkin_users,
+        active_today=active_today,
+        active_yesterday=active_yesterday,
+        active_7d=active_7d,
+        streak_2_plus_users=streak_2_plus_users,
+        streak_3_plus_users=streak_3_plus_users,
+        streak_7_plus_users=streak_7_plus_users,
+        max_active_streak=max_active_streak,
+        register_platform_counts=register_platform_counts,
+        study_platform_counts=study_platform_counts,
+        total_conversation_seconds=total_conversation_seconds,
+        conversation_users=conversation_users,
+        reminder_enabled_users=len(enabled_openids),
+        app_version=app_ver,
+        latest_ota_version=target_ota_version,
+        latest_ios_native=latest_ios_label,
+        latest_android_native=latest_android_label,
+        outdated_native_users=outdated_native_users,
+        outdated_ota_users=outdated_ota_users,
+        daily_trend=daily_trend,
+    )
+
+    activity_breakdown = AdminActivityBreakdown()
+    streak_breakdown = AdminStreakBreakdown()
+    version_health = AdminVersionHealth()
+    quota_buckets = AdminQuotaBuckets()
+    retention_cohorts: list[AdminRetentionCohortRow] = []
+
+    if include_breakdowns:
+        for item in items:
+            if item.active_today:
+                activity_breakdown.active_today += 1
+            elif item.active_7d:
+                activity_breakdown.active_7d_only += 1
+            else:
+                activity_breakdown.dormant += 1
+
+            if item.active_streak_days == 0:
+                streak_breakdown.zero += 1
+            elif item.active_streak_days == 1:
+                streak_breakdown.one += 1
+            elif item.active_streak_days <= 6:
+                streak_breakdown.two_to_six += 1
+            else:
+                streak_breakdown.seven_plus += 1
+
+            if _matches_user_version(item, "outdated_native", app_ver):
+                version_health.outdated_native += 1
+            if _matches_user_version(item, "outdated_ota", app_ver):
+                version_health.outdated_ota += 1
+            if _matches_user_version(item, "pending_report", app_ver):
+                version_health.pending_report += 1
+            if _matches_user_version(item, "latest", app_ver):
+                version_health.latest += 1
+
+            bucket = _classify_quota_bucket(item)
+            setattr(quota_buckets, bucket, getattr(quota_buckets, bucket) + 1)
+
+        retention_cohorts = _compute_retention_cohorts(reg_dates_by_user, active_dates_by_user, today)
+
+    return {
+        "now": now,
+        "app_ver": app_ver,
+        "total": len(items),
+        "new_count": new_count,
+        "today_count": today_count,
+        "last_seen_at": stored_iso,
+        "survey_summary": survey_summary,
+        "dashboard": dashboard,
+        "items": items,
+        "retention_cohorts": retention_cohorts,
+        "activity_breakdown": activity_breakdown,
+        "streak_breakdown": streak_breakdown,
+        "version_health": version_health,
+        "quota_buckets": quota_buckets,
+    }
+
+
+@router.get("/users/analytics", response_model=AdminUsersAnalyticsResponse)
+def get_users_analytics(
+    days: int = Query(default=14, ge=7, le=30),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """用户运营分析聚合接口（多日趋势、D1/D3/D7 留存队列及各维度分层）。"""
+    snap = _build_admin_users_snapshot(
+        db,
+        trend_days=days,
+        load_notifications=False,
+        include_breakdowns=True,
+    )
+    return AdminUsersAnalyticsResponse(
+        days=days,
+        total=snap["total"],
+        new_count=snap["new_count"],
+        today_count=snap["today_count"],
+        last_seen_at=snap["last_seen_at"],
+        dashboard=snap["dashboard"],
+        survey_summary=snap["survey_summary"],
+        retention_cohorts=snap["retention_cohorts"],
+        activity_breakdown=snap["activity_breakdown"],
+        streak_breakdown=snap["streak_breakdown"],
+        version_health=snap["version_health"],
+        quota_buckets=snap["quota_buckets"],
+    )
+
+
+@router.get("/users", response_model=AdminUserList)
+def list_users(
+    page: Optional[int] = Query(default=None, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    q: Optional[str] = Query(default=None, max_length=80),
+    only_new: bool = False,
+    activity: Optional[str] = None,
+    streak: Optional[str] = None,
+    platform: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    version: Optional[str] = None,
+    has_conversation: Optional[str] = None,
+    quota_bucket: Optional[str] = None,
+    reminder: Optional[str] = None,
+    survey: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Literal["asc", "desc"] = "desc",
+    include_summary: bool = True,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """注册用户与使用情况：支持服务端组合筛选、排序与分页，同时兼容全量拉取。"""
+    from app.utils.reminder_plan import load_recent_received_notifications
+
+    load_all_notifs = page is None
+    snap = _build_admin_users_snapshot(
+        db,
+        trend_days=14,
+        load_notifications=load_all_notifs,
+        include_breakdowns=False,
+    )
+    matched = _filter_admin_users(
+        snap["items"],
+        app_ver=snap["app_ver"],
+        q=q,
+        only_new=only_new,
+        activity=activity,
+        streak=streak,
+        platform=platform,
+        difficulty=difficulty,
+        version=version,
+        has_conversation=has_conversation,
+        quota_bucket=quota_bucket,
+        reminder=reminder,
+        survey=survey,
+    )
+    sorted_items = _sort_admin_users(matched, sort_by, sort_dir)
+    filtered_total = len(sorted_items)
+
+    if page is None:
+        final_items = sorted_items
+        current_page = 1
+        current_page_size = filtered_total
+        total_pages = 1
+    else:
+        total_pages = max(1, math.ceil(filtered_total / page_size)) if filtered_total > 0 else 1
+        current_page = page
+        current_page_size = page_size
+        start = (current_page - 1) * page_size
+        final_items = sorted_items[start : start + page_size]
+
+        page_enabled_openids = [
+            item.user_id for item in final_items if item.reminder_settings.reminder_enabled
+        ]
+        if page_enabled_openids:
+            notifs_map = load_recent_received_notifications(
+                db, page_enabled_openids, now=snap["now"], limit_per_user=2,
+            )
+            for item in final_items:
+                if item.reminder_settings.reminder_enabled:
+                    item.recent_notifications = [
+                        AdminUserNotificationItem(
+                            kind=n.kind,
+                            title=n.title,
+                            body=n.body,
+                            sent_at=utc_iso(n.scheduled_at) or "",
+                            platform=n.platform,
+                        )
+                        for n in notifs_map.get(item.user_id, [])
+                    ]
+
     return AdminUserList(
-        total=len(items),
-        new_count=new_count,
-        today_count=today_count,
-        last_seen_at=stored_iso,
-        survey_summary=AdminSurveySummary(
-            total_users=len(items),
-            completed_count=completed_count,
-            skipped_count=skipped_count,
-            pending_count=pending_count,
-            difficulty_counts=difficulty_counts,
-            scenario_counts=scenario_counts,
-        ),
-        dashboard=AdminUsersDashboard(
-            as_of_date=today.isoformat(),
-            checkin_date=checkin_today.isoformat(),
-            total_users=len(items),
-            new_today=today_count,
-            new_yesterday=new_yesterday,
-            new_7d=new_7d,
-            new_30d=new_30d,
-            checked_in_today=checked_in_today,
-            checked_in_yesterday=checked_in_yesterday,
-            checked_in_7d_users=checked_in_7d_users,
-            total_checkin_users=total_checkin_users,
-            active_today=active_today,
-            active_yesterday=active_yesterday,
-            active_7d=active_7d,
-            streak_2_plus_users=streak_2_plus_users,
-            streak_3_plus_users=streak_3_plus_users,
-            streak_7_plus_users=streak_7_plus_users,
-            max_active_streak=max_active_streak,
-            register_platform_counts=register_platform_counts,
-            study_platform_counts=study_platform_counts,
-            total_conversation_seconds=total_conversation_seconds,
-            conversation_users=conversation_users,
-            reminder_enabled_users=len(enabled_openids),
-            app_version=app_ver,
-            latest_ota_version=target_ota_version,
-            latest_ios_native=latest_ios_label,
-            latest_android_native=latest_android_label,
-            outdated_native_users=outdated_native_users,
-            outdated_ota_users=outdated_ota_users,
-            daily_trend=daily_trend,
-        ),
-        items=items,
+        total=snap["total"],
+        filtered_total=filtered_total,
+        page=current_page,
+        page_size=current_page_size,
+        pages=total_pages,
+        new_count=snap["new_count"],
+        today_count=snap["today_count"],
+        last_seen_at=snap["last_seen_at"],
+        survey_summary=snap["survey_summary"] if include_summary else None,
+        dashboard=snap["dashboard"] if include_summary else None,
+        items=final_items,
     )
 
 

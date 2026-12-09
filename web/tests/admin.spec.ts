@@ -4,6 +4,102 @@ import { mockApp } from './fixtures'
 
 /** 后台「用户管理」「语音对话」「课程批量审核」核心交互测试。 */
 
+const DEFAULT_SURVEY_SUMMARY = {
+  total_users: 2,
+  completed_count: 1,
+  skipped_count: 0,
+  pending_count: 1,
+  difficulty_counts: { beginner: 0, intermediate: 1, advanced: 0 },
+  scenario_counts: { daily: 1, work: 0, drama: 0, study: 0, habit: 0 },
+}
+
+function buildAnalyticsMock(overrides: {
+  days?: number
+  total?: number
+  new_count?: number
+  today_count?: number
+  last_seen_at?: string | null
+  dashboard?: Record<string, unknown>
+  survey_summary?: Record<string, unknown>
+  retention_cohorts?: unknown[]
+  activity_breakdown?: Record<string, number>
+  streak_breakdown?: Record<string, number>
+  version_health?: Record<string, number>
+  quota_buckets?: Record<string, number>
+} = {}) {
+  const total = overrides.total ?? 2
+  const baseDash = {
+    as_of_date: '2026-12-09',
+    checkin_date: '2026-12-09',
+    total_users: total,
+    new_today: 0,
+    new_yesterday: 0,
+    new_7d: total,
+    new_30d: total,
+    checked_in_today: 0,
+    checked_in_yesterday: 0,
+    checked_in_7d_users: 0,
+    total_checkin_users: 0,
+    active_today: 0,
+    active_yesterday: 0,
+    active_7d: 0,
+    streak_2_plus_users: 0,
+    streak_3_plus_users: 0,
+    streak_7_plus_users: 0,
+    max_active_streak: 0,
+    register_platform_counts: { ios: 0, android: 0, web: 0, unknown: total },
+    study_platform_counts: { ios: 0, android: 0, web: 0 },
+    total_conversation_seconds: 0,
+    conversation_users: 0,
+    reminder_enabled_users: 0,
+    app_version: '0.28.9',
+    latest_ota_version: '0.28.9',
+    latest_ios_native: '0.28.2 (8)',
+    latest_android_native: '0.28.2 (8)',
+    outdated_native_users: 0,
+    outdated_ota_users: 0,
+    daily_trend: [],
+    ...(overrides.dashboard ?? {}),
+  }
+  return {
+    days: overrides.days ?? 14,
+    total,
+    new_count: overrides.new_count ?? 0,
+    today_count: overrides.today_count ?? 0,
+    last_seen_at: overrides.last_seen_at ?? '2026-12-09T00:00:00+00:00',
+    dashboard: baseDash,
+    survey_summary: overrides.survey_summary ?? { ...DEFAULT_SURVEY_SUMMARY, total_users: total },
+    retention_cohorts: overrides.retention_cohorts ?? [
+      { date: '2026-12-02', size: 1, d1_count: 1, d1_rate: 100, d3_count: 0, d3_rate: 0, d7_count: 0, d7_rate: 0 },
+      { date: '2026-12-08', size: 1, d1_count: 1, d1_rate: 100, d3_count: null, d3_rate: null, d7_count: null, d7_rate: null },
+    ],
+    activity_breakdown: overrides.activity_breakdown ?? {
+      active_today: baseDash.active_today,
+      active_7d_only: Math.max(0, baseDash.active_7d - baseDash.active_today),
+      dormant: Math.max(0, total - baseDash.active_7d),
+    },
+    streak_breakdown: overrides.streak_breakdown ?? {
+      zero: Math.max(0, total - baseDash.streak_2_plus_users),
+      one: 0,
+      two_to_six: Math.max(0, baseDash.streak_2_plus_users - baseDash.streak_7_plus_users),
+      seven_plus: baseDash.streak_7_plus_users,
+    },
+    version_health: overrides.version_health ?? {
+      latest: 0,
+      outdated_native: baseDash.outdated_native_users,
+      outdated_ota: baseDash.outdated_ota_users,
+      pending_report: total,
+    },
+    quota_buckets: overrides.quota_buckets ?? {
+      uninitialized: 0,
+      zero: 0,
+      low: 0,
+      mid: total,
+      high: 0,
+    },
+  }
+}
+
 const usersPayload = {
   total: 2,
   items: [
@@ -413,17 +509,33 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
 test('admin sidebar lists grouped sections and users tab supports search and detail drawer', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: usersPayload }))
+  const queriesSeen: string[] = []
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({ json: buildAnalyticsMock({ total: 2 }) }))
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const url = new URL(route.request().url())
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+    queriesSeen.push(q)
+    const items = q
+      ? usersPayload.items.filter((u) => (
+          (u.phone ?? '').includes(q)
+          || u.account_label.toLowerCase().includes(q)
+          || u.nickname.toLowerCase().includes(q)
+        ))
+      : usersPayload.items
+    return route.fulfill({ json: { total: 2, filtered_total: items.length, page: 1, page_size: 20, pages: 1, items } })
+  })
 
   await page.goto('/admin')
   await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
     '每日课程', '口语题库', '大类封面',
-    '用户管理', '学习漏斗', '用户反馈', '兑换码', '异常监控',
+    '用户管理', '用户反馈', '兑换码', '异常监控',
     '语音对话', 'AI 模型与提示词', '热更新发布', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
 
   await expect(page.getByText('共 2 位注册用户')).toBeVisible()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
+
   const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(2)
 
@@ -434,7 +546,7 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await expect(active).toContainText('2026-11-02 18:00:00')
   await expect(active).toContainText('2026-11-03')
 
-  // 点击详情弹窗查看全部学习指标
+  // 点击详情滑出抽屉查看全部学习指标
   await active.getByRole('button', { name: /查看用户 18162628678 详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await expect(detailDialog).toBeVisible()
@@ -442,22 +554,25 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
   await expect(detailDialog).toHaveCount(0)
 
-  // 搜索过滤
+  // 搜索过滤（服务端筛选参数）
   await page.getByRole('textbox', { name: '搜索用户' }).fill('web_owner')
   await expect(rows).toHaveCount(1)
+  expect(queriesSeen).toContain('web_owner')
   await expect(rows.first()).toContainText('web_owner')
-  await expect(rows.first().locator('td').nth(1)).toContainText('历史未知')
-  await expect(rows.first().locator('td').nth(2)).toContainText('0 分 0 秒')
-  await expect(rows.first().locator('td').nth(4)).toContainText('—')
+  await expect(rows.first().locator('td').nth(4)).toContainText('历史未知')
+  await expect(rows.first().locator('td').nth(3)).toContainText('0 分 0 秒')
+  await expect(rows.first().locator('td').nth(5)).toContainText('-')
 })
 
 test('admin users tab handles empty list', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: { total: 0, items: [] } }))
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({ json: buildAnalyticsMock({ total: 0 }) }))
+  await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({ json: { total: 0, filtered_total: 0, page: 1, page_size: 20, pages: 1, items: [] } }))
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
   await expect(page.getByText('还没有注册用户')).toBeVisible()
 })
 
@@ -467,7 +582,12 @@ test('admin can cancel or permanently delete a test user', async ({ page }) => {
   let deleteUrl = ''
   let deleted = false
   let listCalls = 0
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({ total: deleted ? 1 : 2 }),
+  }))
   await page.route('**/api/v1/admin/users**', (route) => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname.endsWith('/analytics')) return route.fallback()
     if (route.request().method() === 'DELETE') {
       deleteUrl = route.request().url()
       deleted = true
@@ -476,18 +596,18 @@ test('admin can cancel or permanently delete a test user', async ({ page }) => {
       })
     }
     listCalls += 1
+    const items = deleted ? [usersPayload.items[1]] : usersPayload.items
     return route.fulfill({
-      json: deleted
-        ? { total: 1, items: [usersPayload.items[1]] }
-        : usersPayload,
+      json: { total: items.length, filtered_total: items.length, page: 1, page_size: 20, pages: 1, items },
     })
   })
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
   const rows = page.locator('.admin-users__table tbody tr')
   await rows.first().getByRole('button', { name: /删除用户/ }).click()
-  await expect(page.getByRole('dialog')).toContainText('18162628678')
+  await expect(page.getByRole('dialog', { name: '永久删除这个用户？' })).toContainText('18162628678')
   await page.getByRole('button', { name: '取消' }).click()
   expect(deleteUrl).toBe('')
 
@@ -504,18 +624,22 @@ test('admin can cancel or permanently delete a test user', async ({ page }) => {
 test('admin user deletion surfaces an active conversation conflict', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({ json: buildAnalyticsMock({ total: 2 }) }))
   await page.route('**/api/v1/admin/users**', (route) => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname.endsWith('/analytics')) return route.fallback()
     if (route.request().method() === 'DELETE') {
       return route.fulfill({
         status: 409,
         json: { detail: '该用户有进行中的 AI 对话，请先结束对话后再删除' },
       })
     }
-    return route.fulfill({ json: usersPayload })
+    return route.fulfill({ json: { ...usersPayload, filtered_total: 2, page: 1, page_size: 20, pages: 1 } })
   })
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
   await page.locator('.admin-users__table tbody tr').first().getByRole('button', { name: /删除用户/ }).click()
   await page.getByRole('button', { name: '永久删除' }).click()
 
@@ -523,10 +647,14 @@ test('admin user deletion surfaces an active conversation conflict', async ({ pa
   await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(2)
 })
 
-test('admin sidebar shows new user count badge and clears it after viewing Users tab', async ({ page }) => {
+test('admin sidebar shows new user count badge, clears it on view, and unread pill drills down', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
   let markedSeen = 0
+  const allItems = [
+    { ...usersPayload.items[0], is_new: true },
+    { ...usersPayload.items[1], is_new: false },
+  ]
   await page.route('**/api/v1/admin/users/new-summary', (route) => route.fulfill({
     json: { total: 2, new_count: markedSeen ? 0 : 1, today_count: 1, last_seen_at: '2026-11-01T00:00:00+00:00' },
   }))
@@ -534,35 +662,43 @@ test('admin sidebar shows new user count badge and clears it after viewing Users
     markedSeen += 1
     return route.fulfill({ json: { last_seen_at: '2026-12-01T01:20:00+00:00', new_count: 0 } })
   })
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: {
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({
       total: 2,
       new_count: 1,
       today_count: 1,
       last_seen_at: '2026-11-01T00:00:00+00:00',
-      items: [
-        { ...usersPayload.items[0], is_new: true },
-        { ...usersPayload.items[1], is_new: false },
-      ],
-    },
+    }),
   }))
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const onlyNew = new URL(route.request().url()).searchParams.get('only_new') === 'true'
+    const items = onlyNew ? allItems.filter((u) => u.is_new) : allItems
+    return route.fulfill({
+      json: {
+        total: 2,
+        filtered_total: items.length,
+        page: 1,
+        page_size: 20,
+        pages: 1,
+        items,
+      },
+    })
+  })
 
   await page.goto('/admin')
   const usersTab = page.locator('.admin-sidebar__nav').getByRole('tab', { name: /用户管理/ })
   await expect(usersTab.locator('.admin-nav-badge')).toHaveText('+1')
 
   await usersTab.click()
-  await expect(page.getByText('自上次查看以来新增 1 位注册用户')).toBeVisible()
-  await expect(page.locator('.admin-users__table tbody tr.is-new-user')).toHaveCount(1)
-  await expect(page.locator('.admin-users__table tbody tr.is-new-user')).toContainText('新注册')
   await expect.poll(() => markedSeen).toBe(1)
   await expect(usersTab.locator('.admin-nav-badge')).toHaveCount(0)
 
-  // 可一键筛选只看新注册用户
-  await page.getByRole('button', { name: '只看新注册 (1)' }).click()
-  await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(1)
+  // 点击顶部未读新增提示胶囊直接下钻到用户列表（只看新注册）
+  await page.getByRole('button', { name: /新增 1 位用户/ }).click()
+  await expect(page.locator('.admin-users__table tbody tr.is-new-user')).toHaveCount(1)
   await expect(page.locator('.admin-users__table tbody tr').first()).toContainText('18162628678')
-  await page.getByRole('button', { name: '查看全部用户' }).click()
+
+  await page.getByRole('button', { name: '清空全部筛选' }).click()
   await expect(page.locator('.admin-users__table tbody tr')).toHaveCount(2)
 })
 
@@ -576,8 +712,11 @@ test('admin can adjust user conversation quota directly and sees uninitialized n
   ]
   const adjustCalls: Array<{ url: string; body: { mode: string; seconds: number; note?: string } }> = []
 
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: { total: items.length, items },
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({ total: items.length }),
+  }))
+  await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({
+    json: { total: items.length, filtered_total: items.length, page: 1, page_size: 20, pages: 1, items },
   }))
   await page.route('**/api/v1/admin/users/*/quota', (route) => {
     const body = route.request().postDataJSON()
@@ -604,6 +743,7 @@ test('admin can adjust user conversation quota directly and sees uninitialized n
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
 
   // 未初始化额度账户的用户，点调额时应展示懒赠送说明
   await page.getByRole('button', { name: '调整用户 web_owner 额度' }).click()
@@ -643,71 +783,87 @@ test('admin can adjust user conversation quota directly and sees uninitialized n
   await expect(page.locator('.admin-users__table tbody tr').first()).toContainText('35 分 34 秒')
 })
 
-test('admin users dashboard displays KPIs, switches 14-day trend tabs, filters users, and stays bounded on mobile', async ({ page }) => {
+test('admin users analytics displays KPIs, 7/14/30d trends, cohort heatmap, drills down to users list, and stays bounded on mobile', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => {
     localStorage.setItem('easyspeak_admin_key', 'test-key')
     localStorage.setItem('easyspeak_theme', 'dark')
   })
 
-  const dashboard = {
-    as_of_date: '2026-12-04',
-    checkin_date: '2026-12-04',
-    total_users: 2,
-    new_today: 1,
-    new_yesterday: 0,
-    new_7d: 1,
-    new_30d: 2,
-    checked_in_today: 1,
-    checked_in_yesterday: 1,
-    checked_in_7d_users: 1,
-    total_checkin_users: 1,
-    active_today: 1,
-    active_yesterday: 1,
-    active_7d: 2,
-    streak_2_plus_users: 1,
-    streak_3_plus_users: 1,
-    streak_7_plus_users: 0,
-    max_active_streak: 5,
-    daily_trend: Array.from({ length: 14 }, (_, idx) => {
-      const day = 21 + idx
-      const dateStr = day <= 30 ? `2026-11-${day}` : `2026-12-0${day - 30}`
-      return {
-        date: dateStr,
-        new_users: idx === 13 ? 1 : idx === 6 ? 2 : 0,
-        checkins: idx === 13 ? 1 : idx === 12 ? 3 : 0,
-        active_users: idx === 13 ? 2 : idx === 12 ? 4 : 1,
-      }
-    }),
-  }
+  const makeTrend = (len: number) => Array.from({ length: len }, (_, idx) => {
+    const dt = new Date(Date.UTC(2026, 11, 4 - (len - 1 - idx)))
+    const iso = dt.toISOString().slice(0, 10)
+    return {
+      date: iso,
+      new_users: idx === len - 1 ? 1 : 0,
+      checkins: idx === len - 1 ? 1 : 2,
+      active_users: idx === len - 1 ? 2 : 3,
+    }
+  })
 
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: {
-      ...usersPayload,
-      today_count: 1,
-      dashboard,
-      items: [
-        {
-          ...usersPayload.items[0],
-          registered_today: true,
-          checked_in_today: true,
-          checkin_days: 5,
-          active_streak_days: 5,
-          active_today: true,
-          active_7d: true,
-        },
-        {
-          ...usersPayload.items[1],
-          registered_today: false,
-          checked_in_today: false,
-          checkin_days: 0,
-          active_streak_days: 0,
-          active_today: false,
-          active_7d: true,
-        },
-      ],
+  const dashItems = [
+    {
+      ...usersPayload.items[0],
+      registered_today: true,
+      checked_in_today: true,
+      checkin_days: 5,
+      active_streak_days: 5,
+      active_today: true,
+      active_7d: true,
     },
-  }))
+    {
+      ...usersPayload.items[1],
+      registered_today: false,
+      checked_in_today: false,
+      checkin_days: 0,
+      active_streak_days: 0,
+      active_today: false,
+      active_7d: true,
+    },
+  ]
+
+  const requestedAnalyticsDays: number[] = []
+  await page.route('**/api/v1/admin/users/analytics*', (route) => {
+    const days = Number(new URL(route.request().url()).searchParams.get('days') || '14')
+    requestedAnalyticsDays.push(days)
+    return route.fulfill({
+      json: buildAnalyticsMock({
+        days,
+        total: 2,
+        today_count: 1,
+        dashboard: {
+          as_of_date: '2026-12-04',
+          checkin_date: '2026-12-04',
+          new_today: 1,
+          new_yesterday: 0,
+          new_7d: 1,
+          new_30d: 2,
+          checked_in_today: 1,
+          checked_in_yesterday: 1,
+          checked_in_7d_users: 1,
+          total_checkin_users: 1,
+          active_today: 1,
+          active_yesterday: 1,
+          active_7d: 2,
+          streak_2_plus_users: 1,
+          streak_3_plus_users: 1,
+          streak_7_plus_users: 0,
+          max_active_streak: 5,
+          daily_trend: makeTrend(days),
+        },
+      }),
+    })
+  })
+
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const act = new URL(route.request().url()).searchParams.get('activity')
+    const items = act === 'checked_in_today'
+      ? dashItems.filter((u) => u.checked_in_today)
+      : dashItems
+    return route.fulfill({
+      json: { total: 2, filtered_total: items.length, page: 1, page_size: 20, pages: 1, items },
+    })
+  })
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
@@ -724,33 +880,21 @@ test('admin users dashboard displays KPIs, switches 14-day trend tabs, filters u
   await expect(board).toContainText('活跃学习')
   await expect(board).toContainText('近 7 日活跃率 100%')
 
-  // 切换 14 天趋势指标页签
-  await expect(board).toContainText('峰值 2 人（11-27）')
-  await board.getByRole('tab', { name: '完成打卡' }).click()
-  await expect(board).toContainText('峰值 3 人（12-03）')
-  await board.getByRole('tab', { name: '活跃学习' }).click()
-  await expect(board).toContainText('峰值 4 人（12-03）')
+  // 默认进入运营分析：切换 30 天并验证趋势图与留存矩阵
+  await expect(page.getByText('近 14 天核心增长与学习趋势')).toBeVisible()
+  await page.getByRole('tablist', { name: '运营趋势统计天数' }).getByRole('tab', { name: '30 天' }).click()
+  await expect(page.getByText('近 30 天核心增长与学习趋势')).toBeVisible()
+  expect(requestedAnalyticsDays).toContain(30)
+  await expect(page.getByRole('table', { name: '新注册用户留存队列' })).toBeVisible()
 
-  // 点击 KPI 卡片与快捷筛选条过滤表格
-  const rows = page.locator('.admin-users__table tbody tr')
-  await expect(rows).toHaveCount(2)
-  await expect(rows.first()).toContainText('今日已打卡')
-  await expect(rows.first()).toContainText('连续 5 天')
-
+  // 点击 KPI 卡片下钻到用户列表
   await board.getByRole('button', { name: /完成打卡/ }).click()
+  const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('18162628678')
+  await expect(page.locator('.au-filter-chip')).toContainText('今日已打卡')
 
-  await page.getByRole('group', { name: '用户状态筛选' }).getByRole('button', { name: '全部' }).click()
-  await expect(rows).toHaveCount(2)
-
-  await page.getByRole('group', { name: '用户状态筛选' }).getByRole('button', { name: '连续 ≥2 天' }).click()
-  await expect(rows).toHaveCount(1)
-
-  await page.getByRole('group', { name: '用户状态筛选' }).getByRole('button', { name: '近 7 日活跃' }).click()
-  await expect(rows).toHaveCount(2)
-
-  // 详情弹窗展示打卡状态与当前连续天数
+  // 详情抽屉展示打卡状态与当前连续天数
   await rows.first().getByRole('button', { name: /查看用户 18162628678 详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await expect(detailDialog).toContainText('当前连续学习')
@@ -759,8 +903,9 @@ test('admin users dashboard displays KPIs, switches 14-day trend tabs, filters u
   await expect(detailDialog).toContainText('已打卡')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
-  // 360px 窄屏深色模式下看板和趋势图不发生整页横向溢出
+  // 360px 窄屏深色模式下看板和图表不发生整页横向溢出
   await page.setViewportSize({ width: 360, height: 800 })
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: '运营分析' }).click()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
 })
@@ -1028,12 +1173,48 @@ test('admin changelog stays gated on live ota version until pending OTA is publi
   await expect(page.locator('.changelog-item__ver').first()).toHaveText(`v${LATEST_CHANGELOG.version}`)
 })
 
-test('admin users shows registration/study platforms, AI conversation duration, and platform filters', async ({ page }) => {
+test('admin users shows registration/study platforms, AI conversation duration, and platform drill-down', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
 
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: {
+  const items = [
+    {
+      ...usersPayload.items[0],
+      register_platform: 'ios',
+      last_study_platform: 'ios',
+      study_platforms: ['ios', 'web'],
+      conversation_seconds: 450,
+      conversation_sessions: 3,
+    },
+    {
+      ...usersPayload.items[1],
+      user_id: 'email:abc123',
+      openid: 'email:abc123',
+      email: 'a@example.com',
+      account_type: 'email',
+      account_label: 'a@example.com',
+      balance_seconds: 780,
+      register_platform: 'android',
+      last_study_platform: 'android',
+      study_platforms: ['android'],
+      conversation_seconds: 120,
+      conversation_sessions: 1,
+    },
+    {
+      ...usersPayload.items[1],
+      user_id: 'sms:13900000000',
+      openid: 'sms:139****0000',
+      phone: '13900000000',
+      register_platform: null,
+      last_study_platform: null,
+      study_platforms: [],
+      conversation_seconds: 0,
+      conversation_sessions: 0,
+    },
+  ]
+
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({
       total: 3,
       dashboard: {
         as_of_date: '2026-12-06',
@@ -1060,78 +1241,46 @@ test('admin users shows registration/study platforms, AI conversation duration, 
         conversation_users: 2,
         daily_trend: [],
       },
-      items: [
-        {
-          ...usersPayload.items[0],
-          register_platform: 'ios',
-          last_study_platform: 'ios',
-          study_platforms: ['ios', 'web'],
-          conversation_seconds: 450,
-          conversation_sessions: 3,
-        },
-        {
-          ...usersPayload.items[1],
-          user_id: 'email:abc123',
-          openid: 'email:abc123',
-          email: 'a@example.com',
-          account_type: 'email',
-          account_label: 'a@example.com',
-          balance_seconds: 780,
-          register_platform: 'android',
-          last_study_platform: 'android',
-          study_platforms: ['android'],
-          conversation_seconds: 120,
-          conversation_sessions: 1,
-        },
-        {
-          ...usersPayload.items[1],
-          user_id: 'sms:13900000000',
-          openid: 'sms:139****0000',
-          phone: '13900000000',
-          register_platform: null,
-          last_study_platform: null,
-          study_platforms: [],
-          conversation_seconds: 0,
-          conversation_sessions: 0,
-        },
-      ],
-    },
+    }),
   }))
+
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const plat = params.get('platform')
+    const hasConv = params.get('has_conversation')
+    let filtered = items
+    if (plat === 'web') filtered = items.filter((u) => (u.study_platforms ?? []).includes('web'))
+    if (hasConv === 'yes') filtered = filtered.filter((u) => (u.conversation_seconds ?? 0) > 0)
+    return route.fulfill({
+      json: { total: 3, filtered_total: filtered.length, page: 1, page_size: 20, pages: 1, items: filtered },
+    })
+  })
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
 
-  const strip = page.getByLabel('端来源与 AI 对话统计')
-  await expect(strip).toBeVisible()
-  await expect(strip).toContainText('注册来源端')
-  await expect(strip).toContainText('iOS 1')
-  await expect(strip).toContainText('Android 1')
-  await expect(strip).toContainText('历史未知 1')
-  await expect(strip).toContainText('9 分 30 秒')
-  await expect(strip).toContainText('2 人使用')
+  await expect(page.getByText('端来源与版本升级健康度')).toBeVisible()
+  await expect(page.getByText('历史未知 1 人')).toBeVisible()
+  await expect(page.getByText('9 分 30 秒')).toBeVisible()
+  await expect(page.locator('.au-voice-callout').filter({ hasText: '已使用人数' })).toContainText('2 人 (67%)')
 
+  // 从端来源卡片直接下钻 Web 用户
+  await page.locator('.au-platform-tile', { hasText: 'Web' }).click()
   const rows = page.locator('.admin-users__table tbody tr')
-  await expect(rows).toHaveCount(3)
-  await expect(rows.nth(0).locator('td').nth(1)).toContainText('iOS')
-  await expect(rows.nth(0).locator('td').nth(1)).toContainText('Web')
-  await expect(rows.nth(0).locator('td').nth(2)).toContainText('已用 7 分 30 秒 · 3 次')
-  await expect(rows.nth(2).locator('td').nth(1)).toContainText('历史未知')
-  await expect(rows.nth(2).locator('td').nth(1)).toContainText('暂无记录')
-
-  // Quick filter by platform and AI conversation
-  const filterGroup = page.getByRole('group', { name: '用户状态筛选' })
-  await filterGroup.getByRole('button', { name: 'Web', exact: true }).click()
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('18162628678')
 
-  await filterGroup.getByRole('button', { name: '用过 AI 对话', exact: true }).click()
-  await expect(rows).toHaveCount(2)
-
-  await filterGroup.getByRole('button', { name: '全部', exact: true }).click()
+  await page.getByRole('button', { name: '清空全部筛选' }).click()
   await expect(rows).toHaveCount(3)
 
-  // Detail modal displays registration/study platforms & AI conversation duration
+  // 更多筛选：已使用 AI 对话
+  await page.getByRole('button', { name: '更多筛选' }).click()
+  await page.getByRole('dialog', { name: '高级组合筛选' }).getByLabel('AI 语音对话').selectOption('yes')
+  await expect(rows).toHaveCount(2)
+  await page.getByRole('button', { name: '清空全部筛选' }).click()
+
+  // 详情抽屉展示注册/学习端与 AI 对话时长
   await rows.first().getByRole('button', { name: /查看用户 18162628678 详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await expect(detailDialog).toContainText('注册来源端')
@@ -1646,124 +1795,105 @@ test('admin review today shortcut focuses today modal and auto-advances pending 
   await expect(focusDialog.getByRole('region', { name: '草稿详情与替换对比' })).toContainText('declare at customs')
 })
 
-test('admin users shows reminder preferences and recent two notifications while hiding content when notifications are disabled', async ({ page }) => {
+test('admin users shows reminder preferences and recent two notifications in drawer while hiding disabled content', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
 
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: {
-      total: 2,
-      dashboard: {
-        as_of_date: '2026-12-08',
-        checkin_date: '2026-12-08',
-        total_users: 2,
-        new_today: 0,
-        new_yesterday: 0,
-        new_7d: 2,
-        new_30d: 2,
-        checked_in_today: 1,
-        checked_in_yesterday: 1,
-        checked_in_7d_users: 1,
-        total_checkin_users: 1,
-        active_today: 1,
-        active_yesterday: 1,
-        active_7d: 2,
-        streak_2_plus_users: 1,
-        streak_3_plus_users: 1,
-        streak_7_plus_users: 0,
-        max_active_streak: 4,
-        register_platform_counts: { ios: 1, android: 1, web: 0, unknown: 0 },
-        study_platform_counts: { ios: 1, android: 1, web: 0 },
-        total_conversation_seconds: 300,
-        conversation_users: 1,
-        reminder_enabled_users: 1,
-        daily_trend: [],
+  const items = [
+    {
+      ...usersPayload.items[0],
+      register_platform: 'ios',
+      reminder_settings: {
+        reminder_enabled: true,
+        morning_reminder_enabled: true,
+        evening_nudge_enabled: true,
+        evening_nudge_time: '21:15',
+        ai_practice_reminder_enabled: true,
+        permission_state: 'granted',
       },
-      items: [
+      recent_notifications: [
         {
-          ...usersPayload.items[0],
-          register_platform: 'ios',
-          reminder_settings: {
-            reminder_enabled: true,
-            morning_reminder_enabled: true,
-            evening_nudge_enabled: true,
-            evening_nudge_time: '21:15',
-            ai_practice_reminder_enabled: true,
-            permission_state: 'granted',
-          },
-          recent_notifications: [
-            {
-              kind: 'morning_theme',
-              title: '今日新主题：机场值机',
-              body: '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
-              sent_at: '2026-12-08T01:00:00+00:00',
-              platform: 'ios',
-            },
-            {
-              kind: 'ai_practice',
-              title: '今日打卡已完成，来场 AI 场景实战？',
-              body: '趁热用刚学的「酒店入住」地道表达和 AI 开口聊 2 分钟。',
-              sent_at: '2026-12-07T13:15:00+00:00',
-              platform: 'ios',
-            },
-          ],
+          kind: 'morning_theme',
+          title: '今日新主题：机场值机',
+          body: '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
+          sent_at: '2026-12-08T01:00:00+00:00',
+          platform: 'ios',
         },
         {
-          ...usersPayload.items[1],
-          register_platform: 'android',
-          reminder_settings: {
-            reminder_enabled: false,
-            morning_reminder_enabled: true,
-            evening_nudge_enabled: true,
-            evening_nudge_time: '20:30',
-            ai_practice_reminder_enabled: false,
-            permission_state: 'denied',
-          },
-          recent_notifications: [
-            {
-              kind: 'morning_theme',
-              title: '已关闭通知用户的旧消息绝不应展示',
-              body: '此内容必须隐藏',
-              sent_at: '2026-12-06T01:00:00+00:00',
-              platform: 'android',
-            },
-          ],
+          kind: 'ai_practice',
+          title: '今日打卡已完成，来场 AI 场景实战？',
+          body: '趁热用刚学的「酒店入住」地道表达和 AI 开口聊 2 分钟。',
+          sent_at: '2026-12-07T13:15:00+00:00',
+          platform: 'ios',
         },
       ],
     },
+    {
+      ...usersPayload.items[1],
+      register_platform: 'android',
+      reminder_settings: {
+        reminder_enabled: false,
+        morning_reminder_enabled: true,
+        evening_nudge_enabled: true,
+        evening_nudge_time: '20:30',
+        ai_practice_reminder_enabled: false,
+        permission_state: 'denied',
+      },
+      recent_notifications: [
+        {
+          kind: 'morning_theme',
+          title: '已关闭通知用户的旧消息绝不应展示',
+          body: '此内容必须隐藏',
+          sent_at: '2026-12-06T01:00:00+00:00',
+          platform: 'android',
+        },
+      ],
+    },
+  ]
+
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({ total: 2, dashboard: { reminder_enabled_users: 1 } }),
   }))
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const reminder = new URL(route.request().url()).searchParams.get('reminder')
+    const filtered = reminder === 'on'
+      ? items.filter((u) => u.reminder_settings.reminder_enabled)
+      : items
+    return route.fulfill({
+      json: { total: 2, filtered_total: filtered.length, page: 1, page_size: 20, pages: 1, items: filtered },
+    })
+  })
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
+
+  // 切换到「通知触达」列预设，列表展示精简通知摘要且绝不泄露已关闭用户的旧推送
+  await page.getByRole('button', { name: /自定义列/ }).click()
+  await page.getByRole('dialog', { name: '自定义展示列' }).getByRole('button', { name: '通知触达' }).click()
+  await page.keyboard.press('Escape')
 
   const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(2)
-
-  // User 1 (notifications enabled): shows preferences + 2 most recent notifications with kind styling and tooltip
   const rowEnabled = rows.nth(0)
   await expect(rowEnabled).toContainText('已开启')
-  await expect(rowEnabled).toContainText('09:00 主题')
-  await expect(rowEnabled).toContainText('打卡 21:15')
-  await expect(rowEnabled).toContainText('AI 实战')
-  await expect(rowEnabled).toContainText('今日新主题：机场值机')
-  await expect(rowEnabled).toContainText('今日打卡已完成，来场 AI 场景实战？')
-  await expect(rowEnabled.locator('.admin-notif-item.is-morning_theme')).toHaveAttribute('title', /今日新主题：机场值机/)
-  await expect(rowEnabled.locator('.admin-notif-item.is-ai_practice')).toBeVisible()
+  await expect(rowEnabled).toContainText('最近推送 2 条')
 
-  // User 2 (notifications disabled): shows 已关闭通知 and NEVER shows notification contents
   const rowDisabled = rows.nth(1)
   await expect(rowDisabled).toContainText('已关闭通知')
   await expect(rowDisabled).not.toContainText('已关闭通知用户的旧消息绝不应展示')
   await expect(rowDisabled).not.toContainText('此内容必须隐藏')
 
-  // Detail modal also hides notification content for disabled user and shows full 2 items with 最新/上一条 badges for enabled user
+  // 详情抽屉「通知推送」页签同样严格隐藏已关闭通知内容，并展示已开启用户的完整 2 条记录
   await rowDisabled.getByRole('button', { name: /详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await detailDialog.getByRole('tab', { name: '通知推送' }).click()
   await expect(detailDialog).toContainText('已关闭通知')
   await expect(detailDialog).not.toContainText('已关闭通知用户的旧消息绝不应展示')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
   await rowEnabled.getByRole('button', { name: /详情/ }).click()
+  await detailDialog.getByRole('tab', { name: '通知推送' }).click()
   await expect(detailDialog).toContainText('已开启（21:15）')
   await expect(detailDialog.locator('.admin-notif-item__seq').nth(0)).toHaveText('最新')
   await expect(detailDialog.locator('.admin-notif-item__seq').nth(1)).toHaveText('上一条')
@@ -1771,12 +1901,12 @@ test('admin users shows reminder preferences and recent two notifications while 
   await expect(detailDialog).toContainText('趁热用刚学的「酒店入住」地道表达和 AI 开口聊 2 分钟。')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
-  // Quick filter chip 已开通知 filters to enabled users only
-  await page.locator('.admin-users__filters').getByRole('button', { name: '已开通知' }).click()
+  // 更多筛选：已开启通知
+  await page.getByRole('button', { name: '更多筛选' }).click()
+  await page.getByRole('dialog', { name: '高级组合筛选' }).getByLabel('学习通知状态').selectOption('on')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('18162628678')
 
-  // Verify 375px mobile viewport has zero horizontal page overflow
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
@@ -1785,87 +1915,68 @@ test('admin users shows empty notification hints by system permission state', as
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
 
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: {
-      total: 3,
-      dashboard: {
-        as_of_date: '2026-12-08',
-        checkin_date: '2026-12-08',
-        total_users: 3,
-        new_today: 0,
-        new_yesterday: 0,
-        new_7d: 3,
-        new_30d: 3,
-        checked_in_today: 1,
-        checked_in_yesterday: 1,
-        checked_in_7d_users: 1,
-        total_checkin_users: 1,
-        active_today: 1,
-        active_yesterday: 1,
-        active_7d: 3,
-        streak_2_plus_users: 0,
-        streak_3_plus_users: 0,
-        streak_7_plus_users: 0,
-        max_active_streak: 1,
-        register_platform_counts: { ios: 2, android: 1, web: 0, unknown: 0 },
-        study_platform_counts: { ios: 2, android: 1, web: 0 },
-        total_conversation_seconds: 0,
-        conversation_users: 0,
-        reminder_enabled_users: 3,
-        daily_trend: [],
+  const items = [
+    {
+      ...usersPayload.items[0],
+      user_id: 'user-prompt',
+      openid: 'sms:181****0001',
+      phone: '18100000001',
+      reminder_settings: {
+        reminder_enabled: true,
+        morning_reminder_enabled: true,
+        evening_nudge_enabled: true,
+        evening_nudge_time: '20:30',
+        ai_practice_reminder_enabled: true,
+        permission_state: 'prompt',
       },
-      items: [
-        {
-          ...usersPayload.items[0],
-          user_id: 'user-prompt',
-          openid: 'sms:181****0001',
-          phone: '18100000001',
-          reminder_settings: {
-            reminder_enabled: true,
-            morning_reminder_enabled: true,
-            evening_nudge_enabled: true,
-            evening_nudge_time: '20:30',
-            ai_practice_reminder_enabled: true,
-            permission_state: 'prompt',
-          },
-          recent_notifications: [],
-        },
-        {
-          ...usersPayload.items[0],
-          user_id: 'user-granted',
-          openid: 'sms:181****0002',
-          phone: '18100000002',
-          reminder_settings: {
-            reminder_enabled: true,
-            morning_reminder_enabled: true,
-            evening_nudge_enabled: true,
-            evening_nudge_time: '21:00',
-            ai_practice_reminder_enabled: true,
-            permission_state: 'granted',
-          },
-          recent_notifications: [],
-        },
-        {
-          ...usersPayload.items[0],
-          user_id: 'user-denied',
-          openid: 'sms:181****0003',
-          phone: '18100000003',
-          reminder_settings: {
-            reminder_enabled: true,
-            morning_reminder_enabled: true,
-            evening_nudge_enabled: true,
-            evening_nudge_time: '21:30',
-            ai_practice_reminder_enabled: true,
-            permission_state: 'denied',
-          },
-          recent_notifications: [],
-        },
-      ],
+      recent_notifications: [],
     },
+    {
+      ...usersPayload.items[0],
+      user_id: 'user-granted',
+      openid: 'sms:181****0002',
+      phone: '18100000002',
+      reminder_settings: {
+        reminder_enabled: true,
+        morning_reminder_enabled: true,
+        evening_nudge_enabled: true,
+        evening_nudge_time: '21:00',
+        ai_practice_reminder_enabled: true,
+        permission_state: 'granted',
+      },
+      recent_notifications: [],
+    },
+    {
+      ...usersPayload.items[0],
+      user_id: 'user-denied',
+      openid: 'sms:181****0003',
+      phone: '18100000003',
+      reminder_settings: {
+        reminder_enabled: true,
+        morning_reminder_enabled: true,
+        evening_nudge_enabled: true,
+        evening_nudge_time: '21:30',
+        ai_practice_reminder_enabled: true,
+        permission_state: 'denied',
+      },
+      recent_notifications: [],
+    },
+  ]
+
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({ total: 3, dashboard: { reminder_enabled_users: 3 } }),
+  }))
+  await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({
+    json: { total: 3, filtered_total: 3, page: 1, page_size: 20, pages: 1, items },
   }))
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
+
+  await page.getByRole('button', { name: /自定义列/ }).click()
+  await page.getByRole('dialog', { name: '自定义展示列' }).getByRole('button', { name: '通知触达' }).click()
+  await page.keyboard.press('Escape')
 
   const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(3)
@@ -1875,14 +1986,17 @@ test('admin users shows empty notification hints by system permission state', as
 
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await rows.nth(0).getByRole('button', { name: /详情/ }).click()
+  await detailDialog.getByRole('tab', { name: '通知推送' }).click()
   await expect(detailDialog).toContainText('待客户端打开热更新后同步，或尚未到首次提醒时间。')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
   await rows.nth(1).getByRole('button', { name: /详情/ }).click()
+  await detailDialog.getByRole('tab', { name: '通知推送' }).click()
   await expect(detailDialog).toContainText('暂无已送达的通知记录（等待下次到点自动记录）。')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
   await rows.nth(2).getByRole('button', { name: /详情/ }).click()
+  await detailDialog.getByRole('tab', { name: '通知推送' }).click()
   await expect(detailDialog).toContainText('系统通知权限未开启，无法向设备发送通知。')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
@@ -1890,126 +2004,128 @@ test('admin users shows empty notification hints by system permission state', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
 
-test('admin users shows client native and OTA versions, update badges, detail KPIs, and version quick filters', async ({ page }) => {
+test('admin users shows client native and OTA versions, update badges, detail KPIs, and version filters', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
 
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
-    json: {
+  const items = [
+    {
+      ...usersPayload.items[0],
+      user_id: 'u-ios-latest',
+      openid: 'sms:181****1111',
+      phone: '18100001111',
+      register_platform: 'ios',
+      study_platforms: ['ios'],
+      client_version: {
+        last_platform: 'ios',
+        native_platform: 'ios',
+        native_version: '0.28.2',
+        native_build: 8,
+        native_latest: true,
+        target_native_version: '0.28.2',
+        target_native_build: 8,
+        ota_version: '0.28.9',
+        ota_latest: true,
+        target_ota_version: '0.28.9',
+        web_version: null,
+        updated_at: '2026-12-09T01:30:00+00:00',
+      },
+    },
+    {
+      ...usersPayload.items[1],
+      user_id: 'u-and-outdated',
+      openid: 'sms:181****2222',
+      phone: '18100002222',
+      register_platform: 'android',
+      study_platforms: ['android'],
+      client_version: {
+        last_platform: 'android',
+        native_platform: 'android',
+        native_version: '0.28.1',
+        native_build: 7,
+        native_latest: false,
+        target_native_version: '0.28.2',
+        target_native_build: 8,
+        ota_version: '0.28.7',
+        ota_latest: false,
+        target_ota_version: '0.28.9',
+        web_version: null,
+        updated_at: '2026-12-09T01:20:00+00:00',
+      },
+    },
+    {
+      ...usersPayload.items[0],
+      user_id: 'u-web-old',
+      openid: 'sms:181****3333',
+      phone: '18100003333',
+      register_platform: 'web',
+      study_platforms: ['web'],
+      client_version: {
+        last_platform: 'web',
+        native_platform: null,
+        native_version: null,
+        native_build: null,
+        native_latest: null,
+        ota_version: null,
+        ota_latest: null,
+        target_ota_version: '0.28.9',
+        web_version: '0.28.8',
+        updated_at: '2026-12-09T01:10:00+00:00',
+      },
+    },
+    {
+      ...usersPayload.items[1],
+      user_id: 'u-unreported',
+      openid: 'sms:181****4444',
+      phone: '18100004444',
+      register_platform: null,
+      study_platforms: [],
+      client_version: null,
+    },
+  ]
+
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({
       total: 4,
       dashboard: {
-        as_of_date: '2026-12-09',
-        checkin_date: '2026-12-09',
-        total_users: 4,
-        new_today: 0,
-        new_yesterday: 0,
-        new_7d: 4,
-        new_30d: 4,
-        checked_in_today: 1,
-        checked_in_yesterday: 1,
-        checked_in_7d_users: 2,
-        total_checkin_users: 2,
-        active_today: 2,
-        active_yesterday: 1,
-        active_7d: 3,
-        streak_2_plus_users: 1,
-        streak_3_plus_users: 0,
-        streak_7_plus_users: 0,
-        max_active_streak: 2,
-        register_platform_counts: { ios: 1, android: 1, web: 1, unknown: 1 },
-        study_platform_counts: { ios: 1, android: 1, web: 1 },
-        total_conversation_seconds: 0,
-        conversation_users: 0,
-        reminder_enabled_users: 1,
         app_version: '0.28.9',
         latest_ota_version: '0.28.9',
         latest_ios_native: '0.28.2 (8)',
         latest_android_native: '0.28.2 (8)',
         outdated_native_users: 1,
         outdated_ota_users: 1,
-        daily_trend: [],
       },
-      items: [
-        {
-          ...usersPayload.items[0],
-          user_id: 'u-ios-latest',
-          openid: 'sms:181****1111',
-          phone: '18100001111',
-          register_platform: 'ios',
-          study_platforms: ['ios'],
-          client_version: {
-            last_platform: 'ios',
-            native_platform: 'ios',
-            native_version: '0.28.2',
-            native_build: 8,
-            native_latest: true,
-            target_native_version: '0.28.2',
-            target_native_build: 8,
-            ota_version: '0.28.9',
-            ota_latest: true,
-            target_ota_version: '0.28.9',
-            web_version: null,
-            updated_at: '2026-12-09T01:30:00+00:00',
-          },
-        },
-        {
-          ...usersPayload.items[1],
-          user_id: 'u-and-outdated',
-          openid: 'sms:181****2222',
-          phone: '18100002222',
-          register_platform: 'android',
-          study_platforms: ['android'],
-          client_version: {
-            last_platform: 'android',
-            native_platform: 'android',
-            native_version: '0.28.1',
-            native_build: 7,
-            native_latest: false,
-            target_native_version: '0.28.2',
-            target_native_build: 8,
-            ota_version: '0.28.7',
-            ota_latest: false,
-            target_ota_version: '0.28.9',
-            web_version: null,
-            updated_at: '2026-12-09T01:20:00+00:00',
-          },
-        },
-        {
-          ...usersPayload.items[0],
-          user_id: 'u-web-old',
-          openid: 'sms:181****3333',
-          phone: '18100003333',
-          register_platform: 'web',
-          study_platforms: ['web'],
-          client_version: {
-            last_platform: 'web',
-            native_platform: null,
-            native_version: null,
-            native_build: null,
-            native_latest: null,
-            ota_version: null,
-            ota_latest: null,
-            target_ota_version: '0.28.9',
-            web_version: '0.28.8',
-            updated_at: '2026-12-09T01:10:00+00:00',
-          },
-        },
-        {
-          ...usersPayload.items[1],
-          user_id: 'u-unreported',
-          openid: 'sms:181****4444',
-          phone: '18100004444',
-          register_platform: null,
-          study_platforms: [],
-          client_version: null,
-        },
-      ],
-    },
+      version_health: { latest: 1, outdated_native: 1, outdated_ota: 2, pending_report: 1 },
+    }),
   }))
+
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const ver = params.get('version')
+    const q = (params.get('q') ?? '').trim().toLowerCase()
+    let filtered = items
+    if (ver === 'outdated_native') filtered = items.filter((u) => u.client_version?.native_latest === false)
+    if (ver === 'outdated_ota') filtered = items.filter((u) => u.client_version?.ota_latest === false)
+    if (q) {
+      filtered = filtered.filter((u) => (
+        (u.phone ?? '').includes(q)
+        || (u.client_version?.native_version ?? '').includes(q)
+      ))
+    }
+    return route.fulfill({
+      json: { total: 4, filtered_total: filtered.length, page: 1, page_size: 20, pages: 1, items: filtered },
+    })
+  })
 
   await page.goto('/admin')
   await page.getByRole('tab', { name: '用户管理' }).click()
-  await expect(page.locator('.admin-users__table thead')).toContainText('端来源与版本')
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
+
+  // 切换到「端与版本排查」预设查看完整底座 + OTA 状态
+  await page.getByRole('button', { name: /自定义列/ }).click()
+  await page.getByRole('dialog', { name: '自定义展示列' }).getByRole('button', { name: '端与版本排查' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.admin-users__table thead')).toContainText('底座与 OTA 详情')
 
   const rows = page.locator('.admin-users__table tbody tr')
   await expect(rows).toHaveCount(4)
@@ -2022,32 +2138,32 @@ test('admin users shows client native and OTA versions, update badges, detail KP
   await expect(rows.nth(1)).toContainText('v0.28.7')
   await expect(rows.nth(1).locator('.admin-version-pill.is-outdated')).toHaveCount(2)
 
-  await expect(rows.nth(2)).toContainText('网页')
-  await expect(rows.nth(2)).toContainText('v0.28.8')
+  await expect(rows.nth(2)).toContainText('网页 v0.28.8')
   await expect(rows.nth(2)).toContainText('旧版')
 
   await expect(rows.nth(3)).toContainText('待上报')
 
-  // Quick filters: 底座待更新 & OTA 待更新
-  const filters = page.locator('.admin-users__filters')
-  await filters.getByRole('button', { name: '底座待更新' }).click()
+  // 下拉筛选：底座待更新 & OTA 待更新
+  const versionSelect = page.getByLabel('按版本状态筛选')
+  await versionSelect.selectOption('outdated_native')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('18100002222')
 
-  await filters.getByRole('button', { name: 'OTA 待更新' }).click()
+  await versionSelect.selectOption('outdated_ota')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('18100002222')
 
-  await filters.getByRole('button', { name: '全部' }).click()
+  await versionSelect.selectOption('all')
   await expect(rows).toHaveCount(4)
 
-  // Search by version string
+  // 按版本号搜索
   await page.getByLabel('搜索用户').fill('0.28.1')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('18100002222')
   await page.getByLabel('清空用户搜索').click()
+  await expect(rows).toHaveCount(4)
 
-  // Detail modal KPIs show exact native/OTA status
+  // 详情抽屉展示完整版本状态
   await rows.nth(1).getByRole('button', { name: /详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await expect(detailDialog).toContainText('客户端底座')
@@ -2061,10 +2177,13 @@ test('admin users shows client native and OTA versions, update badges, detail KP
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
 
-test('admin funnel tab renders conversion steps, dropoffs, daily table and user journey without 375px overflow', async ({ page }) => {
+test('admin merged funnel tab renders steps, dropoffs, chart/table toggle and user journey drawer without 375px overflow', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
-  await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: usersPayload }))
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({ json: buildAnalyticsMock({ total: 2 }) }))
+  await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({
+    json: { total: 2, filtered_total: 2, page: 1, page_size: 20, pages: 1, items: usersPayload.items },
+  }))
   await page.route('**/api/v1/admin/users/*/learning-journey', (route) => route.fulfill({
     json: {
       user_id: 'sms:18162628678',
@@ -2136,19 +2255,117 @@ test('admin funnel tab renders conversion steps, dropoffs, daily table and user 
   }))
 
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '学习漏斗' }).click()
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: '学习漏斗' }).click()
   await expect(page.locator('#admin-funnel-title')).toHaveText('学习漏斗')
   await expect(page.locator('.admin-funnel')).toContainText('埋点自 2026-12-09 起采集')
   await expect(page.locator('.admin-funnel')).toContainText('新注册用户漏斗')
   await expect(page.locator('.admin-funnel')).toContainText('重试')
 
+  // 切换每日明细表与趋势图
+  await page.getByRole('tab', { name: '每日明细表' }).click()
+  await expect(page.locator('.admin-funnel-table')).toContainText('2026-12-09')
+  await page.getByRole('tab', { name: '趋势图' }).click()
+  await expect(page.getByRole('img', { name: '每日漏斗趋势图' })).toBeVisible()
+
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 
-  await page.getByRole('tab', { name: '用户管理' }).click()
+  // 切到用户列表打开抽屉并查看「学习轨迹」页签
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
   await page.locator('.admin-users__table tbody tr').first().getByRole('button', { name: /详情/ }).click()
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
-  await expect(detailDialog).toContainText('学习轨迹')
+  await detailDialog.getByRole('tab', { name: '学习轨迹' }).click()
   await expect(detailDialog).toContainText('停在：12-09 短语课 · 测验 4/20')
   await expect(detailDialog).toContainText('iOS 用户听不到答对/答错音效')
+})
+
+test('admin users table supports custom column presets, toggles, reorder persistence, sorting, and pagination', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  const manyUsers = Array.from({ length: 25 }, (_, idx) => ({
+    ...usersPayload.items[idx % 2],
+    user_id: `u-${idx + 1}`,
+    openid: `sms:138****${String(1000 + idx).padStart(4, '0')}`,
+    phone: `1380000${String(1000 + idx).padStart(4, '0')}`,
+    nickname: `用户${idx + 1}`,
+    learned_items: 100 - idx,
+    avg_mastery: Number((4.5 - idx * 0.05).toFixed(1)),
+  }))
+
+  const apiRequests: Array<{ page: string | null; pageSize: string | null; sortBy: string | null; sortDir: string | null }> = []
+  await page.route('**/api/v1/admin/users/analytics*', (route) => route.fulfill({
+    json: buildAnalyticsMock({ total: 25 }),
+  }))
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const pg = Number(params.get('page') ?? '1')
+    const ps = Number(params.get('page_size') ?? '20')
+    const sb = params.get('sort_by')
+    const sd = params.get('sort_dir')
+    apiRequests.push({ page: params.get('page'), pageSize: params.get('page_size'), sortBy: sb, sortDir: sd })
+    const list = [...manyUsers]
+    if (sb === 'learned_items') {
+      list.sort((a, b) => (sd === 'asc' ? a.learned_items - b.learned_items : b.learned_items - a.learned_items))
+    }
+    const sliced = list.slice((pg - 1) * ps, pg * ps)
+    return route.fulfill({
+      json: {
+        total: 25,
+        filtered_total: 25,
+        page: pg,
+        page_size: ps,
+        pages: Math.ceil(25 / ps),
+        items: sliced,
+      },
+    })
+  })
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
+
+  const rows = page.locator('.admin-users__table tbody tr')
+  await expect(rows).toHaveCount(20)
+  await expect(page.getByText('第 1-20 条，共 25 位用户')).toBeVisible()
+
+  // 分页：翻到第 2 页，再切换 50 条/页
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(rows).toHaveCount(5)
+  await expect(page.getByText('第 21-25 条，共 25 位用户')).toBeVisible()
+
+  await page.getByLabel('每页显示条数').selectOption('50')
+  await expect(rows).toHaveCount(25)
+
+  // 表头排序：降序 -> 升序
+  await page.getByRole('button', { name: '学习进度' }).click()
+  await expect.poll(() => apiRequests.some((r) => r.sortBy === 'learned_items' && r.sortDir === 'desc')).toBe(true)
+  await page.getByRole('button', { name: '学习进度' }).click()
+  await expect.poll(() => apiRequests.some((r) => r.sortBy === 'learned_items' && r.sortDir === 'asc')).toBe(true)
+  await expect(rows.first()).toContainText('13800001024')
+
+  // 自定义列：切换「学习留存」预设 + 勾选列 + 上移排序 + localStorage 持久化
+  await page.getByRole('button', { name: /自定义列/ }).click()
+  const customizer = page.getByRole('dialog', { name: '自定义展示列' })
+  await customizer.getByRole('button', { name: '学习留存' }).click()
+  await expect(page.locator('.admin-users__table thead')).toContainText('记忆与复习')
+
+  await customizer.getByRole('checkbox', { name: /注册时间/ }).check()
+  await customizer.getByRole('button', { name: '上移 记忆与复习' }).click()
+  const stored = await page.evaluate(() => localStorage.getItem('easyspeak_admin_users_cols_v1'))
+  expect(stored).toContain('mastery_review')
+  expect(stored).toContain('created_at')
+
+  // 刷新页面后保留自定义列配置
+  await page.reload()
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
+  await expect(page.locator('.admin-users__table thead')).toContainText('记忆与复习')
+  await expect(page.locator('.admin-users__table thead')).toContainText('注册时间')
+
+  // 恢复默认列
+  await page.getByRole('button', { name: /自定义列/ }).click()
+  await page.getByRole('dialog', { name: '自定义展示列' }).getByRole('button', { name: '恢复默认' }).click()
+  await expect(page.locator('.admin-users__table thead')).not.toContainText('记忆与复习')
 })

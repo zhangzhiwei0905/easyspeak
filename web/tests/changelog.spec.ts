@@ -2,13 +2,32 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.11 phrase check-in, 0.5s/450ms pacing, trial lesson, diagnostics and funnel', () => {
+test('current release notes describe v0.28.12 redesigned admin users analytics, merged learning funnel, and customizable table', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.11')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 16:49:44')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.12')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 20:06:24')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['短语学习即可获得每日打卡', '0.5 秒', '450ms', '体验课', '问题聚合', '学习漏斗', '学习轨迹']) {
+  for (const change of [
+    '用户管理',
+    '学习漏斗',
+    '运营分析 / 学习漏斗 / 用户列表',
+    'GET /api/v1/admin/users/analytics',
+    'ECharts',
+    'D1/D3/D7',
+    'GET /api/v1/admin/users',
+    '16 项自定义列',
+    '用户详情抽屉',
+  ]) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.11 release notes describe phrase check-in, 0.5s/450ms pacing, trial lesson, diagnostics and funnel', () => {
+  const v02811 = APP_CHANGELOG.find((entry) => entry.version === '0.28.11')
+  expect(v02811?.date).toBe('2026-12-09 16:49:44')
+  expect(v02811?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['短语学习即可获得每日打卡', '0.5 秒', '450ms', '体验课', '问题聚合', '学习漏斗', '学习轨迹']) {
+    expect(v02811?.summary).toContain(change)
   }
 })
 

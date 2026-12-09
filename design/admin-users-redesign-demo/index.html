@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EasySpeak 管理后台 - 用户管理与学习漏斗 Demo</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Inline Lucide-style SVG sprite so the demo works cleanly offline via file:// -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <defs>
+      <symbol id="ico-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+      </symbol>
+      <symbol id="ico-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+        <line x1="12" x2="12" y1="19" y2="22" />
+      </symbol>
+      <symbol id="ico-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+        <circle cx="9" cy="9" r="2" />
+        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+      </symbol>
+      <symbol id="ico-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </symbol>
+      <symbol id="ico-message" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </symbol>
+      <symbol id="ico-ticket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+        <path d="M13 5v2" />
+        <path d="M13 17v2" />
+        <path d="M13 11v2" />
+      </symbol>
+      <symbol id="ico-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="ico-radio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9" />
+        <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5" />
+        <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19" />
+      </symbol>
+      <symbol id="ico-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="4" x2="4" y1="21" y2="14" />
+        <line x1="4" x2="4" y1="10" y2="3" />
+        <line x1="12" x2="12" y1="21" y2="12" />
+        <line x1="12" x2="12" y1="8" y2="3" />
+        <line x1="20" x2="20" y1="21" y2="16" />
+        <line x1="20" x2="20" y1="12" y2="3" />
+        <line x1="2" x2="6" y1="14" y2="14" />
+        <line x1="10" x2="14" y1="8" y2="8" />
+        <line x1="18" x2="22" y1="16" y2="16" />
+      </symbol>
+      <symbol id="ico-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <polyline points="7 10 12 15 17 10" />
+        <line x1="12" x2="12" y1="15" y2="3" />
+      </symbol>
+      <symbol id="ico-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10" />
+        <polyline points="12 6 12 12 16 14" />
+      </symbol>
+      <symbol id="ico-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m12 19-7-7 7-7" />
+        <path d="M19 12H5" />
+      </symbol>
+      <symbol id="ico-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <polyline points="16 17 21 12 16 7" />
+        <line x1="21" x2="9" y1="12" y2="12" />
+      </symbol>
+      <symbol id="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2" /><path d="M12 20v2" />
+        <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+        <path d="M2 12h2" /><path d="M20 12h2" />
+        <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+      </symbol>
+      <symbol id="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+      </symbol>
+      <symbol id="ico-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+        <path d="M21 3v5h-5" />
+        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+        <path d="M8 16H3v5" />
+      </symbol>
+      <symbol id="ico-bar-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18" x2="18" y1="20" y2="10" />
+        <line x1="12" x2="12" y1="20" y2="4" />
+        <line x1="6" x2="6" y1="20" y2="14" />
+      </symbol>
+      <symbol id="ico-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+      </symbol>
+      <symbol id="ico-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v18" />
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <path d="M3 9h18" />
+        <path d="M3 15h18" />
+      </symbol>
+      <symbol id="ico-user-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <line x1="19" x2="19" y1="8" y2="14" />
+        <line x1="22" x2="16" y1="11" y2="11" />
+      </symbol>
+      <symbol id="ico-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
+        <line x1="16" x2="16" y1="2" y2="6" />
+        <line x1="8" x2="8" y1="2" y2="6" />
+        <line x1="3" x2="21" y1="10" y2="10" />
+        <path d="m9 16 2 2 4-4" />
+      </symbol>
+      <symbol id="ico-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+      </symbol>
+      <symbol id="ico-trending" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+        <polyline points="16 7 22 7 22 13" />
+      </symbol>
+      <symbol id="ico-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.3-4.3" />
+      </symbol>
+      <symbol id="ico-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </symbol>
+      <symbol id="ico-columns" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="18" height="18" x="3" y="3" rx="2" />
+        <path d="M9 3v18" />
+        <path d="M15 3v18" />
+      </symbol>
+      <symbol id="ico-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="9" cy="5" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="9" cy="19" r="1" />
+        <circle cx="15" cy="5" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="19" r="1" />
+      </symbol>
+      <symbol id="ico-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="ico-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m18 15-6-6-6 6" />
+      </symbol>
+      <symbol id="ico-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m15 18-6-6 6-6" />
+      </symbol>
+      <symbol id="ico-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m9 18 6-6-6-6" />
+      </symbol>
+      <symbol id="ico-sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m7 15 5 5 5-5" />
+        <path d="m7 9 5-5 5 5" />
+      </symbol>
+      <symbol id="ico-sort-asc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m7 15 5 5 5-5" stroke-opacity="0.28" />
+        <path d="m7 9 5-5 5 5" />
+      </symbol>
+      <symbol id="ico-sort-desc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m7 15 5 5 5-5" />
+        <path d="m7 9 5-5 5 5" stroke-opacity="0.28" />
+      </symbol>
+      <symbol id="ico-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+      <symbol id="ico-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6h18" />
+        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+      </symbol>
+      <symbol id="ico-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+      </symbol>
+      <symbol id="ico-smartphone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+        <path d="M12 18h.01" />
+      </symbol>
+      <symbol id="ico-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12" />
+      </symbol>
+      <symbol id="ico-rotate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </symbol>
+      <symbol id="ico-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14" />
+        <path d="m12 5 7 7-7 7" />
+      </symbol>
+      <symbol id="ico-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="4" x2="20" y1="6" y2="6" />
+        <line x1="4" x2="20" y1="12" y2="12" />
+        <line x1="4" x2="20" y1="18" y2="18" />
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="admin-app">
+    <div class="admin-shell">
+      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+      <aside class="admin-sidebar" id="admin-sidebar" aria-label="管理后台导航">
+        <div class="admin-sidebar__brand">
+          <div class="admin-brand-mark" aria-hidden="true">ES</div>
+          <div class="admin-brand-meta">
+            <strong>EasySpeak</strong>
+            <span>管理控制台</span>
+          </div>
+          <button type="button" class="icon-btn admin-sidebar__back" data-demo-nav="返回应用" title="返回应用" aria-label="返回应用">
+            <svg class="ico"><use href="#ico-arrow-left" /></svg>
+          </button>
+        </div>
+
+        <nav class="admin-sidebar__nav" aria-label="后台导航模块">
+          <div class="admin-nav-group">
+            <div class="admin-nav-group__title">内容运营</div>
+            <div class="admin-nav-group__items">
+              <button type="button" class="admin-nav-item" data-demo-nav="每日课程">
+                <svg class="ico"><use href="#ico-book" /></svg>
+                <span>每日课程</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="口语题库">
+                <svg class="ico"><use href="#ico-mic" /></svg>
+                <span>口语题库</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="大类封面">
+                <svg class="ico"><use href="#ico-image" /></svg>
+                <span>大类封面</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-nav-group">
+            <div class="admin-nav-group__title">用户与服务</div>
+            <div class="admin-nav-group__items">
+              <button type="button" class="admin-nav-item is-active" aria-current="page">
+                <svg class="ico"><use href="#ico-users" /></svg>
+                <span>用户管理</span>
+                <span class="admin-nav-badge" id="sidebar-new-badge">+4</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="用户反馈">
+                <svg class="ico"><use href="#ico-message" /></svg>
+                <span>用户反馈</span>
+                <span class="admin-nav-badge admin-nav-badge--muted">3</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="兑换码">
+                <svg class="ico"><use href="#ico-ticket" /></svg>
+                <span>兑换码</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="异常监控">
+                <svg class="ico"><use href="#ico-alert" /></svg>
+                <span>异常监控</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-nav-group">
+            <div class="admin-nav-group__title">系统配置</div>
+            <div class="admin-nav-group__items">
+              <button type="button" class="admin-nav-item" data-demo-nav="语音对话">
+                <svg class="ico"><use href="#ico-radio" /></svg>
+                <span>语音对话</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="AI 模型与提示词">
+                <svg class="ico"><use href="#ico-sliders" /></svg>
+                <span>AI 模型与提示词</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="热更新发布">
+                <svg class="ico"><use href="#ico-download" /></svg>
+                <span>热更新发布</span>
+              </button>
+              <button type="button" class="admin-nav-item" data-demo-nav="版本日志">
+                <svg class="ico"><use href="#ico-clock" /></svg>
+                <span>版本日志</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+
+        <div class="admin-sidebar__foot">
+          <button type="button" class="admin-nav-item admin-nav-item--logout" data-demo-nav="退出管理">
+            <svg class="ico"><use href="#ico-logout" /></svg>
+            <span>退出管理</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="admin-main" id="admin-main">
+        <!-- Workspace Header -->
+        <header class="workspace-header">
+          <div class="workspace-header__left">
+            <button type="button" class="icon-btn mobile-nav-btn" id="mobile-nav-btn" aria-label="打开导航">
+              <svg class="ico"><use href="#ico-menu" /></svg>
+            </button>
+            <div>
+              <div class="workspace-title-row">
+                <h1>用户管理</h1>
+                <span class="workspace-env-tag">Demo 交互原型</span>
+              </div>
+              <p class="workspace-sub" id="workspace-sub">正在载入运营汇总数据...</p>
+            </div>
+          </div>
+
+          <div class="workspace-header__right">
+            <button type="button" class="new-users-pill" id="new-users-pill" hidden>
+              <span class="new-users-pill__dot" aria-hidden="true"></span>
+              <span id="new-users-pill-text">新增 4 位用户</span>
+              <span class="new-users-pill__cta">查看列表</span>
+              <svg class="ico ico--xs"><use href="#ico-arrow-right" /></svg>
+            </button>
+
+            <button type="button" class="btn-ghost btn-icon-label" id="theme-toggle-btn" aria-label="切换深浅色主题">
+              <svg class="ico" id="theme-toggle-icon"><use href="#ico-moon" /></svg>
+              <span id="theme-toggle-label">深色</span>
+            </button>
+
+            <button type="button" class="icon-btn" id="refresh-btn" title="刷新模拟数据" aria-label="刷新模拟数据">
+              <svg class="ico"><use href="#ico-refresh" /></svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Compact 4-KPI Summary Strip -->
+        <section class="kpi-strip" id="kpi-strip" aria-label="核心用户运营指标"></section>
+
+        <!-- Sub-view Navigation -->
+        <div class="subnav-bar">
+          <div class="subnav-tabs" role="tablist" aria-label="用户管理子视图">
+            <button type="button" role="tab" class="subnav-tab is-active" id="tab-btn-analytics" data-tab="analytics" aria-selected="true">
+              <svg class="ico"><use href="#ico-bar-chart" /></svg>
+              <span>运营分析</span>
+            </button>
+            <button type="button" role="tab" class="subnav-tab" id="tab-btn-funnel" data-tab="funnel" aria-selected="false">
+              <svg class="ico"><use href="#ico-filter" /></svg>
+              <span>学习漏斗</span>
+            </button>
+            <button type="button" role="tab" class="subnav-tab" id="tab-btn-users" data-tab="users" aria-selected="false">
+              <svg class="ico"><use href="#ico-table" /></svg>
+              <span>用户列表</span>
+              <span class="subnav-tab__count" id="tab-users-count">68</span>
+            </button>
+          </div>
+          <div class="subnav-hint" id="subnav-hint">点击任意指标卡或图表维度，可直接筛选并跳转至用户列表</div>
+        </div>
+
+        <!-- Tab 1: 运营分析 -->
+        <section class="tab-panel" id="panel-analytics" role="tabpanel" aria-labelledby="tab-btn-analytics"></section>
+
+        <!-- Tab 2: 学习漏斗 -->
+        <section class="tab-panel" id="panel-funnel" role="tabpanel" aria-labelledby="tab-btn-funnel" hidden></section>
+
+        <!-- Tab 3: 用户列表 -->
+        <section class="tab-panel" id="panel-users" role="tabpanel" aria-labelledby="tab-btn-users" hidden></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-Over User Detail Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="user-drawer" id="user-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-user-title" hidden></aside>
+
+  <!-- Quota Adjust Modal -->
+  <div class="modal-backdrop" id="quota-modal-backdrop" hidden>
+    <div class="modal-card" id="quota-modal" role="dialog" aria-modal="true" aria-labelledby="quota-modal-title"></div>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div class="modal-backdrop" id="delete-modal-backdrop" hidden>
+    <div class="modal-card modal-card--sm" id="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title"></div>
+  </div>
+
+  <!-- Global Floating Chart Tooltip -->
+  <div class="chart-tooltip" id="chart-tooltip" role="tooltip" hidden></div>
+
+  <!-- Toast Container -->
+  <div class="toast-root" id="toast-root" aria-live="polite"></div>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

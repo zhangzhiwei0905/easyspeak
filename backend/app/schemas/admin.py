@@ -347,8 +347,68 @@ class AdminSurveySummary(BaseModel):
     )
 
 
+class AdminRetentionCohortRow(BaseModel):
+    """按注册日统计的 D1/D3/D7 活跃留存队列。"""
+    date: str
+    size: int = 0
+    d1_count: Optional[int] = None
+    d1_rate: Optional[int] = None
+    d3_count: Optional[int] = None
+    d3_rate: Optional[int] = None
+    d7_count: Optional[int] = None
+    d7_rate: Optional[int] = None
+
+
+class AdminActivityBreakdown(BaseModel):
+    active_today: int = 0
+    active_7d_only: int = 0
+    dormant: int = 0
+
+
+class AdminStreakBreakdown(BaseModel):
+    zero: int = 0
+    one: int = 0
+    two_to_six: int = 0
+    seven_plus: int = 0
+
+
+class AdminVersionHealth(BaseModel):
+    latest: int = 0
+    outdated_native: int = 0
+    outdated_ota: int = 0
+    pending_report: int = 0
+
+
+class AdminQuotaBuckets(BaseModel):
+    uninitialized: int = 0
+    zero: int = 0
+    low: int = 0
+    mid: int = 0
+    high: int = 0
+
+
+class AdminUsersAnalyticsResponse(BaseModel):
+    """管理端用户运营分析聚合响应（支持 7 / 14 / 30 天）。"""
+    days: int = 14
+    total: int = 0
+    new_count: int = 0
+    today_count: int = 0
+    last_seen_at: Optional[str] = None
+    dashboard: AdminUsersDashboard
+    survey_summary: AdminSurveySummary
+    retention_cohorts: list[AdminRetentionCohortRow] = Field(default_factory=list)
+    activity_breakdown: AdminActivityBreakdown = Field(default_factory=AdminActivityBreakdown)
+    streak_breakdown: AdminStreakBreakdown = Field(default_factory=AdminStreakBreakdown)
+    version_health: AdminVersionHealth = Field(default_factory=AdminVersionHealth)
+    quota_buckets: AdminQuotaBuckets = Field(default_factory=AdminQuotaBuckets)
+
+
 class AdminUserList(BaseModel):
     total: int
+    filtered_total: Optional[int] = None
+    page: int = 1
+    page_size: int = 20
+    pages: int = 1
     new_count: int = 0
     today_count: int = 0
     last_seen_at: Optional[str] = None

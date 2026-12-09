@@ -772,8 +772,66 @@ export interface AdminQuotaAdjustResponse {
   transaction_id: number
 }
 
+export interface AdminRetentionCohortRow {
+  date: string
+  size: number
+  d1_count: number | null
+  d1_rate: number | null
+  d3_count: number | null
+  d3_rate: number | null
+  d7_count: number | null
+  d7_rate: number | null
+}
+
+export interface AdminActivityBreakdown {
+  active_today: number
+  active_7d_only: number
+  dormant: number
+}
+
+export interface AdminStreakBreakdown {
+  zero: number
+  one: number
+  two_to_six: number
+  seven_plus: number
+}
+
+export interface AdminVersionHealth {
+  latest: number
+  outdated_native: number
+  outdated_ota: number
+  pending_report: number
+}
+
+export interface AdminQuotaBuckets {
+  uninitialized: number
+  zero: number
+  low: number
+  mid: number
+  high: number
+}
+
+export interface AdminUsersAnalyticsResponse {
+  days: number
+  total: number
+  new_count: number
+  today_count: number
+  last_seen_at: string | null
+  dashboard: AdminUsersDashboard
+  survey_summary: AdminSurveySummary
+  retention_cohorts: AdminRetentionCohortRow[]
+  activity_breakdown: AdminActivityBreakdown
+  streak_breakdown: AdminStreakBreakdown
+  version_health: AdminVersionHealth
+  quota_buckets: AdminQuotaBuckets
+}
+
 export interface AdminUserListResponse {
   total: number
+  filtered_total?: number
+  page?: number
+  page_size?: number
+  pages?: number
   new_count?: number
   today_count?: number
   last_seen_at?: string | null

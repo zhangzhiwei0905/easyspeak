@@ -57,6 +57,9 @@ from app.utils.learning_progress import (
 )
 from app.utils.checkin import checkin_feedback, grant_learning_checkin
 from app.utils.memory import mark_memory_review_excluded, memory_projection
+from app.schemas.learning_funnel import FunnelEventAccepted, FunnelEventBatchIn
+from app.utils.learning_funnel import ingest_funnel_events
+from app.utils.ratelimit import rate_limited
 
 router = APIRouter()
 
@@ -1104,3 +1107,16 @@ def delete_learn_draft(
     )
     db.commit()
     return {"status": "ok"}
+
+
+@router.post("/funnel-events", response_model=FunnelEventAccepted, status_code=202)
+def post_learn_funnel_events(
+    payload: FunnelEventBatchIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Ingest batched learning funnel events with idempotency and metadata filtering."""
+    if rate_limited(f"funnel:{user.openid}", 60, 60_000, cost=max(1, len(payload.events))):
+        raise HTTPException(status_code=429, detail="学习埋点上报过于频繁")
+    accepted = ingest_funnel_events(db, user.openid, payload.events)
+    return FunnelEventAccepted(accepted=accepted)

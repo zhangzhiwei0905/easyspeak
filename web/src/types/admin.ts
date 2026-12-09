@@ -847,6 +847,31 @@ export interface UserExceptionHealth {
   oldest_retained_at: string | null
 }
 
+export interface UserExceptionSummaryContext {
+  offline: number
+  muted: number
+  platforms: Record<string, number>
+  versions: string[]
+}
+
+export interface UserExceptionSummaryGroup {
+  error_code: string
+  stage: string | null
+  module: string
+  severity: UserExceptionSeverity
+  reason: string
+  count: number
+  users: number
+  last_seen: string
+  context: UserExceptionSummaryContext
+}
+
+export interface UserExceptionSummaryResponse {
+  days: number
+  total_events: number
+  groups: UserExceptionSummaryGroup[]
+}
+
 /* ===== 兑换码（对话额度） ===== */
 
 /** POST /admin/redeem-codes 明文结果，仅此一次返回 */
@@ -939,4 +964,74 @@ export interface AdminAppReleaseConfig {
   previous_ota?: OtaBundleInfo | null
   android: NativeReleaseInfo | null
   ios: NativeReleaseInfo | null
+}
+
+/* ===== 学习漏斗与用户轨迹 ===== */
+
+export interface AdminFunnelStep {
+  key: string
+  label: string
+  count: number
+}
+
+export interface AdminFunnelDropoff {
+  learn_type: string
+  phase: string
+  position: string
+  users: number
+}
+
+export interface AdminFunnelDailyPoint {
+  date: string
+  home_viewed: number
+  lesson_started: number
+  lesson_completed: number
+  checkins: number
+}
+
+export interface AdminFunnelSummary {
+  days: number
+  tracking_since: string | null
+  cohort_steps: AdminFunnelStep[]
+  activity_steps: AdminFunnelStep[]
+  dropoffs: AdminFunnelDropoff[]
+  daily: AdminFunnelDailyPoint[]
+}
+
+export interface AdminJourneyStop {
+  business_date: string
+  learn_type: string | null
+  phase: string | null
+  item_index: number | null
+  item_total: number | null
+  at: string
+}
+
+export interface AdminJourneyTimelineItem {
+  at: string
+  kind: 'funnel' | 'session' | 'checkin' | 'exception'
+  event: string
+  fields: Record<string, unknown>
+}
+
+export interface AdminJourneyProblem {
+  error_code: string
+  stage: string | null
+  reason: string
+  count: number
+  last_at: string
+}
+
+export interface AdminUserLearningJourney {
+  user_id: string
+  registered_at: string | null
+  onboarding_completed_at: string | null
+  difficulty: string | null
+  first_lesson_at: string | null
+  lessons_completed: number
+  checkins: number
+  last_active_at: string | null
+  last_stop: AdminJourneyStop | null
+  timeline: AdminJourneyTimelineItem[]
+  problems: AdminJourneyProblem[]
 }

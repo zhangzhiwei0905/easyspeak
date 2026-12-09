@@ -303,8 +303,12 @@ class DifficultyContentTest(unittest.TestCase):
             self.assertEqual(ov.status_code, 200, ov.text)
             self.assertEqual(ov.json()["memory_summary"]["new_count"], 2)
 
-        self.db.add(UserProgress(openid=u.openid, phrase_id=beg.phrases[0].id, mastery=4))
         self.db.add(UserProgress(openid=u.openid, word_id=beg.words[0].id, mastery=4))
+        self.db.commit()
+        with patch("app.utils.publication.visible_before", return_value=today):
+            self.assertFalse(today_learning_completed(self.db, u.openid, today))
+
+        self.db.add(UserProgress(openid=u.openid, phrase_id=beg.phrases[0].id, mastery=4))
         self.db.commit()
         with patch("app.utils.publication.visible_before", return_value=today):
             self.assertTrue(today_learning_completed(self.db, u.openid, today))

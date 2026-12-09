@@ -133,9 +133,9 @@ export async function saveServerLearnDraft(
   type: LearnType,
   draft: LearnDraft,
   options: { keepalive?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   const numericId = Number(contentId)
-  if (!Number.isFinite(numericId) || draft.phase === 'report') return
+  if (!Number.isFinite(numericId) || draft.phase === 'report') return true
   const payload = {
     content_id: numericId,
     learn_type: type,
@@ -147,15 +147,24 @@ export async function saveServerLearnDraft(
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     const jwt = storage.getToken()
     if (jwt) headers.Authorization = `Bearer ${jwt}`
-    await fetch(`${API_BASE}/learn/draft`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(payload),
-      keepalive: true,
-    }).catch(() => {})
-    return
+    try {
+      const resp = await fetch(`${API_BASE}/learn/draft`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(payload),
+        keepalive: true,
+      })
+      return resp.ok
+    } catch {
+      return false
+    }
   }
-  await api.put('/learn/draft', payload).catch(() => {})
+  try {
+    await api.put('/learn/draft', payload)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export async function deleteServerLearnDraft(

@@ -10,7 +10,7 @@
 
 import { toast } from './toast'
 import { API_BASE } from './api'
-import { reportBrowserException } from './userExceptionReporter'
+import { reportBrowserException, type BrowserExceptionDetails } from './userExceptionReporter'
 import { activateVoiceAudioSession, isDeviceMuted, isIOSAudioEnv, restoreAmbientAudioSession, subscribeDeviceMute, subscribeIOSAudioSessionRefresh } from './nativeAudio'
 
 export type Accent = 1 | 2
@@ -55,18 +55,67 @@ export function effectiveTtsVolume(): number {
   return isDeviceMuted() ? 0 : 1
 }
 
-function reportPlaybackError(error: unknown, stage: string, audioKind: 'tts' | 'sfx' = 'tts') {
+let reportedDeviceMuted = false
+
+function getConnectionType(): string {
+  if (typeof navigator === 'undefined') return 'unknown'
+  const nav = navigator as Navigator & {
+    connection?: { effectiveType?: string; type?: string }
+  }
+  return nav.connection?.effectiveType || nav.connection?.type || 'unknown'
+}
+
+function errorHint(error: unknown): string | undefined {
+  let message = ''
+  if (error instanceof Error) message = error.message
+  else if (typeof error === 'string') message = error
+  if (!message) return undefined
+  const clean = message.replace(/https?:\/\/\S+/gi, '<url>').replace(/[\r\n]+/g, ' ').trim()
+  return clean ? clean.slice(0, 80) : undefined
+}
+
+function audioDiagnostics(extra?: BrowserExceptionDetails): BrowserExceptionDetails {
+  return {
+    connection_type: getConnectionType(),
+    device_muted: isDeviceMuted(),
+    audio_ctx_state: iosAudioCtx ? iosCtxState(iosAudioCtx) : 'none',
+    ...extra,
+  }
+}
+
+function reportMutedOnce(stage: string, audioKind: 'tts' | 'sfx' = 'tts') {
+  if (reportedDeviceMuted || !isDeviceMuted()) return
+  reportedDeviceMuted = true
+  reportBrowserException('browser.audio.device_muted', audioDiagnostics({
+    stage,
+    audio_kind: audioKind,
+  }))
+}
+
+function reportPlaybackError(
+  error: unknown,
+  stage: string,
+  audioKind: 'tts' | 'sfx' = 'tts',
+  extra?: BrowserExceptionDetails,
+) {
   if (error instanceof DOMException && error.name === 'AbortError') return
   const errorName = error instanceof DOMException || error instanceof Error ? error.name : undefined
+  const status = typeof error === 'object' && error !== null && 'status' in error
+    && typeof (error as { status?: unknown }).status === 'number'
+    ? (error as { status: number }).status
+    : undefined
   reportBrowserException(
     error instanceof DOMException && error.name === 'NotAllowedError'
       ? 'browser.audio.playback_blocked'
       : 'browser.audio.playback_failed',
-    {
+    audioDiagnostics({
       stage,
       audio_kind: audioKind,
       error_name: errorName,
-    },
+      error_hint: errorHint(error),
+      ...(status !== undefined ? { api_status: status } : {}),
+      ...extra,
+    }),
   )
 }
 
@@ -332,11 +381,15 @@ async function fetchLocalAudioArrayBuffer(url: string): Promise<ArrayBuffer> {
   // Capacitor iOS WebViewAssetHandler responds to media (.mp3) with URLResponse rather
   // than HTTPURLResponse, yielding status=0 (ok=false) even when bytes succeed.
   if (!res.ok && res.status !== 0) {
-    throw new Error(`HTTP ${res.status}`)
+    const err = new Error(`HTTP ${res.status}`) as Error & { status?: number }
+    err.status = res.status
+    throw err
   }
   const buf = await res.arrayBuffer()
   if (buf.byteLength === 0) {
-    throw new Error(`Empty audio response (${res.status})`)
+    const err = new Error(`Empty audio response (${res.status})`) as Error & { status?: number }
+    err.status = res.status
+    throw err
   }
   return buf
 }
@@ -365,9 +418,15 @@ function decodeAudioDataCompat(ctx: AudioContext, raw: ArrayBuffer): Promise<Aud
 function loadIOSSfxRaw(name: keyof typeof SFX_SRC): Promise<ArrayBuffer | null> {
   const cached = iosSfxRawCache.get(name)
   if (cached) return cached
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   const promise = fetchLocalAudioArrayBuffer(SFX_SRC[name]).catch((err) => {
     iosSfxRawCache.delete(name)
-    reportPlaybackError(err, 'ios_sfx_decode', 'sfx')
+    const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+    reportPlaybackError(err, 'ios_sfx_decode', 'sfx', {
+      sfx_name: name,
+      source_kind: 'local_asset',
+      elapsed_ms: elapsed,
+    })
     return null
   })
   iosSfxRawCache.set(name, promise)
@@ -379,6 +438,7 @@ function loadIOSSfxBuffer(name: keyof typeof SFX_SRC, targetCtx?: AudioContext):
   if (!ctx) return Promise.resolve(null)
   const cached = iosSfxBufferCache.get(name)
   if (cached) return cached
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   const promise = loadIOSSfxRaw(name)
     .then((raw) => {
       if (!raw) return null
@@ -386,7 +446,12 @@ function loadIOSSfxBuffer(name: keyof typeof SFX_SRC, targetCtx?: AudioContext):
     })
     .catch((err) => {
       iosSfxBufferCache.delete(name)
-      reportPlaybackError(err, 'ios_sfx_decode', 'sfx')
+      const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+      reportPlaybackError(err, 'ios_sfx_decode', 'sfx', {
+        sfx_name: name,
+        source_kind: 'local_asset',
+        elapsed_ms: elapsed,
+      })
       return null
     })
   iosSfxBufferCache.set(name, promise)
@@ -400,7 +465,11 @@ async function fetchTtsArrayBuffer(url: string, signal?: AbortSignal): Promise<A
     return cached
   }
   const resp = await fetch(url, { signal })
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+  if (!resp.ok) {
+    const err = new Error(`HTTP ${resp.status}`) as Error & { status?: number }
+    err.status = resp.status
+    throw err
+  }
   const buf = await resp.arrayBuffer()
   if (buf.byteLength === 0) throw new Error('Empty TTS response')
   rememberTtsBuffer(url, buf)
@@ -409,7 +478,10 @@ async function fetchTtsArrayBuffer(url: string, signal?: AbortSignal): Promise<A
 
 function playIOSSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal, volumeOverride?: number): Promise<void> {
   const vol = volumeOverride ?? effectiveSfxVolume(name)
-  if (vol <= 0 || signal?.aborted) return Promise.resolve()
+  if (vol <= 0 || signal?.aborted) {
+    if (vol <= 0) reportMutedOnce('ios_sfx', 'sfx')
+    return Promise.resolve()
+  }
   const userInitiated = isRecentUserGesture()
   unlockIOSAudioContext(userInitiated)
 
@@ -473,7 +545,10 @@ function playIOSSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal, volumeOver
         try {
           source.start(0)
         } catch (err) {
-          reportPlaybackError(err, 'ios_sfx_start', 'sfx')
+          reportPlaybackError(err, 'ios_sfx_start', 'sfx', {
+            sfx_name: name,
+            source_kind: 'local_asset',
+          })
           finish()
         }
       })
@@ -525,6 +600,7 @@ function playIOSFallbackEl(
   showToast = true,
 ) {
   if (token !== iosTtsToken || effectiveTtsVolume() <= 0) {
+    if (effectiveTtsVolume() <= 0) reportMutedOnce('ios_tts_fallback', 'tts')
     if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
     onFinished?.()
     return
@@ -560,10 +636,14 @@ function playIOSFallbackEl(
   const onErr = () => {
     if (token === iosTtsToken) {
       onError?.()
-      reportBrowserException('browser.audio.playback_failed', {
+      reportBrowserException('browser.audio.playback_failed', audioDiagnostics({
         stage: 'ios_tts_fallback_el',
         audio_kind: 'tts',
-      })
+        source_kind: 'tts_api',
+        media_error_code: el.error?.code ?? 0,
+        media_network_state: el.networkState,
+        media_ready_state: el.readyState,
+      }))
       if (showToast) toast('发音播放失败，请重试')
     }
     done(true)
@@ -586,7 +666,12 @@ function playIOSFallbackEl(
     }
     if (token === iosTtsToken) {
       onError?.()
-      reportPlaybackError(err, 'ios_tts_fallback_play', 'tts')
+      reportPlaybackError(err, 'ios_tts_fallback_play', 'tts', {
+        source_kind: 'tts_api',
+        media_error_code: el.error?.code ?? 0,
+        media_network_state: el.networkState,
+        media_ready_state: el.readyState,
+      })
       if (showToast) {
         toast(err instanceof DOMException && err.name === 'NotAllowedError'
           ? '轻触发音按钮开始播放' : '发音播放失败，请重试')
@@ -613,12 +698,14 @@ async function playIOSTts(
   const t = cleanTtsText(text)
   const url = ttsUrl(text, accent, source)
   if (!t || !url || effectiveTtsVolume() <= 0 || abort.signal.aborted || token !== iosTtsToken) {
+    if (effectiveTtsVolume() <= 0) reportMutedOnce('ios_tts', 'tts')
     if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
     onFinished?.()
     return
   }
 
   let raw: ArrayBuffer
+  const fetchStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   try {
     raw = await fetchTtsArrayBuffer(url, abort.signal)
   } catch (err) {
@@ -627,7 +714,11 @@ async function playIOSTts(
       return
     }
     onError?.()
-    reportPlaybackError(err, 'ios_tts_fetch', 'tts')
+    const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - fetchStartedAt)
+    reportPlaybackError(err, 'ios_tts_fetch', 'tts', {
+      source_kind: 'tts_api',
+      elapsed_ms: elapsed,
+    })
     patchAudio({ playing: false, loading: false })
     if (showToast) toast('发音播放失败，请重试')
     onFinished?.()
@@ -668,7 +759,7 @@ async function playIOSTts(
       return
     }
     onError?.()
-    reportPlaybackError(err, 'ios_tts_decode', 'tts')
+    reportPlaybackError(err, 'ios_tts_decode', 'tts', { source_kind: 'tts_api' })
     patchAudio({ playing: false, loading: false })
     if (showToast) toast('发音播放失败，请重试')
     onFinished?.()
@@ -751,7 +842,7 @@ async function playIOSTts(
       return
     }
     onError?.()
-    reportPlaybackError(err, 'ios_tts_start', 'tts')
+    reportPlaybackError(err, 'ios_tts_start', 'tts', { source_kind: 'tts_api' })
     finish(false)
   }
 }
@@ -835,10 +926,14 @@ function getTtsEl(): HTMLAudioElement {
     ttsEl.addEventListener('pause', () => patchAudio({ playing: false }))
     ttsEl.addEventListener('error', () => {
       patchAudio({ playing: false, loading: false })
-      reportBrowserException('browser.audio.playback_failed', {
+      reportBrowserException('browser.audio.playback_failed', audioDiagnostics({
         stage: 'media_element',
         audio_kind: 'tts',
-      })
+        source_kind: 'tts_api',
+        media_error_code: ttsEl?.error?.code ?? 0,
+        media_network_state: ttsEl?.networkState ?? 0,
+        media_ready_state: ttsEl?.readyState ?? 0,
+      }))
       if (audioState.text) toast('发音暂时不可用，请检查网络后重试')
     })
   }
@@ -876,7 +971,10 @@ const sfxPool: Record<'correct' | 'wrong', HTMLAudioElement[]> = {
 
 function sfx(name: 'correct' | 'wrong') {
   const vol = effectiveSfxVolume(name)
-  if (vol <= 0) return
+  if (vol <= 0) {
+    reportMutedOnce('sfx', 'sfx')
+    return
+  }
   if (isIOSAudioEnv()) {
     unlockIOSAudioContext(isRecentUserGesture())
     void playIOSSfx(name, undefined, vol)
@@ -894,11 +992,17 @@ function sfx(name: 'correct' | 'wrong') {
   if (idle) {
     idle.volume = vol
     idle.currentTime = 0
-    idle.play().catch((error: unknown) => reportPlaybackError(error, 'sfx', 'sfx'))
+    idle.play().catch((error: unknown) => reportPlaybackError(error, 'sfx', 'sfx', {
+      sfx_name: name,
+      source_kind: 'local_asset',
+    }))
   } else {
     const a = new Audio(SFX_SRC[name])
     a.volume = vol
-    a.play().catch((error: unknown) => reportPlaybackError(error, 'sfx', 'sfx'))
+    a.play().catch((error: unknown) => reportPlaybackError(error, 'sfx', 'sfx', {
+      sfx_name: name,
+      source_kind: 'local_asset',
+    }))
   }
 }
 
@@ -909,7 +1013,10 @@ export const sfxWrong = () => sfx('wrong')
  * 使用去除多余静音尾巴的音效，让已预备的跟读发音自然衔接、不重叠。 */
 export function playSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal): Promise<void> {
   const vol = effectiveSfxVolume(name)
-  if (vol <= 0 || signal?.aborted) return Promise.resolve()
+  if (vol <= 0 || signal?.aborted) {
+    if (vol <= 0) reportMutedOnce('answer_sfx', 'sfx')
+    return Promise.resolve()
+  }
   if (isIOSAudioEnv()) {
     return playIOSSfx(name, signal, vol)
   }
@@ -933,7 +1040,10 @@ export function playSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal): Promi
     a.addEventListener('error', finish)
     signal?.addEventListener('abort', finish, { once: true })
     a.play().catch((error: unknown) => {
-      reportPlaybackError(error, 'answer_sfx', 'sfx')
+      reportPlaybackError(error, 'answer_sfx', 'sfx', {
+        sfx_name: name,
+        source_kind: 'local_asset',
+      })
       finish()
     })
   })
@@ -968,6 +1078,7 @@ function cueTts(text: string, accent: Accent = 2, source?: TtsSource): CuedTts |
 function playCuedTts(cued: CuedTts, onError?: () => void): HTMLAudioElement {
   const { el, text: t, accent } = cued
   if (effectiveTtsVolume() <= 0) {
+    reportMutedOnce('tts_play', 'tts')
     patchAudio({ playing: false, loading: false })
     onError?.()
     return el
@@ -975,7 +1086,12 @@ function playCuedTts(cued: CuedTts, onError?: () => void): HTMLAudioElement {
   el.volume = effectiveTtsVolume()
   el.play().catch((error: unknown) => {
     onError?.()
-    reportPlaybackError(error, 'tts_play', 'tts')
+    reportPlaybackError(error, 'tts_play', 'tts', {
+      source_kind: 'tts_api',
+      media_error_code: el.error?.code ?? 0,
+      media_network_state: el.networkState,
+      media_ready_state: el.readyState,
+    })
     if (error instanceof DOMException && error.name === 'AbortError') {
       // 被新的播放/暂停打断：清掉本次加载态
       if (audioState.text === t && audioState.accent === accent) patchAudio({ loading: false })
@@ -986,6 +1102,29 @@ function playCuedTts(cued: CuedTts, onError?: () => void): HTMLAudioElement {
       ? '轻触发音按钮开始播放' : '发音播放失败，请重试')
   })
   return el
+}
+
+export const ANSWER_SFX_OVERLAP_MS = 450
+
+function waitForSfxOverlap(
+  sfxPromise: Promise<void>,
+  overlapMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (overlapMs <= 0 || signal?.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = window.setTimeout(done, overlapMs)
+    signal?.addEventListener('abort', done, { once: true })
+    void sfxPromise.then(done, done)
+  })
 }
 
 /** A question owns the entire sequence, including cancellation while SFX plays. */
@@ -1008,27 +1147,33 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
     }
     signal.addEventListener('abort', onExternalAbort, { once: true })
 
-    // SFX 播放期间并发预热跟读字节，SFX 一结束即可立即解码播放
+    // SFX 播放期间并发预热跟读字节，到达重叠点或 SFX 结束即可立即解码播放
     const rawPrefetch = t && targetUrl && effectiveTtsVolume() > 0
       ? fetchTtsArrayBuffer(targetUrl, abort.signal).catch(() => null)
       : Promise.resolve(null)
 
     try {
-      if (correct !== null) await playSfx(correct ? 'correct' : 'wrong', signal)
+      const sfxPromise = correct !== null ? playSfx(correct ? 'correct' : 'wrong', signal) : Promise.resolve()
+      if (correct !== null) await waitForSfxOverlap(sfxPromise, ANSWER_SFX_OVERLAP_MS, signal)
       await rawPrefetch
       if (signal.aborted || !t || token !== iosTtsToken || effectiveTtsVolume() <= 0) {
+        if (effectiveTtsVolume() <= 0) reportMutedOnce('answer_tts_ios', 'tts')
         if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
+        if (!signal.aborted && token === iosTtsToken) await sfxPromise
         return
       }
-      await new Promise<void>((resolve) => {
-        void playIOSTts(text, 2, undefined, {
-          token,
-          abort,
-          userInitiated,
-          onFinished: resolve,
-          showToast: false,
-        })
-      })
+      await Promise.all([
+        sfxPromise,
+        new Promise<void>((resolve) => {
+          void playIOSTts(text, 2, undefined, {
+            token,
+            abort,
+            userInitiated,
+            onFinished: resolve,
+            showToast: false,
+          })
+        }),
+      ])
     } finally {
       signal.removeEventListener('abort', onExternalAbort)
     }
@@ -1039,19 +1184,22 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
   getTtsEl()
   stopAudio()
   // Let the document gesture unlock observe an empty/silent shared element first.
-  // The target is cued before SFX ends so pronunciation can start without a
-  // second network/decode setup delay.
+  // The target is cued before SFX reaches the overlap point so pronunciation
+  // can start at min(sfxDuration, ANSWER_SFX_OVERLAP_MS) without extra setup delay.
   const preparedTarget = Promise.resolve().then(() => {
     if (signal.aborted || !text.trim() || effectiveTtsVolume() <= 0) return null
     return cueTts(text, 2)
   })
-  if (correct !== null) await playSfx(correct ? 'correct' : 'wrong', signal)
+  const sfxPromise = correct !== null ? playSfx(correct ? 'correct' : 'wrong', signal) : Promise.resolve()
+  if (correct !== null) await waitForSfxOverlap(sfxPromise, ANSWER_SFX_OVERLAP_MS, signal)
   const cued = await preparedTarget
   if (signal.aborted || !cued || effectiveTtsVolume() <= 0) {
+    if (effectiveTtsVolume() <= 0) reportMutedOnce('answer_tts', 'tts')
     patchAudio({ playing: false, loading: false })
+    if (!signal.aborted) await sfxPromise
     return
   }
-  await new Promise<void>((resolve) => {
+  const ttsPromise = new Promise<void>((resolve) => {
     const { el } = cued
     let settled = false
     let timer: number | undefined
@@ -1061,17 +1209,22 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
       if (timer !== undefined) window.clearTimeout(timer)
       el.removeEventListener('ended', finish)
       el.removeEventListener('error', finish)
-      signal.removeEventListener('abort', finish)
+      signal.removeEventListener('abort', onAbort)
       resolve()
+    }
+    const onAbort = () => {
+      el.pause()
+      finish()
     }
     el.addEventListener('ended', finish, { once: true })
     el.addEventListener('error', finish, { once: true })
-    signal.addEventListener('abort', finish, { once: true })
+    signal.addEventListener('abort', onAbort, { once: true })
     timer = window.setTimeout(() => { stopAudio(); finish() }, 15000)
     // Listen before play(): some mobile engines dispatch error synchronously.
-    if (signal.aborted) finish()
+    if (signal.aborted) onAbort()
     else playCuedTts(cued, finish)
   })
+  await Promise.all([sfxPromise, ttsPromise])
 }
 
 /* ===== TTS ===== */
@@ -1103,6 +1256,7 @@ export function speak(text: string, accent: Accent = 2, source?: TtsSource, onEr
     const proxy = getIOSEventProxy()
     const t = cleanTtsText(text)
     if (!t || effectiveTtsVolume() <= 0) {
+      if (effectiveTtsVolume() <= 0) reportMutedOnce('speak_ios', 'tts')
       patchAudio({ text: t, accent, playing: false, loading: false })
       return proxy
     }
@@ -1163,6 +1317,7 @@ export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource
   if (!url || prefetchDone.has(url) || prefetchInflight.has(url) || prefetchQueued.has(url)) return
   const task = () => {
     prefetchQueued.delete(url)
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     const promise = fetch(url)
       .then(async (response) => {
         if (response.ok) {
@@ -1170,17 +1325,26 @@ export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource
           const buf = await response.arrayBuffer()
           if (isIOSAudioEnv()) rememberTtsBuffer(url, buf)
           prefetchDone.add(url)
-        } else reportBrowserException('browser.audio.prefetch_failed', {
-          stage: 'prefetch',
-          audio_kind: 'tts',
-          api_status: response.status,
-        })
+        } else {
+          const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+          reportBrowserException('browser.audio.prefetch_failed', audioDiagnostics({
+            stage: 'prefetch',
+            audio_kind: 'tts',
+            source_kind: 'tts_api',
+            api_status: response.status,
+            elapsed_ms: elapsed,
+          }))
+        }
       })
-      .catch(() => {
-        reportBrowserException('browser.audio.prefetch_failed', {
+      .catch((error: unknown) => {
+        const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
+        reportBrowserException('browser.audio.prefetch_failed', audioDiagnostics({
           stage: 'prefetch',
           audio_kind: 'tts',
-        })
+          source_kind: 'tts_api',
+          elapsed_ms: elapsed,
+          error_hint: errorHint(error),
+        }))
       })
       .finally(() => {
         prefetchInflight.delete(url)

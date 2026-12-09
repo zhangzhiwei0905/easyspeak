@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.10 Nano Banana 3 achievement icons and SFX v3 completion audio', () => {
+test('current release notes describe v0.28.11 phrase check-in, 0.5s/450ms pacing, trial lesson, diagnostics and funnel', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.10')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 14:08:35')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.11')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 16:49:44')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['Nano Banana 3', '19 枚', 'WebP', 'ElevenLabs SFX v3', '晨光满格打卡', 'completion-20261209.mp3']) {
+  for (const change of ['短语学习即可获得每日打卡', '0.5 秒', '450ms', '体验课', '问题聚合', '学习漏斗', '学习轨迹']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.10 release notes describe Nano Banana 3 achievement icons and SFX v3 completion audio', () => {
+  const v02810 = APP_CHANGELOG.find((entry) => entry.version === '0.28.10')
+  expect(v02810?.date).toBe('2026-12-09 14:08:35')
+  expect(v02810?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['Nano Banana 3', '19 枚', 'WebP', 'ElevenLabs SFX v3', '晨光满格打卡', 'completion-20261209.mp3']) {
+    expect(v02810?.summary).toContain(change)
   }
 })
 

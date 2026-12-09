@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EasySpeak 学习节奏对比 Demo（修改前 vs 修改后）</title>
+  <style>
+    :root {
+      --color-primary: #6434df;
+      --color-primary-dark: #4d21bd;
+      --color-bg: #fffdf5;
+      --color-surface: #ffffff;
+      --color-card: #f7f5fc;
+      --color-hero: #f1ebff;
+      --color-text-primary: #253044;
+      --color-text-secondary: #59657c;
+      --color-text-hint: #6d7080;
+      --color-border: #cdc9d6;
+      --color-outline: #252b3a;
+      --color-success: #226747;
+      --color-success-surface: #e9fff5;
+      --color-error: #ad3448;
+      --color-error-surface: #fff0f2;
+      --color-amber: #ffd05b;
+      --color-mint: #9bf1cd;
+      --shadow-offset: 3px 3px 0 #252b3a;
+      --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'SF Mono', ui-monospace, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-bg);
+      color: var(--color-text-primary);
+      line-height: 1.5;
+      padding: 24px 16px 48px;
+    }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+
+    .page-head {
+      background: var(--color-hero);
+      border: 2px solid var(--color-outline);
+      border-radius: 10px;
+      box-shadow: var(--shadow-offset);
+      padding: 18px 20px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .page-head h1 {
+      font-size: 22px;
+      line-height: 1.3;
+    }
+
+    .page-head p {
+      font-size: 13.5px;
+      color: var(--color-text-secondary);
+    }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--color-border);
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 2px solid var(--color-outline);
+      border-radius: 8px;
+      background: var(--color-surface);
+      overflow: hidden;
+    }
+
+    .seg button {
+      border: 0;
+      background: transparent;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+
+    .seg button.is-active {
+      background: var(--color-primary);
+      color: #fff;
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      background: var(--color-surface);
+      border: 2px solid var(--color-outline);
+      border-radius: 8px;
+      padding: 6px 12px;
+    }
+
+    .slider-wrap input[type="range"] {
+      accent-color: var(--color-primary);
+      width: 140px;
+    }
+
+    .mono { font-family: var(--font-mono); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 15px;
+      font-size: 13.5px;
+      font-weight: 700;
+      border-radius: 8px;
+      border: 2px solid var(--color-outline);
+      cursor: pointer;
+      transition: transform 0.08s ease;
+    }
+
+    .btn:active:not(:disabled) { transform: translate(1px, 1px); }
+    .btn:disabled { opacity: 0.52; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--color-primary);
+      color: #fff;
+      box-shadow: var(--shadow-offset);
+    }
+    .btn-secondary {
+      background: var(--color-surface);
+      color: var(--color-text-primary);
+      box-shadow: 2px 2px 0 #252b3a;
+    }
+    .btn-amber {
+      background: var(--color-amber);
+      color: var(--color-text-primary);
+      box-shadow: var(--shadow-offset);
+    }
+
+    .savings-banner {
+      background: var(--color-mint);
+      border: 2px solid var(--color-outline);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .phones-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .phone-col {
+      display: grid;
+      gap: 14px;
+      justify-items: center;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 390px;
+      background: var(--color-bg);
+      border: 3px solid var(--color-outline);
+      border-radius: 26px;
+      box-shadow: 6px 6px 0 var(--color-outline);
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    .phone-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--color-surface);
+      border-bottom: 2px solid var(--color-outline);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1.5px solid var(--color-outline);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .badge.before { background: #ffe4e8; color: var(--color-error); }
+    .badge.after { background: var(--color-mint); color: var(--color-success); }
+
+    .stage-tabs {
+      display: flex;
+      gap: 6px;
+    }
+
+    .stage-tabs button {
+      border: 1.5px solid var(--color-border);
+      background: var(--color-card);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+
+    .stage-tabs button.is-active {
+      border-color: var(--color-outline);
+      background: var(--color-hero);
+      color: var(--color-primary);
+    }
+
+    .phone-body {
+      padding: 16px;
+      min-height: 455px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--color-surface);
+      border: 2px solid var(--color-outline);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: var(--shadow-offset);
+      display: grid;
+      gap: 10px;
+    }
+
+    .stage-eyebrow {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--color-primary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .phrase-big {
+      font-size: 26px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: var(--color-text-primary);
+    }
+
+    .phonetic {
+      font-size: 13px;
+      color: var(--color-text-hint);
+      font-family: var(--font-mono);
+    }
+
+    .meaning-box {
+      background: var(--color-card);
+      border: 1px solid var(--color-border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+
+    .options-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .opt-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 2px solid var(--color-border);
+      background: var(--color-surface);
+      color: var(--color-text-primary);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .opt-btn.is-selected {
+      border-color: var(--color-primary);
+      background: var(--color-hero);
+    }
+
+    .opt-btn.is-correct {
+      border-color: var(--color-success);
+      background: var(--color-success-surface);
+      color: var(--color-success);
+    }
+
+    .opt-btn.is-wrong {
+      border-color: var(--color-error);
+      background: var(--color-error-surface);
+      color: var(--color-error);
+    }
+
+    .opt-key {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1.5px solid currentColor;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      flex: none;
+    }
+
+    .feedback-pill {
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      border: 1.5px solid currentColor;
+    }
+
+    .feedback-pill.is-ok {
+      background: var(--color-success-surface);
+      color: var(--color-success);
+    }
+
+    .feedback-pill.is-err {
+      background: var(--color-error-surface);
+      color: var(--color-error);
+    }
+
+    .action-btn {
+      width: 100%;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 800;
+      border-radius: 10px;
+      border: 2px solid var(--color-outline);
+      background: var(--color-primary);
+      color: #fff;
+      box-shadow: var(--shadow-offset);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .action-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .ring-wrap {
+      width: 20px;
+      height: 20px;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ring-wrap svg { transform: rotate(-90deg); }
+
+    .status-note {
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      text-align: center;
+      min-height: 18px;
+    }
+
+    .timeline-box {
+      width: 100%;
+      max-width: 390px;
+      background: var(--color-surface);
+      border: 2px solid var(--color-outline);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: var(--shadow-offset);
+      display: grid;
+      gap: 10px;
+    }
+
+    .timeline-box__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .timeline-tracks {
+      position: relative;
+      display: grid;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    .track-row {
+      display: grid;
+      grid-template-columns: 62px 1fr;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+
+    .track-bar-bg {
+      position: relative;
+      height: 18px;
+      background: var(--color-card);
+      border: 1px solid var(--color-border);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    .track-bar-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      padding-left: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+    }
+
+    .bar-sfx { background: #6434df; }
+    .bar-tts { background: #226747; }
+    .marker-ready {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: #ad3448;
+    }
+
+    .metrics-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      border-top: 1px solid var(--color-border);
+      padding-top: 8px;
+    }
+
+    .metrics-row b { color: var(--color-text-primary); }
+
+    .impl-note {
+      background: var(--color-surface);
+      border: 2px solid var(--color-outline);
+      border-radius: 10px;
+      padding: 16px 18px;
+      display: grid;
+      gap: 8px;
+      font-size: 13.5px;
+    }
+
+    .impl-note h2 { font-size: 15px; }
+    .impl-note code {
+      background: var(--color-hero);
+      color: var(--color-primary);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+    }
+
+    @media (max-width: 840px) {
+      .phones-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="page-head">
+      <div>
+        <h1>EasySpeak 学习节奏优化对比 Demo</h1>
+        <p>对比曝光等待时长（2000ms → 500ms）与答题后音效/发音时序（串行等待 → 450ms 叠加播放 + 「继续」随时中断切题）。</p>
+      </div>
+      <div class="controls-bar">
+        <div class="seg" role="group" aria-label="模拟答题结果">
+          <button type="button" id="mode-correct" class="is-active">答对音效 (~1.0s)</button>
+          <button type="button" id="mode-wrong">答错音效 (~0.39s)</button>
+        </div>
+        <label class="slider-wrap">
+          <span>叠加偏移</span>
+          <input type="range" id="overlap-slider" min="0" max="1000" step="50" value="450" />
+          <strong class="mono" id="overlap-val">450 ms</strong>
+        </label>
+        <button type="button" class="btn btn-amber" id="btn-auto-compare">自动对比跑一遍</button>
+        <button type="button" class="btn btn-secondary" id="btn-reset-all">重置全部</button>
+      </div>
+    </header>
+
+    <div class="savings-banner" id="savings-banner">
+      <span>单次测验交互预计节省：<strong id="save-per-step">~1.6s</strong></span>
+      <span>一节课（10 个词条 · 约 30 次交互）预计节省：<strong id="save-per-lesson">~35–48 秒</strong></span>
+    </div>
+
+    <div class="phones-grid">
+      <div class="phone-col">
+        <div class="phone-frame" id="phone-before">
+          <div class="phone-topbar">
+            <span class="badge before">修改前（现状）</span>
+            <div class="stage-tabs">
+              <button type="button" data-side="before" data-stage="exposure">1. 曝光 2.0s</button>
+              <button type="button" data-side="before" data-stage="quiz" class="is-active">2. 测验串行</button>
+            </div>
+          </div>
+          <div class="phone-body" id="body-before"></div>
+        </div>
+        <div class="timeline-box" id="timeline-before"></div>
+      </div>
+
+      <div class="phone-col">
+        <div class="phone-frame" id="phone-after">
+          <div class="phone-topbar">
+            <span class="badge after">修改后（已确认）</span>
+            <div class="stage-tabs">
+              <button type="button" data-side="after" data-stage="exposure">1. 曝光 0.5s</button>
+              <button type="button" data-side="after" data-stage="quiz" class="is-active">2. 叠加可抢跑</button>
+            </div>
+          </div>
+          <div class="phone-body" id="body-after"></div>
+        </div>
+        <div class="timeline-box" id="timeline-after"></div>
+      </div>
+    </div>
+
+    <section class="impl-note">
+      <h2>线上实现方式（450ms 叠加 + 非阻塞继续）</h2>
+      <p>1. 曝光卡片最短停留时间 <code>MIN_EXPOSURE_MS</code> 已调为 <code>500ms</code>。</p>
+      <p>2. <code>playAnswerAudio</code> 改为在 <code>min(音效时长, 450ms)</code> 后并发启动 TTS 发音，让「叮」的反馈落入尾音时自然带出目标短语发音，消除 ~0.55s 的等待间隙。</p>
+      <p>3. <code>useAnswerAudio.advance</code> 改为立即 <code>cancel()</code> 中止当前音效/TTS 序列并进入下一题，用户点「继续」或按回车不再被长音频阻塞。</p>
+    </section>
+  </div>
+
+  <script>
+    const SFX_FILES = {
+      correct: '../../web/public/audio/correct-20261110.mp3',
+      wrong: '../../web/public/audio/error-20261106.mp3',
+    };
+    const SFX_DUR_FALLBACK = { correct: 1008, wrong: 392 };
+    const TTS_URL = 'https://easyspeak.amazingzz.xyz/api/v1/tts?text=grab%20a%20coffee&type=2';
+    const QUIZ_OPTIONS = [
+      { key: 'A', text: '顺便买杯咖啡 / 一起喝杯咖啡', correct: true },
+      { key: 'B', text: '打翻了桌上的咖啡杯', correct: false },
+      { key: 'C', text: '冲进咖啡馆躲雨', correct: false },
+      { key: 'D', text: '预约明早的咖啡外卖', correct: false },
+    ];
+
+    let globalMode = 'correct';
+    let overlapMs = 450;
+    let activeAudios = [];
+
+    function stopAllDemoAudio() {
+      activeAudios.forEach((a) => {
+        try { a.pause(); a.currentTime = 0; } catch {}
+      });
+      activeAudios = [];
+      if (window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
+    }
+
+    function playFile(url, onEnd) {
+      const el = new Audio(url);
+      activeAudios.push(el);
+      let done = false;
+      const finish = (durMs) => {
+        if (done) return;
+        done = true;
+        onEnd && onEnd(durMs);
+      };
+      const started = performance.now();
+      el.addEventListener('ended', () => finish(Math.round(performance.now() - started)), { once: true });
+      el.addEventListener('error', () => finish(SFX_DUR_FALLBACK[globalMode]), { once: true });
+      el.play().catch(() => {
+        setTimeout(() => finish(SFX_DUR_FALLBACK[globalMode]), SFX_DUR_FALLBACK[globalMode]);
+      });
+      return () => {
+        done = true;
+        try { el.pause(); } catch {}
+      };
+    }
+
+    function playTts(onStart, onEnd) {
+      const started = performance.now();
+      onStart && onStart();
+      const el = new Audio(TTS_URL);
+      activeAudios.push(el);
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        onEnd && onEnd(Math.round(performance.now() - started), ok);
+      };
+      const fallbackSpeech = () => {
+        if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+          try {
+            const u = new SpeechSynthesisUtterance('grab a coffee');
+            u.lang = 'en-US';
+            u.onend = () => finish(true);
+            u.onerror = () => finish(false);
+            window.speechSynthesis.speak(u);
+            return;
+          } catch {}
+        }
+        setTimeout(() => finish(true), 850);
+      };
+      el.addEventListener('ended', () => finish(true), { once: true });
+      el.addEventListener('error', fallbackSpeech, { once: true });
+      el.play().catch(fallbackSpeech);
+      return () => {
+        done = true;
+        try { el.pause(); } catch {}
+        if (window.speechSynthesis) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+      };
+    }
+
+    function makeSideState(side) {
+      return {
+        side,
+        stage: 'quiz',
+        exposureDone: false,
+        exposureElapsed: 0,
+        exposureTimer: null,
+        selectedKey: 'A',
+        submitted: false,
+        waitingContinue: false,
+        advanced: false,
+        sfxStart: 0,
+        sfxEnd: 0,
+        ttsStart: 0,
+        ttsEnd: 0,
+        readyAt: 0,
+        clickedAt: 0,
+        timers: [],
+        stopFns: [],
+      };
+    }
+
+    const state = {
+      before: makeSideState('before'),
+      after: makeSideState('after'),
+    };
+
+    function clearSideTimers(s) {
+      s.timers.forEach((t) => clearTimeout(t));
+      s.timers = [];
+      if (s.exposureTimer) {
+        clearInterval(s.exposureTimer);
+        s.exposureTimer = null;
+      }
+      s.stopFns.forEach((fn) => fn());
+      s.stopFns = [];
+    }
+
+    function startExposure(s) {
+      clearSideTimers(s);
+      s.stage = 'exposure';
+      s.exposureDone = false;
+      s.exposureElapsed = 0;
+      const limit = s.side === 'before' ? 2000 : 500;
+      const t0 = performance.now();
+      s.exposureTimer = setInterval(() => {
+        const el = Math.round(performance.now() - t0);
+        s.exposureElapsed = Math.min(limit, el);
+        if (el >= limit) {
+          s.exposureDone = true;
+          clearInterval(s.exposureTimer);
+          s.exposureTimer = null;
+        }
+        renderSide(s.side);
+      }, 40);
+      renderSide(s.side);
+    }
+
+    function resetQuiz(s) {
+      clearSideTimers(s);
+      s.stage = 'quiz';
+      s.selectedKey = globalMode === 'correct' ? 'A' : 'B';
+      s.submitted = false;
+      s.waitingContinue = false;
+      s.advanced = false;
+      s.sfxStart = 0;
+      s.sfxEnd = 0;
+      s.ttsStart = 0;
+      s.ttsEnd = 0;
+      s.readyAt = 0;
+      s.clickedAt = 0;
+      renderSide(s.side);
+    }
+
+    function submitQuiz(s) {
+      if (s.submitted) return;
+      clearSideTimers(s);
+      s.submitted = true;
+      s.advanced = false;
+      s.waitingContinue = false;
+      const t0 = performance.now();
+      s.sfxStart = 0;
+      s.sfxEnd = 0;
+      s.ttsStart = 0;
+      s.ttsEnd = 0;
+      s.readyAt = s.side === 'after' ? 0 : null;
+      s.clickedAt = 0;
+
+      const sfxUrl = SFX_FILES[globalMode];
+      const expectedSfx = SFX_DUR_FALLBACK[globalMode];
+
+      if (s.side === 'before') {
+        const stopSfx = playFile(sfxUrl, (actualMs) => {
+          s.sfxEnd = Math.round(performance.now() - t0);
+          renderTimeline(s.side);
+          const stopTts = playTts(
+            () => {
+              s.ttsStart = Math.round(performance.now() - t0);
+              renderTimeline(s.side);
+            },
+            () => {
+              s.ttsEnd = Math.round(performance.now() - t0);
+              s.readyAt = s.ttsEnd;
+              if (s.waitingContinue && !s.advanced) {
+                s.waitingContinue = false;
+                s.advanced = true;
+                s.clickedAt = s.readyAt;
+              }
+              renderSide(s.side);
+            },
+          );
+          s.stopFns.push(stopTts);
+        });
+        s.stopFns.push(stopSfx);
+      } else {
+        let ttsStarted = false;
+        const launchTts = () => {
+          if (ttsStarted || s.advanced) return;
+          ttsStarted = true;
+          const stopTts = playTts(
+            () => {
+              s.ttsStart = Math.round(performance.now() - t0);
+              renderTimeline(s.side);
+            },
+            () => {
+              s.ttsEnd = Math.round(performance.now() - t0);
+              renderSide(s.side);
+            },
+          );
+          s.stopFns.push(stopTts);
+        };
+        const stopSfx = playFile(sfxUrl, () => {
+          s.sfxEnd = Math.round(performance.now() - t0);
+          if (!ttsStarted && !s.advanced) launchTts();
+          renderTimeline(s.side);
+        });
+        s.stopFns.push(stopSfx);
+        const delay = Math.min(expectedSfx, overlapMs);
+        s.timers.push(setTimeout(launchTts, delay));
+      }
+      renderSide(s.side);
+    }
+
+    function clickContinue(s) {
+      if (!s.submitted || s.advanced) return;
+      if (s.side === 'before') {
+        if (s.readyAt === null) {
+          s.waitingContinue = true;
+          renderSide(s.side);
+          return;
+        }
+        s.advanced = true;
+        s.clickedAt = s.readyAt;
+        renderSide(s.side);
+      } else {
+        clearSideTimers(s);
+        s.advanced = true;
+        s.clickedAt = s.clickedAt || Math.max(20, s.ttsStart || 120);
+        renderSide(s.side);
+      }
+    }
+
+    function renderSide(side) {
+      const s = state[side];
+      const body = document.getElementById(`body-${side}`);
+      const tabs = document.querySelectorAll(`.stage-tabs button[data-side="${side}"]`);
+      tabs.forEach((btn) => btn.classList.toggle('is-active', btn.dataset.stage === s.stage));
+
+      if (s.stage === 'exposure') {
+        const limit = side === 'before' ? 2000 : 500;
+        const pct = Math.min(1, s.exposureElapsed / limit);
+        const r = 7;
+        const c = 2 * Math.PI * r;
+        const dashOffset = c * (1 - pct);
+        body.innerHTML = `
+          <div class="card">
+            <span class="stage-eyebrow">第一阶段 · 听与看（最短停留 ${limit}ms）</span>
+            <div class="phrase-big">grab a coffee</div>
+            <div class="phonetic">/ɡræb ə ˈkɒfi/</div>
+            <div class="meaning-box">顺便买杯咖啡；一起喝杯咖啡</div>
+          </div>
+          <div>
+            <button type="button" class="action-btn" id="${side}-next-exp" ${s.exposureDone ? '' : 'disabled'}>
+              ${s.exposureDone ? '下一个（已就绪）' : `
+                <span class="ring-wrap">
+                  <svg width="18" height="18" viewBox="0 0 18 18">
+                    <circle cx="9" cy="9" r="${r}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2.5"/>
+                    <circle cx="9" cy="9" r="${r}" fill="none" stroke="#fff" stroke-width="2.5"
+                      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
+                  </svg>
+                </span>
+                请先听读 (${s.exposureElapsed} / ${limit} ms)
+              `}
+            </button>
+            <div class="status-note">${s.exposureDone ? `耗时 ${limit} ms 解锁` : '等待最短阅读时间…'}</div>
+          </div>
+        `;
+        document.getElementById(`${side}-next-exp`)?.addEventListener('click', () => resetQuiz(s));
+      } else {
+        const isCorrect = globalMode === 'correct';
+        const btnDisabled = s.side === 'before' && s.waitingContinue;
+        const btnLabel = !s.submitted
+          ? '确认答案'
+          : s.advanced
+            ? '已进入下一题 ✓（点此重置）'
+            : s.waitingContinue
+              ? '等待发音结束…'
+              : '继续';
+        body.innerHTML = `
+          <div class="card">
+            <span class="stage-eyebrow">第二阶段 · 理解选择题</span>
+            <div class="phrase-big">grab a coffee</div>
+            <div class="options-list">
+              ${QUIZ_OPTIONS.map((opt) => {
+                let cls = 'opt-btn';
+                if (s.submitted) {
+                  if (opt.correct) cls += ' is-correct';
+                  else if (opt.key === s.selectedKey) cls += ' is-wrong';
+                } else if (opt.key === s.selectedKey) {
+                  cls += ' is-selected';
+                }
+                return `
+                  <button type="button" class="${cls}" data-opt="${opt.key}" ${s.submitted ? 'disabled' : ''}>
+                    <span class="opt-key">${opt.key}</span>
+                    <span>${opt.text}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            ${s.submitted ? `
+              <div class="feedback-pill ${isCorrect ? 'is-ok' : 'is-err'}">
+                ${isCorrect ? '✓ 回答正确！先播音效再读发音' : '✗ 正确答案是 A：顺便买杯咖啡'}
+              </div>
+            ` : ''}
+          </div>
+          <div>
+            <button type="button" class="action-btn" id="${side}-quiz-action" ${btnDisabled ? 'disabled' : ''}>
+              ${btnLabel}
+            </button>
+            <div class="status-note">
+              ${!s.submitted
+                ? '点击「确认答案」测试真实音效与发音时序'
+                : s.advanced
+                  ? (side === 'before' ? '等音频全部播完才切题' : '立即停止音频并切题，零阻塞')
+                  : (side === 'before' ? '播放结束前点击「继续」会排队等待' : '随时可点「继续」直接进入下一题')}
+            </div>
+          </div>
+        `;
+        body.querySelectorAll('.opt-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            s.selectedKey = btn.dataset.opt;
+            renderSide(side);
+          });
+        });
+        document.getElementById(`${side}-quiz-action`)?.addEventListener('click', () => {
+          if (!s.submitted) submitQuiz(s);
+          else if (s.advanced) resetQuiz(s);
+          else clickContinue(s);
+        });
+      }
+      renderTimeline(side);
+      updateSavingsBanner();
+    }
+
+    function renderTimeline(side) {
+      const s = state[side];
+      const box = document.getElementById(`timeline-${side}`);
+      const scaleMax = 2400;
+      const expectedSfx = SFX_DUR_FALLBACK[globalMode];
+      const sfxW = s.submitted ? ((s.sfxEnd || expectedSfx) / scaleMax) * 100 : 0;
+      const ttsLeft = s.submitted && s.ttsStart ? (s.ttsStart / scaleMax) * 100 : 0;
+      const ttsDur = s.ttsEnd ? Math.max(80, s.ttsEnd - s.ttsStart) : (s.submitted && s.ttsStart ? 850 : 0);
+      const ttsW = s.submitted && s.ttsStart ? (ttsDur / scaleMax) * 100 : 0;
+      const readyLeft = !s.submitted
+        ? 0
+        : side === 'after'
+          ? 0
+          : s.readyAt !== null
+            ? (s.readyAt / scaleMax) * 100
+            : ((expectedSfx + 850) / scaleMax) * 100;
+
+      box.innerHTML = `
+        <div class="timeline-box__head">
+          <span>${side === 'before' ? '修改前时序轴' : '修改后时序轴'}</span>
+          <span class="mono">${side === 'before' ? '阻塞等待全部播完' : `偏移 ${Math.min(expectedSfx, overlapMs)}ms · 随时可继续`}</span>
+        </div>
+        <div class="timeline-tracks">
+          <div class="track-row">
+            <span>音效</span>
+            <div class="track-bar-bg">
+              ${s.submitted ? `<div class="track-bar-fill bar-sfx" style="left:0;width:${Math.min(100, sfxW).toFixed(1)}%">${s.sfxEnd || expectedSfx}ms</div>` : ''}
+            </div>
+          </div>
+          <div class="track-row">
+            <span>TTS 发音</span>
+            <div class="track-bar-bg">
+              ${s.submitted && (s.ttsStart > 0 || side === 'before') ? `<div class="track-bar-fill bar-tts" style="left:${Math.min(92, ttsLeft).toFixed(1)}%;width:${Math.min(100 - ttsLeft, ttsW).toFixed(1)}%">${s.ttsStart ? `+${s.ttsStart}ms` : '排队中'}</div>` : ''}
+            </div>
+          </div>
+          <div class="track-row">
+            <span>可点继续</span>
+            <div class="track-bar-bg">
+              ${s.submitted ? `<div class="marker-ready" style="left:${Math.min(98, readyLeft).toFixed(1)}%"></div>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="metrics-row mono">
+          <span>SFX: <b>${s.sfxEnd ? `${s.sfxEnd}ms` : (s.submitted ? '播放中' : '-')}</b></span>
+          <span>TTS起: <b>${s.ttsStart ? `${s.ttsStart}ms` : '-'}</b></span>
+          <span>可继续: <b>${!s.submitted ? '-' : side === 'after' ? '0ms' : s.readyAt ? `${s.readyAt}ms` : '等待中'}</b></span>
+        </div>
+      `;
+    }
+
+    function updateSavingsBanner() {
+      const sfxDur = SFX_DUR_FALLBACK[globalMode];
+      const estTts = 850;
+      const beforeQuizWait = sfxDur + estTts;
+      const afterQuizWait = Math.min(sfxDur, overlapMs);
+      const quizSaved = Math.max(0, beforeQuizWait - afterQuizWait);
+      const expSaved = 1500; // 2000ms -> 500ms
+      const lessonSavedSec = Math.round((10 * expSaved + 20 * (quizSaved * 0.7)) / 1000);
+      document.getElementById('save-per-step').textContent = `曝光 -1.5s · 答题约 -${(quizSaved / 1000).toFixed(1)}s`;
+      document.getElementById('save-per-lesson').textContent = `约 ${lessonSavedSec} 秒（交互更跟手）`;
+    }
+
+    document.querySelectorAll('.stage-tabs button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = state[btn.dataset.side];
+        if (btn.dataset.stage === 'exposure') startExposure(s);
+        else resetQuiz(s);
+      });
+    });
+
+    document.getElementById('mode-correct').addEventListener('click', () => {
+      globalMode = 'correct';
+      document.getElementById('mode-correct').classList.add('is-active');
+      document.getElementById('mode-wrong').classList.remove('is-active');
+      resetQuiz(state.before);
+      resetQuiz(state.after);
+    });
+
+    document.getElementById('mode-wrong').addEventListener('click', () => {
+      globalMode = 'wrong';
+      document.getElementById('mode-wrong').classList.add('is-active');
+      document.getElementById('mode-correct').classList.remove('is-active');
+      resetQuiz(state.before);
+      resetQuiz(state.after);
+    });
+
+    document.getElementById('overlap-slider').addEventListener('input', (e) => {
+      overlapMs = Number(e.target.value);
+      document.getElementById('overlap-val').textContent = `${overlapMs} ms`;
+      renderTimeline('after');
+      updateSavingsBanner();
+    });
+
+    document.getElementById('btn-reset-all').addEventListener('click', () => {
+      stopAllDemoAudio();
+      resetQuiz(state.before);
+      resetQuiz(state.after);
+    });
+
+    document.getElementById('btn-auto-compare').addEventListener('click', () => {
+      stopAllDemoAudio();
+      resetQuiz(state.before);
+      resetQuiz(state.after);
+      setTimeout(() => {
+        submitQuiz(state.before);
+        submitQuiz(state.after);
+        // Simulate user tapping Continue 450ms after submitting
+        setTimeout(() => {
+          clickContinue(state.before);
+          clickContinue(state.after);
+        }, 450);
+      }, 150);
+    });
+
+    renderSide('before');
+    renderSide('after');
+    updateSavingsBanner();
+  </script>
+</body>
+</html>

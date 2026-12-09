@@ -68,6 +68,32 @@ async function mockExceptions(page: Page, degraded = false) {
         },
       })
     }
+    if (url.pathname.endsWith('/summary')) {
+      return route.fulfill({
+        json: {
+          days: Number(url.searchParams.get('days') || '7'),
+          total_events: 5,
+          groups: [
+            {
+              error_code: 'browser.audio.playback_failed',
+              stage: 'ios_sfx_decode',
+              module: 'audio',
+              severity: 'warning',
+              reason: '浏览器音频播放失败',
+              count: 4,
+              users: 2,
+              last_seen: '2026-11-10T03:14:15Z',
+              context: {
+                offline: 1,
+                muted: 0,
+                platforms: { ios: 4 },
+                versions: ['0.28.10'],
+              },
+            },
+          ],
+        },
+      })
+    }
     if (/\/user-exceptions\/[^/]+$/.test(url.pathname)) {
       return route.fulfill({
         json: {
@@ -106,6 +132,8 @@ test('admin user exceptions default to seven-day system events, filter, paginate
   await page.goto('/admin')
   await page.getByRole('tab', { name: '异常监控' }).click()
   await expect(page.locator('.admin-exception-health')).toContainText('异常采集正常')
+  await expect(page.locator('.admin-exception-agg')).toContainText('iOS 用户听不到答对/答错音效')
+  await expect(page.locator('.admin-exception-agg')).toContainText('离线 1')
   await expect(page.locator('.admin-exception-row')).toHaveCount(2)
   await expect(page.locator('.admin-exception-row').first()).toContainText('18162628678')
   await expect(page.locator('.admin-exception-row').first()).toContainText('Qwen 上游拒绝初始化')

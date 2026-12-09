@@ -163,11 +163,11 @@ for (const responseFlag of [false, undefined]) {
     }))
     await page.goto('/learn/1/word')
     await finishWordLearning(page)
-    await expect(page.getByText(responseFlag === false ? '单词打卡' : '学习完成！', { exact: true })).toBeVisible()
+    await expect(page.getByText(responseFlag === false ? '单词学习完成' : '学习完成！', { exact: true })).toBeVisible()
     await expect(page.getByText('今日打卡完成', { exact: true })).toHaveCount(0)
     await expect(page.locator('.result-hero__streak')).toHaveCount(0)
     if (responseFlag === false) {
-      await expect(page.getByText('继续短语打卡，完成后才算完成今日打卡', { exact: true })).toBeVisible()
+      await expect(page.getByText('完成短语课即可打卡', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: '继续短语打卡', exact: false }).click()
       await expect(page).toHaveURL(/\/learn\/1\/phrase/)
     } else {
@@ -176,17 +176,36 @@ for (const responseFlag of [false, undefined]) {
   })
 }
 
-test('phrase completion guides the remaining word check-in', async ({ page }) => {
+test('phrase completion shows check-in when check_in.checked_in is true and offers optional words', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/learn/report', (route) => route.fulfill({
+    json: {
+      study_streak: 3,
+      total_study_days: 3,
+      daily_completed: false,
+      message: '已保存',
+      check_in: { checked_in: true, streak_day: 1, reward_seconds: 300, next_reward_seconds: 360, reward_days: 7 },
+    },
+  }))
+  await page.goto('/learn/1/phrase')
+  await finishWordLearning(page)
+  await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
+  await expect(page.getByText('签到奖励 +5 分钟', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '去复习', exact: false })).toBeVisible()
+  await page.getByRole('button', { name: '继续学单词（可选）', exact: false }).click()
+  await expect(page).toHaveURL(/\/learn\/1\/word/)
+})
+
+test('phrase completion without check_in never infers check-in and guides optional words', async ({ page }) => {
   await mockApp(page)
   await page.route('**/api/v1/learn/report', (route) => route.fulfill({
     json: { study_streak: 3, total_study_days: 3, daily_completed: false, message: '已保存' },
   }))
   await page.goto('/learn/1/phrase')
   await finishWordLearning(page)
-  await expect(page.getByText('短语打卡', { exact: true })).toBeVisible()
+  await expect(page.getByText('短语学习完成', { exact: true })).toBeVisible()
   await expect(page.getByText('今日打卡完成', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '去复习', exact: false })).toHaveCount(0)
-  await page.getByRole('button', { name: '继续单词打卡', exact: false }).click()
+  await page.getByRole('button', { name: '继续学单词（可选）', exact: false }).click()
   await expect(page).toHaveURL(/\/learn\/1\/word/)
 })
 

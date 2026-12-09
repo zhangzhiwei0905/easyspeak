@@ -105,16 +105,26 @@ for (const correct of [true, false]) {
         }
       })
       await page.goto('/quiz-play?mode=theme&category=life')
+      await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
       await page.locator('.opt').nth(correct ? 0 : 1).click()
       await page.getByRole('button', { name: '确认答案', exact: true }).click()
+      const sound = correct ? '/audio/correct-20261110.mp3' : '/audio/error-20261106.mp3'
+      await expect.poll(async () => {
+        const current = await page.evaluate(() =>
+          (window as typeof window & { realAudioMarks: { src: string; event: string }[] }).realAudioMarks)
+        return (
+          current.some((mark) => mark.src.endsWith(sound) && mark.event === 'ended')
+          && current.some((mark) => mark.src.includes('/tts?') && mark.event === 'ended')
+        )
+      }).toBe(true)
       const next = page.getByRole('button', { name: '下一题', exact: true })
       await next.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
-      await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
       await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
       const marks = await page.evaluate(() =>
         (window as typeof window & { realAudioMarks: { src: string; event: string; time: number; readyState: number }[] }).realAudioMarks)
-      const sound = correct ? '/audio/correct-20261110.mp3' : '/audio/error-20261106.mp3'
+      const sfxPlay = marks.find((mark) => mark.src.endsWith(sound) && mark.event === 'play')
       const sfxEnd = marks.find((mark) => mark.src.endsWith(sound) && mark.event === 'ended')
+      expect(sfxPlay).toBeTruthy()
       expect(sfxEnd, 'real MP3 must end successfully, not use the timeout fallback').toBeTruthy()
       const pronunciation = marks.filter((mark) => mark.src.includes('/tts?') && mark.event === 'play')
       expect(pronunciation).toHaveLength(1)
@@ -122,14 +132,25 @@ for (const correct of [true, false]) {
       expect(pronunciation[0].readyState).toBeGreaterThanOrEqual(3)
       const cued = marks.find((mark) => mark.src === pronunciation[0].src && mark.event === 'load')!
       const audible = marks.find((mark) => mark.src === pronunciation[0].src && mark.event === 'playing')!
-      expect(cued.time).toBeLessThan(sfxEnd!.time)
-      expect(pronunciation[0].time).toBeGreaterThanOrEqual(sfxEnd!.time)
-      expect(pronunciation[0].time - sfxEnd!.time).toBeLessThan(100)
-      expect(audible.time - sfxEnd!.time).toBeLessThan(150)
+      expect(cued.time).toBeLessThan(pronunciation[0].time)
+      if (correct) {
+        expect(pronunciation[0].time - sfxPlay!.time).toBeGreaterThanOrEqual(350)
+        expect(pronunciation[0].time - sfxPlay!.time).toBeLessThan(850)
+        expect(pronunciation[0].time).toBeLessThan(sfxEnd!.time)
+        expect(audible.time - pronunciation[0].time).toBeLessThan(150)
+      } else {
+        expect(pronunciation[0].time).toBeGreaterThanOrEqual(sfxEnd!.time)
+        expect(pronunciation[0].time - sfxEnd!.time).toBeLessThan(100)
+        expect(audible.time - sfxEnd!.time).toBeLessThan(150)
+      }
       expect(marks.some((mark) => mark.src === pronunciation[0].src && mark.event === 'ended')).toBe(true)
       expect(marks.filter((mark) => mark.event === 'error')).toHaveLength(0)
-      console.info('Native audio handoff', JSON.stringify({ correct, target,
-        playGapMs: pronunciation[0].time - sfxEnd!.time, playingGapMs: audible.time - sfxEnd!.time }))
+      console.info('Native audio handoff', JSON.stringify({
+        correct,
+        target,
+        sfxOverlapMs: pronunciation[0].time - sfxPlay!.time,
+        playingLagMs: audible.time - pronunciation[0].time,
+      }))
     })
   }
 }

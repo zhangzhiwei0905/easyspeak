@@ -239,8 +239,115 @@ class UserExceptionsTest(unittest.TestCase):
                 "details": {"message": "secret"},
             }],
         })
+        too_many_details = self.client.post("/api/v1/user-exceptions/client", json={
+            "events": [{
+                "event_id": str(uuid4()),
+                "code": "browser.page.unhandled_exception",
+                "page": "/",
+                "details": {f"k{i}": i for i in range(25)},
+            }],
+        })
         self.assertEqual(bad_code.status_code, 422)
         self.assertEqual(bad_detail.status_code, 422)
+        self.assertEqual(too_many_details.status_code, 422)
+
+    def test_browser_accepts_new_codes_diagnostic_keys_and_summary_grouping(self):
+        now = datetime.utcnow()
+        payload = {
+            "events": [
+                {
+                    "event_id": str(uuid4()),
+                    "code": "browser.audio.device_muted",
+                    "page": "/learn/1/phrase",
+                    "details": {
+                        "stage": "tts_play",
+                        "audio_kind": "tts",
+                        "online": False,
+                        "connection_type": "4g",
+                        "device_muted": True,
+                        "audio_ctx_state": "suspended",
+                        "visibility": "visible",
+                        "native_platform": "ios",
+                        "client_version": "0.28.10",
+                        "sfx_name": "correct",
+                        "media_error_code": 4,
+                        "media_network_state": 3,
+                        "media_ready_state": 0,
+                        "error_hint": "decode failed",
+                        "elapsed_ms": 120,
+                        "learn_type": "phrase",
+                        "content_id": 1,
+                    },
+                },
+                {
+                    "event_id": str(uuid4()),
+                    "code": "browser.learn.session_load_failed",
+                    "page": "/learn/1/phrase",
+                    "details": {"stage": "init", "learn_type": "phrase", "content_id": 1},
+                },
+                {
+                    "event_id": str(uuid4()),
+                    "code": "browser.learn.report_save_failed",
+                    "page": "/learn/1/phrase",
+                    "details": {"stage": "save_session", "learn_type": "phrase", "content_id": 1},
+                },
+                {
+                    "event_id": str(uuid4()),
+                    "code": "browser.learn.draft_sync_failed",
+                    "page": "/learn/1/phrase",
+                    "details": {"stage": "draft_sync", "learn_type": "phrase", "content_id": 1},
+                },
+            ],
+        }
+        resp = self.client.post("/api/v1/user-exceptions/client", json=payload)
+        self.assertEqual(resp.status_code, 202, resp.text)
+        self.assertEqual(resp.json()["accepted"], 4)
+        rows = self._wait_for_rows(4)
+        muted_row = next(r for r in rows if r.error_code == "browser.audio.device_muted")
+        muted_meta = json.loads(muted_row.metadata_json)
+        self.assertEqual(muted_meta["connection_type"], "4g")
+        self.assertEqual(muted_meta["client_version"], "0.28.10")
+        self.assertFalse(muted_meta["online"])
+
+        with self.SessionLocal() as db:
+            db.add(UserExceptionLog(
+                event_id="sfx-ios-1",
+                occurred_at=now - timedelta(minutes=1),
+                received_at=now,
+                user_id="email:u2",
+                authenticated=True,
+                account_type="other",
+                account_label="email:u2",
+                source="browser",
+                module="audio",
+                kind="system",
+                severity="warning",
+                error_code="browser.audio.playback_failed",
+                reason="浏览器音频播放失败",
+                metadata_json=json.dumps({
+                    "stage": "ios_sfx_decode",
+                    "online": True,
+                    "device_muted": False,
+                    "native_platform": "ios",
+                    "client_version": "0.28.9",
+                }),
+            ))
+            db.commit()
+
+        summary_resp = self.client.get("/api/v1/admin/user-exceptions/summary", params={"days": 7}, headers=ADMIN)
+        self.assertEqual(summary_resp.status_code, 200, summary_resp.text)
+        summary = summary_resp.json()
+        self.assertEqual(summary["total_events"], 5)
+        groups = {(g["error_code"], g["stage"]): g for g in summary["groups"]}
+        self.assertIn(("browser.audio.device_muted", "tts_play"), groups)
+        muted_grp = groups[("browser.audio.device_muted", "tts_play")]
+        self.assertEqual(muted_grp["count"], 1)
+        self.assertEqual(muted_grp["users"], 1)
+        self.assertEqual(muted_grp["context"]["offline"], 1)
+        self.assertEqual(muted_grp["context"]["muted"], 1)
+        self.assertEqual(muted_grp["context"]["platforms"], {"ios": 1})
+        self.assertEqual(muted_grp["context"]["versions"], ["0.28.10"])
+        self.assertIn(("browser.audio.playback_failed", "ios_sfx_decode"), groups)
 
     def test_admin_list_defaults_filters_counts_details_and_auth(self):
         now = datetime.utcnow()

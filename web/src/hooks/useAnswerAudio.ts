@@ -33,8 +33,11 @@ export function useAnswerAudio(key: string, text = '') {
     advancing.current = true
     try {
       const current = sequence.current
-      if (current) await current.done
-      if (current?.controller.signal.aborted) return
+      if (current) {
+        sequence.current = null
+        current.controller.abort()
+        stopAudio()
+      }
       await action()
     } finally {
       advancing.current = false

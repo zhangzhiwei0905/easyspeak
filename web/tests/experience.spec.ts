@@ -554,7 +554,7 @@ test('phrase recall stage spells the phrase from word tiles', async ({ page }) =
   await mockApp(page, { phraseStage4: true })
   await page.goto('/learn/1/phrase')
 
-  // 曝光（等 2s 最短阅读时间）→ 进入阶段 2/3 测验
+  // 曝光（等 0.5s 最短阅读时间）→ 进入阶段 2/3 测验
   await expect(page.locator('.focus-actions button')).toBeEnabled()
   await page.locator('.focus-actions button').click()
   for (let stage = 0; stage < 2; stage++) {
@@ -610,6 +610,39 @@ test('home shows a clean check-in complete state instead of learned counts', asy
   // 学短语/学单词双入口不存在
   await expect(page.getByRole('button', { name: '学短语', exact: false })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '学单词', exact: false })).toHaveCount(0)
+})
+
+test('home shows check-in complete with optional word practice after completing phrases only', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/daily/today', (route) => route.fulfill({
+    json: {
+      content,
+      progress: { phrases_learned: 1, phrases_total: 1, words_learned: 0, words_total: 2 },
+      review: { due_count: 0 },
+      tomorrow: null,
+      availability: 'available',
+    },
+  }))
+  await page.route('**/api/v1/checkin/me', (route) => route.fulfill({
+    json: {
+      checked_in: true,
+      today: '2026-12-09',
+      streak_day: 1,
+      reward_seconds: 300,
+      next_reward_seconds: 360,
+      reward_days: 7,
+      checked_in_days: [{ date: '2026-12-09', streak_day: 1, reward_seconds: 300 }],
+    },
+  }))
+
+  await page.goto('/')
+  await expect(page.getByText('今日打卡完成')).toBeVisible()
+  await expect(page.getByText('签到奖励 +5 分钟已到账')).toBeVisible()
+  await expect(page.locator('.mobile-lesson-progress')).toHaveCount(0)
+  const wordBtn = page.getByRole('button', { name: '加练今日单词（可选）' })
+  await expect(wordBtn).toBeVisible()
+  await wordBtn.click()
+  await expect(page).toHaveURL(/\/learn\/1\/word/)
 })
 
 test('home explains the 09:00 release before content is available', async ({ page }) => {
@@ -857,9 +890,12 @@ test('spelling correct plays the sfx then the phrase without an extra pause', as
   await expect.poll(async () => (await playbackMarks())
     .filter((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt).length).toBeGreaterThan(0)
   const speakAt = (await playbackMarks()).find((mark) => mark.path === '/api/v1/tts' && mark.t > sfxAt)!.t
-  const endedAt = (await playbackMarks()).filter((mark) => mark.path === '/audio/correct-20261110.mp3:ended').at(-1)!.t
-  expect(speakAt).toBeGreaterThanOrEqual(endedAt)
-  expect(speakAt - endedAt).toBeLessThan(500)
+  await expect.poll(async () => (await playbackMarks())
+    .filter((mark) => mark.path === '/audio/correct-20261110.mp3:ended' && mark.t > sfxAt).length).toBeGreaterThan(0)
+  const endedAt = (await playbackMarks()).find((mark) => mark.path === '/audio/correct-20261110.mp3:ended' && mark.t > sfxAt)!.t
+  expect(speakAt - sfxAt).toBeGreaterThanOrEqual(350)
+  expect(speakAt - sfxAt).toBeLessThan(850)
+  expect(speakAt).toBeLessThan(endedAt)
 })
 
 /** 走到单词拼写（第四阶段）的公共路径：曝光 → 2/3 阶段全对 → 回忆 */

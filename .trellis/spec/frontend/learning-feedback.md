@@ -8,7 +8,7 @@ administrative review controls, and timestamp/date presentation.
 ## 2. Signatures
 
 - `useAnswerAudio(questionKey, targetText?) -> { start, advance, cancel }`.
-- `playAnswerAudio(correct, text, signal) -> Promise<void>`.
+- `playAnswerAudio(correct, text, signal) -> Promise<void>` (`ANSWER_SFX_OVERLAP_MS = 450`).
 - `playSfx(name, signal?) -> Promise<void>`; names: `correct | wrong | completion`.
 - `useCompletionAudio(key: string) -> () => Promise<boolean>`; false means
   scope cancelled, not a provider/media error.
@@ -22,14 +22,19 @@ administrative review controls, and timestamp/date presentation.
 
 ## 3. Contracts
 
-- Judge -> matching SFX with target pronunciation cued concurrently -> target
-  phrase/word pronunciation once -> requested next question. The target media
-  source must be loaded/cued before SFX ends, then `play()` starts immediately
-  from that prepared element. Never add a fixed one-second pause. Await media
-  `ended`, not `play()` resolution, and do not infer playback from prefetch
-  requests.
-- Continue is preserved. An early click queues one advance until completion;
-  repeated clicks/Enter cannot double-advance. Without Continue, retain feedback.
+- Judge -> matching SFX with target pronunciation cued concurrently -> start
+  cued target phrase/word pronunciation at `min(sfxDuration, ANSWER_SFX_OVERLAP_MS)`
+  (`450ms` overlap offset) once -> requested next question. The target media
+  source must be loaded/cued during the SFX overlap window so `play()` starts
+  immediately without a second network/decode stall. Never add a fixed one-second
+  pause. Await media `ended` inside `playAnswerAudio`, not `play()` resolution, and
+  do not infer playback from prefetch requests.
+- Continue is preserved and non-blocking: `useAnswerAudio.advance` immediately
+  cancels any in-flight answer SFX/TTS (`controller.abort()` + `stopAudio()`) and
+  invokes `action()` so clicking Continue or pressing Enter is never blocked by
+  long audio, while the `advancing` mutex prevents synchronous double-advance and
+  resets in `finally` to preserve failed-save retries. Without Continue, retain
+  feedback.
 - Cancel on question change, exit/unmount and lightning timeout; stop audio at
   the actual advance boundary. Failures/blocked autoplay/timeouts must not trap
   the user. Initialize the shared TTS element during the click so iOS gesture
@@ -63,8 +68,9 @@ administrative review controls, and timestamp/date presentation.
   current files in Vite PWA `includeAssets`; retain old URLs for cached clients.
   Correct SFX uses `/audio/correct-20261110.mp3` (980 ms decoded, 20 ms fade at
   the end), replacing the original 1320 ms sound with a roughly 398 ms quiet
-  ending. Its longest ending silence below -40 dB is now about 68 ms. Trim the
-  asset, never guess an early playback cutoff or overlap target pronunciation.
+  ending. Its longest ending silence below -40 dB is now about 68 ms. `playAnswerAudio`
+  overlaps TTS at `ANSWER_SFX_OVERLAP_MS = 450` (starting during the final chime
+  fade on correct, or immediately after shorter wrong SFX ends).
   Wrong SFX remains `/audio/error-20261106.mp3`, with about 20 ms leading silence
   rather than 605 ms and about 25 ms quiet ending.
 - Completion SFX is `/audio/completion-20261209.mp3` (`eleven_text_to_sound_v3`

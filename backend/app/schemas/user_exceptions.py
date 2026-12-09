@@ -25,8 +25,8 @@ class ClientExceptionEvent(BaseModel):
     @field_validator("details")
     @classmethod
     def limit_details(cls, value: dict[str, MetadataValue]) -> dict[str, MetadataValue]:
-        if len(value) > 8:
-            raise ValueError("details supports at most 8 entries")
+        if len(value) > 24:
+            raise ValueError("details supports at most 24 entries")
         return value
 
 
@@ -86,3 +86,28 @@ class UserExceptionHealth(BaseModel):
     last_error_at: Optional[str] = None
     retained: int
     oldest_retained_at: Optional[str] = None
+
+
+class UserExceptionSummaryContext(BaseModel):
+    offline: int = 0
+    muted: int = 0
+    platforms: dict[str, int] = Field(default_factory=dict)
+    versions: list[str] = Field(default_factory=list)
+
+
+class UserExceptionSummaryGroup(BaseModel):
+    error_code: str
+    stage: Optional[str] = None
+    module: str
+    severity: Literal["error", "warning", "info"]
+    reason: str
+    count: int
+    users: int
+    last_seen: str
+    context: UserExceptionSummaryContext = Field(default_factory=UserExceptionSummaryContext)
+
+
+class UserExceptionSummaryResponse(BaseModel):
+    days: int
+    total_events: int
+    groups: list[UserExceptionSummaryGroup] = Field(default_factory=list)

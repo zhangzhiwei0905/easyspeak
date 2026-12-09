@@ -418,7 +418,7 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await page.goto('/admin')
   await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
     '每日课程', '口语题库', '大类封面',
-    '用户管理', '用户反馈', '兑换码', '异常监控',
+    '用户管理', '学习漏斗', '用户反馈', '兑换码', '异常监控',
     '语音对话', 'AI 模型与提示词', '热更新发布', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
@@ -2059,4 +2059,96 @@ test('admin users shows client native and OTA versions, update badges, detail KP
 
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+})
+
+test('admin funnel tab renders conversion steps, dropoffs, daily table and user journey without 375px overflow', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({ json: usersPayload }))
+  await page.route('**/api/v1/admin/users/*/learning-journey', (route) => route.fulfill({
+    json: {
+      user_id: 'sms:18162628678',
+      registered_at: '2026-12-08T01:00:00Z',
+      onboarding_completed_at: '2026-12-08T01:05:00Z',
+      difficulty: 'intermediate',
+      first_lesson_at: '2026-12-08T02:00:00Z',
+      lessons_completed: 1,
+      checkins: 1,
+      last_active_at: '2026-12-09T03:00:00Z',
+      last_stop: {
+        business_date: '2026-12-09',
+        learn_type: 'phrase',
+        phase: 'quiz',
+        item_index: 3,
+        item_total: 20,
+        at: '2026-12-09T03:00:00Z',
+      },
+      problems: [
+        {
+          error_code: 'browser.audio.playback_failed',
+          stage: 'ios_sfx_decode',
+          reason: '浏览器音频播放失败',
+          count: 2,
+          last_at: '2026-12-09T02:58:00Z',
+        },
+      ],
+      timeline: [
+        {
+          at: '2026-12-09T03:00:00Z',
+          kind: 'funnel',
+          event: 'lesson_exited',
+          fields: { learn_type: 'phrase', phase: 'quiz', item_index: 3, item_total: 20 },
+        },
+      ],
+    },
+  }))
+  await page.route('**/api/v1/admin/funnel/summary*', (route) => route.fulfill({
+    json: {
+      days: Number(new URL(route.request().url()).searchParams.get('days') || '7'),
+      tracking_since: '2026-12-09',
+      cohort_steps: [
+        { key: 'registered', label: '注册', count: 10 },
+        { key: 'onboarded', label: '完成引导', count: 8 },
+        { key: 'home_viewed', label: '进入首页', count: 7 },
+        { key: 'lesson_started', label: '开始短语课', count: 5 },
+        { key: 'entered_quiz', label: '进入测验', count: 4 },
+        { key: 'entered_recall', label: '进入回忆', count: 3 },
+        { key: 'lesson_completed', label: '完成短语课', count: 3 },
+        { key: 'checked_in', label: '获得打卡', count: 3 },
+        { key: 'd1_retained', label: '次日回访', count: 1 },
+      ],
+      activity_steps: [
+        { key: 'home_viewed', label: '进入首页', count: 15 },
+        { key: 'lesson_started', label: '开始短语课', count: 9 },
+        { key: 'entered_quiz', label: '进入测验', count: 7 },
+        { key: 'entered_recall', label: '进入回忆', count: 5 },
+        { key: 'lesson_completed', label: '完成短语课', count: 5 },
+        { key: 'checked_in', label: '获得打卡', count: 5 },
+        { key: 'd1_retained', label: '次日回访', count: 2 },
+      ],
+      dropoffs: [
+        { learn_type: 'phrase', phase: 'quiz', position: '重试', users: 2 },
+      ],
+      daily: [
+        { date: '2026-12-09', home_viewed: 15, lesson_started: 9, lesson_completed: 5, checkins: 5 },
+      ],
+    },
+  }))
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '学习漏斗' }).click()
+  await expect(page.locator('#admin-funnel-title')).toHaveText('学习漏斗')
+  await expect(page.locator('.admin-funnel')).toContainText('埋点自 2026-12-09 起采集')
+  await expect(page.locator('.admin-funnel')).toContainText('新注册用户漏斗')
+  await expect(page.locator('.admin-funnel')).toContainText('重试')
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.locator('.admin-users__table tbody tr').first().getByRole('button', { name: /详情/ }).click()
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await expect(detailDialog).toContainText('学习轨迹')
+  await expect(detailDialog).toContainText('停在：12-09 短语课 · 测验 4/20')
+  await expect(detailDialog).toContainText('iOS 用户听不到答对/答错音效')
 })

@@ -78,6 +78,9 @@ from app.schemas.user_exceptions import (
     UserExceptionHealth,
     UserExceptionList,
     UserExceptionOut,
+    UserExceptionSummaryContext,
+    UserExceptionSummaryGroup,
+    UserExceptionSummaryResponse,
 )
 from app.utils.user_exception_events import sanitize_metadata
 from app.utils.user_exceptions import get_collector_health, retention_cutoff
@@ -1674,6 +1677,92 @@ def user_exception_health(
     )
 
 
+@router.get("/user-exceptions/summary", response_model=UserExceptionSummaryResponse)
+def user_exception_summary(
+    days: int = Query(7, ge=1, le=30),
+    kind: Literal["system", "business", "all"] = Query("system"),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from collections import Counter
+
+    now = datetime.utcnow()
+    cutoff = max(retention_cutoff(now), now - timedelta(days=days))
+    query = db.query(UserExceptionLog).filter(UserExceptionLog.occurred_at >= cutoff)
+    if kind != "all":
+        query = query.filter(UserExceptionLog.kind == kind)
+    rows = query.all()
+
+    buckets: dict[tuple[str, Optional[str]], dict] = {}
+    for row in rows:
+        try:
+            parsed = json.loads(row.metadata_json or "{}")
+            meta = parsed if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            meta = {}
+        stage_raw = meta.get("stage")
+        stage = str(stage_raw).strip() if isinstance(stage_raw, str) and stage_raw.strip() else None
+        key = (row.error_code, stage)
+        bucket = buckets.get(key)
+        if bucket is None:
+            bucket = {
+                "error_code": row.error_code,
+                "stage": stage,
+                "module": row.module,
+                "severity": row.severity,
+                "reason": row.reason,
+                "count": 0,
+                "users": set(),
+                "last_seen": row.occurred_at,
+                "offline": 0,
+                "muted": 0,
+                "platforms": Counter(),
+                "versions": Counter(),
+            }
+            buckets[key] = bucket
+        bucket["count"] += 1
+        user_key = row.user_id or row.phone or f"anon:{row.event_id}"
+        bucket["users"].add(user_key)
+        if row.occurred_at and (bucket["last_seen"] is None or row.occurred_at > bucket["last_seen"]):
+            bucket["last_seen"] = row.occurred_at
+        if meta.get("online") is False:
+            bucket["offline"] += 1
+        if meta.get("device_muted") is True or row.error_code == "browser.audio.device_muted":
+            bucket["muted"] += 1
+        plat = meta.get("native_platform") or meta.get("platform")
+        if isinstance(plat, str) and plat.strip():
+            bucket["platforms"][plat.strip()] += 1
+        ver = meta.get("client_version")
+        if isinstance(ver, str) and ver.strip():
+            bucket["versions"][ver.strip()] += 1
+
+    ordered = sorted(
+        buckets.values(),
+        key=lambda b: (b["count"], b["last_seen"] or datetime.min),
+        reverse=True,
+    )
+    groups = [
+        UserExceptionSummaryGroup(
+            error_code=b["error_code"],
+            stage=b["stage"],
+            module=b["module"],
+            severity=b["severity"],
+            reason=b["reason"],
+            count=b["count"],
+            users=len(b["users"]),
+            last_seen=utc_iso(b["last_seen"]) or "",
+            context=UserExceptionSummaryContext(
+                offline=b["offline"],
+                muted=b["muted"],
+                platforms=dict(b["platforms"]),
+                versions=[ver for ver, _ in b["versions"].most_common(3)],
+            ),
+        )
+        for b in ordered
+    ]
+    return UserExceptionSummaryResponse(days=days, total_events=len(rows), groups=groups)
+
+
 @router.get("/user-exceptions", response_model=UserExceptionList)
 def list_user_exceptions(
     days: int = Query(7, ge=1, le=30),
@@ -2423,6 +2512,7 @@ def delete_user(
     """永久删除测试用户及其业务数据，保留已使用兑换码的核销事实。"""
     from app.models.favorite import Favorite
     from app.models.learn_session import LearnSession, LearnSessionDraft
+    from app.models.learning_funnel import LearningFunnelEvent
     from app.models.quota import (
         ConversationSession, ConversationStartAttempt, QuotaTransaction, UserQuota,
     )
@@ -2483,6 +2573,7 @@ def delete_user(
             QuizRecord,
             LearnSessionDraft,
             LearnSession,
+            LearningFunnelEvent,
             UserNotificationLog,
             UserAchievement,
             UserProgress,
@@ -2954,3 +3045,29 @@ async def end_admin_voice_test_session(
         except Exception as exc:
             logger.warning("Admin Fish test cleanup failed: %s", type(exc).__name__)
     return {"ended": True, "session_id": session_id}
+
+
+@router.get("/funnel/summary")
+def admin_funnel_summary(
+    days: int = Query(7, ge=1, le=30),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.learning_funnel import build_funnel_summary
+
+    return build_funnel_summary(db, days)
+
+
+@router.get("/users/{user_id}/learning-journey")
+def admin_user_learning_journey(
+    user_id: str,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.models.user import User
+    from app.utils.learning_funnel import build_user_learning_journey
+
+    user = db.query(User).filter(User.openid == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return build_user_learning_journey(db, user)

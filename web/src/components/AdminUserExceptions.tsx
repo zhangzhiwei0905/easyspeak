@@ -6,11 +6,12 @@ import {
 import { adminApi } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { formatDateTime } from '../lib/format'
+import { describeExceptionImpact, formatExceptionMetadataTags } from '../lib/exceptionLabels'
 import { toast as showToast } from '../lib/toast'
 import type {
   UserException, UserExceptionDetail, UserExceptionHealth,
   UserExceptionKind, UserExceptionListResponse, UserExceptionSeverity,
-  UserExceptionSource,
+  UserExceptionSource, UserExceptionSummaryResponse,
 } from '../types/admin'
 
 const MODULES = [
@@ -142,6 +143,19 @@ function ExceptionDetailDialog({ item, onClose }: {
 
       <div className="admin-exception-dialog__metadata">
         <div className="admin-form__head"><span>安全上下文</span></div>
+        {(() => {
+          const tags = formatExceptionMetadataTags(item.metadata)
+          if (!tags.length) return null
+          return (
+            <div className="admin-exception-meta-tags">
+              {tags.map((tag) => (
+                <span key={`${tag.label}:${tag.value}`} className={`admin-exception-meta-tag${tag.tone ? ` is-${tag.tone}` : ''}`}>
+                  <b>{tag.label}</b>：{tag.value}
+                </span>
+              ))}
+            </div>
+          )
+        })()}
         <pre>{JSON.stringify(item.metadata ?? {}, null, 2)}</pre>
       </div>
     </dialog>
@@ -179,6 +193,10 @@ export default function AdminUserExceptions() {
     () => adminApi.get('/admin/user-exceptions/health'),
     [],
   )
+  const summary = useAdminApi<UserExceptionSummaryResponse>(
+    () => adminApi.get(`/admin/user-exceptions/summary?days=${days}&kind=${kind}`),
+    [days, kind],
+  )
 
   const resetPage = <T,>(setter: (value: T) => void) => (value: T) => {
     setter(value)
@@ -201,6 +219,18 @@ export default function AdminUserExceptions() {
   const refreshAll = () => {
     refresh()
     health.refresh()
+    summary.refresh()
+  }
+
+  const toggleGroupFilter = (code: string) => {
+    setPage(1)
+    if (search.trim() === code) {
+      setQuery('')
+      setSearch('')
+    } else {
+      setQuery(code)
+      setSearch(code)
+    }
   }
 
   const healthTone = health.error ? 'degraded' : health.data?.status ?? 'loading'
@@ -241,6 +271,67 @@ export default function AdminUserExceptions() {
           </>
         )}
       </div>
+
+      {summary.data && summary.data.groups.length > 0 && (
+        <section className="admin-exception-agg" aria-label="问题聚合">
+          <div className="admin-exception-agg__head">
+            <div>
+              <h2>问题聚合</h2>
+              <p className="hint">按事件码与发生阶段汇总最近 {summary.data.days} 天的用户体验问题，点击可筛选明细。</p>
+            </div>
+            {search.trim() && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => { setQuery(''); setSearch(''); setPage(1) }}
+              >
+                清除筛选
+              </button>
+            )}
+          </div>
+          <div className="admin-exception-agg__list">
+            {summary.data.groups.slice(0, 10).map((group) => {
+              const { impact } = describeExceptionImpact(group.error_code, group.stage)
+              const active = search.trim() === group.error_code
+              const platformEntries = Object.entries(group.context.platforms || {})
+              return (
+                <button
+                  key={`${group.error_code}:${group.stage ?? ''}`}
+                  type="button"
+                  className={`admin-exception-agg__item${active ? ' is-active' : ''}`}
+                  onClick={() => toggleGroupFilter(group.error_code)}
+                >
+                  <div className="admin-exception-agg__main">
+                    <div className="admin-exception-agg__title">
+                      <span className={`admin-exception-severity is-${group.severity}`}>{SEVERITY_LABELS[group.severity]}</span>
+                      <strong>{impact || group.reason}</strong>
+                    </div>
+                    <div className="admin-exception-agg__code">
+                      <code>{group.error_code}</code>
+                      {group.stage && <span>阶段：{group.stage}</span>}
+                    </div>
+                  </div>
+                  <div className="admin-exception-agg__meta">
+                    <span className="admin-exception-agg__counts">
+                      <b>{group.users}</b> 人 · <b>{group.count}</b> 次 · {formatDateTime(group.last_seen)}
+                    </span>
+                    <div className="admin-exception-agg__tags">
+                      {group.context.offline > 0 && <span className="is-warn">离线 {group.context.offline}</span>}
+                      {group.context.muted > 0 && <span className="is-warn">静音 {group.context.muted}</span>}
+                      {platformEntries.map(([plat, cnt]) => (
+                        <span key={plat}>{plat} {cnt}</span>
+                      ))}
+                      {group.context.versions.map((ver) => (
+                        <span key={ver}>v{ver}</span>
+                      ))}
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="admin-exception-filters">
         <label>

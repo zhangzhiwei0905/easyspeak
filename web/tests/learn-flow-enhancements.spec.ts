@@ -15,7 +15,7 @@ async function installInstantMedia(page: Page) {
   })
 }
 
-test('completing phrases and clicking 继续单词打卡 enters word Stage 1 immediately without looping', async ({ page }) => {
+test('completing phrases checks in immediately and clicking 继续学单词（可选） enters word Stage 1 without looping', async ({ page }) => {
   await installInstantMedia(page)
   await mockApp(page)
 
@@ -45,12 +45,13 @@ test('completing phrases and clicking 继续单词打卡 enters word Stage 1 imm
     reportCalls++
     const body = route.request().postDataJSON() as { learn_type: string }
     const dailyCompleted = body.learn_type === 'word'
+    const checkedIn = body.learn_type === 'phrase' || dailyCompleted
     return route.fulfill({ json: {
-      study_streak: dailyCompleted ? 1 : 0,
+      study_streak: checkedIn ? 1 : 0,
       total_study_days: 1,
       daily_completed: dailyCompleted,
       message: '已保存',
-      check_in: dailyCompleted
+      check_in: checkedIn
         ? { checked_in: true, streak_day: 1, reward_seconds: 300, next_reward_seconds: 360, reward_days: 7 }
         : null,
     } })
@@ -71,8 +72,8 @@ test('completing phrases and clicking 继续单词打卡 enters word Stage 1 imm
   await page.getByRole('button', { name: '揭示答案', exact: true }).click()
   await page.getByRole('button', { name: '记住了', exact: true }).click()
 
-  await expect(page.getByText('短语打卡', { exact: true })).toBeVisible()
-  const nextWordBtn = page.getByRole('button', { name: /继续单词打卡/ })
+  await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
+  const nextWordBtn = page.getByRole('button', { name: /继续学单词（可选）/ })
   await expect(nextWordBtn).toBeVisible()
   await nextWordBtn.click()
 

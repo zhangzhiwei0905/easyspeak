@@ -6,7 +6,8 @@ import { getAuthProfile, onAuthProfileChange } from '../lib/auth'
 import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useApi } from '../hooks/useApi'
 import type { CheckInStatus, TodayResponse } from '../types/api'
-import { formatDateCn, isLateNightWindow, isToday, parseDate, toDateStr, todayStr } from '../lib/format'
+import { formatDateCn, isLateNightWindow, isToday, parseDate, toDateStr, todayCN, todayStr } from '../lib/format'
+import { trackHomeViewedOnce } from '../lib/funnel'
 import { isWebAppDownloadVisible } from '../lib/appDownload'
 import { minutesText } from '../lib/quota'
 import { ErrorState, EmptyState } from '../components/States'
@@ -91,6 +92,9 @@ export default function Home() {
   useEffect(() => {
     if (isTodayView && !loading && !revalidating && !error && data) {
       writeTodaySnapshot(date, difficultyPref, data)
+      if (data.content) {
+        trackHomeViewedOnce(data.business_date || todayCN())
+      }
     }
   }, [isTodayView, date, difficultyPref, loading, revalidating, error, data])
 
@@ -203,6 +207,9 @@ export default function Home() {
   // 签到按上海 09:00 业务日计算；周条以 checkin.today 为今天，
   // 首页日期仍按自然日切到新一天，但周条内部不能标错格。
   const checkinStatus = isTodayView ? checkin.data : null
+  const checkedInPartial = isTodayView && !hasActiveSession && !todayDone
+    && !!checkinStatus?.checked_in && !!entry?.phraseDone && !entry?.wordDone
+    && (content?.words.length ?? 0) > 0
   const hasProgressPanel = !!(isTodayView && p && (p.phrases_total > 0 || p.words_total > 0))
   const hasReviewPanel = !!(isTodayView && data && data.review.due_count > 0)
   const hasTomorrowPanel = !!(isTodayView && data?.tomorrow)
@@ -306,7 +313,7 @@ export default function Home() {
 
       {content && (
         <>
-          {isTodayView && !todayDone && isLateNightWindow() && (
+          {isTodayView && !todayDone && !checkedInPartial && isLateNightWindow() && (
             <div className="home-late-night-note" role="status">
               <MoonStar size={14} aria-hidden />
               <span>深夜打卡时段 · 04:00 前完成将计入当日打卡</span>
@@ -342,18 +349,18 @@ export default function Home() {
               <div className="push-card__zh">{content.theme_zh}</div>
               <div className="push-card__en">{content.theme_en}</div>
               {content.introduction && <div className="push-card__intro">{content.introduction}</div>}
-              {!todayDone && (
+              {!todayDone && !checkedInPartial && (
                 <div className="push-card__stats">
                   {content.phrases.length} 个短语 · {content.words.length} 个单词
                 </div>
               )}
-              {isTodayView && p && progressTotal > 0 && !todayDone && (
+              {isTodayView && p && progressTotal > 0 && !todayDone && !checkedInPartial && (
                 <div className="mobile-lesson-progress">
                   <div><span>今日进度</span><span className="num">{completed}/{progressTotal}</span></div>
                   <div className="track"><div className="fill" style={{ width: `${Math.min(100, completed / progressTotal * 100)}%` }} /></div>
                 </div>
               )}
-              {todayDone && (
+              {(todayDone || checkedInPartial) && (
                 <div className="daily-done">
                   <span className="daily-done__check pop-in">
                     <CircleCheck size={30} strokeWidth={1.8} />
@@ -363,12 +370,14 @@ export default function Home() {
                     <div className="daily-done__sub">
                       {checkinStatus?.checked_in && checkinStatus.reward_seconds > 0
                         ? `签到奖励 +${minutesText(checkinStatus.reward_seconds)} 分钟已到账`
-                        : data?.tomorrow?.theme_zh ? `保持节奏，明天「${data.tomorrow.theme_zh}」见` : '保持节奏，明天继续'}
+                        : checkedInPartial
+                          ? '已完成短语课，可继续加练今日单词'
+                          : data?.tomorrow?.theme_zh ? `保持节奏，明天「${data.tomorrow.theme_zh}」见` : '保持节奏，明天继续'}
                     </div>
                   </div>
                 </div>
               )}
-              {todayDone && checkinStatus?.checked_in && (
+              {(todayDone || checkedInPartial) && checkinStatus?.checked_in && (
                 <div className="daily-reward">
                   <Clock size={15} aria-hidden />
                   <span>本周连续第 {checkinStatus.streak_day}/{checkinStatus.reward_days} 天</span>
@@ -384,7 +393,7 @@ export default function Home() {
                   )}
                 </div>
               )}
-              {isTodayView && !todayDone && (
+              {isTodayView && !todayDone && !checkedInPartial && (
                 <div className="push-card__btns">
                   <button
                     className="push-card__btn"
@@ -392,6 +401,23 @@ export default function Home() {
                     disabled={!nextReview && (nextLearnType === 'phrase' ? content.phrases.length === 0 : content.words.length === 0)}
                   >
                     {primaryLabel}
+                    <ArrowRight size={15} />
+                  </button>
+                  <button
+                    className="push-card__btn push-card__btn--ghost"
+                    onClick={() => navigate(`/detail/${content.id}`)}
+                  >
+                    查看主题
+                  </button>
+                </div>
+              )}
+              {checkedInPartial && (
+                <div className="push-card__btns">
+                  <button
+                    className="push-card__btn"
+                    onClick={() => navigate(`/learn/${content.id}/word`)}
+                  >
+                    加练今日单词（可选）
                     <ArrowRight size={15} />
                   </button>
                   <button

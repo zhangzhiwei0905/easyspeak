@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EasySpeak 新手引导后 3 分钟体验课 Demo</title>
+  <style>
+    :root {
+      --color-primary: #6434df;
+      --color-primary-dark: #4d21bd;
+      --color-bg: #fffdf5;
+      --color-surface: #ffffff;
+      --color-card: #f7f5fc;
+      --color-hero: #f1ebff;
+      --color-text-primary: #253044;
+      --color-text-secondary: #59657c;
+      --color-text-hint: #6d7080;
+      --color-border: #cdc9d6;
+      --color-outline: #252b3a;
+      --color-success: #226747;
+      --color-success-surface: #e9fff5;
+      --color-error: #ad3448;
+      --color-error-surface: #fff0f2;
+      --color-amber: #ffd05b;
+      --color-mint: #9bf1cd;
+      --shadow-offset: 3px 3px 0 #252b3a;
+      --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'SF Mono', ui-monospace, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-bg);
+      color: var(--color-text-primary);
+      line-height: 1.5;
+      padding: 24px 16px 48px;
+    }
+
+    .layout {
+      max-width: 1020px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 396px) minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 390px;
+      margin: 0 auto;
+      min-height: 700px;
+      background: var(--color-bg);
+      border: 3px solid var(--color-outline);
+      border-radius: 28px;
+      box-shadow: 6px 6px 0 var(--color-outline);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .phone-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--color-surface);
+      border-bottom: 2px solid var(--color-outline);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .skip-link {
+      border: 0;
+      background: transparent;
+      color: var(--color-text-secondary);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+
+    .skip-link:hover { color: var(--color-primary); }
+
+    .phone-content {
+      flex: 1;
+      padding: 18px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .step-progress {
+      display: grid;
+      gap: 6px;
+    }
+
+    .step-progress__meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      font-weight: 700;
+    }
+
+    .track {
+      height: 8px;
+      background: var(--color-card);
+      border: 1.5px solid var(--color-outline);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .fill {
+      height: 100%;
+      background: var(--color-primary);
+      transition: width 0.2s ease;
+    }
+
+    .card {
+      background: var(--color-surface);
+      border: 2px solid var(--color-outline);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: var(--shadow-offset);
+      display: grid;
+      gap: 10px;
+    }
+
+    .hero-card {
+      background: var(--color-hero);
+      border: 2px solid var(--color-outline);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: var(--shadow-offset);
+      display: grid;
+      gap: 10px;
+    }
+
+    .cefr-pill {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1.5px solid var(--color-outline);
+      font-size: 11.5px;
+      font-weight: 800;
+      background: var(--color-amber);
+    }
+
+    .tier-options {
+      display: grid;
+      gap: 10px;
+    }
+
+    .tier-btn {
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 2px solid var(--color-border);
+      background: var(--color-surface);
+      cursor: pointer;
+      display: grid;
+      gap: 4px;
+    }
+
+    .tier-btn.is-active {
+      border-color: var(--color-outline);
+      background: var(--color-hero);
+      box-shadow: var(--shadow-offset);
+    }
+
+    .tier-btn__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      font-size: 14.5px;
+    }
+
+    .tier-btn p {
+      font-size: 12.5px;
+      color: var(--color-text-secondary);
+    }
+
+    .preview-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .preview-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1.5px solid var(--color-border);
+      background: var(--color-surface);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+
+    .preview-item strong { font-size: 14px; }
+    .preview-item span { font-size: 12.5px; color: var(--color-text-secondary); }
+
+    .phrase-big {
+      font-size: 24px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+
+    .opt-list { display: grid; gap: 8px; }
+    .opt-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 2px solid var(--color-border);
+      background: var(--color-surface);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .opt-btn.is-selected { border-color: var(--color-primary); background: var(--color-hero); }
+    .opt-btn.is-ok { border-color: var(--color-success); background: var(--color-success-surface); color: var(--color-success); }
+    .opt-btn.is-err { border-color: var(--color-error); background: var(--color-error-surface); color: var(--color-error); }
+
+    .slots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-height: 44px;
+      padding: 10px;
+      border: 2px dashed var(--color-border);
+      border-radius: 8px;
+      background: var(--color-card);
+    }
+
+    .slot-chip, .tile-chip {
+      padding: 6px 10px;
+      border-radius: 7px;
+      border: 2px solid var(--color-outline);
+      background: var(--color-surface);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .slot-chip.is-empty {
+      border-style: dashed;
+      border-color: var(--color-border);
+      color: var(--color-text-hint);
+      min-width: 48px;
+      text-align: center;
+    }
+
+    .tiles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tile-chip:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 2px solid var(--color-outline);
+      background: var(--color-primary);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      box-shadow: var(--shadow-offset);
+      cursor: pointer;
+    }
+
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+    .btn-outline {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 2px solid var(--color-outline);
+      background: var(--color-surface);
+      color: var(--color-text-primary);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .text-link {
+      border: 0;
+      background: transparent;
+      color: var(--color-text-secondary);
+      font-size: 13px;
+      text-decoration: underline;
+      cursor: pointer;
+      padding: 4px;
+    }
+
+    .toast-banner {
+      background: var(--color-amber);
+      border: 2px solid var(--color-outline);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .side-panel {
+      display: grid;
+      gap: 16px;
+    }
+
+    .doc-card {
+      background: var(--color-surface);
+      border: 2px solid var(--color-outline);
+      border-radius: 12px;
+      box-shadow: var(--shadow-offset);
+      padding: 18px 20px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .doc-card h1 { font-size: 20px; }
+    .doc-card h2 { font-size: 15px; }
+    .doc-card ul { padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; color: var(--color-text-secondary); }
+    .doc-card strong { color: var(--color-text-primary); }
+
+    .event-log {
+      background: #1b1d23;
+      color: #e9fff5;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      max-height: 220px;
+      overflow-y: auto;
+      display: grid;
+      gap: 6px;
+    }
+
+    .event-log div { border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px; }
+
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="phone-frame">
+      <div class="phone-top" id="phone-top"></div>
+      <div class="phone-content" id="phone-content"></div>
+    </div>
+
+    <aside class="side-panel">
+      <div class="doc-card">
+        <h1>引导后体验课流程 Demo</h1>
+        <p style="font-size:13.5px;color:var(--color-text-secondary)">
+          解决「完成引导的 392 人中只有 26% 开启第一节课」的激活断层：选完难度后直接提供一节 3 个表达的轻量体验课，可随时跳过。
+        </p>
+        <h2>核心设计决定</h2>
+        <ul>
+          <li><strong>取词策略：</strong>真实实现取当天所选难度的<strong>前 3 个短语</strong>。</li>
+          <li><strong>数据隔离：</strong>体验课结果<strong>不计入正式打卡</strong>与记忆复习队列，保证后续 10 词条短语课完整性。</li>
+          <li><strong>随时可跳过、跳过不复现：</strong>若在引导页选择「先跳过」，或进入体验课后在顶部/引导页点「跳过」，均直接进入首页，不再展示体验页或「重新体验」入口。</li>
+          <li><strong>漏斗埋点：</strong>记录 <code>trial_offered</code> / <code>trial_started</code> / <code>trial_skipped</code>（含停留阶段和词条位置）/ <code>trial_completed</code>。</li>
+        </ul>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button type="button" class="btn-outline" style="width:auto;padding:8px 14px" id="btn-restart-demo">重新从引导第 3 步开始</button>
+        </div>
+      </div>
+
+      <div class="doc-card">
+        <h2>实时埋点预览（点击左侧交互观察）</h2>
+        <div class="event-log" id="event-log"></div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const TRIAL_DATA = {
+      beginner: {
+        label: '入门',
+        cefr: 'A2',
+        desc: '日常高频基础表达，句子短、即学即用',
+        items: [
+          {
+            phrase: 'How much is it?',
+            meaning: '这个多少钱？',
+            example: 'Excuse me, how much is it?',
+            s2Wrong: ['洗手间在哪里？', '几点关门？', '可以刷卡吗？'],
+            s3Prompt: '结账前你想问商品价格，最自然的英文表达是？',
+            s3Wrong: ['How long is it?', 'What time is it?', 'Where is it?'],
+            tiles: ['How', 'much', 'is', 'it?', 'very', 'many'],
+            answerTiles: ['How', 'much', 'is', 'it?'],
+          },
+          {
+            phrase: 'Can I get…?',
+            meaning: '我能点/拿一个……吗？',
+            example: 'Can I get an iced Americano?',
+            s2Wrong: ['我可以离开了吗？', '我需要找零吗？', '我可以坐这里吗？'],
+            s3Prompt: '在咖啡店点单时说「我要一杯冰美式」，最常用的开头是？',
+            s3Wrong: ['Do I give…?', 'May I sell…?', 'Should I take…?'],
+            tiles: ['Can', 'I', 'get', '…?', 'do', 'give'],
+            answerTiles: ['Can', 'I', 'get', '…?'],
+          },
+          {
+            phrase: "I'm just looking.",
+            meaning: '我先随便看看。',
+            example: "Thanks, I'm just looking.",
+            s2Wrong: ['我马上就买单。', '我正在找店员。', '我只想要这个。'],
+            s3Prompt: '店员问你需要什么帮助时，礼貌表示「我先看看」：',
+            s3Wrong: ["I'm just leaving.", "I'm only buying.", "I'm already done."],
+            tiles: ["I'm", 'just', 'looking.', 'buying', 'only'],
+            answerTiles: ["I'm", 'just', 'looking.'],
+          },
+        ],
+      },
+      intermediate: {
+        label: '进阶',
+        cefr: 'B1',
+        desc: '地道口语习惯搭配，提升沟通自然度',
+        items: [
+          {
+            phrase: 'grab a coffee',
+            meaning: '顺便买杯咖啡；一起喝杯咖啡',
+            example: "Let's grab a coffee before the meeting.",
+            s2Wrong: ['把咖啡端走', '赶时间去开会', '讨论工作细节'],
+            s3Prompt: '约同事会前「一起买杯咖啡顺便聊两句」：',
+            s3Wrong: ['catch a coffee', 'hold a coffee', 'drop a coffee'],
+            tiles: ['grab', 'a', 'coffee', 'catch', 'the'],
+            answerTiles: ['grab', 'a', 'coffee'],
+          },
+          {
+            phrase: 'run late',
+            meaning: '要迟到了；进度延误',
+            example: "Sorry, I'm running a bit late.",
+            s2Wrong: ['跑得很快', '加班到很晚', '提前出发'],
+            s3Prompt: '发消息告诉朋友「我可能要迟到几分钟」：',
+            s3Wrong: ['walk late', 'stay early', 'arrive fast'],
+            tiles: ['run', 'late', 'walk', 'soon'],
+            answerTiles: ['run', 'late'],
+          },
+          {
+            phrase: 'catch up',
+            meaning: '叙叙旧；了解近况；赶上进度',
+            example: "Let's catch up over lunch this week!",
+            s2Wrong: ['突然打断别人', '抓紧时间离开', '取消原本计划'],
+            s3Prompt: '好久不见的朋友想约饭「聊聊最近怎么样」：',
+            s3Wrong: ['give up', 'show off', 'put away'],
+            tiles: ['catch', 'up', 'down', 'give'],
+            answerTiles: ['catch', 'up'],
+          },
+        ],
+      },
+      advanced: {
+        label: '高阶',
+        cefr: 'B2',
+        desc: '职场与深度交流习语，精准表达立场',
+        items: [
+          {
+            phrase: 'touch base',
+            meaning: '碰个头；简短沟通一下进展',
+            example: "Let's touch base tomorrow morning.",
+            s2Wrong: ['彻底放弃方案', '触碰底线原则', '回到原点重来'],
+            s3Prompt: '和同事约定「明早简短同步一下进展」：',
+            s3Wrong: ['hit the roof', 'miss the boat', 'break the ice'],
+            tiles: ['touch', 'base', 'hit', 'ground'],
+            answerTiles: ['touch', 'base'],
+          },
+          {
+            phrase: 'on the same page',
+            meaning: '达成共识；想法一致',
+            example: 'Want to make sure we are on the same page.',
+            s2Wrong: ['在看同一份文件', '各自坚持己见', '重新排版页面'],
+            s3Prompt: '会议结束前确认「大家理解一致、没有歧义」：',
+            s3Wrong: ['out of line', 'behind the scenes', 'off the record'],
+            tiles: ['on', 'the', 'same', 'page', 'book'],
+            answerTiles: ['on', 'the', 'same', 'page'],
+          },
+          {
+            phrase: 'a ballpark figure',
+            meaning: '大概的数字；粗略估算',
+            example: 'Can you give me a ballpark figure for the budget?',
+            s2Wrong: ['精确到小数点', '最终审批结果', '球场座位数量'],
+            s3Prompt: '客户问预算时你先要「一个大概的数量级」：',
+            s3Wrong: ['a crystal ball', 'a silver lining', 'a blind spot'],
+            tiles: ['a', 'ballpark', 'figure', 'number', 'the'],
+            answerTiles: ['a', 'ballpark', 'figure'],
+          },
+        ],
+      },
+    };
+
+    const s = {
+      screen: 'onboarding', // onboarding | intro | lesson | report | home
+      tier: 'intermediate',
+      itemIdx: 0,
+      stage: 'exposure', // exposure | s2 | s3 | s4
+      exposureReady: false,
+      selectedOpt: null,
+      submitted: false,
+      slots: [],
+      tiles: [],
+      logs: [],
+    };
+
+    let exposureTimer = null;
+
+    function logEvent(event, extra = {}) {
+      const entry = {
+        event,
+        learn_type: 'trial',
+        difficulty: s.tier,
+        ...extra,
+        ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+      };
+      s.logs.unshift(entry);
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const el = document.getElementById('event-log');
+      if (!s.logs.length) {
+        el.innerHTML = '<div>等待交互…</div>';
+        return;
+      }
+      el.innerHTML = s.logs.slice(0, 12).map((item) => `<div>${JSON.stringify(item)}</div>`).join('');
+    }
+
+    function speakText(text) {
+      const clean = text.replace('…', '');
+      const audio = new Audio(`https://easyspeak.amazingzz.xyz/api/v1/tts?text=${encodeURIComponent(clean)}&type=2`);
+      audio.play().catch(() => {
+        if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+          try {
+            const u = new SpeechSynthesisUtterance(clean);
+            u.lang = 'en-US';
+            window.speechSynthesis.speak(u);
+          } catch {}
+        }
+      });
+    }
+
+    function startExposureStage() {
+      clearTimeout(exposureTimer);
+      s.stage = 'exposure';
+      s.exposureReady = false;
+      const item = TRIAL_DATA[s.tier].items[s.itemIdx];
+      speakText(item.phrase);
+      exposureTimer = setTimeout(() => {
+        s.exposureReady = true;
+        render();
+      }, 500);
+    }
+
+    function prepareQuizOptions(item, stage) {
+      if (stage === 's2') {
+        return [
+          { text: item.meaning, ok: true },
+          ...item.s2Wrong.map((w) => ({ text: w, ok: false })),
+        ];
+      }
+      return [
+        { text: item.phrase, ok: true },
+        ...item.s3Wrong.map((w) => ({ text: w, ok: false })),
+      ];
+    }
+
+    function enterStage(stage) {
+      s.stage = stage;
+      s.selectedOpt = null;
+      s.submitted = false;
+      const item = TRIAL_DATA[s.tier].items[s.itemIdx];
+      if (stage === 'exposure') {
+        startExposureStage();
+      } else if (stage === 's4') {
+        s.slots = Array(item.answerTiles.length).fill(null);
+        s.tiles = item.tiles.map((t, i) => ({ id: i, text: t, used: false }));
+      }
+      render();
+    }
+
+    function skipTrial(where) {
+      clearTimeout(exposureTimer);
+      logEvent('trial_skipped', {
+        phase: s.screen === 'lesson' ? s.stage : 'intro',
+        item_index: s.screen === 'lesson' ? s.itemIdx : 0,
+        reason: where,
+      });
+      s.screen = 'home';
+      render();
+    }
+
+    function render() {
+      const top = document.getElementById('phone-top');
+      const content = document.getElementById('phone-content');
+      const tierInfo = TRIAL_DATA[s.tier];
+
+      if (s.screen === 'onboarding') {
+        top.innerHTML = `<span>引导 3 / 3 · 确认难度</span><span class="cefr-pill">${tierInfo.cefr}</span>`;
+        content.innerHTML = `
+          <div style="display:grid;gap:14px">
+            <div>
+              <h2 style="font-size:19px">确认你的每日推送难度</h2>
+              <p style="font-size:13px;color:var(--color-text-secondary);margin-top:4px">选完后立即为你准备一节 3 分钟体验课</p>
+            </div>
+            <div class="tier-options">
+              ${Object.entries(TRIAL_DATA).map(([key, val]) => `
+                <button type="button" class="tier-btn ${s.tier === key ? 'is-active' : ''}" data-tier="${key}">
+                  <div class="tier-btn__head">
+                    <span>${val.label}</span>
+                    <span class="cefr-pill">${val.cefr}</span>
+                  </div>
+                  <p>${val.desc}</p>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div style="display:grid;gap:8px;justify-items:center">
+            <button type="button" class="btn-primary" id="btn-confirm-tier">确认并继续</button>
+            <button type="button" class="text-link" id="btn-skip-onboarding">先跳过，默认中级</button>
+          </div>
+        `;
+        content.querySelectorAll('.tier-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            s.tier = btn.dataset.tier;
+            render();
+          });
+        });
+        document.getElementById('btn-confirm-tier').addEventListener('click', () => {
+          s.screen = 'intro';
+          logEvent('trial_offered');
+          render();
+        });
+        document.getElementById('btn-skip-onboarding').addEventListener('click', () => {
+          s.tier = 'intermediate';
+          s.screen = 'home';
+          logEvent('onboarding_skipped');
+          render();
+        });
+        return;
+      }
+
+      if (s.screen === 'intro') {
+        top.innerHTML = `<span>新手指引</span><button type="button" class="skip-link" id="btn-skip-top">跳过</button>`;
+        content.innerHTML = `
+          <div style="display:grid;gap:14px">
+            <div class="hero-card">
+              <span class="cefr-pill">${tierInfo.label} · ${tierInfo.cefr}</span>
+              <h2 style="font-size:21px;line-height:1.3">先来一节 3 分钟体验课</h2>
+              <p style="font-size:13px;color:var(--color-text-secondary)">只练 3 个高频表达，快速熟悉听看、测验和拼句流程（不计入正式打卡）。</p>
+              <div class="preview-list">
+                ${tierInfo.items.map((it) => `
+                  <div class="preview-item">
+                    <strong>${it.phrase}</strong>
+                    <span>${it.meaning}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+          <div style="display:grid;gap:8px;justify-items:center">
+            <button type="button" class="btn-primary" id="btn-start-trial">开始体验</button>
+            <button type="button" class="text-link" id="btn-skip-intro">跳过，直接进入首页</button>
+          </div>
+        `;
+        document.getElementById('btn-start-trial').addEventListener('click', () => {
+          s.screen = 'lesson';
+          s.itemIdx = 0;
+          logEvent('trial_started');
+          enterStage('exposure');
+        });
+        document.getElementById('btn-skip-intro').addEventListener('click', () => skipTrial('intro_link'));
+        document.getElementById('btn-skip-top').addEventListener('click', () => skipTrial('top_bar'));
+        return;
+      }
+
+      if (s.screen === 'lesson') {
+        const item = tierInfo.items[s.itemIdx];
+        const stageTitles = { exposure: '1/4 听与看', s2: '2/4 选中文意思', s3: '3/4 看中文选英文', s4: '4/4 词块拼写' };
+        const stepPct = ((s.itemIdx + ({ exposure: 0.25, s2: 0.5, s3: 0.75, s4: 1 }[s.stage])) / 3) * 100;
+        top.innerHTML = `<span>体验课 · ${s.itemIdx + 1}/3</span><button type="button" class="skip-link" id="btn-skip-lesson">跳过</button>`;
+
+        let bodyHtml = `
+          <div class="step-progress">
+            <div class="step-progress__meta">
+              <span>${stageTitles[s.stage]}</span>
+              <span>${tierInfo.cefr}</span>
+            </div>
+            <div class="track"><div class="fill" style="width:${stepPct.toFixed(0)}%"></div></div>
+          </div>
+        `;
+
+        if (s.stage === 'exposure') {
+          bodyHtml += `
+            <div class="card">
+              <div class="phrase-big">${item.phrase}</div>
+              <div style="font-size:15px;font-weight:700;color:var(--color-primary)">${item.meaning}</div>
+              <div style="font-size:13px;color:var(--color-text-secondary);background:var(--color-card);padding:10px;border-radius:8px">${item.example}</div>
+              <button type="button" class="btn-outline" id="btn-play-ex" style="padding:7px">再听一遍发音</button>
+            </div>
+            <button type="button" class="btn-primary" id="btn-next-stage" ${s.exposureReady ? '' : 'disabled'}>
+              ${s.exposureReady ? '下一步：快速测验' : '听读中 (0.5s)…'}
+            </button>
+          `;
+        } else if (s.stage === 's2' || s.stage === 's3') {
+          const opts = prepareQuizOptions(item, s.stage);
+          const prompt = s.stage === 's2' ? item.phrase : item.s3Prompt;
+          bodyHtml += `
+            <div class="card">
+              <div style="font-size:12px;font-weight:700;color:var(--color-primary)">${s.stage === 's2' ? '选择正确的中文意思' : '选择最地道的英文表达'}</div>
+              <div style="font-size:${s.stage === 's2' ? '22px' : '16px'};font-weight:800">${prompt}</div>
+              <div class="opt-list">
+                ${opts.map((o, idx) => {
+                  let cls = 'opt-btn';
+                  if (s.submitted) {
+                    if (o.ok) cls += ' is-ok';
+                    else if (s.selectedOpt === idx) cls += ' is-err';
+                  } else if (s.selectedOpt === idx) {
+                    cls += ' is-selected';
+                  }
+                  return `<button type="button" class="${cls}" data-idx="${idx}" ${s.submitted ? 'disabled' : ''}><span>${['A', 'B', 'C', 'D'][idx]}.</span><span>${o.text}</span></button>`;
+                }).join('')}
+              </div>
+            </div>
+            <button type="button" class="btn-primary" id="btn-quiz-go" ${s.selectedOpt === null ? 'disabled' : ''}>
+              ${s.submitted ? (s.stage === 's2' ? '继续：语境选词' : '继续：词块拼写') : '确认答案'}
+            </button>
+          `;
+        } else {
+          const allFilled = s.slots.every((v) => v !== null);
+          const built = s.slots.map((v) => v?.text ?? '').join(' ');
+          const isOk = s.submitted && built === item.answerTiles.join(' ');
+          bodyHtml += `
+            <div class="card">
+              <div style="font-size:12px;font-weight:700;color:var(--color-primary)">拼出表达：${item.meaning}</div>
+              <div class="slots">
+                ${s.slots.map((slot, i) => `
+                  <button type="button" class="slot-chip ${slot ? '' : 'is-empty'}" data-slot="${i}" ${s.submitted ? 'disabled' : ''}>
+                    ${slot ? slot.text : '___'}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="tiles">
+                ${s.tiles.map((t, i) => `
+                  <button type="button" class="tile-chip" data-tile="${i}" ${t.used || s.submitted ? 'disabled' : ''}>
+                    ${t.text}
+                  </button>
+                `).join('')}
+              </div>
+              ${s.submitted ? `<div style="font-size:13px;font-weight:700;color:${isOk ? 'var(--color-success)' : 'var(--color-error)'}">${isOk ? '✓ 拼写正确！' : `参考答案：${item.answerTiles.join(' ')}`}</div>` : ''}
+            </div>
+            <button type="button" class="btn-primary" id="btn-s4-go" ${!s.submitted && !allFilled ? 'disabled' : ''}>
+              ${s.submitted ? (s.itemIdx + 1 < 3 ? '下一条表达' : '完成体验') : '提交拼写'}
+            </button>
+          `;
+        }
+
+        content.innerHTML = bodyHtml;
+        document.getElementById('btn-skip-lesson').addEventListener('click', () => skipTrial('lesson_top'));
+        document.getElementById('btn-play-ex')?.addEventListener('click', () => speakText(item.phrase));
+        document.getElementById('btn-next-stage')?.addEventListener('click', () => enterStage('s2'));
+
+        content.querySelectorAll('.opt-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            s.selectedOpt = Number(btn.dataset.idx);
+            render();
+          });
+        });
+        document.getElementById('btn-quiz-go')?.addEventListener('click', () => {
+          if (!s.submitted) {
+            s.submitted = true;
+            speakText(item.phrase);
+            render();
+          } else {
+            enterStage(s.stage === 's2' ? 's3' : 's4');
+          }
+        });
+
+        content.querySelectorAll('.tile-chip').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tile = s.tiles[Number(btn.dataset.tile)];
+            const emptyIdx = s.slots.findIndex((v) => v === null);
+            if (emptyIdx === -1 || tile.used) return;
+            tile.used = true;
+            s.slots[emptyIdx] = tile;
+            render();
+          });
+        });
+        content.querySelectorAll('.slot-chip').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.slot);
+            const tile = s.slots[idx];
+            if (!tile) return;
+            tile.used = false;
+            s.slots[idx] = null;
+            render();
+          });
+        });
+        document.getElementById('btn-s4-go')?.addEventListener('click', () => {
+          if (!s.submitted) {
+            s.submitted = true;
+            speakText(item.phrase);
+            render();
+          } else if (s.itemIdx + 1 < 3) {
+            s.itemIdx += 1;
+            enterStage('exposure');
+          } else {
+            s.screen = 'report';
+            logEvent('trial_completed', { item_index: 2, item_total: 3 });
+            render();
+          }
+        });
+        return;
+      }
+
+      if (s.screen === 'report') {
+        top.innerHTML = `<span>体验完成</span><span class="cefr-pill">${tierInfo.cefr}</span>`;
+        content.innerHTML = `
+          <div class="hero-card" style="text-align:center;padding:24px 18px">
+            <div style="font-size:34px">🎉</div>
+            <h2 style="font-size:21px">完成体验！</h2>
+            <p style="font-size:14px;color:var(--color-text-secondary)">
+              正式课 10 个短语，学完短语课即可完成每日打卡
+            </p>
+            <div style="background:var(--color-surface);border:1.5px solid var(--color-outline);border-radius:10px;padding:12px;font-size:13px">
+              已熟悉 <strong>3 个</strong> ${tierInfo.label}表达，接下来开始今日正式短语课就能拿满今日打卡奖励。
+            </div>
+          </div>
+          <div style="display:grid;gap:10px">
+            <button type="button" class="btn-primary" id="btn-go-formal">开始今日短语课</button>
+            <button type="button" class="btn-outline" id="btn-go-browse">先逛逛</button>
+          </div>
+        `;
+        document.getElementById('btn-go-formal').addEventListener('click', () => {
+          s.screen = 'home';
+          logEvent('demo_home_view', { reason: 'start_formal' });
+          render();
+        });
+        document.getElementById('btn-go-browse').addEventListener('click', () => {
+          s.screen = 'home';
+          logEvent('demo_home_view', { reason: 'browse' });
+          render();
+        });
+        return;
+      }
+
+      top.innerHTML = `<span>EasySpeak · 今日学习</span><span class="cefr-pill">${tierInfo.label} ${tierInfo.cefr}</span>`;
+      content.innerHTML = `
+        <div style="display:grid;gap:12px">
+          <div class="hero-card">
+            <span class="cefr-pill">DAILY THEME · 日常沟通</span>
+            <h2 style="font-size:22px">咖啡馆点单与闲聊</h2>
+            <p style="font-size:13px;color:var(--color-text-secondary)">10 个短语 · 10 个单词 · 完成短语课即可打卡</p>
+            <button type="button" class="btn-primary" id="btn-home-start">开始今日短语课 →</button>
+          </div>
+        </div>
+        <div style="text-align:center;font-size:12px;color:var(--color-text-hint)">跳过后直接进入首页，不再展示体验课</div>
+      `;
+      document.getElementById('btn-home-start').addEventListener('click', () => {
+        logEvent('lesson_started', { learn_type: 'phrase', item_total: 10 });
+        alert('演示结束：正式应用中将进入今日 10 个短语的正式课程！');
+      });
+    }
+
+    document.getElementById('btn-restart-demo').addEventListener('click', () => {
+      clearTimeout(exposureTimer);
+      s.screen = 'onboarding';
+      s.logs = [];
+      renderLogs();
+      render();
+    });
+
+    renderLogs();
+    render();
+  </script>
+</body>
+</html>

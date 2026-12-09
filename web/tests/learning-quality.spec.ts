@@ -48,15 +48,17 @@ const mediaMarks = (page: Page) => page.evaluate(() =>
   (window as typeof window & { mediaMarks: { src: string; event: string; time: number }[] }).mediaMarks)
 
 for (const correct of [true, false]) {
-  test(`quiz ${correct ? 'correct' : 'wrong'} feedback finishes audio before one queued advance`, async ({ page }) => {
+  test(`quiz ${correct ? 'correct' : 'wrong'} feedback plays SFX then cued TTS and single-advances`, async ({ page }) => {
     await mockApp(page)
     await mockMedia(page)
     await page.goto('/quiz-play?mode=theme&category=life')
+    await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
     await page.locator('.opt').nth(correct ? 0 : 1).click()
     await page.getByRole('button', { name: '确认答案', exact: true }).click()
+    await expect.poll(async () => (await mediaMarks(page))
+      .some((m) => m.event === 'ended' && m.src.includes('/tts?'))).toBe(true)
     const next = page.getByRole('button', { name: '下一题', exact: true })
     await next.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
-    await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
     await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
     const marks = await mediaMarks(page)
     const sfx = marks.find((m) => m.event === 'play' && m.src.includes(correct ? 'correct-20261110.mp3' : 'error-20261106.mp3'))!
@@ -109,8 +111,7 @@ test('synchronous media error releases queued Continue without reload', async ({
   await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
 })
 
-test('stalled answer audio releases one queued Continue at the safety timeout', async ({ page }) => {
-  test.setTimeout(40000)
+test('stalled answer audio is cancelled by Continue and advances immediately once', async ({ page }) => {
   await mockApp(page)
   await mockMedia(page)
   await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [choice, { ...choice, question_id: 2 }] }))
@@ -118,10 +119,13 @@ test('stalled answer audio releases one queued Continue at the safety timeout', 
   await page.goto('/quiz-play?mode=theme&category=life')
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await expect.poll(async () => (await mediaMarks(page))
+    .some((m) => m.event === 'ended' && m.src.includes('correct-20261110.mp3'))).toBe(true)
+  const clickedAt = Date.now()
   const next = page.getByRole('button', { name: '下一题', exact: true })
   await next.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
-  await expect(page.locator('.qplay-meta')).toContainText('1 / 2')
-  await expect(page.locator('.qplay-meta')).toContainText('2 / 2', { timeout: 18000 })
+  await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
+  expect(Date.now() - clickedAt).toBeLessThan(2000)
 })
 
 test('exposure plays the matching example once after a 700ms pause following target pronunciation', async ({ page }) => {
@@ -155,7 +159,7 @@ test('cancelling exposure during the 700ms pause prevents delayed example playba
     } })
   })
   await page.goto('/learn/1/word')
-  // 继续 enables at 2000ms; barista ends at 2200ms and schedules example for 2900ms.
+  // 继续 enables at 500ms; barista ends at 2200ms and schedules example for 2900ms.
   // Poll every 50ms so click lands immediately inside the [2200ms, 2900ms] gap.
   await expect.poll(
     async () => (await mediaMarks(page)).some((mark) => mark.event === 'ended' && mark.src.includes('barista')),
@@ -333,6 +337,8 @@ for (const width of [360, 390, 768, 1440]) {
       await expect(reveal).toBeVisible()
       const beforeReveal = (await mediaMarks(page)).length
       await reveal.click()
+      await expect.poll(async () => (await mediaMarks(page)).slice(beforeReveal)
+        .some((mark) => mark.event === 'ended' && mark.src.includes('/tts?'))).toBe(true)
       for (const label of ['还没记住', '记住了']) {
         const button = page.getByRole('button', { name: label, exact: true })
         await expect(button).toBeVisible()

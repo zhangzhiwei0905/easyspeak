@@ -140,6 +140,14 @@ export function setClientVersionMeta(meta: Partial<ClientVersionMeta>): void {
     /* ignore storage quota failures */
   }
 }
+
+export function getClientContextMeta(): { platform: 'ios' | 'android' | 'web'; clientVersion: string } {
+  const verMeta = readClientVersionMeta()
+  return {
+    platform: CLIENT_PLATFORM,
+    clientVersion: verMeta.otaVersion || LATEST_CHANGELOG.version,
+  }
+}
 function mirrorNative(key: string, value: string | null) {
   if (!NATIVE_SHELL) return
   if (value === null) void Preferences.remove({ key })

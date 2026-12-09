@@ -16,12 +16,15 @@ import AccessGate from './components/AccessGate'
 import FeedbackReplyBanner from './components/FeedbackReplyBanner'
 import NotificationGuideModal from './components/NotificationGuideModal'
 import OnboardingModal from './components/OnboardingModal'
+import TrialLessonModal from './components/TrialLessonModal'
 import TabBar from './components/TabBar'
 import { LoadingDots } from './components/States'
 import Home from './pages/Home'
+import type { DifficultyTier } from './lib/difficulty'
 import { stopAudio } from './lib/audio'
 import { initMobileUpdater } from './lib/mobileUpdater'
 import { maybeOpenNotificationGuideOnLaunch, syncReminderSchedule } from './lib/reminders'
+import { isTrialDismissed, markTrialDismissed } from './lib/trialData'
 import AppStatus from './components/AppStatus'
 
 const Library = lazy(() => import('./pages/Library'))
@@ -99,12 +102,17 @@ function Shell() {
   const [authValidating, setAuthValidating] = useState(initialOptimistic || initialLegacyRestoring)
   const [gateNotice, setGateNotice] = useState<string | null>(() => getGateReason())
   const [needsOnboarding, setNeedsOnboarding] = useState(() => getAuthProfile().needsOnboarding)
+  const [activeTrialTier, setActiveTrialTier] = useState<DifficultyTier | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
   const locationRef = useRef(location)
+  const needsOnboardingRef = useRef(needsOnboarding)
+  const activeTrialTierRef = useRef(activeTrialTier)
 
   useEffect(() => {
     locationRef.current = location
+    needsOnboardingRef.current = needsOnboarding
+    activeTrialTierRef.current = activeTrialTier
   })
 
   useNavigationHistoryTracker()
@@ -128,6 +136,7 @@ function Shell() {
     const unsubscribe = onGateChange((needed, authenticated) => {
       setGate(needed)
       setGateNotice(needed ? getGateReason() : null)
+      if (needed) setActiveTrialTier(null)
       // A current explicit session retires an obsolete, possibly hanging startup check.
       if (authenticated) {
         setAuthReady(true)
@@ -156,13 +165,17 @@ function Shell() {
       void refreshFeedbackUnread(true)
       if (!locationRef.current.pathname.startsWith('/admin')) {
         void syncReminderSchedule().then((plan) => {
-          if (!needsOnboarding && !locationRef.current.pathname.startsWith('/admin')) {
+          if (
+            !needsOnboardingRef.current
+            && !activeTrialTierRef.current
+            && !locationRef.current.pathname.startsWith('/admin')
+          ) {
             maybeOpenNotificationGuideOnLaunch(plan)
           }
         })
       }
     }
-  }, [authReady, authValidating, gate, needsOnboarding])
+  }, [authReady, authValidating, gate, needsOnboarding, activeTrialTier])
 
   useEffect(() => {
     if (!authReady || authValidating || gate) return
@@ -194,8 +207,28 @@ function Shell() {
 
   return (
     <>
-      {needsOnboarding && !isAdminPath && <OnboardingModal />}
-      {!needsOnboarding && !isAdminPath && <NotificationGuideModal />}
+      {needsOnboarding && !isAdminPath && (
+        <OnboardingModal
+          onComplete={(tier) => {
+            if (!isTrialDismissed()) setActiveTrialTier(tier)
+          }}
+        />
+      )}
+      {!needsOnboarding && activeTrialTier && !isAdminPath && (
+        <TrialLessonModal
+          tier={activeTrialTier}
+          onClose={() => {
+            markTrialDismissed()
+            setActiveTrialTier(null)
+          }}
+          onStartFormal={(contentId) => {
+            markTrialDismissed()
+            setActiveTrialTier(null)
+            navigate(contentId ? `/learn/${contentId}/phrase` : '/')
+          }}
+        />
+      )}
+      {!needsOnboarding && !activeTrialTier && !isAdminPath && <NotificationGuideModal />}
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route element={<TabLayout />}>

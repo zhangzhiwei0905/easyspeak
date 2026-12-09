@@ -58,6 +58,18 @@ BROWSER_EVENTS: dict[str, ExceptionDefinition] = {
     "browser.audio.prefetch_failed": ExceptionDefinition(
         "browser.audio.prefetch_failed", "audio", "system", "warning", "发音预取网络失败",
     ),
+    "browser.audio.device_muted": ExceptionDefinition(
+        "browser.audio.device_muted", "audio", "system", "info", "设备处于静音模式，发音或音效被静音",
+    ),
+    "browser.learn.session_load_failed": ExceptionDefinition(
+        "browser.learn.session_load_failed", "learn", "system", "warning", "学习内容加载失败",
+    ),
+    "browser.learn.report_save_failed": ExceptionDefinition(
+        "browser.learn.report_save_failed", "learn", "system", "error", "学习结果保存失败",
+    ),
+    "browser.learn.draft_sync_failed": ExceptionDefinition(
+        "browser.learn.draft_sync_failed", "learn", "system", "warning", "学习进度同步失败",
+    ),
     "browser.websocket.connect_failed": ExceptionDefinition(
         "browser.websocket.connect_failed", "conversation", "system", "error", "实时对话 WebSocket 建连失败",
     ),
@@ -400,7 +412,10 @@ _METADATA_KEYS = {
     "phase", "provider", "provider_model", "provider_region", "stage",
     "audio_kind", "api_status", "websocket_state", "response_count",
     "usage_complete", "platform", "trigger", "source_kind", "frames",
-    "error_name",
+    "error_name", "online", "connection_type", "device_muted", "audio_ctx_state",
+    "visibility", "native_platform", "client_version", "sfx_name",
+    "media_error_code", "media_network_state", "media_ready_state",
+    "error_hint", "elapsed_ms", "learn_type", "content_id",
 }
 
 

@@ -30,8 +30,10 @@ Applies to the daily learning check-in, its AI-conversation quota reward and
   formally learned.
 - Completion is computed from `UserProgress` distinct item IDs for today's
   `DailyContent`, not from a client `daily_completed` flag, local draft or
-  achievement activity. Both phrase and word groups count when each has
-  content; a one-type lesson requires that one group.
+  achievement activity. Completing the phrase group is sufficient for check-in
+  whenever phrases exist; a phrase-less lesson falls back to requiring the word
+  group (`course_learning_progress.daily_completed` still tracks whether all
+  groups in the lesson are finished).
 - Business day is `visible_before()`: the Shanghai calendar date after 09:00,
   otherwise the previous date. This keeps a lesson learned at 00:30 tied to
   the lesson that is still open, not to the upcoming day.

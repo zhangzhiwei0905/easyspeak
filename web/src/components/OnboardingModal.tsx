@@ -8,6 +8,7 @@ import {
   type LearningScenarioId,
 } from '../lib/difficulty'
 import { saveDifficultyPreference, skipOnboarding } from '../lib/auth'
+import { trackFunnel } from '../lib/funnel'
 import { toast } from '../lib/toast'
 
 type SampleTheme = 'drama' | 'work'
@@ -87,7 +88,11 @@ const SAMPLE_SETS: Record<SampleTheme, SampleCardItem[]> = {
   ],
 }
 
-export default function OnboardingModal() {
+export default function OnboardingModal({
+  onComplete,
+}: {
+  onComplete?: (tier: DifficultyTier) => void
+} = {}) {
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [scenes, setScenes] = useState<LearningScenarioId[]>([])
   const [sampleTheme, setSampleTheme] = useState<SampleTheme>('drama')
@@ -95,6 +100,13 @@ export default function OnboardingModal() {
   const [selected, setSelected] = useState<DifficultyTier>('intermediate')
   const [busy, setBusy] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
+  const viewedTracked = useRef(false)
+
+  useEffect(() => {
+    if (viewedTracked.current) return
+    viewedTracked.current = true
+    trackFunnel('onboarding_viewed', { metadata: { step: 1 } })
+  }, [])
 
   useEffect(() => {
     cardRef.current?.scrollTo({ top: 0 })
@@ -117,7 +129,9 @@ export default function OnboardingModal() {
         learningScenarios: scenes,
         surveyVersion: SURVEY_VERSION,
       })
+      trackFunnel('onboarding_completed', { metadata: { difficulty: selected } })
       toast('已为你初始化每日推送难度，后续可在设置中修改')
+      onComplete?.(selected)
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存失败，请重试')
     } finally {

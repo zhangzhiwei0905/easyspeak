@@ -279,6 +279,52 @@ class CheckInTest(unittest.TestCase):
             expired = self.client.post("/api/v1/learn/session", json={"content_id": 1, "learn_type": "word"})
             self.assertEqual(expired.status_code, 422, expired.text)
 
+    def test_completing_phrase_lesson_grants_reward_through_report(self):
+        self.db.add(UserProgress(openid=OPENID, phrase_id=1, mastery=4))
+        self.db.commit()
+        response = self.client.post("/api/v1/learn/report", json={
+            "content_id": 1, "learn_type": "phrase", "total_items": 1,
+            "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 40,
+            "mastery_distribution": {"forgot": 0, "fuzzy": 0, "remembered": 0, "solid": 1},
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertFalse(body["daily_completed"])
+        self.assertTrue(body["check_in"]["checked_in"])
+        self.assertEqual(body["check_in"]["reward_seconds"], 300)
+        self.assertEqual(self.db.query(LearningCheckIn).count(), 1)
+        self.assertEqual(self._balance(), 900 + 300)
+
+    def test_word_only_does_not_checkin_when_phrases_exist(self):
+        self.db.add(UserProgress(openid=OPENID, word_id=1, mastery=4))
+        self.db.commit()
+        response = self.client.post("/api/v1/learn/report", json={
+            "content_id": 1, "learn_type": "word", "total_items": 1,
+            "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 40,
+            "mastery_distribution": {"forgot": 0, "fuzzy": 0, "remembered": 0, "solid": 1},
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertFalse(body["daily_completed"])
+        self.assertIsNone(body["check_in"])
+        self.assertEqual(self.db.query(LearningCheckIn).count(), 0)
+
+    def test_word_only_day_grants_checkin_when_no_phrases_exist(self):
+        self.db.query(Phrase).filter_by(content_id=1).delete()
+        self.db.add(UserProgress(openid=OPENID, word_id=1, mastery=4))
+        self.db.commit()
+        response = self.client.post("/api/v1/learn/report", json={
+            "content_id": 1, "learn_type": "word", "total_items": 1,
+            "first_pass_correct": 1, "retry_correct": 0, "duration_seconds": 40,
+            "mastery_distribution": {"forgot": 0, "fuzzy": 0, "remembered": 0, "solid": 1},
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["daily_completed"])
+        self.assertTrue(body["check_in"]["checked_in"])
+        self.assertEqual(body["check_in"]["reward_seconds"], 300)
+        self.assertEqual(self.db.query(LearningCheckIn).count(), 1)
+
     def test_completing_today_lesson_grants_reward_through_report(self):
         self.db.add(UserProgress(openid=OPENID, phrase_id=1, mastery=4))
         self.db.add(UserProgress(openid=OPENID, word_id=1, mastery=4))

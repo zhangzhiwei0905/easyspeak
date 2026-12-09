@@ -57,7 +57,11 @@ async function finishLearning(page: Page) {
     await page.locator('.focus-actions button').click()
     await page.locator('.focus-actions button').click()
   }
+  const beforeReveal = (await marks(page)).filter((m) => m.src.includes('/tts?') && m.event === 'ended').length
   await page.getByRole('button', { name: '揭示答案', exact: true }).click()
+  await expect.poll(async () =>
+    (await marks(page)).filter((m) => m.src.includes('/tts?') && m.event === 'ended').length
+  ).toBeGreaterThan(beforeReveal)
   await page.getByRole('button', { name: '记住了', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
 }
 
@@ -65,13 +69,24 @@ async function startQuiz(page: Page) {
   await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [choice] }))
   await page.goto('/quiz-play?mode=theme')
   await answerChoice(page, '确认答案')
+  await expect.poll(async () => {
+    const m = await marks(page)
+    return (
+      m.some((item) => item.src.endsWith('/audio/correct-20261110.mp3') && item.event === 'ended')
+      && m.some((item) => item.src.includes('/tts?') && item.event === 'ended')
+    )
+  }).toBe(true)
   await page.getByRole('button', { name: '查看结果', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
 }
 
 async function startReview(page: Page) {
   await page.goto('/practice/review')
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
+  const beforeSubmit = (await marks(page)).filter((m) => m.src.includes('/tts?') && m.event === 'ended').length
   await answerChoice(page, '提交答案')
+  await expect.poll(async () =>
+    (await marks(page)).filter((m) => m.src.includes('/tts?') && m.event === 'ended').length
+  ).toBeGreaterThan(beforeSubmit)
   await page.getByRole('button', { name: '继续', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
 }
 
@@ -119,7 +134,11 @@ test('Review saves each item but sounds only after the final saved answer and na
   await expect(page.getByRole('button', { name: '提交答案', exact: true })).toBeVisible()
   expect(saves).toBe(1)
   expect(await completionPlays(page)).toHaveLength(0)
+  const beforeSubmit = (await marks(page)).filter((m) => m.src.includes('/tts?') && m.event === 'ended').length
   await answerChoice(page, '提交答案')
+  await expect.poll(async () =>
+    (await marks(page)).filter((m) => m.src.includes('/tts?') && m.event === 'ended').length
+  ).toBeGreaterThan(beforeSubmit)
   await page.getByRole('button', { name: '继续', exact: true }).click()
   await expect(page.getByText('保存失败，答案已保留，请重试', { exact: true })).toBeVisible()
   expect(await completionPlays(page)).toHaveLength(0)
@@ -286,4 +305,17 @@ test('completion asset checksum and transformation match secret-free provenance 
   expect(provenance.request.loop).toBe(false)
   const config = await readFile('vite.config.ts', 'utf8')
   for (const file of ['audio/completion-20261209.mp3', 'audio/completion-20261110.mp3', 'audio/correct.mp3', 'audio/correct-20261110.mp3', 'audio/error.mp3', 'audio/error-20261106.mp3']) expect(config).toContain(`'${file}'`)
+})
+
+test('clicking Continue early during answer audio cancels SFX/TTS and plays completion once', async ({ page }) => {
+  await mockApp(page)
+  await trackMedia(page, 'stalled')
+  await page.route('**/api/v1/quiz/generate', (route) => route.fulfill({ json: [choice] }))
+  await page.goto('/quiz-play?mode=theme')
+  await answerChoice(page, '确认答案')
+  await expect.poll(async () => (await marks(page)).some((m) => m.src.endsWith('/audio/correct-20261110.mp3') && m.event === 'play')).toBe(true)
+  await page.getByRole('button', { name: '查看结果', exact: true }).click()
+  await expect(page).toHaveURL(/quiz-result/, { timeout: 5000 })
+  expect(await completionPlays(page)).toHaveLength(1)
+  expect((await marks(page)).some((m) => m.event === 'pause')).toBe(true)
 })

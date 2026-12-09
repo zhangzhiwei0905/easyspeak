@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Copy, Download, Eye, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
+  Copy, Download, Eye, FileClock, Filter, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
   Pencil, Plus, Radio, RefreshCw, Search, Sliders, Sparkles, Ticket, Trash2, Upload, Users, X, ZoomIn,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
@@ -16,6 +16,7 @@ import AdminAISettingsPanel from '../components/AdminAISettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import AdminDayAuditModal from '../components/AdminDayAuditModal'
 import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
+import AdminLearningFunnel from '../components/AdminLearningFunnel'
 import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
 import AdminAppReleasePanel from '../components/AdminAppReleasePanel'
@@ -24,12 +25,14 @@ import ChangelogList from '../components/ChangelogList'
 import { durationText, formatDateTime } from '../lib/format'
 import { backTo } from '../lib/navigation'
 import { DIFFICULTY_OPTIONS, LEARNING_SCENARIOS, difficultyMeta, normalizeDifficultyTier, scenarioLabel } from '../lib/difficulty'
+import { describeExceptionImpact } from '../lib/exceptionLabels'
+import { formatJourneyStop, formatTimelineSummary } from '../lib/funnelLabels'
 import { PUBLICATION_LABELS } from '../lib/publicationState'
 import type { DifficultyTier } from '../types/api'
 import type {
   AdminDay, AdminPhrase, AdminWord, ApplyResult,
   AdminQuotaAdjustMode, AdminQuotaAdjustResponse,
-  AdminFeedbackSummary, AdminUser, AdminUserClientVersion, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
+  AdminFeedbackSummary, AdminUser, AdminUserClientVersion, AdminUserLearningJourney, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
   RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
@@ -68,6 +71,7 @@ type AdminSection =
   | 'speaking'
   | 'covers'
   | 'users'
+  | 'funnel'
   | 'feedback'
   | 'redeem'
   | 'exceptions'
@@ -92,6 +96,7 @@ const NAV_GROUPS: Array<{
     title: '用户与服务',
     items: [
       { id: 'users', label: '用户管理', icon: Users },
+      { id: 'funnel', label: '学习漏斗', icon: Filter },
       { id: 'feedback', label: '用户反馈', icon: MessageSquare },
       { id: 'redeem', label: '兑换码', icon: Ticket },
       { id: 'exceptions', label: '异常监控', icon: AlertTriangle },
@@ -293,6 +298,7 @@ export default function Admin() {
           {section === 'speaking' && <AdminSpeakingWorkspace />}
           {section === 'covers' && <AdminCoversPanel />}
           {section === 'users' && <UsersPanel onUsersSeen={() => setNewUsersCount(0)} />}
+          {section === 'funnel' && <AdminLearningFunnel />}
           {section === 'feedback' && <AdminFeedbackPanel onSummaryChange={setFeedbackSummary} />}
           {section === 'redeem' && <RedeemCodesPanel />}
           {section === 'exceptions' && <AdminUserExceptions />}
@@ -1680,6 +1686,10 @@ function UserDetailDialog({ user, latestAppVersion, onClose, onRequestAdjustQuot
   onRequestDelete: (user: AdminUser) => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const journey = useAdminApi<AdminUserLearningJourney>(
+    () => adminApi.get(`/admin/users/${encodeURIComponent(user.user_id)}/learning-journey`),
+    [user.user_id],
+  )
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -1846,6 +1856,54 @@ function UserDetailDialog({ user, latestAppVersion, onClose, onRequestAdjustQuot
           </>
         ) : (
           <p className="admin-user-notif-empty">该用户未开启或已关闭通知提醒。</p>
+        )}
+      </section>
+
+      <section className="admin-user-notif-panel admin-user-journey-panel" aria-label="学习轨迹">
+        <div className="admin-user-notif-panel__head">
+          <strong>学习轨迹</strong>
+          {journey.data?.last_stop && (
+            <span className="admin-journey-stop">{formatJourneyStop(journey.data.last_stop)}</span>
+          )}
+        </div>
+        {journey.loading && !journey.data ? (
+          <p className="admin-user-notif-empty">正在读取学习轨迹…</p>
+        ) : journey.error || !journey.data ? (
+          <p className="admin-user-notif-empty">暂无学习轨迹记录。</p>
+        ) : (
+          <>
+            {journey.data.problems.length > 0 && (
+              <div className="admin-journey-problems">
+                {journey.data.problems.map((prob) => {
+                  const impact = describeExceptionImpact(prob.error_code, prob.stage).impact
+                  return (
+                    <div key={`${prob.error_code}:${prob.stage ?? ''}`} className="admin-journey-problem">
+                      <span>{impact || prob.reason}</span>
+                      <span className="mono">{prob.count} 次 · {fmtDateTime(prob.last_at)}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {journey.data.timeline.length > 0 ? (
+              <div className="admin-journey-timeline">
+                {journey.data.timeline.map((item, idx) => {
+                  const summary = formatTimelineSummary(item)
+                  return (
+                    <div key={`${item.at}-${item.event}-${idx}`} className={`admin-journey-item is-${item.kind}`}>
+                      <div className="admin-journey-item__main">
+                        <strong>{summary.title}</strong>
+                        {summary.detail && <span>{summary.detail}</span>}
+                      </div>
+                      <time className="mono">{fmtDateTime(item.at)}</time>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="admin-user-notif-empty">暂无漏斗与学习事件记录。</p>
+            )}
+          </>
         )}
       </section>
 

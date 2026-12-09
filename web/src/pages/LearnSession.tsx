@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Check, CheckCircle2, Clock, Flame } from 'lucide-react'
-import { api } from '../lib/api'
+import { ApiError, api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts, getAudioState, cleanTtsText } from '../lib/audio'
+import { flushFunnel, trackFunnel } from '../lib/funnel'
+import { reportBrowserException } from '../lib/userExceptionReporter'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, durationText, todayCN } from '../lib/format'
@@ -34,11 +36,11 @@ import {
 
 /**
  * 四阶段学习流程（对齐小程序 learn-session）：
- * 1 曝光（4s/项 + 自动发音）→ 2/3 阶段测验（答错进重试队列）→ 4 延迟回忆（自评/拼短语）→ 报告
+ * 1 曝光（≥0.5s/项 + 自动发音）→ 2/3 阶段测验（答错进重试队列）→ 4 延迟回忆（自评/拼短语）→ 报告
  * 草稿实时存 localStorage，中途退出下次自动续学。
  */
 
-const MIN_EXPOSURE_MS = 2000
+const MIN_EXPOSURE_MS = 500
 const EXPOSURE_EXAMPLE_DELAY_MS = 700
 
 interface KnownUndoState {
@@ -123,6 +125,27 @@ function LearnSessionInner() {
   const latestDraftRef = useRef<Draft | null>(null)
   const draftSyncTimerRef = useRef<number | undefined>(undefined)
   const lastKnownTapRef = useRef<number>(0)
+  const funnelRef = useRef<{
+    started: boolean
+    completed: boolean
+    exitSent: boolean
+    mode: 'today' | 'history' | 'practice'
+    attemptKey: string
+    phase: Phase
+    itemIndex: number
+    itemTotal: number
+    lastPhase: Phase | null
+  }>({
+    started: false,
+    completed: false,
+    exitSent: false,
+    mode: 'today',
+    attemptKey: '',
+    phase: 'exposure',
+    itemIndex: 0,
+    itemTotal: 0,
+    lastPhase: null,
+  })
   const isPracticeReplay = searchParams.has('practice')
   const recordFirst = (checkId: string, answer: string | boolean | null, failed: boolean, assisted = false, skipped = false) => {
     try {
@@ -138,7 +161,11 @@ function LearnSessionInner() {
   const completionFeedback = pendingSave.current?.achievementFeedback
   const completionCheckIn = pendingSave.current?.checkIn
   const dailyCompleted = saved && pendingSave.current?.dailyCompleted === true
+  const checkedInByReport = saved && completionCheckIn?.checked_in === true
+  const checkInCompleted = dailyCompleted || checkedInByReport
   const singleTypeCompleted = saved && pendingSave.current?.dailyCompleted === false
+  const canContinueOptionalWords = singleTypeCompleted && learnType === 'phrase' && !session?.other_type_completed
+  const needsPhraseForCheckIn = singleTypeCompleted && !checkedInByReport && learnType === 'word' && !session?.other_type_completed
   const currentTypeLabel = learnType === 'phrase' ? '短语' : '单词'
   const nextLearnType = learnType === 'phrase' ? 'word' : 'phrase'
   const nextTypeLabel = nextLearnType === 'phrase' ? '短语' : '单词'
@@ -215,6 +242,11 @@ function LearnSessionInner() {
           ? { content_id: Number(contentId), learn_type: learnType }
           : activityRequest(`learn:${contentId}:${learnType}`, { content_id: Number(contentId), learn_type: learnType })
       } catch {
+        reportBrowserException('browser.learn.draft_sync_failed', {
+          stage: 'local_activity',
+          learn_type: learnType,
+          content_id: Number(contentId) || 0,
+        })
         if (!cancelled) setLoadErr('无法保留本地活动，请检查设备存储后重试。原草稿未删除。')
         return
       }
@@ -225,11 +257,48 @@ function LearnSessionInner() {
           : await api.post<LearnSessionResponse>('/learn/session', request)
         if (cancelled) return
         if (!res.items.length) {
+          reportBrowserException('browser.learn.session_load_failed', {
+            stage: 'empty_items',
+            learn_type: learnType,
+            content_id: Number(contentId) || 0,
+          })
           setLoadErr('该主题暂时没有可学习的内容')
           return
         }
         restoreMemory(res)
         setSession(res)
+        const mode: 'today' | 'history' | 'practice' = isPracticeReplay
+          ? 'practice'
+          : res.content_date && res.content_date < todayCN()
+            ? 'history'
+            : 'today'
+        const attemptKey = `${contentId}:${learnType}:${todayCN()}`
+        const markStarted = (resumedSession: boolean, initPhase: Phase, initIdx: number, initTotal: number) => {
+          funnelRef.current = {
+            started: true,
+            completed: false,
+            exitSent: false,
+            mode,
+            attemptKey,
+            phase: initPhase,
+            itemIndex: initIdx,
+            itemTotal: initTotal,
+            lastPhase: null,
+          }
+          trackFunnel('lesson_started', {
+            attempt_key: attemptKey,
+            content_id: Number(contentId),
+            learn_type: learnType,
+            phase: initPhase,
+            item_index: initIdx,
+            item_total: res.items.length,
+            metadata: {
+              resumed: resumedSession,
+              mode,
+              item_total: res.items.length,
+            },
+          })
+        }
         if (draft) {
           const d = draft
           const ids = new Set(res.items.map((item) => item.id))
@@ -252,6 +321,9 @@ function LearnSessionInner() {
             setKnownIds(d.knownIds ?? [])
             startTime.current = d.startTime
             setResumed(true)
+            const resumedIdx = d.phase === 'exposure' ? d.exposureIndex : d.phase === 'quiz' ? d.quizIndex : d.recallIndex
+            const resumedTotal = d.phase === 'exposure' ? res.items.length : d.phase === 'quiz' ? d.quizQueue.length : d.recallOrder.length
+            markStarted(true, d.phase, resumedIdx, resumedTotal)
             return
           }
         }
@@ -277,14 +349,77 @@ function LearnSessionInner() {
         ])
         setRecallOrder(shuffle(res.items.map((it) => it.id)))
         try { preserveLearningData(key) } catch { setDraftError(true) }
+        markStarted(false, 'exposure', 0, res.items.length)
       } catch (e: unknown) {
-        if (!cancelled) setLoadErr(e instanceof Error ? e.message : '加载失败')
+        if (!cancelled) {
+          const msg = e instanceof Error ? e.message : '加载失败'
+          reportBrowserException('browser.learn.session_load_failed', {
+            stage: 'init',
+            learn_type: learnType,
+            content_id: Number(contentId) || 0,
+            ...(e instanceof ApiError ? { api_status: e.status } : {}),
+            error_hint: msg.slice(0, 80),
+          })
+          setLoadErr(msg)
+        }
       }
     }
 
     void init()
     return () => { cancelled = true }
   }, [contentId, learnType, isPracticeReplay])
+
+  useEffect(() => {
+    const f = funnelRef.current
+    if (!f.started || phase === 'report' || alreadyDone || historical) return
+    const idx = phase === 'exposure' ? exposureIndex : phase === 'quiz' ? quizIndex : recallIndex
+    const tot = phase === 'exposure' ? items.length : phase === 'quiz' ? quizQueue.length : recallOrder.length
+    f.phase = phase
+    f.itemIndex = idx
+    f.itemTotal = tot
+    if (f.lastPhase !== phase && contentId && (learnType === 'phrase' || learnType === 'word')) {
+      f.lastPhase = phase
+      trackFunnel('phase_entered', {
+        attempt_key: f.attemptKey,
+        content_id: Number(contentId),
+        learn_type: learnType,
+        phase,
+        item_index: idx,
+        item_total: tot,
+      })
+    }
+  }, [phase, exposureIndex, items.length, quizIndex, quizQueue.length, recallIndex, recallOrder.length, alreadyDone, historical, contentId, learnType])
+
+  useEffect(() => {
+    if (!contentId || (learnType !== 'phrase' && learnType !== 'word')) return
+    const emitExit = (kind: 'lesson_backgrounded' | 'lesson_exited') => {
+      const f = funnelRef.current
+      if (!f.started || f.completed || f.exitSent || f.phase === 'report') return
+      if (kind === 'lesson_exited') f.exitSent = true
+      const elapsedSec = Math.max(0, Math.round((Date.now() - startTime.current) / 1000))
+      trackFunnel(kind, {
+        attempt_key: f.attemptKey,
+        content_id: Number(contentId),
+        learn_type: learnType,
+        phase: f.phase,
+        item_index: f.itemIndex,
+        item_total: f.itemTotal,
+        metadata: { elapsed_sec: elapsedSec },
+      })
+      void flushFunnel({ keepalive: true })
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') emitExit('lesson_backgrounded')
+    }
+    const onPageHide = () => emitExit('lesson_exited')
+    document.addEventListener('visibilitychange', onVis)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('pagehide', onPageHide)
+      emitExit('lesson_exited')
+    }
+  }, [contentId, learnType])
 
   useEffect(() => () => {
     stopAudio()
@@ -319,12 +454,25 @@ function LearnSessionInner() {
       localStorage.setItem(draftKey(contentId, learnType), JSON.stringify({ ...draft, ownerScope: learningOwnerScope() }))
     } catch {
       setDraftError(true)
+      reportBrowserException('browser.learn.draft_sync_failed', {
+        stage: 'local_draft',
+        learn_type: learnType,
+        content_id: Number(contentId) || 0,
+      })
     }
     if (draftSyncTimerRef.current !== undefined) window.clearTimeout(draftSyncTimerRef.current)
     draftSyncTimerRef.current = window.setTimeout(() => {
       draftSyncTimerRef.current = undefined
       if (latestDraftRef.current) {
-        void saveServerLearnDraft(contentId, learnType, latestDraftRef.current)
+        void saveServerLearnDraft(contentId, learnType, latestDraftRef.current).then((ok) => {
+          if (!ok) {
+            reportBrowserException('browser.learn.draft_sync_failed', {
+              stage: 'draft_sync',
+              learn_type: learnType,
+              content_id: Number(contentId) || 0,
+            })
+          }
+        })
       }
     }, 600)
   }, [
@@ -662,6 +810,20 @@ function LearnSessionInner() {
       }
       if (!persistLearningResult(pendingSave.current)) throw new Error('本地结果无法保存')
       await submitLearningResult(pendingSave.current, api.post)
+      funnelRef.current.completed = true
+      if (contentId && (learnType === 'phrase' || learnType === 'word')) {
+        trackFunnel('lesson_completed', {
+          attempt_key: funnelRef.current.attemptKey || `${contentId}:${learnType}:${todayCN()}`,
+          content_id: Number(contentId),
+          learn_type: learnType,
+          phase: 'report',
+          item_total: items.length,
+          metadata: {
+            duration_sec: pendingSave.current.report.duration_seconds,
+            checked_in: Boolean(pendingSave.current.checkIn?.checked_in),
+          },
+        })
+      }
       setSaved(true)
       if (pendingSave.current.checkIn?.checked_in) {
         void cancelTodayEveningReminder()
@@ -674,13 +836,21 @@ function LearnSessionInner() {
         archiveActivity(`request:learn:${current.content_id}:${current.learn_type}`)
         void deleteServerLearnDraft(current.content_id, current.learn_type as 'phrase' | 'word')
       } catch { /* Acknowledged result remains durable. */ }
-    } catch {
+    } catch (err: unknown) {
+      const hint = err instanceof Error ? err.message.slice(0, 80) : undefined
+      reportBrowserException('browser.learn.report_save_failed', {
+        stage: 'save_session',
+        learn_type: learnType ?? 'unknown',
+        content_id: Number(contentId) || 0,
+        ...(err instanceof ApiError ? { api_status: err.status } : {}),
+        ...(hint ? { error_hint: hint } : {}),
+      })
       setSaveError('学习记录保存失败，当前结果已保留，请重试')
     } finally {
       saving.current = false
       setSubmitting(false)
     }
-  }, [playCompletion])
+  }, [playCompletion, contentId, learnType, items.length])
 
   const finishSession = useCallback((resultsOverride?: Record<number, number>, knownOverride?: number[]) => {
     if (!contentId || !learnType || submitting || pendingSave.current) return
@@ -1284,17 +1454,31 @@ function LearnSessionInner() {
           <div className="result-hero">
             <div className="result-hero__completion-mark result-hero__completion-mark--ceremony"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
             <div className="result-hero__title" role="status" aria-live="polite">
-              {dailyCompleted ? '今日打卡完成' : singleTypeCompleted ? `${currentTypeLabel}打卡` : '学习完成！'}
+              {checkInCompleted
+                ? '今日打卡完成'
+                : singleTypeCompleted
+                  ? `${currentTypeLabel}学习完成`
+                  : '学习完成！'}
             </div>
             <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
               本次学习用时 {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
             </div>
-            {singleTypeCompleted && (
+            {checkInCompleted && !dailyCompleted && canContinueOptionalWords && (
               <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
-                继续{nextTypeLabel}打卡，完成后才算完成今日打卡
+                已完成短语课并打卡，可继续学单词巩固（可选）
               </div>
             )}
-            {dailyCompleted && hasActiveStreak && (
+            {needsPhraseForCheckIn && (
+              <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+                完成短语课即可打卡
+              </div>
+            )}
+            {!checkInCompleted && singleTypeCompleted && learnType === 'phrase' && !session?.other_type_completed && (
+              <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+                完成短语课即可打卡，可继续学单词巩固（可选）
+              </div>
+            )}
+            {checkInCompleted && hasActiveStreak && (
               <p className="result-hero__streak"><Flame size={16} aria-hidden />已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天</p>
             )}
           </div>
@@ -1314,7 +1498,7 @@ function LearnSessionInner() {
             ))}
           </div>
           {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
-          {saved && dailyCompleted && completionCheckIn?.checked_in && (
+          {saved && checkInCompleted && completionCheckIn?.checked_in && (
             <>
               <section className="learning-checkin-receipt" aria-label="学习签到奖励">
                 <span className="learning-checkin-receipt__icon"><Clock size={20} aria-hidden /></span>
@@ -1335,13 +1519,18 @@ function LearnSessionInner() {
               <ReminderPrePromptCard variant="post-checkin" previewTheme={session.theme_zh} />
             </>
           )}
-          {singleTypeCompleted ? (
-            <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`, { replace: true })}>
-              继续{nextTypeLabel}打卡 <span aria-hidden>→</span>
+          {needsPhraseForCheckIn ? (
+            <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/phrase`, { replace: true })}>
+              继续短语打卡 <span aria-hidden>→</span>
             </button>
           ) : (
             <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review', { replace: true })}>
               去复习 <span aria-hidden>→</span>
+            </button>
+          )}
+          {canContinueOptionalWords && (
+            <button className="btn btn-outline btn-block" onClick={() => navigate(`/learn/${contentId}/word`, { replace: true })}>
+              继续学单词（可选）
             </button>
           )}
           <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => backTo(navigate, routerLocation, '/')}>返回今日</button>

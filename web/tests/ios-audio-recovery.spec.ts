@@ -248,6 +248,10 @@ test('iOS interrupted AudioContext resumes via gesture, plays TTS + SFX, and res
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '确认答案', exact: true }).click()
   await expect(page.getByRole('button', { name: '下一题', exact: true })).toBeVisible()
+  await expect.poll(async () => {
+    const p = await page.evaluate(() => (window as unknown as { __iosAudioProbe: { startedSounds: unknown[] } }).__iosAudioProbe)
+    return p.startedSounds.length
+  }).toBeGreaterThanOrEqual(2)
   await page.getByRole('button', { name: '下一题', exact: true }).click()
   await expect(page.locator('.qplay-meta')).toContainText('2 / 2')
   expect(Date.now() - startedAt).toBeLessThan(3000)

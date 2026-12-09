@@ -46,10 +46,11 @@ def course_learning_progress(db: Session, openid: str, content: DailyContent) ->
 
 
 def today_learning_completed(db: Session, openid: str, local_date=None) -> bool:
-    """True when any released lesson for ``local_date`` is completely learned.
+    """True when the released lesson for ``local_date`` earns today's daily check-in.
 
-    Supports multi-difficulty daily content: completing the user's chosen tier
-    (or any released tier for that business date) qualifies for daily check-in.
+    Supports multi-difficulty daily content: completing the phrase group of any
+    released tier qualifies when phrases exist; phrase-less lessons fall back
+    to completing the word group.
     """
     from app.utils.publication import PUBLIC_STATUSES, study_business_date
     local_date = local_date or study_business_date()
@@ -60,10 +61,9 @@ def today_learning_completed(db: Session, openid: str, local_date=None) -> bool:
     )
     for content in contents:
         progress = course_learning_progress(db, openid, content)
-        required = [progress[key] for key, total in (
-            ("phrase_completed", progress["phrases_total"]),
-            ("word_completed", progress["words_total"]),
-        ) if total]
-        if required and all(required):
+        if progress["phrases_total"] > 0:
+            if progress["phrase_completed"]:
+                return True
+        elif progress["words_total"] > 0 and progress["word_completed"]:
             return True
     return False

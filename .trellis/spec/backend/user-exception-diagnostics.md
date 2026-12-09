@@ -82,10 +82,11 @@ Defaults are `days=7`, `kind=system`, `page=1`, `size=20`, newest first.
 
 ```http
 GET /api/v1/admin/user-exceptions/health
+GET /api/v1/admin/user-exceptions/summary?days=7&kind=system
 GET /api/v1/admin/user-exceptions/{event_id}
 ```
 
-The literal `/health` route must be declared before `/{event_id}`.
+The literal `/health` and `/summary` routes must be declared before `/{event_id}`.
 
 ## 3. Contracts
 
@@ -105,14 +106,23 @@ The literal `/health` route must be declared before `/{event_id}`.
 
 ### Browser reporting
 
-- Only codes present in `BROWSER_EVENTS` are accepted. Unknown codes or detail
-  keys return `422`; a per-user budget exceeding 30 events/minute returns
-  `429`, and that report-route failure is excluded from collection.
+- Only codes present in `BROWSER_EVENTS` are accepted (including
+  `browser.audio.device_muted`, `browser.learn.session_load_failed`,
+  `browser.learn.report_save_failed`, and `browser.learn.draft_sync_failed`).
+  Unknown codes or detail keys return `422`; `details` accepts at most 24
+  whitelisted keys (`online`, `connection_type`, `device_muted`,
+  `audio_ctx_state`, `visibility`, `native_platform`, `client_version`,
+  `sfx_name`, `media_error_code`, `media_network_state`, `media_ready_state`,
+  `error_hint`, `elapsed_ms`, `learn_type`, `content_id`, plus earlier context
+  keys). A per-user budget exceeding 30 events/minute returns `429`, and that
+  report-route failure is excluded from collection.
 - The reporter uses a fixed-code union, same-code/page 60-second dedupe,
-  page-error budget of 10/minute, bounded queue of 50, 5-second batches of 20,
-  and `keepalive`.
-- No token, offline state, `401`, network failure, or reporting API failure
-  must never trigger another report.
+  page-error budget of 10/minute, bounded queue of 50 persisted in
+  `localStorage` (`easyspeak_exception_queue_v1`) so offline failures enqueue
+  and flush once online, 5-second batches of 20, up to 3 retry attempts on
+  network/5xx failure (discarding 4xx batches), and `keepalive`.
+- No token, `4xx`, network failure, or reporting API failure must never
+  trigger another report.
 - Browser payloads contain no `Error.message`, console text, query/hash,
   credential, ticket, audio, or transcript. Stack data keeps at most eight
   same-origin file paths with line/column.

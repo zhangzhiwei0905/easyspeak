@@ -1,6 +1,7 @@
 /** HTTP 层：Bearer 注入、401 静默重登重放、错误消息抽取 */
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
+import { LATEST_CHANGELOG } from './changelog'
 import type {
   DifficultyTier,
   EmailSendResponse,
@@ -89,6 +90,56 @@ const NATIVE_SHELL = Capacitor.isNativePlatform()
 const CLIENT_PLATFORM: 'ios' | 'android' | 'web' = NATIVE_SHELL
   ? (Capacitor.getPlatform() === 'ios' ? 'ios' : 'android')
   : 'web'
+const CLIENT_VERSION_META_KEY = 'easyspeak_client_version_meta'
+
+interface ClientVersionMeta {
+  nativeVersion: string | null
+  nativeBuild: number | null
+  otaVersion: string | null
+}
+
+let cachedVersionMeta: ClientVersionMeta | null = null
+
+function readClientVersionMeta(): ClientVersionMeta {
+  if (cachedVersionMeta) return cachedVersionMeta
+  const fallback: ClientVersionMeta = { nativeVersion: null, nativeBuild: null, otaVersion: null }
+  if (typeof localStorage === 'undefined') return fallback
+  try {
+    const raw = localStorage.getItem(CLIENT_VERSION_META_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<ClientVersionMeta>
+    cachedVersionMeta = {
+      nativeVersion: typeof parsed.nativeVersion === 'string' && parsed.nativeVersion.trim()
+        ? parsed.nativeVersion.trim()
+        : null,
+      nativeBuild: typeof parsed.nativeBuild === 'number' && Number.isFinite(parsed.nativeBuild)
+        ? parsed.nativeBuild
+        : null,
+      otaVersion: typeof parsed.otaVersion === 'string' && parsed.otaVersion.trim()
+        ? parsed.otaVersion.trim()
+        : null,
+    }
+    return cachedVersionMeta
+  } catch {
+    return fallback
+  }
+}
+
+export function setClientVersionMeta(meta: Partial<ClientVersionMeta>): void {
+  const prev = readClientVersionMeta()
+  const next: ClientVersionMeta = {
+    nativeVersion: meta.nativeVersion !== undefined ? meta.nativeVersion : prev.nativeVersion,
+    nativeBuild: meta.nativeBuild !== undefined ? meta.nativeBuild : prev.nativeBuild,
+    otaVersion: meta.otaVersion !== undefined ? meta.otaVersion : prev.otaVersion,
+  }
+  cachedVersionMeta = next
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(CLIENT_VERSION_META_KEY, JSON.stringify(next))
+  } catch {
+    /* ignore storage quota failures */
+  }
+}
 function mirrorNative(key: string, value: string | null) {
   if (!NATIVE_SHELL) return
   if (value === null) void Preferences.remove({ key })
@@ -129,6 +180,22 @@ async function authorizedRequest<T>(
   const headers = new Headers(init.headers)
   if (!headers.has('X-Client-Platform')) {
     headers.set('X-Client-Platform', CLIENT_PLATFORM)
+  }
+  if (!headers.has('X-Client-App-Version')) {
+    headers.set('X-Client-App-Version', LATEST_CHANGELOG.version)
+  }
+  if (NATIVE_SHELL) {
+    const verMeta = readClientVersionMeta()
+    if (verMeta.nativeVersion && !headers.has('X-Client-Native-Version')) {
+      headers.set('X-Client-Native-Version', verMeta.nativeVersion)
+    }
+    if (verMeta.nativeBuild !== null && !headers.has('X-Client-Native-Build')) {
+      headers.set('X-Client-Native-Build', String(verMeta.nativeBuild))
+    }
+    const effectiveOta = verMeta.otaVersion || LATEST_CHANGELOG.version
+    if (effectiveOta && !headers.has('X-Client-Ota-Version')) {
+      headers.set('X-Client-Ota-Version', effectiveOta)
+    }
   }
   const token = storage.getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)

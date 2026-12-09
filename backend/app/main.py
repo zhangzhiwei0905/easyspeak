@@ -120,6 +120,13 @@ def _ensure_user_email_and_preference_columns():
         ("ai_practice_reminder_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ("reminder_prompted_at", ts_type),
         ("reminder_permission", "VARCHAR(16)"),
+        ("last_client_platform", "VARCHAR(16)"),
+        ("client_native_platform", "VARCHAR(16)"),
+        ("client_native_version", "VARCHAR(32)"),
+        ("client_native_build", "INTEGER"),
+        ("client_ota_version", "VARCHAR(32)"),
+        ("client_web_version", "VARCHAR(32)"),
+        ("client_version_updated_at", ts_type),
     ]
     for column, ddl in additions:
         if column in existing:

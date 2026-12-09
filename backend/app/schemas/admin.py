@@ -229,6 +229,22 @@ class AdminUserNotificationItem(BaseModel):
     platform: Optional[str] = None
 
 
+class AdminUserClientVersion(BaseModel):
+    """用户最近访问客户端的底座版本与 OTA 热更新版本信息。"""
+    last_platform: Optional[str] = None
+    native_platform: Optional[str] = None
+    native_version: Optional[str] = None
+    native_build: Optional[int] = None
+    native_latest: Optional[bool] = None
+    target_native_version: Optional[str] = None
+    target_native_build: Optional[int] = None
+    ota_version: Optional[str] = None
+    ota_latest: Optional[bool] = None
+    target_ota_version: Optional[str] = None
+    web_version: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
 class AdminUserOut(BaseModel):
     """注册用户 + 使用情况聚合（管理端「用户记录」）。"""
     user_id: str
@@ -271,6 +287,7 @@ class AdminUserOut(BaseModel):
     registered_today: bool = False
     reminder_settings: AdminUserReminderPrefs = Field(default_factory=AdminUserReminderPrefs)
     recent_notifications: list[AdminUserNotificationItem] = Field(default_factory=list)
+    client_version: Optional[AdminUserClientVersion] = None
 
 
 class AdminDailyMetricPoint(BaseModel):
@@ -308,6 +325,12 @@ class AdminUsersDashboard(BaseModel):
     total_conversation_seconds: int = 0
     conversation_users: int = 0
     reminder_enabled_users: int = 0
+    app_version: Optional[str] = None
+    latest_ota_version: Optional[str] = None
+    latest_ios_native: Optional[str] = None
+    latest_android_native: Optional[str] = None
+    outdated_native_users: int = 0
+    outdated_ota_users: int = 0
     daily_trend: list[AdminDailyMetricPoint] = Field(default_factory=list)
 
 

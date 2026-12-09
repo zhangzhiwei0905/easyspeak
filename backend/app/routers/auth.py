@@ -13,7 +13,7 @@ from app.utils.difficulty import (
     parse_learning_scenarios,
 )
 from app.utils.publication import visible_before
-from app.utils.client_platform import detect_client_platform, record_study_platform
+from app.utils.client_platform import detect_client_platform, record_client_version, record_study_platform
 from app.utils.user_identity import identity_from_openid, mask_email, mask_openid
 from jose import jwt
 
@@ -45,6 +45,7 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="User not found")
     request.state.identity = identity_from_openid(user.openid)
     record_study_platform(db, user, request)
+    record_client_version(db, user, request)
     return user
 
 

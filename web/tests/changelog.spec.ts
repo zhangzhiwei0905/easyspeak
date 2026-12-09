@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.8 reminder sync isolation, delivered backfill, AI suppression, cross-device draft sync, and known button fix', () => {
+test('current release notes describe v0.28.9 friendly theme intro notifications, cross-platform dedupe, and client version tracking', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.8')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-08 21:12:15')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.9')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 10:39:06')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['队列隔离', 'delivered_items', 'AI 场景对话', '跨端同步', '已掌握', '最近两条通知']) {
+  for (const change of ['主题简介', 'Android', 'iOS', '兜底去重', '底座', 'OTA', 'Web', '用户管理']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.8 release notes retain reminder sync isolation, delivered backfill, AI suppression, cross-device draft sync, and known button fix', () => {
+  const v0288 = APP_CHANGELOG.find((entry) => entry.version === '0.28.8')
+  expect(v0288?.date).toBe('2026-12-08 21:12:15')
+  expect(v0288?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['队列隔离', 'delivered_items', 'AI 场景对话', '跨端同步', '已掌握', '最近两条通知']) {
+    expect(v0288?.summary).toContain(change)
   }
 })
 

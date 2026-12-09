@@ -16,6 +16,8 @@ export type UserQuickFilter =
   | 'platform_web'
   | 'has_conversation'
   | 'reminder_enabled'
+  | 'outdated_native'
+  | 'outdated_ota'
 
 type TrendMetricKey = 'new_users' | 'checkins' | 'active_users'
 

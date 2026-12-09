@@ -1036,6 +1036,7 @@ export interface ReminderDayPreview {
   date: string
   theme_zh: string | null
   category_zh: string | null
+  introduction?: string | null
   is_today: boolean
 }
 

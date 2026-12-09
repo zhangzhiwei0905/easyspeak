@@ -647,6 +647,21 @@ export interface AdminUserNotificationItem {
   platform?: string | null
 }
 
+export interface AdminUserClientVersion {
+  last_platform?: AdminClientPlatform | null
+  native_platform?: AdminClientPlatform | null
+  native_version?: string | null
+  native_build?: number | null
+  native_latest?: boolean | null
+  target_native_version?: string | null
+  target_native_build?: number | null
+  ota_version?: string | null
+  ota_latest?: boolean | null
+  target_ota_version?: string | null
+  web_version?: string | null
+  updated_at?: string | null
+}
+
 export interface AdminUser {
   user_id: string
   openid: string
@@ -688,6 +703,7 @@ export interface AdminUser {
   registered_today?: boolean
   reminder_settings?: AdminUserReminderPrefs
   recent_notifications?: AdminUserNotificationItem[]
+  client_version?: AdminUserClientVersion | null
 }
 
 export interface AdminDailyMetricPoint {
@@ -721,6 +737,12 @@ export interface AdminUsersDashboard {
   total_conversation_seconds?: number
   conversation_users?: number
   reminder_enabled_users?: number
+  app_version?: string | null
+  latest_ota_version?: string | null
+  latest_ios_native?: string | null
+  latest_android_native?: string | null
+  outdated_native_users?: number
+  outdated_ota_users?: number
   daily_trend: AdminDailyMetricPoint[]
 }
 

@@ -42,6 +42,7 @@ class ReminderDayPreview(BaseModel):
     date: str
     theme_zh: Optional[str] = None
     category_zh: Optional[str] = None
+    introduction: Optional[str] = None
     is_today: bool = False
 
 

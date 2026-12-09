@@ -1963,9 +1963,17 @@ def list_users(
 
     from sqlalchemy import func
 
+    from app.config import get_settings
     from app.models.checkin import LearningCheckIn
     from app.models.quota import ConversationSession, UserQuota
     from app.models.user import User, UserAchievement, UserProgress
+    from app.routers.app_release import (
+        _load_release_config,
+        _parse_semver,
+        _semver_gte,
+        _semver_lt,
+    )
+    from app.schemas.admin import AdminUserClientVersion
     from app.utils.activity import (
         _as_utc_datetime, _calculate_active_streak_days, _shanghai_date, _shanghai_day_range,
     )
@@ -1975,6 +1983,47 @@ def list_users(
     from app.utils.reminder_plan import (
         get_user_reminder_settings,
         load_recent_received_notifications,
+    )
+
+    def _effective_target_native(release_cfg, platform_name: Optional[str]) -> tuple[Optional[str], Optional[int]]:
+        native_cfg = release_cfg.ios if platform_name == "ios" else release_cfg.android if platform_name == "android" else None
+        best_ver = native_cfg.latest_version if native_cfg else None
+        best_build = native_cfg.latest_build if native_cfg else None
+        if release_cfg.ota is not None:
+            ota_min_ver = release_cfg.ota.min_native_version
+            ota_min_build = release_cfg.ota.min_native_build
+            if best_ver is None or _parse_semver(ota_min_ver) > _parse_semver(best_ver):
+                best_ver = ota_min_ver
+            if best_build is None or ota_min_build > best_build:
+                best_build = ota_min_build
+        return best_ver, best_build
+
+    def _is_native_latest(
+        ver: Optional[str],
+        build: Optional[int],
+        target_ver: Optional[str],
+        target_build: Optional[int],
+    ) -> Optional[bool]:
+        if not ver or not target_ver:
+            return None
+        if _semver_lt(ver, target_ver):
+            return False
+        if _parse_semver(ver) == _parse_semver(target_ver) and target_build is not None:
+            if build is None:
+                return None
+            return build >= target_build
+        return True
+
+    release_cfg = _load_release_config(db)
+    app_ver = get_settings().APP_VERSION
+    target_ota_version = release_cfg.ota.version if release_cfg.ota is not None else app_ver
+    ios_target_ver, ios_target_build = _effective_target_native(release_cfg, "ios")
+    android_target_ver, android_target_build = _effective_target_native(release_cfg, "android")
+    latest_ios_label = (
+        f"{ios_target_ver} ({ios_target_build})" if ios_target_ver and ios_target_build is not None else ios_target_ver
+    )
+    latest_android_label = (
+        f"{android_target_ver} ({android_target_build})" if android_target_ver and android_target_build is not None else android_target_ver
     )
 
     now = _admin_users_now()
@@ -2108,6 +2157,8 @@ def list_users(
     study_platform_counts = {"ios": 0, "android": 0, "web": 0}
     total_conversation_seconds = 0
     conversation_users = 0
+    outdated_native_users = 0
+    outdated_ota_users = 0
     for user in users:
         identity = admin_user_identity(user.openid, email=user.email)
         created_utc = _as_utc_datetime(user.created_at) if user.created_at is not None else None
@@ -2216,6 +2267,28 @@ def list_users(
             else []
         )
 
+        last_client_plat = normalize_platform(getattr(user, "last_client_platform", None))
+        native_plat = normalize_platform(getattr(user, "client_native_platform", None))
+        native_ver = getattr(user, "client_native_version", None)
+        native_build = getattr(user, "client_native_build", None)
+        ota_ver = getattr(user, "client_ota_version", None)
+        web_ver = getattr(user, "client_web_version", None)
+        ver_updated_at = _iso(getattr(user, "client_version_updated_at", None))
+        effective_native_plat = native_plat or (reg_platform if reg_platform in ("ios", "android") else last_study if last_study in ("ios", "android") else None)
+        target_native_ver, target_native_build = (
+            (ios_target_ver, ios_target_build)
+            if effective_native_plat == "ios"
+            else (android_target_ver, android_target_build)
+            if effective_native_plat == "android"
+            else (None, None)
+        )
+        native_latest = _is_native_latest(native_ver, native_build, target_native_ver, target_native_build)
+        ota_latest = _semver_gte(ota_ver, target_ota_version) if (ota_ver and target_ota_version) else None
+        if native_latest is False:
+            outdated_native_users += 1
+        if ota_latest is False:
+            outdated_ota_users += 1
+
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),
@@ -2267,6 +2340,20 @@ def list_users(
                 permission_state=getattr(user, "reminder_permission", None),
             ),
             recent_notifications=user_recent_notifs,
+            client_version=AdminUserClientVersion(
+                last_platform=last_client_plat,
+                native_platform=native_plat,
+                native_version=native_ver,
+                native_build=native_build,
+                native_latest=native_latest,
+                target_native_version=target_native_ver,
+                target_native_build=target_native_build,
+                ota_version=ota_ver,
+                ota_latest=ota_latest,
+                target_ota_version=target_ota_version,
+                web_version=web_ver,
+                updated_at=ver_updated_at,
+            ),
         ))
     daily_trend = [
         AdminDailyMetricPoint(
@@ -2315,6 +2402,12 @@ def list_users(
             total_conversation_seconds=total_conversation_seconds,
             conversation_users=conversation_users,
             reminder_enabled_users=len(enabled_openids),
+            app_version=app_ver,
+            latest_ota_version=target_ota_version,
+            latest_ios_native=latest_ios_label,
+            latest_android_native=latest_android_label,
+            outdated_native_users=outdated_native_users,
+            outdated_ota_users=outdated_ota_users,
             daily_trend=daily_trend,
         ),
         items=items,

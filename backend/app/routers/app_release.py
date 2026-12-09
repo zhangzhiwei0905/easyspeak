@@ -3,10 +3,13 @@ from datetime import datetime, timezone
 import re
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from jose import jwt
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
+from app.models.user import User
 from app.routers.admin import verify_admin
 from app.schemas.app_release import (
     AppDownloadPlatformInfo,
@@ -19,6 +22,7 @@ from app.schemas.app_release import (
     OtaReleaseNoteEntry,
     PublishPendingOtaRequest,
 )
+from app.utils.client_platform import record_client_version
 from app.utils.provider import get_setting, set_setting
 
 APP_RELEASE_KEY = "app.mobile_release"
@@ -96,17 +100,47 @@ def _load_release_config(db: Session) -> AppReleaseConfig:
         return AppReleaseConfig()
 
 
+def _optional_user_from_header(authorization: Optional[str], db: Session) -> Optional[User]:
+    if not authorization:
+        return None
+    token = authorization.replace("Bearer ", "") if authorization.startswith("Bearer ") else authorization
+    if not token:
+        return None
+    cfg = get_settings()
+    try:
+        payload = jwt.decode(token, cfg.JWT_SECRET_KEY, algorithms=[cfg.JWT_ALGORITHM])
+        openid = payload.get("sub")
+    except Exception:
+        return None
+    if not openid:
+        return None
+    return db.query(User).filter(User.openid == openid).first()
+
+
 @router.get("/update-check", response_model=AppUpdateCheckResponse)
 async def check_app_update(
+    request: Request,
     response: Response,
     platform: Literal["ios", "android"] = Query(...),
     native_version: str = Query(..., min_length=1, max_length=32),
     native_build: int = Query(..., ge=0),
     bundle_version: Optional[str] = Query(default=None, max_length=32),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
     """Decide whether mobile client should apply an OTA bundle or prompt native upgrade."""
     response.headers["Cache-Control"] = "no-store"
+    auth_user = _optional_user_from_header(authorization, db)
+    if auth_user is not None:
+        record_client_version(
+            db,
+            auth_user,
+            request,
+            platform_override=platform,
+            native_version=native_version,
+            native_build=native_build,
+            ota_version=bundle_version or request.headers.get("x-client-app-version") or native_version,
+        )
     cfg = _load_release_config(db)
     native_cfg = cfg.android if platform == "android" else cfg.ios
 

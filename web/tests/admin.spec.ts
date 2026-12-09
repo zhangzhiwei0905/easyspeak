@@ -395,7 +395,7 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
   await expect(page.getByText('AI 已精修（换 1 条）· 76 → 92分')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 
-  await page.getByRole('button', { name: '聚焦审核' }).click()
+  await page.getByRole('button', { name: '聚焦审核', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('已优化一条低质表达并对齐难度。')).toBeVisible()
@@ -1884,6 +1884,177 @@ test('admin users shows empty notification hints by system permission state', as
 
   await rows.nth(2).getByRole('button', { name: /详情/ }).click()
   await expect(detailDialog).toContainText('系统通知权限未开启，无法向设备发送通知。')
+  await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+})
+
+test('admin users shows client native and OTA versions, update badges, detail KPIs, and version quick filters', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  await page.route('**/api/v1/admin/users', (route) => route.fulfill({
+    json: {
+      total: 4,
+      dashboard: {
+        as_of_date: '2026-12-09',
+        checkin_date: '2026-12-09',
+        total_users: 4,
+        new_today: 0,
+        new_yesterday: 0,
+        new_7d: 4,
+        new_30d: 4,
+        checked_in_today: 1,
+        checked_in_yesterday: 1,
+        checked_in_7d_users: 2,
+        total_checkin_users: 2,
+        active_today: 2,
+        active_yesterday: 1,
+        active_7d: 3,
+        streak_2_plus_users: 1,
+        streak_3_plus_users: 0,
+        streak_7_plus_users: 0,
+        max_active_streak: 2,
+        register_platform_counts: { ios: 1, android: 1, web: 1, unknown: 1 },
+        study_platform_counts: { ios: 1, android: 1, web: 1 },
+        total_conversation_seconds: 0,
+        conversation_users: 0,
+        reminder_enabled_users: 1,
+        app_version: '0.28.9',
+        latest_ota_version: '0.28.9',
+        latest_ios_native: '0.28.2 (8)',
+        latest_android_native: '0.28.2 (8)',
+        outdated_native_users: 1,
+        outdated_ota_users: 1,
+        daily_trend: [],
+      },
+      items: [
+        {
+          ...usersPayload.items[0],
+          user_id: 'u-ios-latest',
+          openid: 'sms:181****1111',
+          phone: '18100001111',
+          register_platform: 'ios',
+          study_platforms: ['ios'],
+          client_version: {
+            last_platform: 'ios',
+            native_platform: 'ios',
+            native_version: '0.28.2',
+            native_build: 8,
+            native_latest: true,
+            target_native_version: '0.28.2',
+            target_native_build: 8,
+            ota_version: '0.28.9',
+            ota_latest: true,
+            target_ota_version: '0.28.9',
+            web_version: null,
+            updated_at: '2026-12-09T01:30:00+00:00',
+          },
+        },
+        {
+          ...usersPayload.items[1],
+          user_id: 'u-and-outdated',
+          openid: 'sms:181****2222',
+          phone: '18100002222',
+          register_platform: 'android',
+          study_platforms: ['android'],
+          client_version: {
+            last_platform: 'android',
+            native_platform: 'android',
+            native_version: '0.28.1',
+            native_build: 7,
+            native_latest: false,
+            target_native_version: '0.28.2',
+            target_native_build: 8,
+            ota_version: '0.28.7',
+            ota_latest: false,
+            target_ota_version: '0.28.9',
+            web_version: null,
+            updated_at: '2026-12-09T01:20:00+00:00',
+          },
+        },
+        {
+          ...usersPayload.items[0],
+          user_id: 'u-web-old',
+          openid: 'sms:181****3333',
+          phone: '18100003333',
+          register_platform: 'web',
+          study_platforms: ['web'],
+          client_version: {
+            last_platform: 'web',
+            native_platform: null,
+            native_version: null,
+            native_build: null,
+            native_latest: null,
+            ota_version: null,
+            ota_latest: null,
+            target_ota_version: '0.28.9',
+            web_version: '0.28.8',
+            updated_at: '2026-12-09T01:10:00+00:00',
+          },
+        },
+        {
+          ...usersPayload.items[1],
+          user_id: 'u-unreported',
+          openid: 'sms:181****4444',
+          phone: '18100004444',
+          register_platform: null,
+          study_platforms: [],
+          client_version: null,
+        },
+      ],
+    },
+  }))
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await expect(page.locator('.admin-users__table thead')).toContainText('端来源与版本')
+
+  const rows = page.locator('.admin-users__table tbody tr')
+  await expect(rows).toHaveCount(4)
+
+  await expect(rows.nth(0)).toContainText('0.28.2 (8)')
+  await expect(rows.nth(0)).toContainText('v0.28.9')
+  await expect(rows.nth(0).locator('.admin-version-pill.is-latest')).toHaveCount(2)
+
+  await expect(rows.nth(1)).toContainText('0.28.1 (7)')
+  await expect(rows.nth(1)).toContainText('v0.28.7')
+  await expect(rows.nth(1).locator('.admin-version-pill.is-outdated')).toHaveCount(2)
+
+  await expect(rows.nth(2)).toContainText('网页')
+  await expect(rows.nth(2)).toContainText('v0.28.8')
+  await expect(rows.nth(2)).toContainText('旧版')
+
+  await expect(rows.nth(3)).toContainText('待上报')
+
+  // Quick filters: 底座待更新 & OTA 待更新
+  const filters = page.locator('.admin-users__filters')
+  await filters.getByRole('button', { name: '底座待更新' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('18100002222')
+
+  await filters.getByRole('button', { name: 'OTA 待更新' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('18100002222')
+
+  await filters.getByRole('button', { name: '全部' }).click()
+  await expect(rows).toHaveCount(4)
+
+  // Search by version string
+  await page.getByLabel('搜索用户').fill('0.28.1')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('18100002222')
+  await page.getByLabel('清空用户搜索').click()
+
+  // Detail modal KPIs show exact native/OTA status
+  await rows.nth(1).getByRole('button', { name: /详情/ }).click()
+  const detailDialog = page.getByRole('dialog', { name: '用户详情' })
+  await expect(detailDialog).toContainText('客户端底座')
+  await expect(detailDialog).toContainText('Android 0.28.1 (7)（待更新）')
+  await expect(detailDialog).toContainText('OTA 热更新')
+  await expect(detailDialog).toContainText('v0.28.7（待更新至 v0.28.9）')
+  await expect(detailDialog).toContainText('版本上报时间')
   await detailDialog.getByRole('button', { name: '关闭用户详情' }).click()
 
   await page.setViewportSize({ width: 375, height: 812 })

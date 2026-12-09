@@ -48,6 +48,7 @@ class ReminderPlanTest(unittest.TestCase):
                 date=self.today,
                 theme_zh="机场值机",
                 theme_en="Airport Check-in",
+                introduction="学会值机选座、托运行李与安检常用表达，轻松开启旅程。",
                 category="travel",
                 category_zh="旅行出行",
                 difficulty="beginner",
@@ -68,6 +69,7 @@ class ReminderPlanTest(unittest.TestCase):
                     "date": str(self.today + timedelta(days=1)),
                     "theme_zh": "餐厅加菜",
                     "theme_en": "Ordering Extra Dishes",
+                    "introduction": "在餐厅自信点餐、加菜并沟通口味要求。",
                     "category": "life",
                     "category_zh": "生活日常",
                     "phrases": [{"phrase": "SECRET PHRASE DO NOT LEAK", "meaning": "机密", "explanation": "机密", "examples": []}],
@@ -186,11 +188,15 @@ class ReminderPlanTest(unittest.TestCase):
         self.assertEqual(data["days_since_last_checkin"], 1)
         self.assertEqual(len(data["days"]), 7)
         self.assertEqual(data["days"][0]["theme_zh"], "机场值机")
+        self.assertEqual(data["days"][0]["introduction"], "学会值机选座、托运行李与安检常用表达，轻松开启旅程。")
         self.assertEqual(data["days"][1]["theme_zh"], "餐厅加菜")
-        # Advanced user gets the exact same canonical 09:00 day theme
+        self.assertEqual(data["days"][1]["introduction"], "在餐厅自信点餐、加菜并沟通口味要求。")
+        # Advanced user gets the exact same canonical 09:00 day theme & intro
         self.assertEqual(adv_res.json()["days"][0]["theme_zh"], "机场值机")
+        self.assertEqual(adv_res.json()["days"][0]["introduction"], data["days"][0]["introduction"])
         self.assertEqual(adv_res.json()["days"][1]["theme_zh"], "餐厅加菜")
         self.assertIsNone(data["days"][2]["theme_zh"])
+        self.assertIsNone(data["days"][2]["introduction"])
         self.assertNotIn("SECRET PHRASE DO NOT LEAK", res.text)
         self.assertNotIn("未审核主题不可露出", res.text)
 
@@ -244,7 +250,7 @@ class ReminderPlanTest(unittest.TestCase):
                     "slot_id": 1002,
                     "kind": "morning_theme",
                     "title": "今日新主题：餐厅加菜",
-                    "body": "今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。",
+                    "body": "在餐厅自信点餐、加菜并沟通口味要求。快来轻松开口练一练吧～",
                     "scheduled_at": (now_utc - timedelta(hours=1)).isoformat(),
                 },
                 {
@@ -341,7 +347,7 @@ class ReminderPlanTest(unittest.TestCase):
                     "slot_id": 1002,
                     "kind": "morning_theme",
                     "title": "今日新主题：餐厅点餐",
-                    "body": "今日 5 个地道口语表达已解锁",
+                    "body": "在餐厅自信点餐并沟通口味要求。快来轻松开口练一练吧～",
                     "scheduled_at": slot2_iso,
                 },
             ],
@@ -468,6 +474,129 @@ class ReminderPlanTest(unittest.TestCase):
         plan = plan_resp.json()
         self.assertTrue(plan["checked_in_today"])
         self.assertTrue(plan["practiced_ai_today"])
+
+    def test_undated_and_delayed_delivered_backfill_never_duplicates_or_shifts_scheduled_time(self):
+        from app.utils.reminder_plan import (
+            load_recent_received_notifications,
+            sync_user_notification_schedule,
+        )
+
+        # Simulate Android user who received 09:00 Shanghai (= 01:00 UTC) morning_theme notification
+        morning_utc = datetime(2026, 12, 9, 1, 0, 0, tzinfo=timezone.utc)
+        reopen_19m = morning_utc + timedelta(minutes=19, seconds=54)
+        reopen_6h = morning_utc + timedelta(hours=6, minutes=30)
+        ios_delayed_tap = morning_utc + timedelta(hours=2, minutes=30)
+
+        settings_res = self.client.put("/api/v1/user/reminder-settings", json={
+            "reminder_enabled": True,
+            "morning_reminder_enabled": True,
+            "evening_nudge_enabled": True,
+            "evening_nudge_time": "12:30",
+            "ai_practice_reminder_enabled": True,
+        })
+        self.assertEqual(settings_res.status_code, 200, settings_res.text)
+
+        with self.Session() as db:
+            user_obj = db.get(User, "rem-user")
+            db.add(UserNotificationLog(
+                openid="rem-user",
+                slot_id=1001,
+                kind="morning_theme",
+                title="今日新主题：邻里相处",
+                body="今天围绕邻里相处学习自然打招呼。",
+                scheduled_at=morning_utc.replace(tzinfo=None),
+                status="delivered",
+                platform="android",
+            ))
+            db.commit()
+
+            # Android reopens 19m and 6.5h later with notification still in tray (sent_at=None)
+            for ts in (reopen_19m, reopen_6h):
+                sync_user_notification_schedule(
+                    db,
+                    user_obj,
+                    permission_state="granted",
+                    platform="android",
+                    preserve_schedule=True,
+                    delivered_items=[{
+                        "slot_id": 1001,
+                        "kind": "morning_theme",
+                        "title": "今日新主题：邻里相处",
+                        "body": "今天围绕邻里相处学习自然打招呼。",
+                        "sent_at": None,
+                    }],
+                    now=ts,
+                )
+            # Delayed iOS tap 2.5h later carrying tap timestamp must also dedupe without duplicating
+            sync_user_notification_schedule(
+                db,
+                user_obj,
+                permission_state="granted",
+                platform="ios",
+                preserve_schedule=True,
+                delivered_items=[{
+                    "slot_id": 1001,
+                    "kind": "morning_theme",
+                    "title": "今日新主题：邻里相处",
+                    "body": "今天围绕邻里相处学习自然打招呼。",
+                    "sent_at": ios_delayed_tap,
+                }],
+                now=ios_delayed_tap,
+            )
+            db.commit()
+
+            logs = (
+                db.query(UserNotificationLog)
+                .filter_by(openid="rem-user", status="delivered")
+                .all()
+            )
+            self.assertEqual(len(logs), 1)
+            self.assertEqual(logs[0].scheduled_at, morning_utc.replace(tzinfo=None))
+
+            # Defensive read dedupe for legacy duplicate rows on adv-user (same Shanghai day & title)
+            yesterday_evening = morning_utc - timedelta(hours=12)
+            db.add_all([
+                UserNotificationLog(
+                    openid="adv-user",
+                    slot_id=2001,
+                    kind="daily_checkin",
+                    title="到你设定的英语打卡时间啦",
+                    body="昨晚提醒",
+                    scheduled_at=yesterday_evening.replace(tzinfo=None),
+                    status="delivered",
+                    platform="android",
+                ),
+                UserNotificationLog(
+                    openid="adv-user",
+                    slot_id=1001,
+                    kind="morning_theme",
+                    title="今日新主题：邻里相处",
+                    body="早上主题",
+                    scheduled_at=morning_utc.replace(tzinfo=None),
+                    status="delivered",
+                    platform="android",
+                ),
+                UserNotificationLog(
+                    openid="adv-user",
+                    slot_id=1001,
+                    kind="morning_theme",
+                    title="今日新主题：邻里相处",
+                    body="早上主题",
+                    scheduled_at=reopen_19m.replace(tzinfo=None),
+                    status="delivered",
+                    platform="android",
+                ),
+            ])
+            db.commit()
+
+            grouped = load_recent_received_notifications(
+                db, ["adv-user"], now=reopen_6h, limit_per_user=2,
+            )
+            adv_recent = grouped["adv-user"]
+            self.assertEqual(len(adv_recent), 2)
+            self.assertEqual(adv_recent[0].title, "今日新主题：邻里相处")
+            self.assertEqual(adv_recent[0].scheduled_at, morning_utc.replace(tzinfo=None))
+            self.assertEqual(adv_recent[1].title, "到你设定的英语打卡时间啦")
 
 
 if __name__ == "__main__":

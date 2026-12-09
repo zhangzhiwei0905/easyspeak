@@ -66,13 +66,13 @@ interface DeliveredNotificationRecord {
 }
 
 const MORNING_FALLBACK_LINES = [
-  '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
-  '每天 5 个实用短语已就绪，花 3 分钟开口练起来。',
-  '早安，今日日常英语新场景已开放，来打个卡吧。',
-  '今日口语新内容已上线，3 分钟把新表达装进工具箱。',
-  '新的一天，花 3 分钟学完今日主题，再去场景实战聊两句。',
-  '今日英语主题已准时解锁，随时开始今天的 3 分钟练习。',
-  '今日精选口语表达已上新，花 3 分钟保持你的开口语感。',
+  '新的一天从开口说英语开始！今日实用主题已就绪，快来轻松聊两句吧～',
+  '早安呀，今日生活口语新场景已经解锁，花几分钟把顺口表达装进口袋吧～',
+  '今天的新主题已准时上线，带上咖啡挑几句顺口的表达练起来！',
+  '早上好！今日英语新场景轻松又实用，碎片时间就能开启今天的练习～',
+  '早安！新一天的好心情和地道英语都在路上了，快来打个卡吧～',
+  '今日日常口语新主题已开启，只需 3 分钟就能轻松保持开口语感～',
+  '早安～今天的新内容已经备好，一起来学几句马上能用得上的地道表达吧！',
 ]
 
 const planListeners = new Set<() => void>()
@@ -319,13 +319,26 @@ function dateFallbackIndex(dateStr: string): number {
 /** Fixed 09:00 daily theme push: identical copy for every learner on the same date. */
 export function buildMorningCopy(day: ReminderDayPreview): { title: string; body: string } {
   if (day.theme_zh) {
+    const rawIntro = (day.introduction ?? '').trim()
+    if (rawIntro) {
+      const compact = rawIntro.length > 52
+        ? `${rawIntro.slice(0, 51).replace(/[，、；：,.;:\s]+$/, '')}…`
+        : rawIntro
+      const ended = /[。！？!?~～…]$/.test(compact) ? compact : `${compact}。`
+      return {
+        title: `今日新主题：${day.theme_zh}`,
+        body: `${ended}快来轻松开口练一练吧～`,
+      }
+    }
     return {
       title: `今日新主题：${day.theme_zh}`,
-      body: '今日 5 个地道口语表达已解锁，花 3 分钟开启今天的学习吧。',
+      body: day.category_zh
+        ? `今天带你走进${day.category_zh}的「${day.theme_zh}」场景，一起来解锁地道又顺口的日常表达吧～`
+        : `今天一起来聊聊「${day.theme_zh}」，顺口又实用的地道表达已经准备好啦，快来打卡吧～`,
     }
   }
   return {
-    title: 'EasySpeak 今日新内容已解锁',
+    title: '早安！EasySpeak 今日新主题已解锁',
     body: MORNING_FALLBACK_LINES[dateFallbackIndex(day.date)],
   }
 }
@@ -441,7 +454,7 @@ export function buildPersonalReminderForDay(
       kind: 'daily_checkin',
       route: '/',
       title: '到你设定的英语打卡时间啦',
-      body: `花 3 分钟学完${day.theme_zh ? `今日主题「${day.theme_zh}」` : '今日 5 个地道短语'}，顺手领走对话时长奖励。`,
+      body: `花 3 分钟体验${day.theme_zh ? `今日主题「${day.theme_zh}」` : '今日新鲜口语主题'}，顺手领走对话时长奖励。`,
     }
   }
 
@@ -514,7 +527,7 @@ export function buildPersonalReminderForDay(
       kind: 'daily_checkin',
       route: '/',
       title: '还没开启第一次英语打卡？',
-      body: `花 3 分钟试试${day.theme_zh ? `今日主题「${day.theme_zh}」` : '今日 5 个实用表达'}，轻松迈出第一步。`,
+      body: `花 3 分钟试试${day.theme_zh ? `今日主题「${day.theme_zh}」` : '今天准备的生活口语主题'}，轻松迈出第一步。`,
     }
   }
   return {
@@ -535,6 +548,30 @@ function inferKindFromNotification(id?: number, extra?: Record<string, unknown>)
     if (id === LEGACY_COMEBACK_ID) return 'inactive_nudge'
   }
   return 'daily_checkin'
+}
+
+function asValidIsoTimestamp(value: unknown): string | undefined {
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    return value.toISOString()
+  }
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  const ms = Date.parse(trimmed)
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined
+}
+
+function extractScheduledAt(notification: unknown): string | undefined {
+  if (!notification || typeof notification !== 'object') return undefined
+  const obj = notification as Record<string, unknown>
+  const extra = obj.extra && typeof obj.extra === 'object' ? (obj.extra as Record<string, unknown>) : undefined
+  const data = obj.data && typeof obj.data === 'object' ? (obj.data as Record<string, unknown>) : undefined
+  const schedule = obj.schedule && typeof obj.schedule === 'object' ? (obj.schedule as Record<string, unknown>) : undefined
+  return (
+    asValidIsoTimestamp(extra?.scheduled_at)
+    ?? asValidIsoTimestamp(data?.scheduled_at)
+    ?? asValidIsoTimestamp(schedule?.at)
+  )
 }
 
 async function readDeliveredManagedNotifications(): Promise<{
@@ -558,7 +595,7 @@ async function readDeliveredManagedNotifications(): Promise<{
       const extra = (item.extra && typeof item.extra === 'object'
         ? item.extra
         : undefined) as Record<string, unknown> | undefined
-      const sentAt = typeof extra?.scheduled_at === 'string' ? extra.scheduled_at : undefined
+      const sentAt = extractScheduledAt(item)
       items.push({
         ...(Number.isFinite(id) ? { slot_id: id } : {}),
         kind: inferKindFromNotification(Number.isFinite(id) ? id : undefined, extra),
@@ -598,7 +635,14 @@ async function syncScheduleWithServer(
 }
 
 export async function reportDeliveredNotification(
-  notification: { id?: number; title?: string; body?: string; extra?: Record<string, unknown> } | null | undefined,
+  notification: {
+    id?: number
+    title?: string
+    body?: string
+    extra?: Record<string, unknown>
+    data?: Record<string, unknown>
+    schedule?: { at?: string | Date }
+  } | null | undefined,
 ): Promise<void> {
   if (!isNativeReminderSupported() || !notification) return
   const id = Number(notification.id)
@@ -609,9 +653,7 @@ export async function reportDeliveredNotification(
   const extra = (notification.extra && typeof notification.extra === 'object'
     ? notification.extra
     : undefined) as Record<string, unknown> | undefined
-  const sentAt = typeof extra?.scheduled_at === 'string'
-    ? extra.scheduled_at
-    : new Date().toISOString()
+  const sentAt = extractScheduledAt(notification)
 
   await syncScheduleWithServer(
     'granted',
@@ -623,7 +665,7 @@ export async function reportDeliveredNotification(
         kind: inferKindFromNotification(Number.isFinite(id) ? id : undefined, extra),
         title,
         body: body || title,
-        sent_at: sentAt,
+        ...(sentAt ? { sent_at: sentAt } : {}),
       },
     ],
     true,

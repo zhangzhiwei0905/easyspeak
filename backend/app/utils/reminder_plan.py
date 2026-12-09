@@ -71,14 +71,30 @@ def get_user_reminder_settings(user: User) -> dict:
     }
 
 
-def _pick_shared_day_entry(by_tier: dict[str, tuple[str, str]]) -> tuple[Optional[str], Optional[str]]:
+def _compact_intro(raw: Optional[str], max_len: int = 48) -> Optional[str]:
+    """Normalize a daily theme introduction into a concise notification-friendly sentence."""
+    cleaned = " ".join((raw or "").split()).strip()
+    if not cleaned:
+        return None
+    for sep in ("。", "！", "？"):
+        idx = cleaned.find(sep)
+        if 0 < idx < max_len:
+            return cleaned[: idx + 1]
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max_len - 1].rstrip("，、；：,.;: ") + "…"
+
+
+def _pick_shared_day_entry(
+    by_tier: dict[str, tuple[str, str, str]],
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
     """Pick canonical day theme shared across all users for the fixed 09:00 push."""
     if DEFAULT_DIFFICULTY in by_tier and by_tier[DEFAULT_DIFFICULTY][0]:
         return by_tier[DEFAULT_DIFFICULTY]
     for key in sorted(by_tier):
         if by_tier[key][0]:
             return by_tier[key]
-    return None, None
+    return None, None, None
 
 
 def _compute_checkin_continuity(
@@ -134,13 +150,14 @@ def build_reminder_plan(db: Session, user: User) -> dict:
     target_dates = [today_date + timedelta(days=offset) for offset in range(7)]
     start_date, end_date = target_dates[0], target_dates[-1]
 
-    published_by_date: dict[date, dict[str, tuple[str, str]]] = {}
+    published_by_date: dict[date, dict[str, tuple[str, str, str]]] = {}
     pub_rows = (
         db.query(
             DailyContent.date,
             DailyContent.difficulty,
             DailyContent.theme_zh,
             DailyContent.category_zh,
+            DailyContent.introduction,
         )
         .filter(
             DailyContent.date >= start_date,
@@ -149,14 +166,15 @@ def build_reminder_plan(db: Session, user: User) -> dict:
         )
         .all()
     )
-    for row_date, row_diff, theme_zh, category_zh in pub_rows:
+    for row_date, row_diff, theme_zh, category_zh, introduction in pub_rows:
         tier = normalize_difficulty(row_diff) or DEFAULT_DIFFICULTY
         published_by_date.setdefault(row_date, {})[tier] = (
             (theme_zh or "").strip(),
             (category_zh or "").strip(),
+            (introduction or "").strip(),
         )
 
-    approved_by_date: dict[date, dict[str, tuple[str, str]]] = {}
+    approved_by_date: dict[date, dict[str, tuple[str, str, str]]] = {}
     rev_rows = (
         db.query(ContentRevision)
         .filter(
@@ -178,18 +196,20 @@ def build_reminder_plan(db: Session, user: User) -> dict:
             payload = {}
         theme_zh = str(payload.get("theme_zh") or "").strip()
         category_zh = str(payload.get("category_zh") or "").strip()
+        intro_text = str(payload.get("introduction") or "").strip()
         if theme_zh:
-            bucket[tier] = (theme_zh, category_zh)
+            bucket[tier] = (theme_zh, category_zh, intro_text)
 
     days: list[dict] = []
     for offset, day in enumerate(target_dates):
-        theme_zh, category_zh = _pick_shared_day_entry(published_by_date.get(day, {}))
+        theme_zh, category_zh, introduction = _pick_shared_day_entry(published_by_date.get(day, {}))
         if not theme_zh:
-            theme_zh, category_zh = _pick_shared_day_entry(approved_by_date.get(day, {}))
+            theme_zh, category_zh, introduction = _pick_shared_day_entry(approved_by_date.get(day, {}))
         days.append({
             "date": day.isoformat(),
             "theme_zh": theme_zh or None,
             "category_zh": category_zh or None,
+            "introduction": _compact_intro(introduction),
             "is_today": offset == 0,
         })
 
@@ -306,28 +326,65 @@ def sync_user_notification_schedule(
         kind = str(d_item.get("kind") or "daily_checkin").strip()[:32] or "daily_checkin"
         slot_id = d_item.get("slot_id")
         raw_sent = d_item.get("sent_at")
-        sent_naive = to_naive_utc(raw_sent) if raw_sent is not None else now_naive
-        if sent_naive > now_naive:
-            sent_naive = now_naive
-        window_start = sent_naive - timedelta(minutes=15)
-        window_end = sent_naive + timedelta(minutes=15)
-        candidates = (
-            db.query(UserNotificationLog)
-            .filter(
-                UserNotificationLog.openid == user.openid,
-                UserNotificationLog.scheduled_at >= window_start,
-                UserNotificationLog.scheduled_at <= window_end,
+        if raw_sent is not None:
+            sent_naive = to_naive_utc(raw_sent)
+            if sent_naive > now_naive:
+                sent_naive = now_naive
+            window_start = sent_naive - timedelta(hours=12)
+            window_end = min(sent_naive + timedelta(hours=2), now_naive + timedelta(minutes=2))
+            slot_window_sec = 7200
+            fallback_scheduled_at = sent_naive
+            candidates = (
+                db.query(UserNotificationLog)
+                .filter(
+                    UserNotificationLog.openid == user.openid,
+                    UserNotificationLog.scheduled_at >= window_start,
+                    UserNotificationLog.scheduled_at <= window_end,
+                )
+                .order_by(UserNotificationLog.scheduled_at.asc(), UserNotificationLog.id.asc())
+                .all()
             )
-            .order_by(UserNotificationLog.scheduled_at.desc(), UserNotificationLog.id.desc())
-            .all()
-        )
-        matched = next(
-            (
-                row for row in candidates
-                if row.title == title or (slot_id is not None and row.slot_id == slot_id)
-            ),
-            None,
-        )
+            matched = next(
+                (
+                    row for row in candidates
+                    if row.title == title or (
+                        slot_id is not None
+                        and row.slot_id == slot_id
+                        and row.kind == kind
+                        and abs((to_naive_utc(row.scheduled_at) - sent_naive).total_seconds()) <= slot_window_sec
+                    )
+                ),
+                None,
+            )
+        else:
+            # Undated reports (e.g. Android status-bar notifications without extra payload,
+            # or legacy delayed taps): match existing notification within the active tray window
+            # so reopening the app never inserts duplicate delivered rows.
+            window_start = now_naive - timedelta(hours=18)
+            window_end = now_naive + timedelta(minutes=2)
+            fallback_scheduled_at = now_naive
+            candidates = (
+                db.query(UserNotificationLog)
+                .filter(
+                    UserNotificationLog.openid == user.openid,
+                    UserNotificationLog.scheduled_at >= window_start,
+                    UserNotificationLog.scheduled_at <= window_end,
+                )
+                .order_by(UserNotificationLog.scheduled_at.asc(), UserNotificationLog.id.asc())
+                .all()
+            )
+            matched = next(
+                (
+                    row for row in candidates
+                    if row.title == title or (
+                        slot_id is not None
+                        and row.slot_id == slot_id
+                        and row.kind == kind
+                        and (now_naive - to_naive_utc(row.scheduled_at)).total_seconds() <= 12 * 3600
+                    )
+                ),
+                None,
+            )
         if matched is not None:
             matched.status = "delivered"
             matched.updated_at = now_naive
@@ -342,7 +399,7 @@ def sync_user_notification_schedule(
                 kind=kind,
                 title=title,
                 body=body,
-                scheduled_at=sent_naive,
+                scheduled_at=fallback_scheduled_at,
                 status="delivered",
                 platform=platform,
                 created_at=now_naive,
@@ -449,9 +506,27 @@ def load_recent_received_notifications(
         )
         .all()
     )
-    grouped: dict[str, list[UserNotificationLog]] = defaultdict(list)
+    per_user_raw: dict[str, list[UserNotificationLog]] = defaultdict(list)
     for row in rows:
-        bucket = grouped[row.openid]
-        if len(bucket) < limit_per_user:
-            bucket.append(row)
+        per_user_raw[row.openid].append(row)
+
+    grouped: dict[str, list[UserNotificationLog]] = defaultdict(list)
+    for openid_key, user_rows in per_user_raw.items():
+        # rows arrive newest-first; overwriting per (shanghai_day, title) preserves
+        # the earliest canonical fire timestamp while hiding legacy duplicate backfills.
+        canonical_by_day_title: dict[tuple[date, str], UserNotificationLog] = {}
+        for row in user_rows:
+            sched_sh = (
+                to_naive_utc(row.scheduled_at)
+                .replace(tzinfo=timezone.utc)
+                .astimezone(SHANGHAI_TZ)
+                .date()
+            )
+            canonical_by_day_title[(sched_sh, row.title)] = row
+        deduped = sorted(
+            canonical_by_day_title.values(),
+            key=lambda item: (to_naive_utc(item.scheduled_at), item.id),
+            reverse=True,
+        )
+        grouped[openid_key] = deduped[:limit_per_user]
     return grouped

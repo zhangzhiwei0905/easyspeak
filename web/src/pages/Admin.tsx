@@ -29,7 +29,7 @@ import type { DifficultyTier } from '../types/api'
 import type {
   AdminDay, AdminPhrase, AdminWord, ApplyResult,
   AdminQuotaAdjustMode, AdminQuotaAdjustResponse,
-  AdminFeedbackSummary, AdminUser, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
+  AdminFeedbackSummary, AdminUser, AdminUserClientVersion, AdminUserListResponse, AdminUsersNewSummary, CoverCategory, CoverDay, CoversResponse,
   DistractorEntry, DistractorListResponse, DraftDay, GenJob,
   RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
@@ -1650,8 +1650,31 @@ function emptyNotifReason(permissionState?: string | null, detailed = false): st
     : '待客户端更新同步'
 }
 
-function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete }: {
+function formatNativeVersionText(cv?: AdminUserClientVersion | null): string | null {
+  if (!cv?.native_version) return null
+  return cv.native_build !== null && cv.native_build !== undefined
+    ? `${cv.native_version} (${cv.native_build})`
+    : cv.native_version
+}
+
+function nativeVersionTargetTitle(cv?: AdminUserClientVersion | null): string | undefined {
+  if (!cv?.target_native_version) return undefined
+  const target = cv.target_native_build !== null && cv.target_native_build !== undefined
+    ? `${cv.target_native_version} (${cv.target_native_build})`
+    : cv.target_native_version
+  return cv.native_latest ? `已是最新底座（目标 ${target}）` : `需更新底座至 ${target}`
+}
+
+function otaVersionTargetTitle(cv?: AdminUserClientVersion | null): string | undefined {
+  if (!cv?.target_ota_version) return undefined
+  return cv.ota_latest
+    ? `OTA 已是最新（v${cv.target_ota_version}）`
+    : `需更新 OTA 至 v${cv.target_ota_version}`
+}
+
+function UserDetailDialog({ user, latestAppVersion, onClose, onRequestAdjustQuota, onRequestDelete }: {
   user: AdminUser
+  latestAppVersion?: string | null
   onClose: () => void
   onRequestAdjustQuota: (user: AdminUser) => void
   onRequestDelete: (user: AdminUser) => void
@@ -1677,11 +1700,38 @@ function UserDetailDialog({ user, onClose, onRequestAdjustQuota, onRequestDelete
   const conversationDurationText = conversationCnt > 0
     ? `${durationText(conversationSecs)}（${conversationCnt} 次）`
     : durationText(conversationSecs)
+  const cv = user.client_version
+  const nativeText = formatNativeVersionText(cv)
+  const nativePlatText = cv?.native_platform ? platformLabel(cv.native_platform) : ''
+  const nativeDetailText = nativeText
+    ? `${nativePlatText ? `${nativePlatText} ` : ''}${nativeText}${
+      cv?.native_latest === true ? '（最新）' : cv?.native_latest === false ? '（待更新）' : ''
+    }`
+    : '待上报'
+  const otaDetailText = cv?.ota_version
+    ? `v${cv.ota_version}${
+      cv.ota_latest === true
+        ? '（已是最新）'
+        : cv.ota_latest === false
+          ? `（待更新至 v${cv.target_ota_version}）`
+          : ''
+    }`
+    : '待上报'
+  const targetWeb = latestAppVersion || cv?.target_ota_version
+  const webDetailText = cv?.web_version
+    ? `v${cv.web_version}${
+      targetWeb ? (cv.web_version === targetWeb ? '（最新）' : `（线上 v${targetWeb}）`) : ''
+    }`
+    : null
 
   const stats: Array<[string, string | number]> = [
     ['注册来源端', platformLabel(user.register_platform)],
     ['最近学习端', user.last_study_platform ? platformLabel(user.last_study_platform) : '暂无记录'],
     ['学习使用端', studyPlatformsSummary(user)],
+    ['客户端底座', nativeDetailText],
+    ['OTA 热更新', otaDetailText],
+    ...(webDetailText ? [['网页端版本', webDetailText] as [string, string]] : []),
+    ...(cv?.updated_at ? [['版本上报时间', fmtDateTime(cv.updated_at)] as [string, string]] : []),
     ['推送难度', difficultyMeta(user.difficulty_preference).badgeText],
     ['问卷状态', surveyStatus],
     ['学习场景', scenarioText],
@@ -2046,6 +2096,8 @@ const USER_QUICK_FILTERS: Array<{ key: UserQuickFilter; label: string }> = [
   { key: 'platform_web', label: 'Web' },
   { key: 'has_conversation', label: '用过 AI 对话' },
   { key: 'reminder_enabled', label: '已开通知' },
+  { key: 'outdated_native', label: '底座待更新' },
+  { key: 'outdated_ota', label: 'OTA 待更新' },
 ]
 
 function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boolean {
@@ -2077,6 +2129,10 @@ function matchesUserQuickFilter(user: AdminUser, filter: UserQuickFilter): boole
       return (user.conversation_seconds ?? 0) > 0
     case 'reminder_enabled':
       return Boolean(user.reminder_settings?.reminder_enabled)
+    case 'outdated_native':
+      return user.client_version?.native_latest === false
+    case 'outdated_ota':
+      return user.client_version?.ota_latest === false
     default:
       return true
   }
@@ -2131,6 +2187,11 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
       if (!matchesUserQuickFilter(u, quickFilter)) return false
       if (!normalized) return true
       const studyLabels = (u.study_platforms ?? []).map((p) => platformLabel(p)).join(' ')
+      const versionTokens = [
+        u.client_version?.native_version ?? '',
+        u.client_version?.ota_version ?? '',
+        u.client_version?.web_version ?? '',
+      ].join(' ').toLowerCase()
       return (
         (u.phone ?? '').toLowerCase().includes(normalized)
         || (u.email ?? '').toLowerCase().includes(normalized)
@@ -2139,6 +2200,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
         || (u.nickname ?? '').toLowerCase().includes(normalized)
         || platformLabel(u.register_platform).toLowerCase().includes(normalized)
         || studyLabels.toLowerCase().includes(normalized)
+        || versionTokens.includes(normalized)
       )
     })
   }, [userItems, onlyNew, quickFilter, normalized])
@@ -2310,7 +2372,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
             <thead>
               <tr>
                 <th>手机号 / 账号</th>
-                <th>端来源</th>
+                <th>端来源与版本</th>
                 <th>AI 对话额度 / 时长</th>
                 <th>学习进度</th>
                 <th>最近活跃</th>
@@ -2362,6 +2424,62 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
                           <span className="admin-users__account-meta">暂无记录</span>
                         )}
                       </div>
+                      {(() => {
+                        const cv = u.client_version
+                        const nativeLabel = formatNativeVersionText(cv)
+                        const otaVer = cv?.ota_version
+                        const webVer = cv?.web_version
+                        const targetWeb = data.dashboard?.app_version || cv?.target_ota_version
+                        const isLatestWeb = webVer && targetWeb ? webVer === targetWeb : null
+                        if (!nativeLabel && !otaVer && !webVer) {
+                          return (
+                            <div className="admin-users__platform-line">
+                              <span className="admin-users__platform-key">版本</span>
+                              <span className="admin-version-pill is-unknown">待上报</span>
+                            </div>
+                          )
+                        }
+                        return (
+                          <>
+                            {nativeLabel && (
+                              <div className="admin-users__platform-line" title={nativeVersionTargetTitle(cv)}>
+                                <span className="admin-users__platform-key">底座</span>
+                                <span className="admin-users__version-code mono">{nativeLabel}</span>
+                                {cv?.native_latest === true && (
+                                  <span className="admin-version-pill is-latest">最新</span>
+                                )}
+                                {cv?.native_latest === false && (
+                                  <span className="admin-version-pill is-outdated">待更新</span>
+                                )}
+                              </div>
+                            )}
+                            {otaVer && (
+                              <div className="admin-users__platform-line" title={otaVersionTargetTitle(cv)}>
+                                <span className="admin-users__platform-key">OTA</span>
+                                <span className="admin-users__version-code mono">v{otaVer}</span>
+                                {cv?.ota_latest === true && (
+                                  <span className="admin-version-pill is-latest">最新</span>
+                                )}
+                                {cv?.ota_latest === false && (
+                                  <span className="admin-version-pill is-outdated">待更新</span>
+                                )}
+                              </div>
+                            )}
+                            {!nativeLabel && !otaVer && webVer && (
+                              <div className="admin-users__platform-line">
+                                <span className="admin-users__platform-key">网页</span>
+                                <span className="admin-users__version-code mono">v{webVer}</span>
+                                {isLatestWeb === true && (
+                                  <span className="admin-version-pill is-latest">最新</span>
+                                )}
+                                {isLatestWeb === false && (
+                                  <span className="admin-version-pill is-outdated">旧版</span>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )
+                      })()}
                     </div>
                   </td>
                   <td
@@ -2478,6 +2596,7 @@ function UsersPanel({ onUsersSeen }: { onUsersSeen?: () => void }) {
       {inspecting && (
         <UserDetailDialog
           user={inspecting}
+          latestAppVersion={data.dashboard?.app_version}
           onClose={() => setInspecting(null)}
           onRequestAdjustQuota={(target) => setAdjustingQuota(target)}
           onRequestDelete={(target) => setPendingDelete(target)}

@@ -34,6 +34,13 @@ class User(Base):
     ai_practice_reminder_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     reminder_prompted_at = Column(DateTime(timezone=True), nullable=True)
     reminder_permission = Column(String(16), nullable=True)
+    last_client_platform = Column(String(16), nullable=True)
+    client_native_platform = Column(String(16), nullable=True)
+    client_native_version = Column(String(32), nullable=True)
+    client_native_build = Column(Integer, nullable=True)
+    client_ota_version = Column(String(32), nullable=True)
+    client_web_version = Column(String(32), nullable=True)
+    client_version_updated_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     progress_records = relationship("UserProgress", back_populates="user")

@@ -2,7 +2,8 @@
 import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { CapacitorUpdater } from '@capgo/capacitor-updater'
-import { API_BASE } from './api'
+import { API_BASE, setClientVersionMeta, storage } from './api'
+import { LATEST_CHANGELOG } from './changelog'
 import { toast } from './toast'
 import type { AppUpdateCheckResponse } from '../types/api'
 
@@ -137,7 +138,9 @@ export function initMobileUpdater(): void {
   void CapacitorUpdater.notifyAppReady().catch(() => {})
   void readLocalVersions()
     .then(({ platform, nativeVersion, nativeBuild, bundleVersion }) => {
-      patchState({ platform, nativeVersion, nativeBuild, bundleVersion })
+      const otaVersion = bundleVersion || LATEST_CHANGELOG.version
+      setClientVersionMeta({ nativeVersion, nativeBuild, otaVersion })
+      patchState({ platform, nativeVersion, nativeBuild, bundleVersion: otaVersion })
     })
     .catch(() => {})
 
@@ -170,6 +173,8 @@ export async function checkForMobileUpdate(
 
     try {
       const { platform, nativeVersion, nativeBuild, bundleVersion } = await readLocalVersions()
+      const reportedOta = bundleVersion || LATEST_CHANGELOG.version
+      setClientVersionMeta({ nativeVersion, nativeBuild, otaVersion: reportedOta })
       patchState({ platform, nativeVersion, nativeBuild, bundleVersion })
 
       const params = new URLSearchParams({
@@ -181,8 +186,15 @@ export async function checkForMobileUpdate(
         params.set('bundle_version', bundleVersion)
       }
 
+      const headers: Record<string, string> = {
+        'X-Client-App-Version': LATEST_CHANGELOG.version,
+      }
+      const token = storage.getToken()
+      if (token) headers.Authorization = `Bearer ${token}`
+
       const resp = await fetch(`${API_BASE}/app/update-check?${params.toString()}`, {
         cache: 'no-store',
+        headers,
       })
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`)

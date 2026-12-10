@@ -5,6 +5,7 @@ import type {
   AuditDimensionScores,
   AuditStatus,
   ContentRevision,
+  DayReviewSummary,
 } from '../types/admin'
 
 export type ReviewDrawerTab = 'diff' | 'phrases' | 'words'
@@ -42,13 +43,19 @@ export const AUDIT_DIMENSIONS: Array<{ key: keyof AuditDimensionScores; label: s
   { key: 'accuracy', label: '严谨' },
 ]
 
+export const REVIEW_STATUS_TABS: Array<{ value: string; label: string }> = [
+  { value: 'active', label: '待处理' },
+  { value: 'pending', label: '待评审' },
+  { value: 'approved', label: '已评审未发布' },
+  { value: 'released', label: '已发布' },
+  { value: 'rejected', label: '已驳回' },
+]
+
 export const AUDIT_FILTER_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '', label: '全部' },
-  { value: 'revised', label: 'AI 已精修' },
-  { value: 'pass', label: 'AI 复审通过' },
+  { value: '', label: '全部 AI 评审' },
+  { value: 'pending_audit', label: '待 AI 评审' },
+  { value: 'passed', label: 'AI 评审通过' },
   { value: 'flag', label: 'AI 预警' },
-  { value: 'unaudited', label: '待 AI 复审' },
-  { value: 'reverted', label: '已恢复原稿' },
 ]
 
 export const TIER_RANK: Record<DifficultyTier, number> = {
@@ -124,7 +131,7 @@ export function getAuditBadge(item: ContentRevision): { label: string; className
   const audit = item.audit
   if (state === 'pass') {
     return {
-      label: `AI 复审通过 · ${audit?.overall_score ?? '-'}分`,
+      label: `AI 评审通过 · ${audit?.overall_score ?? '-'}分`,
       className: 'admin-pill is-published',
     }
   }
@@ -134,8 +141,8 @@ export function getAuditBadge(item: ContentRevision): { label: string; className
       ? `${audit.overall_score} → ${audit.post_revision_score}分`
       : `${audit?.overall_score ?? '-'}分`
     return {
-      label: `AI 已精修（换 ${replaced} 条）· ${scoreText}`,
-      className: 'admin-pill is-pending',
+      label: `AI 评审通过（精修 ${replaced} 处）· ${scoreText}`,
+      className: 'admin-pill is-published',
     }
   }
   if (state === 'flag') {
@@ -146,14 +153,173 @@ export function getAuditBadge(item: ContentRevision): { label: string; className
   }
   if (state === 'reverted') {
     return {
-      label: audit ? `已恢复原稿 · 初评 ${audit.overall_score}分` : '已恢复原稿',
+      label: audit ? `待 AI 评审（已恢复原稿 · 初评 ${audit.overall_score}分）` : '待 AI 评审（已恢复原稿）',
       className: 'admin-pill is-neutral',
     }
   }
   return {
-    label: '待 AI 复审',
+    label: '待 AI 评审',
     className: 'admin-pill is-neutral',
   }
+}
+
+export interface DayReviewConclusion {
+  generation: {
+    generatedCount: number
+    totalTiers: number
+    generatingCount: number
+    isComplete: boolean
+    label: string
+    tone: 'ok' | 'warn' | 'pending'
+    coverFlag: 'failed' | 'running' | null
+  }
+  ai: {
+    state: 'passed' | 'pending_audit' | 'flag'
+    label: string
+    detail: string
+    pillClass: string
+  }
+  review: {
+    state: ContentRevision['status']
+    label: string
+    detail: string
+    pillClass: string
+  }
+}
+
+export function summarizeDayReview(
+  group: DayReviewGroup,
+  serverSummary?: DayReviewSummary,
+): DayReviewConclusion {
+  const uniqueTiers = new Set(group.items.map((it) => it.difficulty ?? 'intermediate'))
+  const totalTiers = serverSummary?.total_tiers || 3
+  const generatedCount = serverSummary ? serverSummary.generated_count : uniqueTiers.size
+  const generatingCount = serverSummary
+    ? serverSummary.generating_count
+    : group.items.filter((it) => it.generation_status === 'running').length
+
+  const coverFlag: 'failed' | 'running' | null = group.items.some((it) => coverStatus(it) === 'failed')
+    ? 'failed'
+    : group.items.some((it) => coverStatus(it) === 'running')
+      ? 'running'
+      : null
+
+  const generation = generatingCount > 0
+    ? {
+        generatedCount,
+        totalTiers,
+        generatingCount,
+        isComplete: false,
+        label: `生成中 ${generatedCount}/${totalTiers}`,
+        tone: 'pending' as const,
+        coverFlag,
+      }
+    : generatedCount >= totalTiers
+      ? {
+          generatedCount,
+          totalTiers,
+          generatingCount,
+          isComplete: true,
+          label: `已生成 ${generatedCount}/${totalTiers}`,
+          tone: 'ok' as const,
+          coverFlag,
+        }
+      : {
+          generatedCount,
+          totalTiers,
+          generatingCount,
+          isComplete: false,
+          label: `待补全 ${generatedCount}/${totalTiers}`,
+          tone: 'warn' as const,
+          coverFlag,
+        }
+
+  const auditedItems = group.items.filter(
+    (it) => it.audit_status === 'pass' || it.audit_status === 'revised' || it.audit_status === 'flag',
+  )
+  const auditedCount = serverSummary ? serverSummary.audited_count : auditedItems.length
+  const aiPassCount = serverSummary
+    ? serverSummary.ai_pass_count
+    : auditedItems.filter((it) => it.audit_status === 'pass' || it.audit_status === 'revised').length
+  const aiFlagCount = serverSummary
+    ? serverSummary.ai_flag_count
+    : auditedItems.filter((it) => it.audit_status === 'flag').length
+  const replacedTotal = serverSummary
+    ? serverSummary.replaced_total
+    : auditedItems.reduce(
+        (acc, it) => acc + (it.audit?.replaced_phrase_count ?? 0) + (it.audit?.replaced_word_count ?? 0),
+        0,
+      )
+  const fallbackScores = auditedItems
+    .map((it) => it.audit?.post_revision_score ?? it.audit?.overall_score)
+    .filter((val): val is number => typeof val === 'number')
+  const avgScore = serverSummary
+    ? serverSummary.avg_score
+    : fallbackScores.length > 0
+      ? Math.round(fallbackScores.reduce((a, b) => a + b, 0) / fallbackScores.length)
+      : null
+
+  const ai: DayReviewConclusion['ai'] = aiFlagCount > 0
+    ? {
+        state: 'flag',
+        label: 'AI 预警',
+        detail: `${aiFlagCount} 档需关注`,
+        pillClass: 'admin-pill is-rejected',
+      }
+    : generatedCount > 0 && auditedCount >= generatedCount && aiPassCount >= generatedCount
+      ? {
+          state: 'passed',
+          label: 'AI 评审通过',
+          detail: [
+            avgScore != null ? `${avgScore}分` : '',
+            replacedTotal > 0 ? `精修 ${replacedTotal} 处` : '',
+          ].filter(Boolean).join(' · '),
+          pillClass: 'admin-pill is-published',
+        }
+      : {
+          state: 'pending_audit',
+          label: '待 AI 评审',
+          detail: auditedCount > 0 ? `已评 ${auditedCount}/${generatedCount} 档` : '尚未评审',
+          pillClass: 'admin-pill is-neutral',
+        }
+
+  const pendingCount = group.items.filter((it) => it.status === 'pending').length
+  const approvedCount = group.items.filter((it) => it.status === 'approved').length
+  const releasedCount = group.items.filter((it) => it.status === 'released').length
+
+  const review: DayReviewConclusion['review'] = pendingCount > 0
+    ? {
+        state: 'pending',
+        label: REVISION_STATUS_LABELS.pending,
+        detail: approvedCount > 0
+          ? `${pendingCount} 待评 · ${approvedCount} 待发布`
+          : group.items.length > 1 && pendingCount < group.items.length
+            ? `${pendingCount}/${group.items.length} 档待评`
+            : '',
+        pillClass: statusPillClass('pending'),
+      }
+    : approvedCount > 0
+      ? {
+          state: 'approved',
+          label: REVISION_STATUS_LABELS.approved,
+          detail: '',
+          pillClass: statusPillClass('approved'),
+        }
+      : releasedCount > 0
+        ? {
+            state: 'released',
+            label: REVISION_STATUS_LABELS.released,
+            detail: '',
+            pillClass: statusPillClass('released'),
+          }
+        : {
+            state: 'rejected',
+            label: REVISION_STATUS_LABELS.rejected,
+            detail: '',
+            pillClass: statusPillClass('rejected'),
+          }
+
+  return { generation, ai, review }
 }
 
 export function shanghaiCalendarDate(offsetDays = 0): string {

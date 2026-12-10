@@ -188,6 +188,60 @@ test('admin workspace renders CEFR difficulty pills, filters, and same-day batch
     if (path.endsWith('/generate/issues')) return json({ items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 })
     if (path.endsWith('/users/new-summary')) return json({ new_count: 0, today_count: 0 })
     if (path.endsWith('/users/mark-seen')) return json({ ok: true })
+    if (path.endsWith('/users/analytics')) {
+      return json({
+        days: 14,
+        total: 3,
+        new_count: 0,
+        today_count: 1,
+        last_seen_at: '2026-12-03T00:00:00Z',
+        dashboard: {
+          as_of_date: '2026-12-03',
+          checkin_date: '2026-12-03',
+          total_users: 3,
+          new_today: 1,
+          new_yesterday: 0,
+          new_7d: 3,
+          new_30d: 3,
+          checked_in_today: 1,
+          checked_in_yesterday: 0,
+          checked_in_7d_users: 1,
+          total_checkin_users: 1,
+          active_today: 1,
+          active_yesterday: 0,
+          active_7d: 2,
+          streak_2_plus_users: 1,
+          streak_3_plus_users: 0,
+          streak_7_plus_users: 0,
+          max_active_streak: 2,
+          register_platform_counts: { ios: 0, android: 0, web: 3, unknown: 0 },
+          study_platform_counts: { ios: 0, android: 0, web: 2 },
+          total_conversation_seconds: 0,
+          conversation_users: 0,
+          reminder_enabled_users: 0,
+          app_version: '0.28.12',
+          latest_ota_version: '0.28.12',
+          latest_ios_native: '0.28.2 (8)',
+          latest_android_native: '0.28.2 (8)',
+          outdated_native_users: 0,
+          outdated_ota_users: 0,
+          daily_trend: [],
+        },
+        survey_summary: {
+          total_users: 3,
+          completed_count: 2,
+          skipped_count: 1,
+          pending_count: 0,
+          difficulty_counts: { beginner: 1, intermediate: 1, advanced: 0 },
+          scenario_counts: { daily: 2, work: 1, drama: 1, study: 0, habit: 0 },
+        },
+        retention_cohorts: [],
+        activity_breakdown: { active_today: 1, active_7d_only: 1, dormant: 1 },
+        streak_breakdown: { zero: 1, one: 1, two_to_six: 1, seven_plus: 0 },
+        version_health: { latest: 3, outdated_native: 0, outdated_ota: 0, pending_report: 0 },
+        quota_buckets: { uninitialized: 0, zero: 0, low: 0, mid: 3, high: 0 },
+      })
+    }
     if (path.endsWith('/users')) {
       return json({
         total: 3,
@@ -238,14 +292,40 @@ test('admin workspace renders CEFR difficulty pills, filters, and same-day batch
       return json({ action: 'publish', updated_count: 2, failed_count: 0, updated_ids: ['rev-1', 'rev-2'], failed: [] })
     }
     if (path.endsWith('/content/revisions')) {
-      const diff = url.searchParams.get('difficulty')
-      const filtered = diff ? revisions.filter((r) => r.difficulty === diff) : revisions
+      const status = url.searchParams.get('status')
+      const filtered = status === 'active'
+        ? revisions.filter((r) => r.status === 'pending' || r.status === 'approved')
+        : status
+          ? revisions.filter((r) => r.status === status)
+          : revisions
       return json({ items: filtered, total: filtered.length, page: 1 })
     }
-    if (path.endsWith('/content/library')) {
+    if (path.endsWith('/content/library/days')) {
       const diff = url.searchParams.get('difficulty')
-      const filtered = diff ? libraryItems.filter((item) => item.difficulty === diff) : libraryItems
-      return json({ items: filtered, total: filtered.length, page: 1, size: 10, pages: 1 })
+      const tiers = diff ? libraryItems.filter((item) => item.difficulty === diff) : libraryItems
+      const dayCards = tiers.length > 0
+        ? [{
+            date: '2026-11-20',
+            theme_zh: '机场登机',
+            theme_en: 'Airport Boarding',
+            category: 'travel',
+            category_zh: '旅行出行',
+            introduction: '登机口沟通表达',
+            image_url: null,
+            effective_image_url: null,
+            tier_count: tiers.length,
+            total_phrases: tiers.reduce((acc, t) => acc + t.phrase_count, 0),
+            total_words: tiers.reduce((acc, t) => acc + t.word_count, 0),
+            tiers: tiers.map((t) => ({
+              ...t,
+              introduction: '登机口沟通表达',
+              matched: true,
+              phrases_preview: [{ phrase: t.difficulty === 'advanced' ? 'expedite boarding' : 'boarding pass', meaning: '登机' }],
+              words_preview: [{ word: 'gate', part_of_speech: 'n.', meaning: '登机口' }],
+            })),
+          }]
+        : []
+      return json({ items: dayCards, total: dayCards.length, total_items: tiers.length, page: 1, size: 10, pages: 1 })
     }
     if (/\/content\/day\//.test(path)) {
       const diff = url.searchParams.get('difficulty') || 'beginner'
@@ -261,42 +341,32 @@ test('admin workspace renders CEFR difficulty pills, filters, and same-day batch
   })
 
   await page.goto('/admin')
-  await expect(page.locator('.admin-review__row')).toHaveCount(4)
-  await expect(page.locator('.admin-review__row').nth(0)).toContainText('A1–A2 · 初级')
-  await expect(page.locator('.admin-review__row').nth(1)).toContainText('C1–C2 · 高级')
-  await expect(page.locator('.admin-review__row').nth(2)).toContainText('B1–B2 · 中级')
-  await expect(page.locator('.admin-review-date-bar')).toHaveCount(2)
-  await expect(page.locator('.admin-review-date-bar').nth(0)).toContainText('2026-11-20 · 共 2 档（2 档待审核）')
-  await expect(page.locator('.admin-review-date-bar').nth(1)).toContainText('2026-11-21 · 共 2 档（1 档待审核）')
+  const rows = page.locator('.admin-day-row')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toContainText('2026-11-20')
+  await expect(rows.nth(0)).toContainText('待补全 2/3')
+  await expect(rows.nth(0)).toContainText('待评审')
+  await expect(rows.nth(1)).toContainText('2026-11-21')
+  await expect(rows.nth(1)).toContainText('1 待评 · 1 待发布')
 
-  // Verify the 2026-11-21 approved row sits AFTER the 2026-11-21 date bar in DOM order
-  const orderOk = await page.evaluate(() => {
-    const children = Array.from(document.querySelectorAll('.admin-review-list > *'))
-    const idxBar21 = children.findIndex((el) => el.classList.contains('admin-review-date-bar') && el.textContent?.includes('2026-11-21'))
-    const idxApproved21 = children.findIndex((el) => el.classList.contains('admin-review__row') && el.textContent?.includes('咖啡点单') && el.textContent?.includes('已审批未发布'))
-    return idxBar21 >= 0 && idxApproved21 > idxBar21
-  })
-  expect(orderOk).toBe(true)
-
-  await page.getByRole('button', { name: '该日全部通过' }).click()
+  await rows.nth(0).getByRole('button', { name: '整日通过' }).click()
   const batchCall = adminRequests.find((r) => r.path.endsWith('/content/revisions/batch-review'))
   expect(batchCall?.body).toEqual({ ids: ['rev-1', 'rev-2'], action: 'publish' })
 
-  await page.getByLabel('难度筛选').selectOption('beginner')
-  await expect(page.locator('.admin-review__row')).toHaveCount(2)
-
   await page.getByRole('tab', { name: '内容库', exact: true }).click()
-  const thead = page.locator('.admin-library__table thead')
-  await expect(thead).toContainText('难度')
-  await expect(thead).not.toContainText('状态')
+  const libCard = page.locator('.admin-lib-day[data-date="2026-11-20"]')
+  await expect(libCard).toBeVisible()
+  await expect(libCard.getByRole('tab')).toHaveCount(2)
   await page.getByLabel('难度', { exact: true }).selectOption('advanced')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(1)
-  await expect(page.locator('.admin-library__table tbody tr')).toContainText('C1–C2 · 高级')
+  await expect(libCard.getByRole('tab')).toHaveCount(1)
+  await expect(libCard).toContainText('C1–C2 · 高级')
+  await expect(libCard).toContainText('expedite boarding')
 
   await page.getByRole('tab', { name: '用户管理' }).click()
-  const surveyPanel = page.getByLabel('问卷与难度分布')
+  const surveyPanel = page.locator('.au-card', { hasText: '学习难度与高频场景画像' })
   await expect(surveyPanel).toBeVisible()
-  await expect(surveyPanel).toContainText('已回收 2 / 3 人（完成率 67% · 跳过 1 · 待填写 0）')
+  await expect(surveyPanel).toContainText('已回收 2 / 3 人，完成率 67%')
+  await expect(surveyPanel).toContainText('已跳过 1 人')
   await expect(surveyPanel).toContainText('日常出行与生活沟通')
-  await expect(surveyPanel).toContainText('2 人（100%）')
+  await expect(surveyPanel).toContainText('2 人 (100%)')
 })

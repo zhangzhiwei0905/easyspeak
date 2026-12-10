@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.13 iOS direct APNs push, feedback reply push, and removal of iOS local notifications', () => {
+test('current release notes describe v0.28.14 conclusion-first admin content review and date-aggregated library', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.13')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-10 10:21:59')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.14')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-10 16:22:54')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '内容审核',
+    '内容生成',
+    'AI 评审通过',
+    '待评审',
+    '已评审未发布',
+    '内容库',
+    'GET /api/v1/admin/content/library/days',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.13 release notes retain iOS direct APNs push, feedback reply push, and removal of iOS local notifications', () => {
+  const v02813 = APP_CHANGELOG.find((entry) => entry.version === '0.28.13')
+  expect(v02813?.date).toBe('2026-12-10 10:21:59')
+  expect(v02813?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     'APNs',
     'HTTP/2',
@@ -15,7 +32,7 @@ test('current release notes describe v0.28.13 iOS direct APNs push, feedback rep
     '/settings?feedback=',
     'Android',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02813?.summary).toContain(change)
   }
 })
 

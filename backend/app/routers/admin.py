@@ -20,7 +20,7 @@ from app.models.daily import DailyContent
 from app.models.distractor_cache import DistractorCache
 from app.models.phrase import Phrase
 from app.models.word import Word
-from app.models.content_revision import ContentRevision, ContentRevisionAudit
+from app.models.content_revision import ContentRevision, ContentRevisionAudit, GenerationJob
 from app.models.ai_provider import AIProvider
 from app.models.quota import RedeemCode
 from app.utils.content_audit import (
@@ -33,11 +33,15 @@ from app.utils.content_audit import (
 from app.utils.publication import (
     consolidate_duplicate_active_revisions,
     content_payload,
+    content_publication_metadata,
+    public_filters,
+    publication_state_expression,
     release_due_content,
     review_revision,
     revision_outputs,
     stage_content,
     supersede_sibling_active_revisions,
+    visible_before,
 )
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
@@ -73,7 +77,6 @@ from app.utils.oss import OssError
 from app.utils import gen_jobs
 from app.routers.auth import mask_openid
 from app.routers.daily import CATEGORY_LABELS
-from app.utils.publication import public_filters, publication_state_expression, content_publication_metadata
 from app.utils.content_gen import PROMPT_KEY as DAILY_PROMPT_KEY
 from app.models.user_exception import UserExceptionLog
 from app.schemas.user_exceptions import (
@@ -316,19 +319,28 @@ def content_categories(_: str = Depends(verify_admin)):
     return [{"key": key, "label": label} for key, label in CATEGORY_LABELS.items()]
 
 
-@router.get("/content/library")
-def content_library(
-    page: int = Query(1, ge=1),
-    size: int = Query(20, ge=1, le=100),
-    q: str = Query("", max_length=200),
-    category: str = Query(None),
-    difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
-    state: str = Query(None, pattern="^(public|hidden)$"),
-    publication_state: str = Query(None, pattern="^(pending|approved|published|rejected|hidden)$"),
-    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+_TIER_RANK = {"beginner": 0, "intermediate": 1, "advanced": 2}
+
+
+def _daily_difficulty_order():
+    return case(
+        (DailyContent.difficulty == "beginner", 0),
+        (DailyContent.difficulty == "intermediate", 1),
+        (DailyContent.difficulty == "advanced", 2),
+        else_=3,
+    )
+
+
+def _apply_library_filters(
+    query,
+    *,
+    q: str = "",
+    category: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    state: Optional[str] = None,
+    publication_state: Optional[str] = None,
+    lifecycle=None,
 ):
-    release_due_content(db)
-    query = db.query(DailyContent)
     if category:
         query = query.filter(DailyContent.category == category)
     if difficulty:
@@ -336,10 +348,9 @@ def content_library(
     if state:
         visible = and_(*public_filters())
         query = query.filter(visible if state == "public" else ~visible)
-    lifecycle = publication_state_expression()
-    if publication_state:
+    if publication_state and lifecycle is not None:
         query = query.filter(lifecycle == publication_state)
-    keyword = q.strip()
+    keyword = (q or "").strip()
     if keyword:
         pattern = "%" + keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         query = query.filter(or_(
@@ -353,6 +364,31 @@ def content_library(
                 Word.word.ilike(pattern, escape="\\"), Word.meaning.ilike(pattern, escape="\\"),
             )),
         ))
+    return query
+
+
+@router.get("/content/library")
+def content_library(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    q: str = Query("", max_length=200),
+    category: str = Query(None),
+    difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
+    state: str = Query(None, pattern="^(public|hidden)$"),
+    publication_state: str = Query(None, pattern="^(pending|approved|published|rejected|hidden)$"),
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    release_due_content(db)
+    lifecycle = publication_state_expression()
+    query = _apply_library_filters(
+        db.query(DailyContent),
+        q=q,
+        category=category,
+        difficulty=difficulty,
+        state=state,
+        publication_state=publication_state,
+        lifecycle=lifecycle,
+    )
     total = query.count()
     pages = max(1, (total + size - 1) // size)
     page = min(page, pages)
@@ -361,7 +397,6 @@ def content_library(
     rows = query.add_columns(phrase_count, word_count, lifecycle).order_by(
         DailyContent.date.desc(), DailyContent.id.desc(),
     ).offset((page - 1) * size).limit(size).all()
-    from app.utils.publication import visible_before
     cutoff = visible_before()
     metadata = content_publication_metadata(db, [(content, lifecycle_state) for content, _, _, lifecycle_state in rows])
     return {
@@ -376,6 +411,176 @@ def content_library(
             **metadata[content.id],
         } for content, phrases, words, _ in rows],
         "total": total, "page": page, "size": size, "pages": pages,
+    }
+
+
+@router.get("/content/library/days")
+def content_library_days(
+    page: int = Query(1, ge=1),
+    size: int = Query(10, ge=1, le=50),
+    q: str = Query("", max_length=200),
+    category: str = Query(None),
+    difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
+    state: str = Query(None, pattern="^(public|hidden)$"),
+    publication_state: str = Query(None, pattern="^(pending|approved|published|rejected|hidden)$"),
+    db: Session = Depends(get_db), _: str = Depends(verify_admin),
+):
+    release_due_content(db)
+    lifecycle = publication_state_expression()
+    filtered_query = _apply_library_filters(
+        db.query(DailyContent),
+        q=q,
+        category=category,
+        difficulty=difficulty,
+        state=state,
+        publication_state=publication_state,
+        lifecycle=lifecycle,
+    )
+    total_items = filtered_query.count()
+    distinct_dates_subq = filtered_query.with_entities(DailyContent.date).distinct().subquery()
+    total_days = db.query(func.count()).select_from(distinct_dates_subq).scalar() or 0
+    pages = max(1, (total_days + size - 1) // size)
+    page = min(page, pages)
+    page_dates = [
+        row[0]
+        for row in db.query(distinct_dates_subq.c.date)
+        .order_by(distinct_dates_subq.c.date.desc())
+        .offset((page - 1) * size)
+        .limit(size)
+        .all()
+    ]
+    if not page_dates:
+        return {
+            "items": [],
+            "total": 0,
+            "total_items": 0,
+            "page": 1,
+            "size": size,
+            "pages": 1,
+        }
+
+    matched_ids = (
+        {
+            row[0]
+            for row in filtered_query.filter(DailyContent.date.in_(page_dates))
+            .with_entities(DailyContent.id)
+            .all()
+        }
+        if q.strip()
+        else None
+    )
+
+    structural_query = _apply_library_filters(
+        db.query(DailyContent),
+        category=category,
+        difficulty=difficulty,
+        state=state,
+        publication_state=publication_state,
+        lifecycle=lifecycle,
+    ).filter(DailyContent.date.in_(page_dates))
+
+    rows = (
+        structural_query.add_columns(lifecycle)
+        .order_by(
+            DailyContent.date.desc(),
+            _daily_difficulty_order().asc(),
+            DailyContent.id.desc(),
+        )
+        .all()
+    )
+    contents = [content for content, _ in rows]
+    content_ids = [content.id for content in contents]
+
+    phrases_by_cid: dict[int, list[dict]] = {}
+    words_by_cid: dict[int, list[dict]] = {}
+    if content_ids:
+        for cid, phrase_text, meaning in (
+            db.query(Phrase.content_id, Phrase.phrase, Phrase.meaning)
+            .filter(Phrase.content_id.in_(content_ids))
+            .order_by(Phrase.sort_order.asc(), Phrase.id.asc())
+            .all()
+        ):
+            phrases_by_cid.setdefault(cid, []).append({
+                "phrase": phrase_text or "",
+                "meaning": meaning or "",
+            })
+        for cid, word_text, pos, meaning in (
+            db.query(Word.content_id, Word.word, Word.part_of_speech, Word.meaning)
+            .filter(Word.content_id.in_(content_ids))
+            .order_by(Word.sort_order.asc(), Word.id.asc())
+            .all()
+        ):
+            words_by_cid.setdefault(cid, []).append({
+                "word": word_text or "",
+                "part_of_speech": pos or "",
+                "meaning": meaning or "",
+            })
+
+    cutoff = visible_before()
+    metadata = content_publication_metadata(db, rows)
+    grouped: dict[str, list[DailyContent]] = {}
+    for content in contents:
+        grouped.setdefault(str(content.date), []).append(content)
+
+    day_items = []
+    for target_date in page_dates:
+        date_str = str(target_date)
+        day_contents = grouped.get(date_str, [])
+        if not day_contents:
+            continue
+        lead = next(
+            (c for c in day_contents if normalize_difficulty(getattr(c, "difficulty", None)) == "intermediate"),
+            day_contents[0],
+        )
+        custom_image = next((c.image_url for c in day_contents if c.image_url), None)
+        lead_category = lead.category or ""
+        tiers = []
+        total_phrases = 0
+        total_words = 0
+        for content in day_contents:
+            diff = normalize_difficulty(getattr(content, "difficulty", None))
+            cefr = getattr(content, "cefr_level", None) or cefr_for_difficulty(diff)
+            p_list = phrases_by_cid.get(content.id, [])
+            w_list = words_by_cid.get(content.id, [])
+            total_phrases += len(p_list)
+            total_words += len(w_list)
+            tiers.append({
+                "id": content.id,
+                "difficulty": diff,
+                "cefr_level": cefr,
+                "theme_zh": content.theme_zh,
+                "theme_en": content.theme_en,
+                "introduction": content.introduction or "",
+                "state": "public" if content.status in ("published", "scheduled") and content.date <= cutoff else "hidden",
+                "phrase_count": len(p_list),
+                "word_count": len(w_list),
+                "matched": matched_ids is None or content.id in matched_ids,
+                "phrases_preview": p_list,
+                "words_preview": w_list,
+                **metadata[content.id],
+            })
+        day_items.append({
+            "date": date_str,
+            "theme_zh": lead.theme_zh,
+            "theme_en": lead.theme_en,
+            "category": lead_category,
+            "category_zh": CATEGORY_LABELS.get(lead_category, lead.category_zh),
+            "introduction": lead.introduction or "",
+            "image_url": custom_image,
+            "effective_image_url": custom_image or category_cover_url(lead_category),
+            "tier_count": len(tiers),
+            "total_phrases": total_phrases,
+            "total_words": total_words,
+            "tiers": tiers,
+        })
+
+    return {
+        "items": day_items,
+        "total": total_days,
+        "total_items": total_items,
+        "page": page,
+        "size": size,
+        "pages": pages,
     }
 
 
@@ -1065,13 +1270,168 @@ def prewarm_day_distractors(
     return {"job_id": job["id"], "status": job["status"]}
 
 
+def _revision_canonical_rank(rev: ContentRevision) -> tuple[int, float, str]:
+    is_active = 1 if rev.status in ("pending", "approved") else 0
+    created = rev.created_at
+    if created is not None:
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        ts = created.timestamp()
+    else:
+        ts = 0.0
+    return (is_active, ts, rev.id)
+
+
+def _build_revision_day_summaries(db: Session, page_outputs: list[dict]) -> dict[str, dict]:
+    if not page_outputs:
+        return {}
+    page_dates: list[date] = []
+    seen_dates: set[str] = set()
+    for item in page_outputs:
+        d_str = item.get("date")
+        if not d_str or d_str in seen_dates:
+            continue
+        seen_dates.add(d_str)
+        page_dates.append(date.fromisoformat(d_str))
+
+    if not page_dates:
+        return {}
+
+    revs = (
+        db.query(ContentRevision)
+        .filter(
+            ContentRevision.target_date.in_(page_dates),
+            ContentRevision.status.in_(("pending", "approved", "released")),
+        )
+        .all()
+    )
+    canonical_rev: dict[tuple[str, str], ContentRevision] = {}
+    for rev in revs:
+        diff = normalize_difficulty(getattr(rev, "difficulty", None)) or "intermediate"
+        key = (str(rev.target_date), diff)
+        prev = canonical_rev.get(key)
+        if prev is None or _revision_canonical_rank(rev) > _revision_canonical_rank(prev):
+            canonical_rev[key] = rev
+
+    live_tiers_by_date: dict[str, set[str]] = {}
+    for d_val, diff_val in (
+        db.query(DailyContent.date, DailyContent.difficulty)
+        .filter(DailyContent.date.in_(page_dates))
+        .all()
+    ):
+        diff = normalize_difficulty(diff_val) or "intermediate"
+        live_tiers_by_date.setdefault(str(d_val), set()).add(diff)
+
+    running_by_date: dict[str, set[str]] = {}
+    with gen_jobs._lock:
+        memory_jobs = list(gen_jobs._jobs.values())
+    for job in memory_jobs:
+        if (
+            job.get("status") == "running"
+            and job.get("kind") in ("preview", "regenerate", "autofill")
+            and job.get("date") in seen_dates
+        ):
+            diff = normalize_difficulty(job.get("difficulty")) or "intermediate"
+            running_by_date.setdefault(job["date"], set()).add(diff)
+    for (snap,) in (
+        db.query(GenerationJob.snapshot_json)
+        .filter(GenerationJob.revision_id.is_(None))
+        .order_by(GenerationJob.started_at.desc(), GenerationJob.id.desc())
+        .limit(50)
+        .all()
+    ):
+        try:
+            job = json.loads(snap)
+        except ValueError:
+            continue
+        if (
+            job.get("status") == "running"
+            and job.get("kind") in ("preview", "regenerate", "autofill")
+            and job.get("date") in seen_dates
+        ):
+            diff = normalize_difficulty(job.get("difficulty")) or "intermediate"
+            running_by_date.setdefault(job["date"], set()).add(diff)
+
+    outputs_by_id = {item["id"]: item for item in page_outputs if item.get("id")}
+    missing_revs = [rev for rev in canonical_rev.values() if rev.id not in outputs_by_id]
+    if missing_revs:
+        for extra in revision_outputs(db, missing_revs):
+            outputs_by_id[extra["id"]] = extra
+
+    canonical_by_date: dict[str, dict[str, dict]] = {}
+    for (d_str, diff), rev in canonical_rev.items():
+        rev_dict = outputs_by_id.get(rev.id)
+        if rev_dict is not None:
+            canonical_by_date.setdefault(d_str, {})[diff] = rev_dict
+
+    summaries: dict[str, dict] = {}
+    for target_d in page_dates:
+        d_str = str(target_d)
+        canon_map = canonical_by_date.get(d_str, {})
+        gen_tiers = sorted(
+            set(canon_map.keys()) | live_tiers_by_date.get(d_str, set()),
+            key=lambda tier: _TIER_RANK.get(tier, 9),
+        )
+        audited_count = 0
+        ai_pass_count = 0
+        ai_revised_count = 0
+        ai_flag_count = 0
+        replaced_total = 0
+        scores: list[int] = []
+        pending_count = 0
+        approved_count = 0
+        released_count = 0
+        for rev_dict in canon_map.values():
+            st = rev_dict.get("status")
+            if st == "pending":
+                pending_count += 1
+            elif st == "approved":
+                approved_count += 1
+            elif st == "released":
+                released_count += 1
+            audit_status = rev_dict.get("audit_status") or "unaudited"
+            audit = rev_dict.get("audit")
+            if audit_status in ("pass", "revised", "flag"):
+                audited_count += 1
+                if audit_status in ("pass", "revised"):
+                    ai_pass_count += 1
+                if audit_status == "revised":
+                    ai_revised_count += 1
+                if audit_status == "flag":
+                    ai_flag_count += 1
+                if audit:
+                    replaced_total += (audit.get("replaced_phrase_count") or 0) + (audit.get("replaced_word_count") or 0)
+                    score = audit.get("post_revision_score")
+                    if score is None:
+                        score = audit.get("overall_score")
+                    if score is not None:
+                        scores.append(int(score))
+        summaries[d_str] = {
+            "date": d_str,
+            "total_tiers": 3,
+            "generated_tiers": gen_tiers,
+            "generated_count": len(gen_tiers),
+            "generating_count": len(running_by_date.get(d_str, set())),
+            "audited_count": audited_count,
+            "ai_pass_count": ai_pass_count,
+            "ai_revised_count": ai_revised_count,
+            "ai_flag_count": ai_flag_count,
+            "replaced_total": replaced_total,
+            "avg_score": round(sum(scores) / len(scores)) if scores else None,
+            "pending_count": pending_count,
+            "approved_count": approved_count,
+            "released_count": released_count,
+        }
+    return summaries
+
+
 @router.get("/content/revisions")
 def list_content_revisions(
     limit: int = Query(50, ge=1, le=200),
     page: int = Query(1, ge=1),
     status: str = Query(None, pattern="^(active|pending|approved|released|rejected)$"),
     difficulty: Optional[str] = Query(None, pattern="^(beginner|intermediate|advanced)$"),
-    audit_state: Optional[str] = Query(None, pattern="^(unaudited|pass|revised|flag|reverted)$"),
+    audit_state: Optional[str] = Query(None, pattern="^(unaudited|pending_audit|pass|revised|passed|flag|reverted)$"),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
     release_due_content(db)
@@ -1095,6 +1455,10 @@ def list_content_revisions(
         )
         if audit_state == "unaudited":
             query = query.filter(latest_verdict.is_(None))
+        elif audit_state == "pending_audit":
+            query = query.filter(or_(latest_verdict.is_(None), latest_verdict == "reverted"))
+        elif audit_state == "passed":
+            query = query.filter(latest_verdict.in_(("pass", "revised")))
         else:
             query = query.filter(latest_verdict == audit_state)
     total = query.count()
@@ -1112,7 +1476,9 @@ def list_content_revisions(
         ContentRevision.created_at.asc(),
         ContentRevision.id.asc(),
     ).offset((page - 1) * limit).limit(limit).all()
-    return {"items": revision_outputs(db, rows), "total": total, "page": page}
+    outputs = revision_outputs(db, rows)
+    day_summaries = _build_revision_day_summaries(db, outputs)
+    return {"items": outputs, "total": total, "page": page, "day_summaries": day_summaries}
 
 
 @router.get("/content/revisions/audit-queue")

@@ -36,8 +36,8 @@ const AUDIT_DIMENSIONS: Array<{ key: keyof AuditDimensionScores; label: string }
 ]
 
 const SOURCE_STATUS_LABELS: Record<string, string> = {
-  pending: '未审批草稿',
-  approved: '已审批未发布',
+  pending: '待评审',
+  approved: '已评审未发布',
   released: '已发布',
   published: '已公开发布',
   hidden: '已隐藏',
@@ -388,7 +388,7 @@ function AdminDayAuditModalInner({
             {(preview.tiers.some((t) => t.source_kind === 'approved_revision')
               || preview.tiers.some((t) => t.source_kind === 'published_content')) && (
               <p className="hint" style={{ fontSize: 12, marginTop: 6 }}>
-                提示：未审批或已审批未发布的档位会原位更新为每档唯一版本，不会重复生成同难度记录；已公开发布档位若需替换，则会生成一份待审修订草稿，不直接改动线上课程。
+                提示：待评审或已评审未发布的档位会原位更新为每档唯一版本，不会重复生成同难度记录；已公开发布档位若需替换，则会生成一份待审修订草稿，不直接改动线上课程。
               </p>
             )}
           </div>

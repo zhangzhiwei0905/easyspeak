@@ -174,7 +174,7 @@ test('admin back exits cleanly without looping through settings or bloating hist
     if (path.endsWith('/autofill')) return route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } })
     if (path.endsWith('/generate/issues')) return route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } })
     if (path.endsWith('/content/categories')) return route.fulfill({ json: [{ key: 'life', label: '生活场景' }] })
-    if (path.endsWith('/content/library')) return route.fulfill({ json: { items: [], total: 0, page: 1, size: 10, pages: 1 } })
+    if (path.endsWith('/content/library/days')) return route.fulfill({ json: { items: [], total: 0, total_items: 0, page: 1, size: 10, pages: 1 } })
     return route.fulfill({ json: { items: [], total: 0, page: 1 } })
   })
 

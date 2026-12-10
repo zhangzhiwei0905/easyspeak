@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eye,
   Loader2,
   RefreshCw,
@@ -13,25 +15,25 @@ import {
 import { adminApi } from '../lib/adminApi'
 import {
   AUDIT_FILTER_OPTIONS,
-  REVISION_STATUS_LABELS,
+  REVIEW_STATUS_TABS,
   TIER_RANK,
-  coverStatus,
   dedupeActiveRevisions,
-  getAuditBadge,
   leadRevisionOfDay,
   relativeDayTag,
   shanghaiCalendarDate,
-  statusPillClass,
+  summarizeDayReview,
   type DayReviewGroup,
   type ReviewDrawerTab,
 } from '../lib/contentReview'
-import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
-import { formatDateTime } from '../lib/format'
+import type { DifficultyTier } from '../lib/difficulty'
 import { toast } from '../lib/toast'
 import { useAdminApi } from '../hooks/useAdminApi'
-import type { BatchRevisionReviewResponse, ContentRevision } from '../types/admin'
+import type {
+  BatchRevisionReviewResponse,
+  ContentRevision,
+  ContentRevisionListResponse,
+} from '../types/admin'
 import DayReviewFocusModal from './DayReviewFocusModal'
-import ThemeCover from './ThemeCover'
 
 const PAGE_SIZE = 60
 
@@ -46,7 +48,6 @@ export default function ContentReviewQueue({
 } = {}) {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('active')
-  const [difficulty, setDifficulty] = useState('')
   const [auditState, setAuditState] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -62,11 +63,11 @@ export default function ContentReviewQueue({
     highlightKey?: string | null
   } | null>(null)
 
-  const list = useAdminApi<{ items: ContentRevision[]; total: number }>(
+  const list = useAdminApi<ContentRevisionListResponse>(
     () => adminApi.get(
-      `/admin/content/revisions?page=${page}&limit=${PAGE_SIZE}${status ? `&status=${status}` : ''}${difficulty ? `&difficulty=${difficulty}` : ''}${auditState ? `&audit_state=${auditState}` : ''}`,
+      `/admin/content/revisions?page=${page}&limit=${PAGE_SIZE}${status ? `&status=${status}` : ''}${auditState ? `&audit_state=${auditState}` : ''}`,
     ),
-    [page, status, difficulty, auditState, refreshSignal],
+    [page, status, auditState, refreshSignal],
   )
 
   const refreshList = list.refresh
@@ -134,7 +135,7 @@ export default function ContentReviewQueue({
     setSelectedIds([])
     setBatchRejectOpen(false)
     setBatchError(null)
-  }, [page, status, difficulty, auditState, normalizedQuery])
+  }, [page, status, auditState, normalizedQuery])
 
   useEffect(() => {
     const valid = new Set(pendingIds)
@@ -252,6 +253,8 @@ export default function ContentReviewQueue({
     return dayGroups
   }, [modalState, filteredDayGroups, dayGroups])
 
+  const daySummaries = list.data?.day_summaries
+
   return (
     <section className="admin-panel admin-review-panel admin-review" aria-label="内容审核">
       <div className="admin-review__header-stack">
@@ -260,11 +263,9 @@ export default function ContentReviewQueue({
             <h2>内容审核</h2>
             {list.data && (
               <span className="admin-pill is-neutral">
-                {filteredDayGroups.length > 0
-                  ? normalizedQuery
-                    ? `匹配 ${filteredDayGroups.length} 日 · ${visibleItems.length} 篇`
-                    : `共 ${filteredDayGroups.length} 日 · ${list.data.total} 篇`
-                  : `共 ${list.data.total} 篇`}
+                {normalizedQuery
+                  ? `匹配 ${filteredDayGroups.length} 日`
+                  : `共 ${filteredDayGroups.length} 日`}
               </span>
             )}
             {hasTodayGroup && (
@@ -304,51 +305,40 @@ export default function ContentReviewQueue({
                 </button>
               )}
             </div>
-
-            <select
-              aria-label="难度筛选"
-              className="admin-input"
-              value={difficulty}
-              onChange={(event) => { setDifficulty(event.target.value); setPage(1) }}
-            >
-              <option value="">全部难度</option>
-              {DIFFICULTY_OPTIONS.map((opt) => (
-                <option key={opt.tier} value={opt.tier}>{opt.shortLabel}</option>
-              ))}
-            </select>
-            <select
-              aria-label="审核状态"
-              className="admin-input"
-              value={status}
-              onChange={(event) => { setStatus(event.target.value); setPage(1) }}
-            >
-              <option value="active">待处理</option>
-              <option value="">全部状态</option>
-              {Object.entries(REVISION_STATUS_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
             <button className="icon-button" title="刷新审核列表" aria-label="刷新审核列表" onClick={list.refresh}>
               <RefreshCw size={16} />
             </button>
           </div>
         </div>
 
-        <div className="admin-audit-pills" role="group" aria-label="AI 审计筛选">
-          {AUDIT_FILTER_OPTIONS.map((opt) => {
-            const active = auditState === opt.value
-            return (
-              <button
-                key={opt.value || 'all'}
-                type="button"
-                aria-pressed={active}
-                className={`admin-pill admin-audit-pill${active ? ' is-active' : ''}`}
-                onClick={() => { setAuditState(opt.value); setPage(1) }}
-              >
-                {opt.label}
-              </button>
-            )
-          })}
+        <div className="admin-review__filter-bar">
+          <div className="admin-segment admin-segment--compact" role="group" aria-label="评审状态筛选">
+            {REVIEW_STATUS_TABS.map((tab) => {
+              const active = status === tab.value
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  aria-pressed={active}
+                  className={`admin-segment__btn${active ? ' is-active' : ''}`}
+                  onClick={() => { setStatus(tab.value); setPage(1) }}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
+
+          <select
+            aria-label="AI 评审筛选"
+            className="admin-input admin-review__ai-select"
+            value={auditState}
+            onChange={(event) => { setAuditState(event.target.value); setPage(1) }}
+          >
+            {AUDIT_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -362,7 +352,7 @@ export default function ContentReviewQueue({
                 disabled={Boolean(batchBusy)}
                 onChange={toggleAllPending}
               />
-              <span>全选本页待审核</span>
+              <span>全选本页待评审</span>
             </label>
             <span className="admin-batch-bar__count">
               已选 <b>{selectedIds.length}</b> / {pendingIds.length} 篇
@@ -454,95 +444,112 @@ export default function ContentReviewQueue({
       )}
 
       {filteredDayGroups.length > 0 && (
-        <div className="admin-review-list">
-          {filteredDayGroups.map((group) => {
-            const lead = leadRevisionOfDay(group.items)
-            const dayTag = relativeDayTag(group.date)
-            const datePendingIds = group.items.filter((it) => it.status === 'pending').map((it) => it.id)
-            const dateApprovedCount = group.items.filter((it) => it.status === 'approved').length
-            const coverItem = group.items.find((it) => it.cover_image_url) ?? lead
-            const dayCoverFailed = group.items.some((it) => coverStatus(it) === 'failed')
-            const dayCoverRunning = group.items.some((it) => coverStatus(it) === 'running')
-            const selectedDayCount = datePendingIds.filter((id) => selectedIds.includes(id)).length
-            const isDayAllSelected = datePendingIds.length > 0 && selectedDayCount === datePendingIds.length
-            const isDaySomeSelected = selectedDayCount > 0 && selectedDayCount < datePendingIds.length
+        <div className="admin-review-board">
+          <div className="admin-review-board__head" aria-hidden="true">
+            <span />
+            <span>日期与主题</span>
+            <span>内容生成</span>
+            <span>AI 评审</span>
+            <span>审核状态</span>
+            <span className="admin-review-board__head-actions">操作</span>
+          </div>
 
-            return (
-              <section
-                key={group.date}
-                data-date={group.date}
-                aria-label={`${group.date} 每日课程审核`}
-                className={`admin-day-card${dayTag === '今日' ? ' is-today' : ''}${selectedDayCount > 0 ? ' is-selected' : ''}`}
-              >
-                <div className="admin-day-card__top">
-                  <div className="admin-day-card__lead">
+          <div className="admin-review-list">
+            {filteredDayGroups.map((group) => {
+              const lead = leadRevisionOfDay(group.items)
+              const dayTag = relativeDayTag(group.date)
+              const datePendingIds = group.items.filter((it) => it.status === 'pending').map((it) => it.id)
+              const selectedDayCount = datePendingIds.filter((id) => selectedIds.includes(id)).length
+              const isDayAllSelected = datePendingIds.length > 0 && selectedDayCount === datePendingIds.length
+              const isDaySomeSelected = selectedDayCount > 0 && selectedDayCount < datePendingIds.length
+              const summary = summarizeDayReview(group, daySummaries?.[group.date])
+
+              return (
+                <section
+                  key={group.date}
+                  data-date={group.date}
+                  aria-label={`${group.date} 每日课程审核`}
+                  className={`admin-day-card admin-day-row${dayTag === '今日' ? ' is-today' : ''}${selectedDayCount > 0 ? ' is-selected' : ''}`}
+                >
+                  <div className="admin-day-row__check">
                     {datePendingIds.length > 0 && (
-                      <div className="admin-review__check">
-                        <input
-                          type="checkbox"
-                          ref={(el) => { if (el) el.indeterminate = isDaySomeSelected }}
-                          aria-label={`选择 ${group.date} ${lead.theme_zh || ''} 全部待审`.trim()}
-                          checked={isDayAllSelected}
-                          disabled={Boolean(batchBusy)}
-                          onChange={(event) => toggleDaySelection(datePendingIds, event.target.checked)}
-                        />
-                      </div>
+                      <input
+                        type="checkbox"
+                        ref={(el) => { if (el) el.indeterminate = isDaySomeSelected }}
+                        aria-label={`选择 ${group.date} ${lead.theme_zh || ''} 全部待审`.trim()}
+                        checked={isDayAllSelected}
+                        disabled={Boolean(batchBusy)}
+                        onChange={(event) => toggleDaySelection(datePendingIds, event.target.checked)}
+                      />
                     )}
-
-                    <button
-                      type="button"
-                      className="admin-day-card__title-btn"
-                      onClick={() => openDayModal(group.date, 'all')}
-                    >
-                      <div className="admin-review__thumb admin-day-group__cover">
-                        <ThemeCover
-                          theme={lead.theme_zh || group.date}
-                          category={lead.category || 'daily'}
-                          imageUrl={coverItem.cover_image_url ?? coverItem.effective_cover_url}
-                          className="admin-review__thumb-img"
-                        />
-                        {dayCoverFailed && <span className="admin-review__thumb-flag is-error">封面失败</span>}
-                        {!dayCoverFailed && dayCoverRunning && <span className="admin-review__thumb-flag">配图中</span>}
-                      </div>
-
-                      <div className="admin-day-group__heading">
-                        <div className="admin-day-group__title-row">
-                          <strong className="mono admin-day-group__date">{group.date}</strong>
-                          {dayTag && (
-                            <span className={`admin-day-tag${dayTag === '今日' ? ' is-today' : ''}`}>{dayTag}</span>
-                          )}
-                          <strong className="admin-day-group__theme">{lead.theme_zh || '未命名主题'}</strong>
-                          {lead.theme_en && <span className="muted admin-review__theme-en">{lead.theme_en}</span>}
-                          {lead.category_zh && <span className="admin-pill is-neutral">{lead.category_zh}</span>}
-                        </div>
-                        <div className="admin-review-date-bar__meta">
-                          <span>
-                            共 {group.items.length} 档
-                            {datePendingIds.length > 0 ? `（${datePendingIds.length} 档待审核` : '（'}
-                            {dateApprovedCount > 0
-                              ? `${datePendingIds.length > 0 ? ' · ' : ''}${dateApprovedCount} 档已审批待推送）`
-                              : datePendingIds.length > 0
-                                ? '）'
-                                : '已处理）'}
-                          </span>
-                          <span>定时开放：{formatDateTime(lead.release_at)}（上海）</span>
-                        </div>
-                      </div>
-                    </button>
                   </div>
 
-                  <div className="admin-day-card__actions">
+                  <button
+                    type="button"
+                    className="admin-day-card__title-btn admin-day-row__main"
+                    onClick={() => openDayModal(group.date, 'all')}
+                  >
+                    <div className="admin-day-row__topic">
+                      <div className="admin-day-row__topic-top">
+                        <strong className="mono admin-day-group__date">{group.date}</strong>
+                        {dayTag && (
+                          <span className={`admin-day-tag${dayTag === '今日' ? ' is-today' : ''}`}>{dayTag}</span>
+                        )}
+                        <strong className="admin-day-group__theme">{lead.theme_zh || '未命名主题'}</strong>
+                      </div>
+                      {lead.category_zh && (
+                        <span className="admin-day-row__sub">{lead.category_zh}</span>
+                      )}
+                    </div>
+
+                    <div className="admin-day-row__gen">
+                      <span className={`admin-gen-pill is-${summary.generation.tone}`}>
+                        {summary.generation.tone === 'ok' ? (
+                          <CheckCircle2 size={13} aria-hidden />
+                        ) : summary.generation.tone === 'pending' ? (
+                          <Loader2 size={13} className="spin" aria-hidden />
+                        ) : (
+                          <Clock size={13} aria-hidden />
+                        )}
+                        {summary.generation.label}
+                      </span>
+                      {summary.generation.coverFlag === 'failed' && (
+                        <span className="admin-day-row__sub is-error-text">封面异常</span>
+                      )}
+                      {summary.generation.coverFlag === 'running' && (
+                        <span className="admin-day-row__sub">配图中</span>
+                      )}
+                    </div>
+
+                    <div className="admin-day-row__ai">
+                      <span className={summary.ai.pillClass}>{summary.ai.label}</span>
+                      {summary.ai.detail && (
+                        <span className="admin-day-row__sub">{summary.ai.detail}</span>
+                      )}
+                    </div>
+
+                    <div className="admin-day-row__status">
+                      <span className={summary.review.pillClass}>{summary.review.label}</span>
+                      {summary.review.detail && (
+                        <span className="admin-day-row__sub">{summary.review.detail}</span>
+                      )}
+                    </div>
+                  </button>
+
+                  <div className="admin-day-row__actions">
                     {onAuditDay && (
                       <button
                         type="button"
-                        className="btn btn-outline btn-sm"
+                        className="icon-button"
+                        aria-label={`AI 评审 ${group.date}`}
+                        title="AI 评审本日"
                         disabled={Boolean(batchBusy || quickBusyId)}
                         onClick={() => onAuditDay(group.date)}
                       >
-                        <Sparkles size={14} />AI 审核本日
+                        <Sparkles size={15} />
                       </button>
                     )}
-                    {datePendingIds.length >= 2 && (
+                    {datePendingIds.length > 0 && (
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
@@ -550,46 +557,23 @@ export default function ContentReviewQueue({
                         onClick={() => void batchPublishDate(group.date, datePendingIds)}
                       >
                         {quickBusyId === group.date ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-                        该日全部通过
+                        {datePendingIds.length >= 2 ? '整日通过' : '通过'}
                       </button>
                     )}
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      className="icon-button admin-day-row__detail-btn"
+                      aria-label={`查看 ${group.date} 审核详情`}
+                      title="查看内容与 AI 详情"
                       onClick={() => openDayModal(group.date, 'all')}
                     >
-                      <Eye size={14} />
-                      {datePendingIds.length > 0 ? '聚焦审核' : '查看审核'}
+                      <ChevronRight size={16} />
                     </button>
                   </div>
-                </div>
-
-                <div className="admin-day-card__tiers" role="group" aria-label={`${group.date} 难度档位快捷入口`}>
-                  {group.items.map((item) => {
-                    const diffMeta = difficultyMeta(item.difficulty, item.cefr_level)
-                    const auditPill = getAuditBadge(item)
-                    const tierKey = item.difficulty ?? 'intermediate'
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="admin-day-tier-chip"
-                        onClick={() => openDayModal(group.date, tierKey)}
-                      >
-                        <span className={`admin-difficulty-pill is-${diffMeta.tier}`}>{diffMeta.badgeText}</span>
-                        <span className={statusPillClass(item.status)}>{REVISION_STATUS_LABELS[item.status]}</span>
-                        <span className={auditPill.className}>{auditPill.label}</span>
-                        {item.phrase_count != null && item.word_count != null && (
-                          <span className="admin-day-tier-chip__counts">{item.phrase_count} 短语 · {item.word_count} 单词</span>
-                        )}
-                        <ChevronRight size={14} className="admin-day-tier-chip__arrow" aria-hidden />
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            )
-          })}
+                </section>
+              )
+            })}
+          </div>
         </div>
       )}
 
@@ -634,7 +618,7 @@ export default function ContentReviewQueue({
         onAuditDay={onAuditDay}
         onMutated={list.refresh}
         onAuditReverted={() => {
-          if (auditState === 'revised') setAuditState('')
+          if (auditState === 'passed' || auditState === 'revised' || auditState === 'pass') setAuditState('')
         }}
       />
     </section>

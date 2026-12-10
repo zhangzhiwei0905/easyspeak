@@ -416,6 +416,63 @@ class ContentAuditTest(unittest.TestCase):
         f_reverted = self.client.get("/api/v1/admin/content/revisions?audit_state=reverted", headers=ADMIN_KEY)
         self.assertEqual([i["id"] for i in f_reverted.json()["items"]], [rev_rev.id])
 
+        # Converged audit_state aliases: passed (= pass + revised), pending_audit (= unaudited + reverted)
+        # Re-seed one revised revision on a new date so both pass and revised exist
+        d_new = date(2099, 12, 16)
+        with self.SessionLocal() as db:
+            rev_new_rev = stage_content(db, ContentImport.model_validate(_build_valid_day(d_new, difficulty="beginner", cefr_level="A1-A2", seed="n")))
+            rev_new_un = stage_content(db, ContentImport.model_validate(_build_valid_day(d_new, difficulty="intermediate", cefr_level="B1-B2", seed="u")))
+            h_new = compute_payload_hash(json.loads(rev_new_rev.payload_json))
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/admin/content/revisions/{rev_new_rev.id}/audit",
+                headers=ADMIN_KEY,
+                json={
+                    "auditor_model": "gemini-4-neon-high",
+                    "expected_payload_hash": h_new,
+                    "verdict": "revised",
+                    "overall_score": 76,
+                    "post_revision_score": 92,
+                    "dimension_scores": _dim_scores(80),
+                    "summary": "refined",
+                    "phrase_reviews": [
+                        {
+                            "index": 0,
+                            "action": "replace",
+                            "score": 65,
+                            "comment": "too simple",
+                            "replacement": {
+                                "phrase": "proceed to boarding",
+                                "meaning": "前往登机",
+                                "explanation": "登机口常用",
+                                "examples": [{"en": "Please proceed to boarding gate 5.", "cn": "请前往5号登机口。"}],
+                                "source": "场景编写",
+                            },
+                        }
+                    ],
+                },
+            ).status_code,
+            200,
+        )
+        passed = self.client.get("/api/v1/admin/content/revisions?audit_state=passed", headers=ADMIN_KEY).json()
+        self.assertEqual({i["id"] for i in passed["items"]}, {rev_pass.id, rev_new_rev.id})
+        pending_audit = self.client.get("/api/v1/admin/content/revisions?audit_state=pending_audit", headers=ADMIN_KEY).json()
+        self.assertEqual({i["id"] for i in pending_audit["items"]}, {rev_rev.id, rev_new_un.id})
+
+        # day_summaries aggregates full-day generation & AI conclusion even when status=pending filters out approved
+        self.assertEqual(self.client.post(f"/api/v1/admin/content/revisions/{rev_new_rev.id}/publish", headers=ADMIN_KEY).status_code, 200)
+        pending_only = self.client.get("/api/v1/admin/content/revisions?status=pending", headers=ADMIN_KEY).json()
+        d_new_summary = pending_only["day_summaries"][d_new.isoformat()]
+        self.assertEqual(d_new_summary["generated_count"], 2)
+        self.assertEqual(d_new_summary["generated_tiers"], ["beginner", "intermediate"])
+        self.assertEqual(d_new_summary["audited_count"], 1)
+        self.assertEqual(d_new_summary["ai_pass_count"], 1)
+        self.assertEqual(d_new_summary["ai_revised_count"], 1)
+        self.assertEqual(d_new_summary["replaced_total"], 1)
+        self.assertEqual(d_new_summary["approved_count"], 1)
+        self.assertEqual(d_new_summary["pending_count"], 1)
+        self.assertEqual(d_new_summary["avg_score"], 92)
+
     def test_audit_validation_optimistic_lock_and_referenced_guards(self):
         d = date(2099, 12, 15)
         # Seed live content with a referenced phrase so replacement revision protects it

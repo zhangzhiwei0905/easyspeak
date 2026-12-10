@@ -52,6 +52,59 @@ export interface AdminLibraryResponse {
   pages: number
 }
 
+export interface AdminLibraryTierPreviewPhrase {
+  phrase: string
+  meaning: string
+}
+
+export interface AdminLibraryTierPreviewWord {
+  word: string
+  part_of_speech: string
+  meaning: string
+}
+
+export interface AdminLibraryDayTier {
+  id: number
+  difficulty: DifficultyTier
+  cefr_level: string
+  theme_zh: string
+  theme_en: string
+  introduction: string
+  state: 'public' | 'hidden'
+  publication_state: PublicationState
+  release_at: string
+  reviewed_at: string | null
+  phrase_count: number
+  word_count: number
+  matched: boolean
+  phrases_preview: AdminLibraryTierPreviewPhrase[]
+  words_preview: AdminLibraryTierPreviewWord[]
+}
+
+export interface AdminLibraryDay {
+  date: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  introduction: string
+  image_url: string | null
+  effective_image_url: string | null
+  tier_count: number
+  total_phrases: number
+  total_words: number
+  tiers: AdminLibraryDayTier[]
+}
+
+export interface AdminLibraryDaysResponse {
+  items: AdminLibraryDay[]
+  total: number
+  total_items: number
+  page: number
+  size: number
+  pages: number
+}
+
 export interface GenerationIssueResponse {
   items: Omit<GenJob, 'summary' | 'result'>[]
   total: number
@@ -612,6 +665,30 @@ export interface ContentRevision {
   audit_status?: AuditStatus
   audit?: ContentRevisionAudit | null
   content?: Omit<DraftDay, 'model'>
+}
+
+export interface DayReviewSummary {
+  date: string
+  total_tiers: number
+  generated_tiers: DifficultyTier[]
+  generated_count: number
+  generating_count: number
+  audited_count: number
+  ai_pass_count: number
+  ai_revised_count: number
+  ai_flag_count: number
+  replaced_total: number
+  avg_score: number | null
+  pending_count: number
+  approved_count: number
+  released_count: number
+}
+
+export interface ContentRevisionListResponse {
+  items: ContentRevision[]
+  total: number
+  page?: number
+  day_summaries?: Record<string, DayReviewSummary>
 }
 
 export interface BatchRevisionReviewResponse {

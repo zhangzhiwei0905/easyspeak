@@ -908,3 +908,67 @@ class PublicationQualityTest(unittest.TestCase):
         publication.stage_content(self.db, self.draft())  # pending replacement for the already public lesson
         live = self.client.get("/api/v1/admin/content/library?publication_state=published", headers=ADMIN).json()
         self.assertEqual([item["id"] for item in live["items"]], [1])
+
+    def test_library_days_aggregates_tiers_paginates_by_date_and_marks_search_matches(self):
+        # Create 3 tiers on day D1, 2 tiers on D2, and 3 tiers on D3 (different category)
+        d1 = self.today - timedelta(days=2)
+        d2 = self.today - timedelta(days=3)
+        d3 = self.today - timedelta(days=4)
+        rows = []
+        for idx, (target, diff, cefr, cat, cat_zh, theme_zh, theme_en) in enumerate([
+            (d1, "beginner", "A1-A2", "travel", "旅行出行", "机场安检", "Airport Security"),
+            (d1, "intermediate", "B1-B2", "travel", "旅行出行", "机场安检", "Airport Security"),
+            (d1, "advanced", "C1-C2", "travel", "旅行出行", "机场安检", "Airport Security"),
+            (d2, "beginner", "A1-A2", "travel", "旅行出行", "酒店入住", "Hotel Check-in"),
+            (d2, "advanced", "C1-C2", "travel", "旅行出行", "酒店入住", "Hotel Check-in"),
+            (d3, "beginner", "A1-A2", "work", "职场沟通", "项目汇报", "Project Update"),
+            (d3, "intermediate", "B1-B2", "work", "职场沟通", "项目汇报", "Project Update"),
+            (d3, "advanced", "C1-C2", "work", "职场沟通", "项目汇报", "Project Update"),
+        ], start=100):
+            dc = DailyContent(
+                id=idx, date=target, difficulty=diff, cefr_level=cefr,
+                theme_zh=theme_zh, theme_en=theme_en, category=cat, category_zh=cat_zh,
+                introduction=f"{theme_zh} 导语", status="published",
+            )
+            self.db.add(dc)
+            rows.append((dc, idx))
+        self.db.flush()
+        for dc, idx in rows:
+            phrase_txt = "expedite screening" if (dc.date == d1 and dc.difficulty == "advanced") else f"phrase-{idx}"
+            word_txt = "boarding" if (dc.date == d1 and dc.difficulty == "beginner") else f"word-{idx}"
+            self.db.add(Phrase(content_id=dc.id, phrase=phrase_txt, meaning=f"释义 {idx}", explanation="说明", sort_order=0))
+            self.db.add(Word(content_id=dc.id, word=word_txt, part_of_speech="n.", meaning=f"词义 {idx}", sort_order=0))
+        self.db.commit()
+
+        url = "/api/v1/admin/content/library/days"
+        # Page 1 with size=2 returns 2 distinct days (today-1 from setUp + d1), keeping all 3 tiers of d1 together
+        p1 = self.client.get(f"{url}?size=2&page=1", headers=ADMIN).json()
+        self.assertEqual(p1["total"], 4)
+        self.assertEqual(p1["total_items"], 9)
+        self.assertEqual(p1["pages"], 2)
+        self.assertEqual(len(p1["items"]), 2)
+        d1_item = p1["items"][1]
+        self.assertEqual(d1_item["date"], str(d1))
+        self.assertEqual(d1_item["tier_count"], 3)
+        self.assertEqual([t["difficulty"] for t in d1_item["tiers"]], ["beginner", "intermediate", "advanced"])
+        self.assertEqual(d1_item["tiers"][0]["words_preview"][0]["word"], "boarding")
+        self.assertEqual(d1_item["tiers"][2]["phrases_preview"][0]["phrase"], "expedite screening")
+
+        # Stale page clamps to last page (d2, d3)
+        p_last = self.client.get(f"{url}?size=2&page=99", headers=ADMIN).json()
+        self.assertEqual(p_last["page"], 2)
+        self.assertEqual([it["date"] for it in p_last["items"]], [str(d2), str(d3)])
+
+        # Phrase search keeps sibling tiers of d1 visible and marks matched=True only on matching tier
+        searched = self.client.get(f"{url}?q=expedite%20screening", headers=ADMIN).json()
+        self.assertEqual(searched["total"], 1)
+        self.assertEqual(searched["total_items"], 1)
+        self.assertEqual(searched["items"][0]["tier_count"], 3)
+        matched_map = {t["difficulty"]: t["matched"] for t in searched["items"][0]["tiers"]}
+        self.assertEqual(matched_map, {"beginner": False, "intermediate": False, "advanced": True})
+
+        # Difficulty filter narrows tiers inside each day card
+        adv_only = self.client.get(f"{url}?category=travel&difficulty=advanced", headers=ADMIN).json()
+        self.assertEqual(adv_only["total"], 2)
+        for day_card in adv_only["items"]:
+            self.assertEqual([t["difficulty"] for t in day_card["tiers"]], ["advanced"])

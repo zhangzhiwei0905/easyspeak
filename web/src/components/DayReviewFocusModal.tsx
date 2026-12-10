@@ -358,9 +358,9 @@ export default function DayReviewFocusModal({
                 <div className="admin-review-date-bar__meta">
                   <span>
                     共 {group.items.length} 档
-                    {datePendingIds.length > 0 ? `（${datePendingIds.length} 档待审核` : '（'}
+                    {datePendingIds.length > 0 ? `（${datePendingIds.length} 档待评审` : '（'}
                     {dateApprovedCount > 0
-                      ? `${datePendingIds.length > 0 ? ' · ' : ''}${dateApprovedCount} 档已审批待推送）`
+                      ? `${datePendingIds.length > 0 ? ' · ' : ''}${dateApprovedCount} 档已评审未发布）`
                       : datePendingIds.length > 0
                         ? '）'
                         : '已处理）'}
@@ -396,7 +396,7 @@ export default function DayReviewFocusModal({
                       const tag = relativeDayTag(g.date)
                       return (
                         <option key={g.date} value={g.date}>
-                          {g.date}{tag ? ` (${tag})` : ''} · {gLead.theme_zh || '未命名主题'}（{gPending > 0 ? `${gPending}待审` : `共${g.items.length}档`}）
+                          {g.date}{tag ? ` (${tag})` : ''} · {gLead.theme_zh || '未命名主题'}（{gPending > 0 ? `${gPending}待评审` : `共${g.items.length}档`}）
                         </option>
                       )
                     })}
@@ -473,7 +473,7 @@ export default function DayReviewFocusModal({
                     <span className={`admin-day-tier-tab__score is-${tierItem.audit ? scoreTone(tScore) : 'none'}`}>
                       {tierItem.audit
                         ? `${tScore ?? '-'}分${tierItem.audit.verdict === 'flag' ? ' 预警' : ''}`
-                        : '待审'}
+                        : '待 AI 评'}
                     </span>
                   </button>
                 )
@@ -546,7 +546,7 @@ export default function DayReviewFocusModal({
                           onClick={() => switchToTier(item, replacedTotal > 0 ? 'diff' : 'phrases')}
                         >
                           <Eye size={14} />
-                          {replacedTotal > 0 ? `对比替换 (${replacedTotal})` : '深入审校'}
+                          {replacedTotal > 0 ? `修改对比 (${replacedTotal})` : '深入审校'}
                         </button>
                       </div>
                     </div>
@@ -657,7 +657,7 @@ export default function DayReviewFocusModal({
                             <div className="admin-ai-score-meta">
                               <span className="admin-review__ai-title">
                                 <Sparkles size={14} aria-hidden />
-                                AI 审计评价（{item.audit.auditor_model}）
+                                AI 评审结论（{item.audit.auditor_model}）
                               </span>
                               <span className="hint" style={{ fontSize: 11.5 }}>
                                 {item.audit.verdict === 'revised' && item.audit.post_revision_score != null
@@ -686,7 +686,7 @@ export default function DayReviewFocusModal({
                           {previews.length > 0 && (
                             <div className="admin-review__replace-strip">
                               <span className="admin-review__replace-label">
-                                已自动替换 {previews.length} 处低质条目（点击展开对照）：
+                                AI 已修改 {previews.length} 处条目（点击展开修改前后对比）：
                               </span>
                               <div className="admin-review__replace-chips">
                                 {previews.map((rep) => (
@@ -790,7 +790,7 @@ export default function DayReviewFocusModal({
                       <div className="admin-ai-score-meta">
                         <span className="admin-review__ai-title">
                           <Sparkles size={14} aria-hidden />
-                          AI 审计评价（{heroItem.audit.auditor_model}）
+                          AI 评审结论（{heroItem.audit.auditor_model}）
                         </span>
                         <span className="hint" style={{ fontSize: 11.5 }}>
                           {heroItem.audit.verdict === 'revised' && heroItem.audit.post_revision_score != null
@@ -810,7 +810,7 @@ export default function DayReviewFocusModal({
                           onClick={() => void revertAudit()}
                         >
                           {revertBusy ? <Loader2 size={14} className="spin" /> : <RotateCcw size={14} />}
-                          恢复替换前原稿
+                          恢复修改前原稿
                         </button>
                       )}
                     </div>
@@ -835,7 +835,7 @@ export default function DayReviewFocusModal({
                     {(heroItem.audit.replacements_preview?.length ?? 0) > 0 && (
                       <div className="admin-review__replace-strip">
                         <span className="admin-review__replace-label">
-                          已自动替换 {heroItem.audit.replacements_preview?.length} 处低质条目（点击定位对照）：
+                          AI 已修改 {heroItem.audit.replacements_preview?.length} 处条目（点击定位对照）：
                         </span>
                         <div className="admin-review__replace-chips">
                           {heroItem.audit.replacements_preview?.map((rep) => (
@@ -923,7 +923,7 @@ export default function DayReviewFocusModal({
                             className={`admin-segment__btn${activeSubTab === 'diff' ? ' is-active' : ''}`}
                             onClick={() => setSubTabs((prev) => ({ ...prev, [activeItem.id]: 'diff' }))}
                           >
-                            替换对比 ({activeReplacedTotal})
+                            修改对比 ({activeReplacedTotal})
                           </button>
                         )}
                         <button
@@ -986,7 +986,7 @@ export default function DayReviewFocusModal({
                                 </div>
                                 <div className="admin-diff-grid">
                                   <div className="admin-diff-box is-before">
-                                    <div className="admin-diff-box__label">替换前原稿</div>
+                                    <div className="admin-diff-box__label">修改前原稿</div>
                                     <p className="admin-diff-box__title">{pRev?.before?.phrase || pRev?.original_text || '—'}</p>
                                     {pRev?.before?.meaning && <p>{pRev.before.meaning}</p>}
                                     {pRev?.before?.explanation && <p className="muted">{pRev.before.explanation}</p>}
@@ -995,7 +995,7 @@ export default function DayReviewFocusModal({
                                     ))}
                                   </div>
                                   <div className="admin-diff-box is-after">
-                                    <div className="admin-diff-box__label">{row.audit?.auditor_model || 'AI'} 替换后</div>
+                                    <div className="admin-diff-box__label">{row.audit?.auditor_model || 'AI'} 修改后</div>
                                     <p className="admin-diff-box__title">{phrase.phrase}</p>
                                     {phrase.meaning && <p>{phrase.meaning}</p>}
                                     <p className="muted">{phrase.explanation}</p>
@@ -1024,7 +1024,7 @@ export default function DayReviewFocusModal({
                                 </div>
                                 <div className="admin-diff-grid">
                                   <div className="admin-diff-box is-before">
-                                    <div className="admin-diff-box__label">替换前原稿</div>
+                                    <div className="admin-diff-box__label">修改前原稿</div>
                                     <p className="admin-diff-box__title">
                                       {wRev?.before?.word || wRev?.original_text || '—'} {wRev?.before?.phonetic || ''} {wRev?.before?.part_of_speech || ''}
                                     </p>
@@ -1033,7 +1033,7 @@ export default function DayReviewFocusModal({
                                     {wRev?.before?.example_cn && <p className="muted">{wRev.before.example_cn}</p>}
                                   </div>
                                   <div className="admin-diff-box is-after">
-                                    <div className="admin-diff-box__label">{row.audit?.auditor_model || 'AI'} 替换后</div>
+                                    <div className="admin-diff-box__label">{row.audit?.auditor_model || 'AI'} 修改后</div>
                                     <p className="admin-diff-box__title">
                                       {word.word} {word.phonetic || ''} {word.part_of_speech || ''}
                                     </p>
@@ -1089,7 +1089,7 @@ export default function DayReviewFocusModal({
                                       )}
                                       {replaced && pRev.before && (
                                         <details className="admin-audit-diff">
-                                          <summary>查看替换前原内容</summary>
+                                          <summary>查看修改前原内容</summary>
                                           <div className="admin-audit-diff__body">
                                             <p><b>原短语：</b>{pRev.before.phrase || '—'}</p>
                                             <p><b>原释义：</b>{pRev.before.meaning || '—'}</p>
@@ -1149,7 +1149,7 @@ export default function DayReviewFocusModal({
                                     )}
                                     {replaced && wRev.before && (
                                       <details className="admin-audit-diff">
-                                        <summary>查看替换前原内容</summary>
+                                        <summary>查看修改前原内容</summary>
                                         <div className="admin-audit-diff__body">
                                           <p><b>原单词：</b>{wRev.before.word || '—'} {wRev.before.phonetic || ''} {wRev.before.part_of_speech || ''}</p>
                                           <p><b>原释义：</b>{wRev.before.meaning || '—'}</p>
@@ -1178,8 +1178,8 @@ export default function DayReviewFocusModal({
             <>
               <div className="admin-day-focus__footer-summary">
                 <span>
-                  本日 {datePendingIds.length} 档待审核
-                  {dateApprovedCount > 0 ? ` · ${dateApprovedCount} 档已审批待推送` : ''}
+                  本日 {datePendingIds.length} 档待评审
+                  {dateApprovedCount > 0 ? ` · ${dateApprovedCount} 档已评审未发布` : ''}
                 </span>
               </div>
               <div className="admin-day-focus__footer-actions">
@@ -1193,7 +1193,7 @@ export default function DayReviewFocusModal({
                     {dayBatchBusy ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
                     {datePendingIds.length >= 2
                       ? `该日全部通过 (${datePendingIds.length} 档)`
-                      : '通过本日待审课程'}
+                      : '通过本日待评审课程'}
                   </button>
                 )}
                 <button

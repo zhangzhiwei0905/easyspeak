@@ -1,34 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Eye, Loader2, Pencil, RefreshCw, RotateCcw, Search, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, Eye, Loader2, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
-import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
+import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { formatDateTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { ErrorState } from './States'
+import AdminContentLibrary from './AdminContentLibrary'
 import AdminDayAuditModal from './AdminDayAuditModal'
+import AdminPager from './AdminPager'
 import ContentReviewQueue from './ContentReviewQueue'
-import type { AdminLibraryResponse, AutofillStatus, GenerationIssueResponse } from '../types/admin'
-
-function Pager({ page, pages, total, onPage, label }: {
-  page: number; pages: number; total: number; onPage: (page: number) => void; label: string
-}) {
-  return (
-    <nav className="admin-pagination" aria-label={label}>
-      <span className="hint">共 {total} 项</span>
-      <div>
-        <button className="icon-button" aria-label={`${label}上一页`} title="上一页" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-          <ChevronLeft size={18} />
-        </button>
-        <span className="mono">{page} / {pages}</span>
-        <button className="icon-button" aria-label={`${label}下一页`} title="下一页" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-          <ChevronRight size={18} />
-        </button>
-      </div>
-    </nav>
-  )
-}
+import type { AutofillStatus, GenerationIssueResponse } from '../types/admin'
 
 function AutofillControl() {
   const status = useAdminApi<AutofillStatus>(() => adminApi.get('/admin/autofill'), [])
@@ -160,7 +143,7 @@ export default function AdminContentWorkspace({ onPick }: {
           auditModalOpen={auditOpen}
         />
       )}
-      {view === 'library' && <ContentLibrary onPick={onPick} onAuditDay={openDayAudit} />}
+      {view === 'library' && <AdminContentLibrary onPick={onPick} onAuditDay={openDayAudit} />}
       {view === 'issues' && <GenerationIssues />}
 
       <AdminDayAuditModal
@@ -170,172 +153,6 @@ export default function AdminContentWorkspace({ onPick }: {
         onCompleted={() => setRefreshSignal((n) => n + 1)}
       />
     </div>
-  )
-}
-
-function ContentLibrary({ onPick, onAuditDay }: {
-  onPick: (date: string, difficulty?: DifficultyTier) => void
-  onAuditDay?: (dateStr: string) => void
-}) {
-  const [params, setParams] = useSearchParams()
-  const rawPage = Number(params.get('lib_page') ?? 1)
-  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1
-  const query = params.get('lib_q') ?? ''
-  const rawSize = Number(params.get('lib_size') ?? 10)
-  const size = [10, 20, 50].includes(rawSize) ? rawSize : 10
-  const category = params.get('lib_category') ?? ''
-  const difficulty = params.get('lib_difficulty') ?? ''
-  const filters = new URLSearchParams({ page: String(page), size: String(size) })
-  if (query) filters.set('q', query)
-  if (category) filters.set('category', category)
-  if (difficulty) filters.set('difficulty', difficulty)
-  const data = useAdminApi<AdminLibraryResponse>(
-    () => adminApi.get(`/admin/content/library?${filters}`),
-    [page, size, query, category, difficulty],
-  )
-  const categories = useAdminApi<{ key: string; label: string }[]>(() => adminApi.get('/admin/content/categories'), [])
-  const update = (key: string, value: string) => setParams((previous) => {
-    const next = new URLSearchParams(previous)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    if (key !== 'lib_page') next.delete('lib_page')
-    return next
-  }, { replace: true })
-  const result = data.data
-
-  return (
-    <section className="admin-panel admin-library" aria-label="已入库课程">
-      <div className="admin-section-head">
-        <h2>内容库</h2>
-        <button className="icon-button" title="刷新内容库" aria-label="刷新内容库" onClick={data.refresh}>
-          <RefreshCw size={17} />
-        </button>
-      </div>
-      <div className="admin-library__filters">
-        <LibrarySearch key={query} query={query} onSearch={(value) => update('lib_q', value)} />
-        <label>
-          <span>大主题</span>
-          <select className="admin-input" aria-label="大主题" value={category} onChange={(event) => update('lib_category', event.target.value)}>
-            <option value="">全部大主题</option>
-            {categories.data?.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </select>
-        </label>
-        <label>
-          <span>难度</span>
-          <select className="admin-input" aria-label="难度" value={difficulty} onChange={(event) => update('lib_difficulty', event.target.value)}>
-            <option value="">全部难度</option>
-            {DIFFICULTY_OPTIONS.map((opt) => <option key={opt.tier} value={opt.tier}>{opt.shortLabel}</option>)}
-          </select>
-        </label>
-      </div>
-      {categories.error && (
-        <div className="admin-inline-error" role="alert">
-          分类加载失败<button className="text-action" onClick={categories.refresh}>重试</button>
-        </div>
-      )}
-      {data.error ? (
-        <ErrorState message={data.error} onRetry={data.refresh} />
-      ) : data.loading ? (
-        <div className="admin-list-loading" role="status"><Loader2 className="spin" size={20} />加载内容</div>
-      ) : result && (
-        <>
-          {result.items.length === 0 ? (
-            <div className="admin-empty">没有符合条件的内容</div>
-          ) : (
-            <table className="admin-library__table">
-              <thead>
-                <tr>
-                  <th>课程日期</th>
-                  <th>主题</th>
-                  <th>难度</th>
-                  <th>大主题</th>
-                  <th>内容</th>
-                  <th><span className="sr-only">管理</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.items.map((item) => {
-                  const diffMeta = difficultyMeta(item.difficulty, item.cefr_level)
-                  return (
-                    <tr key={item.id}>
-                      <td className="admin-cell-date mono">{item.date}</td>
-                      <td className="admin-cell-theme">
-                        <strong>{item.theme_zh}</strong>
-                        <span className="muted">{item.theme_en}</span>
-                      </td>
-                      <td className="admin-cell-difficulty">
-                        <span className={`admin-difficulty-pill is-${diffMeta.tier}`}>{diffMeta.badgeText}</span>
-                      </td>
-                      <td className="admin-cell-category">{item.category_zh}</td>
-                      <td className="admin-cell-count">{item.phrase_count} 短语 · {item.word_count} 单词</td>
-                      <td className="admin-cell-action">
-                        <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                          {onAuditDay && (
-                            <button
-                              className="icon-button"
-                              aria-label={`AI 审核 ${item.date} 三档`}
-                              title="AI 审核该日（三档联合）"
-                              onClick={() => onAuditDay(item.date)}
-                            >
-                              <Sparkles size={16} />
-                            </button>
-                          )}
-                          <button
-                            className="icon-button"
-                            aria-label={`管理 ${item.theme_zh}`}
-                            title="管理内容"
-                            onClick={() => onPick(item.date, item.difficulty)}
-                          >
-                            <Pencil size={17} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          )}
-          <div className="admin-library__footer">
-            <label>
-              每页{' '}
-              <select className="admin-input" aria-label="每页课程数" value={size} onChange={(event) => update('lib_size', event.target.value)}>
-                {[10, 20, 50].map((value) => <option key={value} value={value}>{value} 条</option>)}
-              </select>
-            </label>
-            <Pager label="内容库分页" page={result.page} pages={result.pages} total={result.total} onPage={(next) => update('lib_page', String(next))} />
-          </div>
-        </>
-      )}
-    </section>
-  )
-}
-
-function LibrarySearch({ query, onSearch }: { query: string; onSearch: (query: string) => void }) {
-  const [draft, setDraft] = useState(query)
-  const composing = useRef(false)
-  return (
-    <form className="admin-library__search" role="search" onSubmit={(event) => { event.preventDefault(); if (!composing.current) onSearch(draft.trim()) }}>
-      <Search size={17} aria-hidden />
-      <input
-        aria-label="搜索课程内容"
-        placeholder="主题、日期、短语或单词"
-        value={draft}
-        maxLength={200}
-        onChange={(event) => setDraft(event.target.value)}
-        onCompositionStart={() => { composing.current = true }}
-        onCompositionEnd={() => { composing.current = false }}
-        onKeyDown={(event) => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault() }}
-      />
-      {draft && (
-        <button type="button" className="icon-button" aria-label="清空内容搜索" title="清空" onClick={() => { setDraft(''); onSearch('') }}>
-          <X size={16} />
-        </button>
-      )}
-      <button className="icon-button" type="submit" aria-label="搜索内容" title="搜索">
-        <Search size={17} />
-      </button>
-    </form>
   )
 }
 
@@ -413,7 +230,7 @@ function GenerationIssues() {
               </article>
             )
           })}
-          <Pager label="生成异常分页" page={data.data.page} pages={data.data.pages} total={data.data.total} onPage={setPage} />
+          <AdminPager label="生成异常分页" page={data.data.page} pages={data.data.pages} total={data.data.total} onPage={setPage} />
         </>
       )}
       <dialog ref={dialog} className="admin-review-dialog" aria-label="生成错误详情" onCancel={() => setSelectedId(null)} onClose={() => { if (!dialog.current?.open) setSelectedId(null) }}>

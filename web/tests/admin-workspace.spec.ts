@@ -9,26 +9,83 @@ async function workspace(page: Page) {
   const categories = [
     { key: 'life', label: '生活场景' }, { key: 'travel', label: '旅行出行' }, { key: 'education', label: '学习教育' },
   ]
-  const lessons = Array.from({ length: 25 }, (_, index) => ({
-    id: index + 1, date: index === 24 ? '2026-11-07' : `2026-10-${String(index + 1).padStart(2, '0')}`,
-    theme_zh: `课程 ${index + 1}`, theme_en: `Course ${index + 1}`,
-    category: categories[index % 3].key, category_zh: categories[index % 3].label,
-    state: index % 2 ? 'public' : 'hidden', phrase_count: 10, word_count: 20,
-    publication_state: index % 2 ? 'published' : index === 24 ? 'approved' : 'pending',
-    release_at: index === 24 ? '2026-11-07T01:00:00Z' : `2026-10-${String(index + 1).padStart(2, '0')}T01:00:00Z`,
-    reviewed_at: index === 24 ? '2026-11-06T03:42:10Z' : null,
-  })).reverse()
+  const tierDefs = [
+    { difficulty: 'beginner' as const, cefr_level: 'A1-A2' },
+    { difficulty: 'intermediate' as const, cefr_level: 'B1-B2' },
+    { difficulty: 'advanced' as const, cefr_level: 'C1-C2' },
+  ]
+  const lessons = Array.from({ length: 25 }, (_, index) => {
+    const date = index === 24 ? '2026-11-07' : `2026-10-${String(index + 1).padStart(2, '0')}`
+    const cat = categories[index % 3]
+    const pubState = index % 2 ? 'published' : index === 24 ? 'approved' : 'pending'
+    const releaseAt = index === 24 ? '2026-11-07T01:00:00Z' : `2026-10-${String(index + 1).padStart(2, '0')}T01:00:00Z`
+    const reviewedAt = index === 24 ? '2026-11-06T03:42:10Z' : null
+    return {
+      date,
+      theme_zh: `课程 ${index + 1}`,
+      theme_en: `Course ${index + 1}`,
+      category: cat.key,
+      category_zh: cat.label,
+      introduction: `第 ${index + 1} 天主题导语。`,
+      image_url: null,
+      effective_image_url: null,
+      tier_count: 3,
+      total_phrases: 18,
+      total_words: 18,
+      tiers: tierDefs.map((td, tierIdx) => ({
+        id: index * 10 + tierIdx + 1,
+        difficulty: td.difficulty,
+        cefr_level: td.cefr_level,
+        theme_zh: `课程 ${index + 1}`,
+        theme_en: `Course ${index + 1}`,
+        introduction: `第 ${index + 1} 天（${td.cefr_level}）导语。`,
+        state: (index % 2 ? 'public' : 'hidden') as 'public' | 'hidden',
+        publication_state: pubState,
+        release_at: releaseAt,
+        reviewed_at: reviewedAt,
+        phrase_count: 6,
+        word_count: 6,
+        matched: true,
+        phrases_preview: Array.from({ length: 6 }, (_, pIdx) => ({
+          phrase: td.difficulty === 'advanced' && pIdx === 0 && index === 19
+            ? 'expedite screening'
+            : `phrase-${index + 1}-${td.difficulty}-${pIdx + 1}`,
+          meaning: `短语释义 ${pIdx + 1}`,
+        })),
+        words_preview: Array.from({ length: 6 }, (_, wIdx) => ({
+          word: `word-${index + 1}-${td.difficulty}-${wIdx + 1}`,
+          part_of_speech: 'n.',
+          meaning: `单词释义 ${wIdx + 1}`,
+        })),
+      })),
+    }
+  }).reverse()
+
   const revision = {
-    id: 'priority', date: '2026-11-07', theme_zh: '酒店入住', status: 'pending',
+    id: 'priority', date: '2026-11-07', difficulty: 'intermediate', cefr_level: 'B1-B2',
+    theme_zh: '酒店入住', category: 'travel', category_zh: '旅行出行', status: 'pending',
     created_at: '2026-11-06T01:00:00Z', generation_time_source: 'generation_job',
     generation_started_at: '2026-11-06T00:00:00Z', generation_finished_at: '2026-11-06T00:01:00Z',
     release_at: '2026-11-07T01:00:00Z', reviewed_at: null, released_at: null, content_id: 1,
+    audit_status: 'pass',
+    audit: {
+      id: 'a-priority', revision_id: 'priority', auditor_model: 'gemini-4-neon',
+      generator_model: 'qwen3.5-plus', verdict: 'pass', overall_score: 90, post_revision_score: 90,
+      dimension_scores: { topic_relevance: 90, difficulty_fit: 90, authenticity: 90, quiz_readiness: 90, accuracy: 90 },
+      summary: '内容贴合酒店场景。', cross_tier_note: '', replaced_phrase_count: 0, replaced_word_count: 0,
+      can_revert: false, created_at: '2026-11-06T01:30:00Z',
+    },
   }
   const approvedRevision = {
-    ...revision, id: 'approved', date: '2026-11-14', theme_zh: '音乐演出', status: 'approved',
-    release_at: '2026-11-14T01:00:00Z', reviewed_at: '2026-11-11T02:48:26Z', content_id: null,
+    id: 'approved', date: '2026-11-14', difficulty: 'intermediate', cefr_level: 'B1-B2',
+    theme_zh: '音乐演出', category: 'life', category_zh: '生活场景', status: 'approved',
+    created_at: '2026-11-11T01:00:00Z',
+    release_at: '2026-11-14T01:00:00Z', reviewed_at: '2026-11-11T02:48:26Z', released_at: null, content_id: null,
+    audit_status: 'unaudited',
+    audit: null,
   }
   const revisions = [revision, approvedRevision]
+
   await page.route('**/api/v1/admin/**', (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -44,31 +101,76 @@ async function workspace(page: Page) {
     }
     if (path.endsWith('/content/revisions')) {
       const status = url.searchParams.get('status')
-      const matching = status === 'active'
+      const auditState = url.searchParams.get('audit_state')
+      let matching = status === 'active'
         ? revisions.filter((item) => item.status === 'pending' || item.status === 'approved')
         : status ? revisions.filter((item) => item.status === status) : revisions
+      if (auditState === 'passed') {
+        matching = matching.filter((item) => item.audit_status === 'pass' || item.audit_status === 'revised')
+      } else if (auditState === 'pending_audit') {
+        matching = matching.filter((item) => item.audit_status === 'unaudited' || item.audit_status === 'reverted')
+      } else if (auditState) {
+        matching = matching.filter((item) => item.audit_status === auditState)
+      }
       return json({ items: matching, total: matching.length, page: 1 })
     }
     if (path.endsWith('/content/revisions/priority')) return json({ ...revision, content })
     if (path.endsWith('/content/categories')) return json(categories)
-    if (path.endsWith('/content/library')) {
-      const query = (url.searchParams.get('q') ?? '').toLowerCase()
+    if (path.endsWith('/content/library/days')) {
+      const query = (url.searchParams.get('q') ?? '').trim().toLowerCase()
       const category = url.searchParams.get('category')
-      const visibility = url.searchParams.get('state')
-      const publication = url.searchParams.get('publication_state')
-      const matching = lessons.filter((item) =>
-        (!category || item.category === category) && (!visibility || item.state === visibility)
-        && (!publication || item.publication_state === publication)
-        && (!query || `${item.theme_zh} ${item.theme_en} ${item.date}`.toLowerCase().includes(query)))
+      const difficulty = url.searchParams.get('difficulty')
+      const matchingDays = lessons
+        .map((day) => {
+          if (category && day.category !== category) return null
+          const structuralTiers = difficulty
+            ? day.tiers.filter((tier) => tier.difficulty === difficulty)
+            : day.tiers
+          if (structuralTiers.length === 0) return null
+          if (!query) {
+            return {
+              ...day,
+              tier_count: structuralTiers.length,
+              tiers: structuralTiers.map((tier) => ({ ...tier, matched: true })),
+            }
+          }
+          const annotatedTiers = structuralTiers.map((tier) => {
+            const hit = `${day.theme_zh} ${day.theme_en} ${day.date}`.toLowerCase().includes(query)
+              || tier.phrases_preview.some((p) => `${p.phrase} ${p.meaning}`.toLowerCase().includes(query))
+              || tier.words_preview.some((w) => `${w.word} ${w.meaning}`.toLowerCase().includes(query))
+            return { ...tier, matched: hit }
+          })
+          if (!annotatedTiers.some((tier) => tier.matched)) return null
+          return {
+            ...day,
+            tier_count: annotatedTiers.length,
+            tiers: annotatedTiers,
+          }
+        })
+        .filter((day): day is NonNullable<typeof day> => day !== null)
       const size = Number(url.searchParams.get('size') ?? 10)
-      const pages = Math.max(1, Math.ceil(matching.length / size))
+      const pages = Math.max(1, Math.ceil(matchingDays.length / size))
       const page = Math.min(Number(url.searchParams.get('page') ?? 1), pages)
-      return json({ items: matching.slice((page - 1) * size, page * size), total: matching.length, page, size, pages })
+      const pageItems = matchingDays.slice((page - 1) * size, page * size)
+      const totalItems = matchingDays.reduce((acc, day) => acc + day.tiers.filter((t) => t.matched).length, 0)
+      return json({ items: pageItems, total: matchingDays.length, total_items: totalItems, page, size, pages })
     }
     if (/\/content\/day\//.test(path)) {
       const day = lessons.find((item) => path.endsWith(item.date))!
-      return json({ ...content, id: day.id, date: day.date, theme_zh: day.theme_zh, theme_en: day.theme_en,
-        publication_state: day.publication_state, release_at: day.release_at, reviewed_at: day.reviewed_at })
+      const tier = day.tiers[1] ?? day.tiers[0]
+      return json({
+        ...content,
+        id: tier.id,
+        date: day.date,
+        difficulty: tier.difficulty,
+        cefr_level: tier.cefr_level,
+        available_difficulties: day.tiers.map((t) => t.difficulty),
+        theme_zh: day.theme_zh,
+        theme_en: day.theme_en,
+        publication_state: tier.publication_state,
+        release_at: tier.release_at,
+        reviewed_at: tier.reviewed_at,
+      })
     }
     if (path.endsWith('/generate/issues')) return json({
       items: state.phase === 'done' ? [] : [{
@@ -97,14 +199,16 @@ test('review is the default view, with a simple persistent autofill switch and n
   const { state, calls } = await workspace(page)
   await page.goto('/admin')
   await expect(page.getByRole('tab', { name: '内容审核', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByLabel('审核状态')).toHaveValue('active')
+  const statusGroup = page.getByRole('group', { name: '评审状态筛选' })
+  await expect(statusGroup.getByRole('button', { name: '待处理' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('switch', { name: '自动补货' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('body')).not.toContainText('缺口')
   await expect(page.locator('body')).not.toContainText('缺内容')
   await expect(page.getByRole('button', { name: '立即补货' })).toHaveCount(0)
-  const pendingRow = page.locator('.admin-review__row').filter({ hasText: '酒店入住' })
-  await expect(pendingRow).toContainText('生成完成：2026-11-06 08:01:00')
-  await expect(pendingRow).toContainText('2026-11-07 09:00:00')
+  const pendingRow = page.locator('.admin-day-row').filter({ hasText: '酒店入住' })
+  await expect(pendingRow).toContainText('待补全 1/3')
+  await expect(pendingRow).toContainText('AI 评审通过')
+  await expect(pendingRow).toContainText('待评审')
   await page.getByRole('switch', { name: '自动补货' }).click()
   await expect(page.getByRole('switch', { name: '自动补货' })).toHaveAttribute('aria-checked', 'false')
   expect(state.enabled).toBe(false)
@@ -120,77 +224,99 @@ test('review is the default view, with a simple persistent autofill switch and n
 test('review defaults to pending and approved work while retaining exact status filters', async ({ page }) => {
   const { calls } = await workspace(page)
   await page.goto('/admin')
-  await expect(page.getByLabel('审核状态')).toHaveValue('active')
-  await expect(page.locator('.admin-review__row')).toHaveCount(2)
-  await expect(page.locator('.admin-review__row').filter({ hasText: '音乐演出' })).toContainText('已审批未发布')
-  await expect(page.locator('.admin-review__row').filter({ hasText: '音乐演出' })).toContainText('2026-11-14 09:00:00')
+  const statusGroup = page.getByRole('group', { name: '评审状态筛选' })
+  await expect(statusGroup.getByRole('button', { name: '待处理' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.admin-day-row')).toHaveCount(2)
+  await expect(page.locator('.admin-day-row').filter({ hasText: '音乐演出' })).toContainText('已评审未发布')
+  await expect(page.locator('.admin-day-row').filter({ hasText: '音乐演出' })).toContainText('待 AI 评审')
   expect(calls.some((call) => call.path.endsWith('/content/revisions') && call.query.get('status') === 'active')).toBe(true)
-  await page.getByLabel('审核状态').selectOption('approved')
-  await expect(page.locator('.admin-review__row')).toHaveCount(1)
-  await expect(page.locator('.admin-review__row')).toContainText('音乐演出')
-  await page.getByLabel('审核状态').selectOption('pending')
-  await expect(page.locator('.admin-review__row')).toHaveCount(1)
-  await expect(page.locator('.admin-review__row')).toContainText('酒店入住')
+
+  await statusGroup.getByRole('button', { name: '已评审未发布' }).click()
+  await expect(page.locator('.admin-day-row')).toHaveCount(1)
+  await expect(page.locator('.admin-day-row')).toContainText('音乐演出')
+
+  await statusGroup.getByRole('button', { name: '待评审' }).click()
+  await expect(page.locator('.admin-day-row')).toHaveCount(1)
+  await expect(page.locator('.admin-day-row')).toContainText('酒店入住')
 })
 
-test('content library paginates, searches and preserves theme filters after editing', async ({ page }) => {
+test('content library aggregates by date, switches tiers, expands entries, searches and preserves theme filters after editing', async ({ page }) => {
   const { calls } = await workspace(page)
   await page.goto('/admin?view=library')
   await expect(page.getByLabel('审批与发布状态')).toHaveCount(0)
-  await expect(page.locator('.admin-library__table thead')).not.toContainText('状态')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(10)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(10)
+  await expect(page.locator('.admin-lib-day').first()).toContainText('课程 25')
+  await expect(page.locator('.admin-lib-day').first().getByRole('tab')).toHaveCount(3)
+
+  // Switch difficulty tier inside the first day card & toggle full entry expansion
+  const firstDay = page.locator('.admin-lib-day').first()
+  await firstDay.getByRole('tab', { name: /高级/ }).click()
+  await expect(firstDay).toContainText('phrase-25-advanced-1')
+  await firstDay.getByRole('button', { name: /展开全部词条/ }).click()
+  await expect(firstDay).toContainText('phrase-25-advanced-6')
+  await firstDay.getByRole('button', { name: '收起词条' }).click()
+  await expect(firstDay).not.toContainText('phrase-25-advanced-6')
+
   await page.getByRole('button', { name: '内容库分页下一页' }).click()
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(10)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(10)
   await page.getByRole('button', { name: '内容库分页下一页' }).click()
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(5)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(5)
   await page.reload()
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(5)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(5)
+
   await page.getByLabel('大主题', { exact: true }).selectOption('travel')
   await expect(page).not.toHaveURL(/lib_page=/)
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(8)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(8)
+
   const input = page.getByRole('textbox', { name: '搜索课程内容' })
   await input.dispatchEvent('compositionstart', { bubbles: true })
   await input.fill('课程')
   await input.press('Enter')
   await expect(page).not.toHaveURL(/lib_q=/)
   await input.dispatchEvent('compositionend', { bubbles: true, data: '课程' })
-  await page.getByRole('textbox', { name: '搜索课程内容' }).fill('Course 20')
+
+  await page.getByRole('textbox', { name: '搜索课程内容' }).fill('expedite screening')
   await page.getByRole('button', { name: '搜索内容', exact: true }).click()
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(1)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(1)
+  await expect(page.locator('.admin-lib-day').first().getByRole('tab', { name: /高级/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.admin-lib-day').first()).toContainText('expedite screening')
+
   await page.getByRole('button', { name: '管理 课程 20', exact: true }).click()
   await expect(page.locator('.admin-day__theme')).toHaveText('课程 20')
   await page.getByRole('button', { name: '返回', exact: true }).last().click()
   await expect(page.getByLabel('大主题', { exact: true })).toHaveValue('travel')
-  await expect(page.getByRole('textbox', { name: '搜索课程内容' })).toHaveValue('Course 20')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(1)
+  await expect(page.getByRole('textbox', { name: '搜索课程内容' })).toHaveValue('expedite screening')
+  await expect(page.locator('.admin-lib-day')).toHaveCount(1)
+
   await page.getByRole('textbox', { name: '搜索课程内容' }).fill('没有这门课')
   await page.getByRole('button', { name: '搜索内容', exact: true }).click()
   await expect(page.getByText('没有符合条件的内容')).toBeVisible()
   await page.getByRole('button', { name: '清空内容搜索' }).click()
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(8)
+  await expect(page.locator('.admin-lib-day')).toHaveCount(8)
+
   await page.getByLabel('大主题', { exact: true }).selectOption('')
-  await page.getByLabel('每页课程数').selectOption('20')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(20)
+  await page.getByLabel('每页天数').selectOption('20')
+  await expect(page.locator('.admin-lib-day')).toHaveCount(20)
   await page.reload()
-  await expect(page.getByLabel('每页课程数')).toHaveValue('20')
-  await expect(page.locator('.admin-library__table tbody tr')).toHaveCount(20)
-  expect(calls.filter((call) => call.path.endsWith('/content/library')).every((call) =>
+  await expect(page.getByLabel('每页天数')).toHaveValue('20')
+  await expect(page.locator('.admin-lib-day')).toHaveCount(20)
+  expect(calls.filter((call) => call.path.endsWith('/content/library/days')).every((call) =>
     !call.query.has('state') && !call.query.has('publication_state'))).toBe(true)
 })
 
 test('content library ignores legacy status params while the day editor retains release metadata', async ({ page }) => {
   const { calls } = await workspace(page)
   await page.goto('/admin?view=library&lib_status=approved&lib_state=hidden')
-  const row = page.locator('.admin-library__table tbody tr').filter({ hasText: '课程 25' })
-  await expect(row).toBeVisible()
-  await expect(row).not.toContainText('已审批未发布')
-  await expect(row).not.toContainText('2026-11-07 09:00:00')
+  const card = page.locator('.admin-lib-day').filter({ hasText: '课程 25' })
+  await expect(card).toBeVisible()
+  await expect(card).not.toContainText('已评审未发布')
+  await expect(card).not.toContainText('2026-11-07 09:00:00')
   await page.getByRole('button', { name: '管理 课程 25', exact: true }).click()
-  await expect(page.locator('.admin-day__head')).toContainText('已审批未发布')
+  await expect(page.locator('.admin-day__head')).toContainText('已评审未发布')
   await expect(page.locator('.admin-day__head')).toContainText('2026-11-07 09:00:00')
   await page.getByRole('button', { name: '返回', exact: true }).last().click()
   await expect(page.getByLabel('审批与发布状态')).toHaveCount(0)
-  expect(calls.filter((call) => call.path.endsWith('/content/library')).every((call) =>
+  expect(calls.filter((call) => call.path.endsWith('/content/library/days')).every((call) =>
     !call.query.has('state') && !call.query.has('publication_state'))).toBe(true)
 })
 

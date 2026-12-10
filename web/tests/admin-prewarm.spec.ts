@@ -21,7 +21,41 @@ test('distractor tab prewarm button runs the job and reports coverage', async ({
     if (path.endsWith('/autofill')) return json({ enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null })
     if (path.endsWith('/content/revisions')) return json({ items: [], total: 0, page: 1 })
     if (path.endsWith('/content/categories')) return json([{ key: 'life', label: '生活场景' }])
-    if (path.endsWith('/content/library')) return json({ items: [{ id: 1, date: day.date, theme_zh: day.theme_zh, theme_en: day.theme_en, category: 'life', category_zh: day.category_zh, state: 'public', publication_state: 'published', phrase_count: 10, word_count: 20 }], total: 1, page: 1, size: 10, pages: 1 })
+    if (path.endsWith('/content/library/days')) {
+      return json({
+        items: [{
+          date: day.date,
+          theme_zh: day.theme_zh,
+          theme_en: day.theme_en,
+          category: 'life',
+          category_zh: day.category_zh,
+          introduction: '',
+          image_url: null,
+          effective_image_url: null,
+          tier_count: 1,
+          total_phrases: 10,
+          total_words: 20,
+          tiers: [{
+            id: 1,
+            difficulty: 'intermediate',
+            cefr_level: 'B1-B2',
+            theme_zh: day.theme_zh,
+            theme_en: day.theme_en,
+            introduction: '',
+            state: 'public',
+            publication_state: 'published',
+            release_at: day.release_at,
+            reviewed_at: null,
+            phrase_count: 10,
+            word_count: 20,
+            matched: true,
+            phrases_preview: [],
+            words_preview: [],
+          }],
+        }],
+        total: 1, total_items: 1, page: 1, size: 10, pages: 1,
+      })
+    }
     if (/\/content\/day\/2026-11-06$/.test(path)) return json(day)
     if (path.endsWith('/admin/distractors')) return json({ items: [], total: 0, page: 1 })
     if (path.endsWith('/distractors/prewarm')) {

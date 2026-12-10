@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.14',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-10 16:22:54',
+    summary: '重构管理端「每日课程 → 内容审核」与「内容库」展示及交互体验：1. 「内容审核」升级为结论优先的按日概览列表（外层直观展示每日内容生成进度、AI 评审结论与审核状态，点击日期进入弹框查看完整三档内容、AI 评审结论及修改前后对比），并将状态与 AI 标签收敛为「待评审 / 已评审未发布 / 已发布」与「待 AI 评审 / AI 评审通过 / AI 预警」（后端 GET /api/v1/admin/content/revisions 新增 day_summaries 按日摘要及 passed / pending_audit 筛选值）；2. 「内容库」新增 GET /api/v1/admin/content/library/days 按日期聚合分页接口与按日聚合卡片（展示封面、主题与导语，支持卡片内直接切换初/中/高三档难度、搜索命中高亮、核心词条速览与一键展开全部词条）。',
+  },
+  {
     version: '0.28.13',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-10 10:21:59',

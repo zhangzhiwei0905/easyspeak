@@ -188,8 +188,9 @@ test('admin content review supports batch approve and batch reject', async ({ pa
   })
 
   await page.goto('/admin')
-  await expect(page.getByText('4 短语 · 6 单词')).toBeVisible()
-  await page.getByLabel('全选本页待审核').check()
+  await expect(page.locator('.admin-day-row[data-date="2026-12-01"]')).toContainText('机场安检')
+  await expect(page.locator('.admin-day-row[data-date="2026-12-02"]')).toContainText('咖啡点单')
+  await page.getByLabel('全选本页待评审').check()
   await expect(page.getByText('已选 2 / 2 篇')).toBeVisible()
   await page.getByRole('button', { name: '批量通过并发布' }).click()
   await expect.poll(() => batchCalls.length).toBe(1)
@@ -378,42 +379,51 @@ test('admin content review displays cross-model audit report, replacement diff, 
     }
     const filterAudit = url.searchParams.get('audit_state')
     const all = [makeRevisedItem(), makeFlagItem()]
-    const filtered = filterAudit ? all.filter((item) => item.audit_status === filterAudit) : all
+    const filtered = !filterAudit
+      ? all
+      : filterAudit === 'passed'
+        ? all.filter((item) => item.audit_status === 'pass' || item.audit_status === 'revised')
+        : filterAudit === 'pending_audit'
+          ? all.filter((item) => item.audit_status === 'unaudited' || item.audit_status === 'reverted')
+          : all.filter((item) => item.audit_status === filterAudit)
     return route.fulfill({ json: { items: filtered, total: filtered.length, page: 1 } })
   })
 
   await page.goto('/admin')
-  await expect(page.getByText('AI 已精修（换 1 条）· 72 → 93分')).toBeVisible()
-  await expect(page.getByText('AI 预警 · 51分')).toBeVisible()
+  const rowRev = page.locator('.admin-day-row[data-date="2026-12-08"]')
+  const rowFlag = page.locator('.admin-day-row[data-date="2026-12-09"]')
+  await expect(rowRev).toContainText('AI 评审通过')
+  await expect(rowRev).toContainText('93分 · 精修 1 处')
+  await expect(rowFlag).toContainText('AI 预警')
 
-  // Pill bar filters outer date-theme cards by audit_state
-  const auditBar = page.getByRole('group', { name: 'AI 审计筛选' })
-  await auditBar.getByRole('button', { name: 'AI 预警' }).click()
+  // Converged AI review filter filters outer date rows by audit_state
+  const auditSelect = page.getByLabel('AI 评审筛选')
+  await auditSelect.selectOption('flag')
   await expect(page.getByText('商业谈判')).toBeVisible()
   await expect(page.getByText('机场安检')).toHaveCount(0)
 
-  await auditBar.getByRole('button', { name: 'AI 已精修' }).click()
+  await auditSelect.selectOption('passed')
   await expect(page.getByText('机场安检')).toBeVisible()
 
-  // Click outer date-theme card to open the day focus review modal
+  // Click outer date row to open the day focus review modal
   await page.locator('.admin-day-card[data-date="2026-12-08"] .admin-day-card__title-btn').click()
   const dialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('原稿第1条短语偏基础，已替换为地道B2表达。')).toBeVisible()
 
-  // Click replacement quick chip inside modal -> switches directly to 替换对比 tab
+  // Click replacement quick chip inside modal -> switches directly to 修改对比 tab
   await dialog.getByRole('button', { name: /take off shoes.*declare at customs/ }).click()
   const drawer = dialog.getByRole('region', { name: '草稿详情与替换对比' })
   await expect(drawer).toBeVisible()
-  await expect(drawer.getByRole('tab', { name: '替换对比 (1)' })).toHaveAttribute('aria-selected', 'true')
-  await expect(drawer.getByText('替换前原稿', { exact: true })).toBeVisible()
+  await expect(drawer.getByRole('tab', { name: '修改对比 (1)' })).toHaveAttribute('aria-selected', 'true')
+  await expect(drawer.getByText('修改前原稿', { exact: true })).toBeVisible()
   await expect(drawer.getByText('declare at customs', { exact: true })).toBeVisible()
 
   // Switch to 短语 tab and check inline AI comment
   await drawer.getByRole('tab', { name: '短语 (1)' }).click()
   await expect(drawer.getByText('AI 评语：偏基础且缺少交际语境')).toBeVisible()
 
-  await dialog.getByRole('button', { name: '恢复替换前原稿' }).click()
+  await dialog.getByRole('button', { name: '恢复修改前原稿' }).click()
   await expect.poll(() => revertCalls).toBe(1)
   await expect(drawer.getByText('1. take off shoes')).toBeVisible()
 })
@@ -442,16 +452,39 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
   await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({ json: { enabled: true, running: false, runway_days: 4, missing_count: 0, last_run: null, last_result: null } }))
   await page.route('**/api/v1/admin/generate/issues**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } }))
   await page.route('**/api/v1/admin/content/categories', (route) => route.fulfill({ json: [{ key: 'travel', label: '旅行出行' }] }))
-  await page.route('**/api/v1/admin/content/library**', (route) => route.fulfill({
+  await page.route('**/api/v1/admin/content/library/days**', (route) => route.fulfill({
     json: {
       items: [{
-        id: 1, date: '2026-12-07', difficulty: 'intermediate', cefr_level: 'B1-B2',
-        theme_zh: '机场安检与行李申报沟通', theme_en: 'Airport Security & Customs',
-        category: 'travel', category_zh: '旅行出行', state: 'public',
-        publication_state: 'published', release_at: '2026-12-07T01:00:00Z',
-        reviewed_at: '2026-12-06T12:00:00Z', phrase_count: 10, word_count: 10,
+        date: '2026-12-07',
+        theme_zh: '机场安检与行李申报沟通',
+        theme_en: 'Airport Security & Customs',
+        category: 'travel',
+        category_zh: '旅行出行',
+        introduction: '入境与安检沟通高频表达。',
+        image_url: null,
+        effective_image_url: null,
+        tier_count: 1,
+        total_phrases: 10,
+        total_words: 10,
+        tiers: [{
+          id: 1,
+          difficulty: 'intermediate',
+          cefr_level: 'B1-B2',
+          theme_zh: '机场安检与行李申报沟通',
+          theme_en: 'Airport Security & Customs',
+          introduction: '入境与安检沟通高频表达。',
+          state: 'public',
+          publication_state: 'published',
+          release_at: '2026-12-07T01:00:00Z',
+          reviewed_at: '2026-12-06T12:00:00Z',
+          phrase_count: 10,
+          word_count: 10,
+          matched: true,
+          phrases_preview: [{ phrase: 'declare at customs', meaning: '向海关申报' }],
+          words_preview: [{ word: 'confiscate', part_of_speech: 'v.', meaning: '没收' }],
+        }],
       }],
-      total: 1, page: 1, size: 10, pages: 1,
+      total: 1, total_items: 1, page: 1, size: 10, pages: 1,
     },
   }))
   await page.route('**/api/v1/admin/content/revisions**', (route) => {
@@ -488,10 +521,12 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
   })
 
   await page.goto('/admin')
-  await expect(page.getByText('AI 已精修（换 1 条）· 76 → 92分')).toBeVisible()
+  const mobRow = page.locator('.admin-day-row[data-date="2026-12-09"]')
+  await expect(mobRow).toContainText('AI 评审通过')
+  await expect(mobRow).toContainText('92分 · 精修 1 处')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 
-  await page.getByRole('button', { name: '聚焦审核', exact: true }).click()
+  await page.locator('.admin-day-card[data-date="2026-12-09"] .admin-day-card__title-btn').click()
   const dialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('已优化一条低质表达并对齐难度。')).toBeVisible()
@@ -503,6 +538,7 @@ test('admin courses workspace has zero horizontal overflow on 375px mobile viewp
 
   await page.getByRole('tab', { name: '内容库' }).click()
   await expect(page.getByText('机场安检与行李申报沟通')).toBeVisible()
+  await expect(page.getByText('declare at customs')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
 
@@ -1608,13 +1644,16 @@ test('admin daily review focuses 3-tier final push content with AI scores, dedup
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin')
 
-  // Outer list shows compact date-theme cards, deduplicated to strictly 3 tier chips on 2026-12-12
+  // Outer list shows conclusion-first compact date rows without inline preview walls or tier chips
   const dayCards = page.locator('.admin-day-card')
   await expect(dayCards).toHaveCount(2)
   const targetCard = page.locator(`.admin-day-card[data-date="${targetDate}"]`)
   await expect(targetCard).toBeVisible()
-  await expect(targetCard.locator('.admin-day-tier-chip')).toHaveCount(3)
+  await expect(targetCard).toContainText('已生成 3/3')
+  await expect(targetCard).toContainText('AI 评审通过')
+  await expect(targetCard).toContainText('待评审')
   await expect(targetCard).not.toContainText('最终推送内容')
+  await expect(targetCard.locator('.admin-day-tier-chip')).toHaveCount(0)
 
   // Outer date-theme search filters by theme or date and clears back
   const searchInput = page.getByLabel('按日期或主题筛选')

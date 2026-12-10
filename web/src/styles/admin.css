@@ -7524,8 +7524,8 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-review-board__head {
   display: grid;
-  grid-template-columns: 22px minmax(180px, 1.8fr) 114px 154px 124px 138px;
-  gap: 8px 12px;
+  grid-template-columns: 22px minmax(180px, 1.8fr) 108px 138px 112px 182px;
+  gap: 8px 10px;
   align-items: center;
   padding: 2px 14px 6px;
   font-size: 12px;
@@ -7539,8 +7539,8 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-day-card.admin-day-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 138px;
-  gap: 8px 12px;
+  grid-template-columns: 22px minmax(0, 1fr) 182px;
+  gap: 8px 10px;
   align-items: center;
   padding: 11px 14px;
   border-radius: 12px;
@@ -7562,8 +7562,8 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-day-card__title-btn.admin-day-row__main {
   display: grid;
-  grid-template-columns: minmax(180px, 1.8fr) 114px 154px 124px;
-  gap: 8px 12px;
+  grid-template-columns: minmax(180px, 1.8fr) 108px 138px 112px;
+  gap: 8px 10px;
   align-items: center;
   margin: 0;
   padding: 4px 6px;
@@ -7635,15 +7635,58 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  flex-wrap: nowrap;
+  gap: 6px;
   min-width: 0;
+}
+
+.admin-day-row__actions .icon-button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  box-shadow: none;
+  background: var(--color-surface);
+}
+
+.admin-day-row__actions .icon-button:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--tint-primary);
+}
+
+.admin-day-row__actions .btn {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 11px;
+  border-width: 1px;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.admin-day-row__actions .btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--tint-primary);
+}
+
+.admin-day-row__actions .btn:active {
+  transform: none;
 }
 
 .admin-day-row__detail-btn {
   color: var(--color-text-secondary);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1180px) {
   .admin-review-board__head {
     display: none;
   }
@@ -7673,7 +7716,7 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
   .admin-day-row__actions {
     grid-column: 1 / -1;
     justify-content: flex-end;
-    padding-top: 4px;
+    padding-top: 6px;
     border-top: 1px dashed var(--color-border);
   }
 }
@@ -7802,6 +7845,24 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
   gap: 8px;
   flex-shrink: 0;
   max-width: 100%;
+}
+
+.admin-lib-day__actions .btn {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 11px;
+  border-width: 1px;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  gap: 5px;
+}
+
+.admin-lib-day__actions .btn:active {
+  transform: none;
 }
 
 .admin-lib-day__tiers {

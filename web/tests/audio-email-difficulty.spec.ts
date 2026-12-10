@@ -349,7 +349,12 @@ test('admin workspace renders CEFR difficulty pills, filters, and same-day batch
   await expect(rows.nth(1)).toContainText('2026-11-21')
   await expect(rows.nth(1)).toContainText('1 待评 · 1 待发布')
 
-  await rows.nth(0).getByRole('button', { name: '整日通过' }).click()
+  const batchApproveBtn = rows.nth(0).getByRole('button', { name: '整日通过' })
+  const batchBtnBox = await batchApproveBtn.boundingBox()
+  expect(batchBtnBox).not.toBeNull()
+  expect(batchBtnBox!.height).toBeLessThanOrEqual(40)
+  expect(batchBtnBox!.width).toBeGreaterThanOrEqual(72)
+  await batchApproveBtn.click()
   const batchCall = adminRequests.find((r) => r.path.endsWith('/content/revisions/batch-review'))
   expect(batchCall?.body).toEqual({ ids: ['rev-1', 'rev-2'], action: 'publish' })
 

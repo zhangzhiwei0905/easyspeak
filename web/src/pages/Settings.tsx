@@ -217,12 +217,16 @@ export default function Settings() {
       const outcome = await sendTestReminder()
       const nextPerm = await getNotificationPermissionState()
       setReminderPerm(nextPerm)
-      if (outcome === 'scheduled') {
+      if (outcome === 'pushed') {
+        toast('已发送远程测试推送，请留意系统通知栏')
+      } else if (outcome === 'scheduled') {
         toast('已安排测试通知，3 秒后将在系统通知栏弹出')
       } else if (outcome === 'shown') {
         toast('已发送浏览器测试通知')
       } else if (outcome === 'denied') {
         toast('通知权限未开启，请在系统设置中允许通知')
+      } else if (outcome === 'failed') {
+        toast('远程测试推送发送失败，请稍后重试')
       } else {
         toast('当前环境暂不支持原生系统通知，请使用最新版 App')
       }

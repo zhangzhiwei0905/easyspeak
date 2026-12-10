@@ -263,3 +263,27 @@ class ExcludedReviewListResponse(BaseModel):
 class RestoreReviewRequest(BaseModel):
     item_type: Literal["word", "phrase"]
     item_id: int = Field(gt=0)
+
+
+class PushTokenRegisterRequest(BaseModel):
+    platform: Literal["ios"] = "ios"
+    token: str = Field(..., min_length=32, max_length=256)
+    apns_env: Literal["production", "sandbox"] = "production"
+    app_version: Optional[str] = Field(default=None, max_length=32)
+    permission_state: Optional[Literal["granted", "denied", "prompt"]] = "granted"
+
+
+class PushTokenRegisterResponse(BaseModel):
+    status: str = "ok"
+    apns_configured: bool = False
+    remote_push_active: bool = False
+
+
+class PushTokenUnregisterRequest(BaseModel):
+    token: str = Field(..., min_length=32, max_length=256)
+
+
+class PushTestResponse(BaseModel):
+    ok: bool
+    sent_count: int = 0
+    detail: Optional[str] = None

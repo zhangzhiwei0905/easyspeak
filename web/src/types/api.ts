@@ -1017,6 +1017,7 @@ export type NotificationKind =
   | 'streak_broken'
   | 'inactive_nudge'
   | 'ai_practice'
+  | 'feedback_reply'
 
 export interface ReminderSettings {
   reminder_enabled: boolean
@@ -1048,6 +1049,7 @@ export interface ReminderPlanResponse {
   consecutive_checkin_days?: number
   days_since_last_checkin?: number | null
   practiced_ai_today?: boolean
+  apns_enabled?: boolean
   reward_seconds: number
   next_reward_seconds: number
   days: ReminderDayPreview[]

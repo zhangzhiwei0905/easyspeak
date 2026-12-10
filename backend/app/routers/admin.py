@@ -2968,7 +2968,7 @@ def delete_user(
     from app.models.checkin import LearningCheckIn
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
-    from app.models.user import User, UserAchievement, UserNotificationLog, UserProgress
+    from app.models.user import User, UserAchievement, UserNotificationLog, UserProgress, UserPushToken
 
     user = db.query(User).filter(User.openid == user_id).with_for_update().first()
     if not user:
@@ -3024,6 +3024,7 @@ def delete_user(
             LearnSession,
             LearningFunnelEvent,
             UserNotificationLog,
+            UserPushToken,
             UserAchievement,
             UserProgress,
         ):

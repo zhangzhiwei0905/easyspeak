@@ -1,19 +1,26 @@
 """User achievements API with permanent historical backfill."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.user import User
+from app.models.user import User, UserNotificationLog, UserPushToken
 from app.routers.auth import get_current_user
 from app.schemas.user import (
+    PushTestResponse,
+    PushTokenRegisterRequest,
+    PushTokenRegisterResponse,
+    PushTokenUnregisterRequest,
     ReminderSettingsOut,
     ReminderSettingsUpdate,
     UserPreferencesResponse,
     UserPreferencesUpdate,
 )
+from app.utils.apns import is_apns_configured
+from app.utils.push_notifications import dispatch_push_to_user
 from app.utils.reminder_plan import (
     cancel_future_user_notifications,
     get_user_reminder_settings,
@@ -165,3 +172,117 @@ def update_reminder_settings(
     db.commit()
     db.refresh(user)
     return get_user_reminder_settings(user)
+
+
+APNS_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32,256}$")
+
+
+@router.post("/push-token", response_model=PushTokenRegisterResponse)
+def register_push_token(
+    payload: PushTokenRegisterRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Register or refresh an iOS APNs device token for the current account."""
+    clean_token = payload.token.strip().lower()
+    if not APNS_TOKEN_RE.fullmatch(clean_token):
+        raise HTTPException(status_code=422, detail="无效的 APNs 设备令牌")
+
+    now_naive = datetime.utcnow()
+    existing = db.query(UserPushToken).filter(UserPushToken.token == clean_token).first()
+    if existing is not None:
+        existing.openid = user.openid
+        existing.platform = payload.platform
+        existing.apns_env = payload.apns_env
+        existing.app_version = payload.app_version
+        existing.is_active = True
+        existing.last_error = None
+        existing.updated_at = now_naive
+    else:
+        db.add(UserPushToken(
+            openid=user.openid,
+            platform=payload.platform,
+            token=clean_token,
+            apns_env=payload.apns_env,
+            app_version=payload.app_version,
+            is_active=True,
+            created_at=now_naive,
+            updated_at=now_naive,
+        ))
+
+    if payload.permission_state == "granted":
+        db.query(User).filter(User.openid == user.openid).update(
+            {"reminder_permission": "granted"},
+            synchronize_session=False,
+        )
+
+    configured = is_apns_configured()
+    if configured:
+        # Retire stale local-scheduled iOS future rows once remote APNs push takes over.
+        (
+            db.query(UserNotificationLog)
+            .filter(
+                UserNotificationLog.openid == user.openid,
+                UserNotificationLog.platform == "ios",
+                UserNotificationLog.status == "scheduled",
+                UserNotificationLog.scheduled_at > now_naive,
+            )
+            .delete(synchronize_session=False)
+        )
+
+    db.commit()
+    return PushTokenRegisterResponse(
+        status="ok",
+        apns_configured=configured,
+        remote_push_active=configured,
+    )
+
+
+@router.post("/push-token/unregister")
+def unregister_push_token(
+    payload: PushTokenUnregisterRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Deactivate a device token when the user logs out of this account."""
+    clean_token = payload.token.strip().lower()
+    if APNS_TOKEN_RE.fullmatch(clean_token):
+        (
+            db.query(UserPushToken)
+            .filter(
+                UserPushToken.openid == user.openid,
+                UserPushToken.token == clean_token,
+            )
+            .update(
+                {"is_active": False, "updated_at": datetime.utcnow()},
+                synchronize_session=False,
+            )
+        )
+        db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/push-token/test", response_model=PushTestResponse)
+def send_test_push(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Trigger an immediate APNs test push to the current user's active iOS device(s)."""
+    if not is_apns_configured():
+        return PushTestResponse(ok=False, sent_count=0, detail="服务端尚未配置 APNs 推送密钥")
+
+    cfg = get_user_reminder_settings(user)
+    res = dispatch_push_to_user(
+        db,
+        user.openid,
+        kind="daily_checkin",
+        title="EasySpeak 远程推送测试成功",
+        body=f"每日 09:00 主题推送与 {cfg['evening_nudge_time']} 状态提醒将实时下发。",
+        route="/settings",
+        log_notification=False,
+    )
+    sent = int(res.get("sent", 0))
+    if sent <= 0:
+        reason = res.get("last_reason") or res.get("skipped") or "未找到可用的 iOS 设备令牌"
+        return PushTestResponse(ok=False, sent_count=0, detail=str(reason))
+    return PushTestResponse(ok=True, sent_count=sent, detail=None)

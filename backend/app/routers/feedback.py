@@ -6,7 +6,7 @@ import re
 from typing import Optional
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 import httpx
 from sqlalchemy.orm import Session
@@ -35,6 +35,7 @@ from app.schemas.feedback import (
 )
 from app.utils import image_gen, oss
 from app.utils.activity import utc_iso
+from app.utils.push_notifications import notify_user_feedback_reply
 from app.utils.quota import ensure_quota
 from app.utils.ratelimit import rate_limited
 from app.utils.user_identity import identity_from_openid
@@ -540,6 +541,7 @@ def admin_list_feedback(
 def admin_post_feedback_message(
     feedback_id: int,
     payload: FeedbackMessageCreateRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
@@ -563,13 +565,14 @@ def admin_post_feedback_message(
         raise HTTPException(status_code=422, detail=f"回复内容不能超过 {FEEDBACK_MAX_LENGTH} 字")
 
     now = datetime.utcnow()
-    db.add(UserFeedbackMessage(
+    admin_msg = UserFeedbackMessage(
         feedback_id=row.id,
         sender_role="admin",
         content=text,
         image_paths=json.dumps(clean_images) if clean_images else None,
         created_at=now,
-    ))
+    )
+    db.add(admin_msg)
     row.user_unread_count = (row.user_unread_count or 0) + 1
     row.admin_unread_count = 0
     row.last_sender_role = "admin"
@@ -577,6 +580,15 @@ def admin_post_feedback_message(
 
     db.commit()
     db.refresh(row)
+    background_tasks.add_task(
+        notify_user_feedback_reply,
+        row.openid,
+        feedback_id=row.id,
+        event_type="message",
+        text=text,
+        has_images=bool(clean_images),
+        message_id=admin_msg.id,
+    )
     messages = _load_messages_map(db, [row.id]).get(row.id, [])
     return _serialize_admin_item(row, messages)
 
@@ -600,6 +612,7 @@ def admin_mark_feedback_read(
 @admin_router.post("/feedback/{feedback_id}/accept", response_model=AdminFeedbackAcceptResponse)
 def admin_accept_feedback(
     feedback_id: int,
+    background_tasks: BackgroundTasks,
     payload: Optional[AdminFeedbackActionRequest] = None,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -668,6 +681,14 @@ def admin_accept_feedback(
     db.commit()
     db.refresh(row)
     db.refresh(quota)
+    background_tasks.add_task(
+        notify_user_feedback_reply,
+        row.openid,
+        feedback_id=row.id,
+        event_type="accepted",
+        text=full_note,
+        reward_minutes=reward_minutes,
+    )
     messages = _load_messages_map(db, [row.id]).get(row.id, [])
     return AdminFeedbackAcceptResponse(
         item=_serialize_admin_item(row, messages),
@@ -679,6 +700,7 @@ def admin_accept_feedback(
 @admin_router.post("/feedback/{feedback_id}/reject", response_model=AdminFeedbackRejectResponse)
 def admin_reject_feedback(
     feedback_id: int,
+    background_tasks: BackgroundTasks,
     payload: Optional[AdminFeedbackActionRequest] = None,
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
@@ -717,5 +739,12 @@ def admin_reject_feedback(
 
     db.commit()
     db.refresh(row)
+    background_tasks.add_task(
+        notify_user_feedback_reply,
+        row.openid,
+        feedback_id=row.id,
+        event_type="rejected",
+        text=full_note,
+    )
     messages = _load_messages_map(db, [row.id]).get(row.id, [])
     return AdminFeedbackRejectResponse(item=_serialize_admin_item(row, messages))

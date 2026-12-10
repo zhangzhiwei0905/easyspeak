@@ -10,7 +10,7 @@ import { App as CapApp } from '@capacitor/app'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Preferences } from '@capacitor/preferences'
 import { storage } from './api'
-import { reportDeliveredNotification, syncReminderSchedule } from './reminders'
+import { initIosPushNotifications, reportDeliveredNotification, syncReminderSchedule } from './reminders'
 
 async function restoreCredentials() {
   if (!storage.getToken()) {
@@ -32,7 +32,11 @@ export async function initNative(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
   await restoreCredentials()
 
-  if (Capacitor.isPluginAvailable('LocalNotifications')) {
+  if (Capacitor.getPlatform() === 'ios' && Capacitor.isPluginAvailable('PushNotifications')) {
+    initIosPushNotifications()
+  }
+
+  if (Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('LocalNotifications')) {
     void LocalNotifications.addListener('localNotificationReceived', (notification) => {
       void reportDeliveredNotification(notification)
     })

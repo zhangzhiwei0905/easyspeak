@@ -2,11 +2,27 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.12 redesigned admin users analytics, merged learning funnel, and customizable table', () => {
+test('current release notes describe v0.28.13 iOS direct APNs push, feedback reply push, and removal of iOS local notifications', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.12')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-09 20:06:24')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.13')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-10 10:21:59')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    'APNs',
+    'HTTP/2',
+    'user_push_tokens',
+    '反馈',
+    '/settings?feedback=',
+    'Android',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.12 release notes describe redesigned admin users analytics, merged learning funnel, and customizable table', () => {
+  const v02812 = APP_CHANGELOG.find((entry) => entry.version === '0.28.12')
+  expect(v02812?.date).toBe('2026-12-09 20:06:24')
+  expect(v02812?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '用户管理',
     '学习漏斗',
@@ -18,7 +34,7 @@ test('current release notes describe v0.28.12 redesigned admin users analytics, 
     '16 项自定义列',
     '用户详情抽屉',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02812?.summary).toContain(change)
   }
 })
 

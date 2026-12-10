@@ -60,6 +60,8 @@ export function notificationKindLabel(kind: string): string {
       return '未上线唤醒'
     case 'daily_checkin':
       return '打卡提醒'
+    case 'feedback_reply':
+      return '反馈回复'
     default:
       return '学习通知'
   }

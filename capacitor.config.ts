@@ -6,9 +6,23 @@ const config: CapacitorConfig = {
   webDir: 'web/dist',
   android: {
     backgroundColor: '#FFFFFF',
+    includePlugins: [
+      '@capacitor/app',
+      '@capacitor/local-notifications',
+      '@capacitor/preferences',
+      '@capacitor/splash-screen',
+      '@capgo/capacitor-updater',
+    ],
   },
   ios: {
     backgroundColor: '#FFFFFF',
+    includePlugins: [
+      '@capacitor/app',
+      '@capacitor/preferences',
+      '@capacitor/push-notifications',
+      '@capacitor/splash-screen',
+      '@capgo/capacitor-updater',
+    ],
   },
   plugins: {
     SplashScreen: {
@@ -23,6 +37,8 @@ const config: CapacitorConfig = {
     },
     LocalNotifications: {
       iconColor: '#6434DF',
+    },
+    PushNotifications: {
       presentationOptions: ['badge', 'sound', 'banner', 'list'],
     },
   },

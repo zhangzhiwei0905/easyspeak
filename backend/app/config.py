@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.28.12"
+    APP_VERSION: str = "0.28.13"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)
@@ -135,6 +135,14 @@ class Settings(BaseSettings):
     # 开话门槛：余额低于该秒数时 token 端点返回 402 quota_exhausted）
     CONVERSATION_GIFT_MINUTES: int = 15
     CONVERSATION_MIN_START_SECONDS: int = 60
+
+    # Apple Push Notification service (iOS direct APNs via HTTP/2 + .p8 Token Key)
+    APNS_KEY_ID: str = ""
+    APNS_TEAM_ID: str = ""
+    APNS_BUNDLE_ID: str = "xyz.amazingzz.easyspeak"
+    APNS_PRIVATE_KEY: str = ""
+    APNS_PRIVATE_KEY_PATH: str = ""
+    APNS_USE_SANDBOX: bool = False
 
     class Config:
         env_file = ".env"

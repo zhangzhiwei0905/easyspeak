@@ -7,6 +7,7 @@ import type { AuthMeResponse, DifficultyTier } from '../types/api'
 import { activityStorageKey } from './activityStorage'
 import { normalizeDifficultyTier } from './difficulty'
 import { clearHomeSnapshots } from './homeCache'
+import { unregisterIosPushToken } from './reminders'
 
 export interface AuthProfile {
   accountType: string | null
@@ -328,6 +329,7 @@ export async function skipOnboarding() {
 }
 
 export function logout() {
+  const prevToken = storage.getToken()
   advanceAuthSession()
   clearCachedAuthState()
   gateReason = null
@@ -335,6 +337,7 @@ export function logout() {
   storage.clearAccessCode()
   storage.clearEmail()
   patchAuthProfile({ ...DEFAULT_PROFILE })
+  void unregisterIosPushToken(prevToken)
   notify(true)
 }
 

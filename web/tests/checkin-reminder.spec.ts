@@ -131,7 +131,7 @@ test('native launch shows user-controlled preference guide modal, schedules fixe
   expect(webPromptCalls).toBe(0)
   await expect(page.getByRole('dialog', { name: '配置每日学习通知' })).toHaveCount(0)
 
-  // Simulate native Capacitor iOS shell on Build 8 launching fresh at 14:00 local time
+  // Simulate native Capacitor Android shell launching fresh at 14:00 local time
   const pageNative = await page.context().newPage()
   let savedReminder: Record<string, unknown> | null = null
   let syncedQueue: Array<{ kind: string; title: string; body: string; scheduled_at: string }> = []
@@ -172,11 +172,13 @@ test('native launch shows user-controlled preference guide modal, schedules fixe
     let permState = 'prompt'
     const win = window as typeof window & {
       __nativeNotifCalls?: string[]
+      androidBridge?: { postMessage: (msg: string) => void }
       webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
       Capacitor?: Record<string, unknown>
     }
     win.__nativeNotifCalls = pluginCalls
-    win.webkit = { messageHandlers: { bridge: {} } }
+    win.webkit = undefined
+    win.androidBridge = { postMessage: () => {} }
     win.Capacitor = {
       PluginHeaders: [
         { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
@@ -380,11 +382,13 @@ test('native delivered notifications and localNotificationReceived backfill pres
     const listeners: Record<string, (data: unknown) => void> = {}
     const win = window as typeof window & {
       __notifCallbacks?: Record<string, (data: unknown) => void>
+      androidBridge?: { postMessage: (msg: string) => void }
       webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
       Capacitor?: Record<string, unknown>
     }
     win.__notifCallbacks = listeners
-    win.webkit = { messageHandlers: { bridge: {} } }
+    win.webkit = undefined
+    win.androidBridge = { postMessage: () => {} }
     win.Capacitor = {
       PluginHeaders: [
         { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
@@ -513,10 +517,12 @@ test('practiced_ai_today=true omits tonight ai_practice notification from native
     Object.assign(window, { Date: MockDate })
 
     const win = window as typeof window & {
+      androidBridge?: { postMessage: (msg: string) => void }
       webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
       Capacitor?: Record<string, unknown>
     }
-    win.webkit = { messageHandlers: { bridge: {} } }
+    win.webkit = undefined
+    win.androidBridge = { postMessage: () => {} }
     win.Capacitor = {
       PluginHeaders: [
         { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
@@ -588,7 +594,7 @@ test('practiced_ai_today=true omits tonight ai_practice notification from native
   await ctx.close()
 })
 
-test('android undated notification tray leaves sent_at omitted while ios schedule.at recovers canonical sent_at', async ({ browser }) => {
+test('android undated notification tray leaves sent_at omitted while scheduled payload recovers canonical sent_at', async ({ browser }) => {
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
   const syncRequests: Array<{
@@ -648,7 +654,7 @@ test('android undated notification tray leaves sent_at omitted while ios schedul
                 {
                   id: 10102,
                   title: '今日新主题：餐厅点餐',
-                  body: 'iOS legacy schedule.at recovery',
+                  body: 'Android schedule.at recovery',
                   schedule: { at: '2026-12-07T01:00:00.000Z' },
                 },
               ],
@@ -699,6 +705,227 @@ test('android undated notification tray leaves sent_at omitted while ios schedul
   expect(androidItem).toBeDefined()
   expect(androidItem?.sent_at).toBeUndefined()
   expect(iosItem?.sent_at).toBe('2026-12-07T01:00:00.000Z')
+
+  await ctx.close()
+})
+
+test('ios pure APNs shell uses PushNotifications exclusively without LocalNotifications', async ({ browser }) => {
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  const apnsTokenUpper = 'A1B2C3D4'.repeat(8)
+  const apnsTokenLower = apnsTokenUpper.toLowerCase()
+
+  let savedReminder: Record<string, unknown> | null = null
+  const pushTokenPayloads: Array<Record<string, unknown>> = []
+  const syncRequests: Array<{
+    platform?: string
+    permission_state?: string
+    scheduled?: unknown[]
+  }> = []
+  let testPushCalls = 0
+  let currentSettings: Record<string, unknown> = {
+    reminder_enabled: false,
+    morning_reminder_enabled: true,
+    reminder_time: '09:00',
+    evening_nudge_enabled: true,
+    evening_nudge_time: '20:30',
+    ai_practice_reminder_enabled: true,
+    guide_completed: false,
+  }
+
+  await page.addInitScript((tokenHex) => {
+    const permStorageKey = '__mock_ios_apns_perm'
+    const listeners: Record<string, (data: unknown) => void> = {}
+    const pluginCalls: string[] = []
+    const win = window as typeof window & {
+      __iosPluginCalls?: string[]
+      __pushCallbacks?: Record<string, (data: unknown) => void>
+      webkit?: { messageHandlers?: { bridge?: Record<string, unknown> } }
+      Capacitor?: Record<string, unknown>
+    }
+    win.__iosPluginCalls = pluginCalls
+    win.__pushCallbacks = listeners
+    win.webkit = { messageHandlers: { bridge: {} } }
+    win.Capacitor = {
+      PluginHeaders: [
+        { name: 'App', methods: [{ name: 'getInfo', rtype: 'promise' }, { name: 'addListener', rtype: 'callback' }] },
+        { name: 'Preferences', methods: [{ name: 'get', rtype: 'promise' }, { name: 'set', rtype: 'promise' }, { name: 'remove', rtype: 'promise' }] },
+        {
+          name: 'NativeAudio',
+          methods: [
+            { name: 'setAmbientSession', rtype: 'promise' },
+            { name: 'setVoiceSession', rtype: 'promise' },
+            { name: 'getMuteState', rtype: 'promise' },
+            { name: 'openNotificationSettings', rtype: 'promise' },
+            { name: 'getApnsEnvironment', rtype: 'promise' },
+            { name: 'addListener', rtype: 'callback' },
+          ],
+        },
+        {
+          name: 'PushNotifications',
+          methods: [
+            { name: 'checkPermissions', rtype: 'promise' },
+            { name: 'requestPermissions', rtype: 'promise' },
+            { name: 'register', rtype: 'promise' },
+            { name: 'unregister', rtype: 'promise' },
+            { name: 'addListener', rtype: 'callback' },
+          ],
+        },
+      ],
+      nativePromise: async (pluginName: string, method: string) => {
+        pluginCalls.push(`${pluginName}.${method}`)
+        if (pluginName === 'Preferences' && method === 'get') return { value: null }
+        if (pluginName === 'NativeAudio' && method === 'getApnsEnvironment') {
+          return { environment: 'production' }
+        }
+        if (pluginName === 'PushNotifications') {
+          if (method === 'checkPermissions') {
+            return { receive: window.sessionStorage.getItem(permStorageKey) || 'prompt' }
+          }
+          if (method === 'requestPermissions') {
+            window.sessionStorage.setItem(permStorageKey, 'granted')
+            return { receive: 'granted' }
+          }
+          if (method === 'register') {
+            window.setTimeout(() => {
+              listeners.registration?.({ value: tokenHex })
+            }, 15)
+            return {}
+          }
+        }
+        return {}
+      },
+      nativeCallback: (
+        pluginName: string,
+        method: string,
+        options: { eventName?: string },
+        callback: (data: unknown) => void,
+      ) => {
+        pluginCalls.push(`${pluginName}.${method}`)
+        if (pluginName === 'PushNotifications' && method === 'addListener' && options?.eventName) {
+          listeners[options.eventName] = callback
+        }
+        return `cb-${pluginName}-${method}`
+      },
+    }
+  }, apnsTokenUpper)
+
+  await mockApp(page)
+  await page.route('**/api/v1/user/reminder-settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      savedReminder = route.request().postDataJSON() as Record<string, unknown>
+      currentSettings = { ...currentSettings, ...savedReminder, guide_completed: true }
+      return route.fulfill({ json: currentSettings })
+    }
+    return route.fulfill({ json: currentSettings })
+  })
+  await page.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
+    json: {
+      today: '2026-12-07',
+      checked_in_today: false,
+      streak_day: 1,
+      consecutive_checkin_days: 4,
+      days_since_last_checkin: 1,
+      practiced_ai_today: false,
+      apns_enabled: true,
+      reward_seconds: 300,
+      next_reward_seconds: 360,
+      settings: currentSettings,
+      days: [{ date: '2026-12-07', theme_zh: '机场值机', category_zh: '旅行', is_today: true }],
+    },
+  }))
+  await page.route('**/api/v1/checkin/reminder-sync', (route) => {
+    syncRequests.push(route.request().postDataJSON() as (typeof syncRequests)[number])
+    return route.fulfill({ json: { status: 'ok', scheduled_count: 0 } })
+  })
+  await page.route('**/api/v1/user/push-token', (route) => {
+    pushTokenPayloads.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ json: { status: 'ok', apns_configured: true, remote_push_active: true } })
+  })
+  await page.route('**/api/v1/user/push-token/test', (route) => {
+    testPushCalls++
+    return route.fulfill({ json: { ok: true, sent_count: 1, detail: null } })
+  })
+  await page.route('**/api/v1/feedback/mine', (route) => route.fulfill({
+    json: {
+      items: [
+        {
+          id: 42,
+          content: '测试反馈内容',
+          image_urls: [],
+          status: 'pending',
+          reward_seconds: 0,
+          admin_note: null,
+          messages: [
+            {
+              id: 1,
+              sender_role: 'admin',
+              content: '已优化，感谢反馈',
+              image_urls: [],
+              created_at: '2026-12-10T01:00:00Z',
+            },
+          ],
+          user_unread_count: 1,
+          admin_unread_count: 0,
+          last_sender_role: 'admin',
+          last_message_at: '2026-12-10T01:00:00Z',
+          created_at: '2026-12-09T10:00:00Z',
+          reviewed_at: null,
+        },
+      ],
+      unread_count: 1,
+      reward_minutes: 10,
+    },
+  }))
+  await page.route('**/api/v1/feedback/42/read', (route) => route.fulfill({
+    json: { ok: true, unread_count: 0 },
+  }))
+
+  await page.goto('/')
+  const guide = page.getByRole('dialog', { name: '配置每日学习通知' })
+  await expect(guide).toBeVisible()
+  await guide.getByRole('button', { name: '开启通知并保存' }).click()
+  await expect(guide).toHaveCount(0)
+
+  await expect.poll(() => pushTokenPayloads.length).toBeGreaterThanOrEqual(1)
+  expect(savedReminder).toMatchObject({ reminder_enabled: true, mark_guide_completed: true })
+  expect(pushTokenPayloads[0]).toMatchObject({
+    platform: 'ios',
+    token: apnsTokenLower,
+    apns_env: 'production',
+    permission_state: 'granted',
+  })
+  await expect.poll(() => syncRequests.length).toBeGreaterThanOrEqual(1)
+  for (const req of syncRequests) {
+    expect(req.platform).toBe('ios')
+    expect(req.scheduled ?? []).toEqual([])
+  }
+
+  // Navigate to Settings via notification action tap deep link and trigger APNs test push
+  await page.evaluate(() => {
+    const callbacks = Reflect.get(window, '__pushCallbacks') as Record<string, (d: unknown) => void> | undefined
+    callbacks?.pushNotificationActionPerformed?.({
+      actionId: 'tap',
+      notification: {
+        id: 'fb-42',
+        data: { kind: 'feedback_reply', route: '/settings?feedback=42' },
+      },
+    })
+  })
+  await expect(page).toHaveURL(/\/settings\?feedback=42$/)
+  const feedbackDialog = page.getByRole('dialog', { name: '意见反馈' })
+  await expect(feedbackDialog).toBeVisible()
+  await feedbackDialog.getByRole('button', { name: '关闭' }).click()
+  await expect(feedbackDialog).toHaveCount(0)
+
+  await page.getByRole('button', { name: '发送测试通知' }).click()
+  await expect.poll(() => testPushCalls).toBe(1)
+  await expect(page.getByText('已发送远程测试推送，请留意系统通知栏')).toBeVisible()
+
+  const pluginCalls = await page.evaluate(() => Reflect.get(window, '__iosPluginCalls') as string[])
+  expect(pluginCalls).toContain('PushNotifications.requestPermissions')
+  expect(pluginCalls).toContain('PushNotifications.register')
+  expect(pluginCalls.some((c) => c.startsWith('LocalNotifications.'))).toBe(false)
 
   await ctx.close()
 })

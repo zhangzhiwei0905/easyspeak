@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.13',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-10 10:21:59',
+    summary: 'iOS 端全面切换至服务端直连 Apple APNs 推送并新增管理员反馈回复实时提醒：1. 后端直连 Apple APNs HTTP/2（.p8 ES256 鉴权），新增 user_push_tokens 设备令牌表与幂等定时调度器（每天 09:00 新主题推送、用户自定义时间基于真实学习与 AI 对话状态实时下发），彻底解决跨端在网页/其他设备打卡后 iOS 仍误弹未打卡通知的问题；2. 管理后台回复、采纳或驳回用户反馈时实时向对应用户 iOS 设备发送 APNs 推送（点击通知直达 /settings?feedback=<id> 并刷新未读角标，不受每日打卡提醒开关限制）；3. iOS 壳全面接入 @capacitor/push-notifications 并彻底移除 iOS 端 @capacitor/local-notifications 本地定时通知插件与降级逻辑（升级启动自动清理旧版残留本地待触发通知），设置页测试通知直连远程 APNs 验证；Android 端本地定时通知保持不变。',
+  },
+  {
     version: '0.28.12',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-09 20:06:24',

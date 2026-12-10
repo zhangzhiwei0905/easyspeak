@@ -1,7 +1,9 @@
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications'
-import { api } from './api'
-import { openNativeNotificationSettings } from './nativeAudio'
+import { PushNotifications } from '@capacitor/push-notifications'
+import { API_BASE, api, getClientContextMeta, storage } from './api'
+import { refreshFeedbackUnread } from './feedbackNotifications'
+import { getIosApnsEnvironment, openNativeNotificationSettings } from './nativeAudio'
 import { minutesText } from './quota'
 import { toast } from './toast'
 import type {
@@ -17,6 +19,7 @@ const PLAN_CACHE_KEY = 'easyspeak_reminder_plan_cache'
 const PREPROMPT_DISMISSED_KEY = 'easyspeak_reminder_preprompt_dismissed'
 const NUDGE_DISMISSED_DATE_KEY = 'easyspeak_nudge_dismissed_date'
 const GUIDE_COMPLETED_KEY = 'easyspeak_notif_guide_completed_v2'
+const APNS_TOKEN_KEY = 'easyspeak_apns_token'
 
 export const FIXED_MORNING_TIME = '09:00'
 export const DEFAULT_CHECKIN_REMINDER_TIME = '20:30'
@@ -83,6 +86,222 @@ let guideModalOpen = false
 let lastSyncAt = 0
 let channelEnsured = false
 let syncInflight: Promise<ReminderPlanResponse | null> | null = null
+let cachedApnsToken: string | null = readCachedApnsToken()
+let lastRegisteredTokenSession: string | null = null
+let uploadInflight: { sessionKey: string; promise: Promise<boolean> } | null = null
+let iosPushListenersInitialized = false
+let pendingRegistrationResolvers: Array<(registered: boolean) => void> = []
+
+function settlePendingRegistrations(registered: boolean) {
+  if (pendingRegistrationResolvers.length === 0) return
+  const resolvers = pendingRegistrationResolvers
+  pendingRegistrationResolvers = []
+  resolvers.forEach((resolve) => resolve(registered))
+}
+
+function readCachedApnsToken(): string | null {
+  try {
+    const raw = localStorage.getItem(APNS_TOKEN_KEY)
+    return raw && raw.trim() ? raw.trim().toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+function writeCachedApnsToken(token: string) {
+  const clean = token.trim().toLowerCase()
+  cachedApnsToken = clean || null
+  try {
+    if (clean) {
+      localStorage.setItem(APNS_TOKEN_KEY, clean)
+    } else {
+      localStorage.removeItem(APNS_TOKEN_KEY)
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isIosApnsSupported(): boolean {
+  return (
+    Capacitor.isNativePlatform()
+    && Capacitor.getPlatform() === 'ios'
+    && Capacitor.isPluginAvailable('PushNotifications')
+  )
+}
+
+function isAndroidLocalReminderSupported(): boolean {
+  return (
+    Capacitor.isNativePlatform()
+    && Capacitor.getPlatform() === 'android'
+    && Capacitor.isPluginAvailable('LocalNotifications')
+  )
+}
+
+async function cancelAllAndroidLocalNotifications(): Promise<void> {
+  if (!isAndroidLocalReminderSupported()) return
+  try {
+    await LocalNotifications.cancel({
+      notifications: ALL_MANAGED_IDS.map((id) => ({ id })),
+    })
+  } catch {
+    /* ignore cancel errors on empty queue */
+  }
+}
+
+async function uploadIosPushToken(token: string): Promise<boolean> {
+  const clean = token.trim().toLowerCase()
+  const jwt = storage.getToken()
+  if (!clean || !jwt) return false
+  const sessionKey = `${jwt}:${clean}`
+  if (lastRegisteredTokenSession === sessionKey) {
+    return true
+  }
+  if (uploadInflight?.sessionKey === sessionKey) {
+    return uploadInflight.promise
+  }
+
+  const run = (async (): Promise<boolean> => {
+    try {
+      const apnsEnv = await getIosApnsEnvironment()
+      const { clientVersion } = getClientContextMeta()
+      const res = await api.post<{
+        status: string
+        apns_configured: boolean
+        remote_push_active: boolean
+      }>('/user/push-token', {
+        platform: 'ios',
+        token: clean,
+        apns_env: apnsEnv,
+        app_version: clientVersion,
+        permission_state: 'granted',
+      })
+      const active = Boolean(res?.remote_push_active)
+      if (active) {
+        lastRegisteredTokenSession = sessionKey
+      }
+      return active
+    } catch {
+      return false
+    } finally {
+      if (uploadInflight?.sessionKey === sessionKey) {
+        uploadInflight = null
+      }
+    }
+  })()
+
+  uploadInflight = { sessionKey, promise: run }
+  return run
+}
+
+export function initIosPushNotifications(): void {
+  if (iosPushListenersInitialized || !isIosApnsSupported()) return
+  iosPushListenersInitialized = true
+
+  void PushNotifications.addListener('registration', (tokenObj) => {
+    const token = (tokenObj.value || '').trim().toLowerCase()
+    if (!token) {
+      settlePendingRegistrations(false)
+      return
+    }
+    writeCachedApnsToken(token)
+    if (storage.getToken()) {
+      void uploadIosPushToken(token).then((ok) => {
+        settlePendingRegistrations(ok)
+      })
+    } else {
+      settlePendingRegistrations(false)
+    }
+  }).catch(() => {
+    iosPushListenersInitialized = false
+    settlePendingRegistrations(false)
+  })
+
+  void PushNotifications.addListener('registrationError', () => {
+    lastRegisteredTokenSession = null
+    settlePendingRegistrations(false)
+  }).catch(() => {})
+
+  void PushNotifications.addListener('pushNotificationReceived', (notification) => {
+    const data = notification.data as Record<string, unknown> | undefined
+    if (data?.kind === 'feedback_reply') {
+      void refreshFeedbackUnread(true)
+    }
+  }).catch(() => {})
+
+  void PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
+    const data = event.notification?.data as Record<string, unknown> | undefined
+    if (data?.kind === 'feedback_reply') {
+      void refreshFeedbackUnread(true)
+    }
+    const route = typeof data?.route === 'string' && data.route.trim()
+      ? data.route.trim()
+      : '/'
+    window.dispatchEvent(new CustomEvent('easyspeak:navigate', { detail: { route } }))
+  }).catch(() => {})
+}
+
+export async function ensureIosPushRegistered(options?: { waitMs?: number }): Promise<boolean> {
+  if (!isIosApnsSupported() || !storage.getToken()) return false
+  initIosPushNotifications()
+  const perm = await getNotificationPermissionState()
+  if (perm !== 'granted') return false
+
+  const waitMs = options?.waitMs ?? 0
+  let waitPromise: Promise<boolean> | null = null
+  if (!cachedApnsToken && waitMs > 0) {
+    waitPromise = new Promise<boolean>((resolve) => {
+      let settled = false
+      let timerId: number | undefined
+      const finish = (ok: boolean) => {
+        if (settled) return
+        settled = true
+        if (timerId !== undefined) window.clearTimeout(timerId)
+        resolve(ok)
+      }
+      pendingRegistrationResolvers.push(finish)
+      timerId = window.setTimeout(() => {
+        pendingRegistrationResolvers = pendingRegistrationResolvers.filter((fn) => fn !== finish)
+        finish(Boolean(lastRegisteredTokenSession))
+      }, waitMs)
+    })
+  }
+
+  try {
+    await PushNotifications.register()
+  } catch {
+    /* ignore transient register error */
+  }
+
+  if (cachedApnsToken) {
+    const uploaded = await uploadIosPushToken(cachedApnsToken)
+    settlePendingRegistrations(uploaded)
+    return uploaded
+  }
+  if (waitPromise) {
+    return waitPromise
+  }
+  return Boolean(lastRegisteredTokenSession)
+}
+
+export async function unregisterIosPushToken(jwtSnapshot?: string | null): Promise<void> {
+  const token = cachedApnsToken
+  lastRegisteredTokenSession = null
+  if (!token || !jwtSnapshot || !isIosApnsSupported()) return
+  try {
+    await fetch(`${API_BASE}/user/push-token/unregister`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${jwtSnapshot}`,
+      },
+      body: JSON.stringify({ token }),
+      keepalive: true,
+    })
+  } catch {
+    /* best-effort unregister on logout */
+  }
+}
 
 export function normalizeReminderSettings(raw?: Partial<ReminderSettings> | null): ReminderSettings {
   return {
@@ -191,11 +410,11 @@ export function getCachedReminderPlan(): ReminderPlanResponse | null {
 }
 
 export function isNativeReminderSupported(): boolean {
-  return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('LocalNotifications')
+  return isIosApnsSupported() || isAndroidLocalReminderSupported()
 }
 
 export function isLegacyNativeShell(): boolean {
-  return Capacitor.isNativePlatform() && !Capacitor.isPluginAvailable('LocalNotifications')
+  return Capacitor.isNativePlatform() && !isNativeReminderSupported()
 }
 
 export function isWebNotificationSupported(): boolean {
@@ -236,33 +455,52 @@ export function dismissTodayNudge(today: string) {
   notifyPlanListeners()
 }
 
+function mapPermissionValue(value?: string): NotificationPermissionState {
+  if (value === 'granted') return 'granted'
+  if (value === 'denied') return 'denied'
+  return 'prompt'
+}
+
 export async function getNotificationPermissionState(): Promise<NotificationPermissionState> {
-  if (isNativeReminderSupported()) {
+  if (isIosApnsSupported()) {
+    try {
+      const res = await PushNotifications.checkPermissions()
+      return mapPermissionValue(res.receive)
+    } catch {
+      return 'unsupported'
+    }
+  }
+  if (isAndroidLocalReminderSupported()) {
     try {
       const res = await LocalNotifications.checkPermissions()
-      if (res.display === 'granted') return 'granted'
-      if (res.display === 'denied') return 'denied'
-      return 'prompt'
+      return mapPermissionValue(res.display)
     } catch {
       return 'unsupported'
     }
   }
   if (isWebNotificationSupported()) {
-    const perm = window.Notification.permission
-    if (perm === 'granted') return 'granted'
-    if (perm === 'denied') return 'denied'
-    return 'prompt'
+    return mapPermissionValue(window.Notification.permission)
   }
   return 'unsupported'
 }
 
 export async function requestNotificationPermission(): Promise<NotificationPermissionState> {
-  if (isNativeReminderSupported()) {
+  if (isIosApnsSupported()) {
+    try {
+      const res = await PushNotifications.requestPermissions()
+      const state = mapPermissionValue(res.receive)
+      if (state === 'granted') {
+        void ensureIosPushRegistered()
+      }
+      return state
+    } catch {
+      return 'unsupported'
+    }
+  }
+  if (isAndroidLocalReminderSupported()) {
     try {
       const res = await LocalNotifications.requestPermissions()
-      if (res.display === 'granted') return 'granted'
-      if (res.display === 'denied') return 'denied'
-      return 'prompt'
+      return mapPermissionValue(res.display)
     } catch {
       return 'unsupported'
     }
@@ -270,9 +508,7 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   if (isWebNotificationSupported()) {
     try {
       const res = await window.Notification.requestPermission()
-      if (res === 'granted') return 'granted'
-      if (res === 'denied') return 'denied'
-      return 'prompt'
+      return mapPermissionValue(res)
     } catch {
       return 'unsupported'
     }
@@ -288,7 +524,7 @@ export async function openSystemNotificationSettings(): Promise<void> {
 }
 
 async function ensureReminderChannel() {
-  if (channelEnsured || !isNativeReminderSupported() || Capacitor.getPlatform() !== 'android') return
+  if (channelEnsured || !isAndroidLocalReminderSupported()) return
   channelEnsured = true
   try {
     await LocalNotifications.createChannel({
@@ -578,7 +814,7 @@ async function readDeliveredManagedNotifications(): Promise<{
   slotIds: number[]
   items: DeliveredNotificationRecord[]
 }> {
-  if (!isNativeReminderSupported()) return { slotIds: [], items: [] }
+  if (!isAndroidLocalReminderSupported()) return { slotIds: [], items: [] }
   try {
     const delivered = await LocalNotifications.getDeliveredNotifications()
     const slotIds = new Set<number>()
@@ -644,7 +880,7 @@ export async function reportDeliveredNotification(
     schedule?: { at?: string | Date }
   } | null | undefined,
 ): Promise<void> {
-  if (!isNativeReminderSupported() || !notification) return
+  if (!isAndroidLocalReminderSupported() || !notification) return
   const id = Number(notification.id)
   if (id === TEST_ID) return
   const title = typeof notification.title === 'string' ? notification.title.trim() : ''
@@ -673,7 +909,16 @@ export async function reportDeliveredNotification(
 }
 
 async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
-  if (!isNativeReminderSupported()) {
+  if (isIosApnsSupported()) {
+    const perm = await getNotificationPermissionState()
+    if (perm === 'granted') {
+      await ensureIosPushRegistered()
+    }
+    void syncScheduleWithServer(perm, [], [], [], false)
+    return
+  }
+
+  if (!isAndroidLocalReminderSupported()) {
     return
   }
 
@@ -683,13 +928,7 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
   await ensureReminderChannel()
   const delivered = await readDeliveredManagedNotifications()
 
-  try {
-    await LocalNotifications.cancel({
-      notifications: ALL_MANAGED_IDS.map((id) => ({ id })),
-    })
-  } catch {
-    /* ignore cancel errors on empty queue */
-  }
+  await cancelAllAndroidLocalNotifications()
 
   if (!settings.reminder_enabled || perm !== 'granted') {
     void syncScheduleWithServer(perm, [], delivered.slotIds, delivered.items, false)
@@ -699,7 +938,7 @@ async function applyNativeSchedule(plan: ReminderPlanResponse): Promise<void> {
   const nowMs = Date.now() + 5_000
   const notifications: LocalNotificationSchema[] = []
   const syncedRecords: SyncedScheduleRecord[] = []
-  const channelId = Capacitor.getPlatform() === 'android' ? CHANNEL_ID : undefined
+  const channelId = CHANNEL_ID
 
   plan.days.slice(0, 7).forEach((day, index) => {
     if (settings.morning_reminder_enabled) {
@@ -799,7 +1038,7 @@ export async function cancelTodayEveningReminder(): Promise<void> {
   if (cachedPlan) {
     writeCachedPlan({ ...cachedPlan, checked_in_today: true })
   }
-  if (isNativeReminderSupported()) {
+  if (isAndroidLocalReminderSupported()) {
     try {
       await LocalNotifications.cancel({
         notifications: [{ id: MORNING_IDS[0] }, { id: EVENING_IDS[0] }],
@@ -838,18 +1077,33 @@ export async function saveReminderSettings(
   return null
 }
 
-export async function sendTestReminder(): Promise<'scheduled' | 'shown' | 'denied' | 'unsupported'> {
+export async function sendTestReminder(): Promise<
+  'pushed' | 'scheduled' | 'shown' | 'denied' | 'failed' | 'unsupported'
+> {
   const perm = await getNotificationPermissionState()
   const finalPerm = perm === 'prompt' ? await requestNotificationPermission() : perm
   if (finalPerm === 'denied') return 'denied'
   if (finalPerm === 'unsupported') return 'unsupported'
+
+  if (isIosApnsSupported()) {
+    try {
+      const registered = await ensureIosPushRegistered({ waitMs: 3500 })
+      if (!registered && !cachedApnsToken) {
+        return 'failed'
+      }
+      const res = await api.post<{ ok: boolean }>('/user/push-token/test')
+      return res?.ok ? 'pushed' : 'failed'
+    } catch {
+      return 'failed'
+    }
+  }
 
   const theme = cachedPlan?.days?.[0]?.theme_zh
   const title = theme ? `今日主题预览：${theme}` : 'EasySpeak 通知提醒测试成功'
   const checkinTime = cachedPlan?.settings?.evening_nudge_time || DEFAULT_CHECKIN_REMINDER_TIME
   const body = `每天 09:00 推送当日主题，${checkinTime} 按你的学习状态准时提醒。`
 
-  if (isNativeReminderSupported()) {
+  if (isAndroidLocalReminderSupported()) {
     await ensureReminderChannel()
     await LocalNotifications.schedule({
       notifications: [
@@ -858,7 +1112,7 @@ export async function sendTestReminder(): Promise<'scheduled' | 'shown' | 'denie
           title,
           body,
           schedule: { at: new Date(Date.now() + 3000), allowWhileIdle: true },
-          channelId: Capacitor.getPlatform() === 'android' ? CHANNEL_ID : undefined,
+          channelId: CHANNEL_ID,
           extra: { route: '/' },
         },
       ],

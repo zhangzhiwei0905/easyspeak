@@ -11,6 +11,7 @@ interface NativeAudioPlugin {
   setVoiceSession(): Promise<void>
   getMuteState(): Promise<MuteStateResult>
   openNotificationSettings(): Promise<{ opened?: boolean }>
+  getApnsEnvironment?: () => Promise<{ environment?: 'sandbox' | 'production' }>
   addListener(
     eventName: 'muteStateChanged',
     listenerFunc: (state: MuteStateResult) => void,
@@ -125,6 +126,19 @@ export async function openNativeNotificationSettings(): Promise<boolean> {
     }
   }
   return false
+}
+
+export async function getIosApnsEnvironment(): Promise<'sandbox' | 'production'> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return 'production'
+  try {
+    const res = await NativeAudio.getApnsEnvironment?.()
+    if (res?.environment === 'sandbox' || res?.environment === 'production') {
+      return res.environment
+    }
+  } catch {
+    /* Fallback to production for shells before native rebuild */
+  }
+  return 'production'
 }
 
 export function isIOSAudioEnv(): boolean {

@@ -54,6 +54,7 @@ class ReminderPlanResponse(BaseModel):
     consecutive_checkin_days: int = 0
     days_since_last_checkin: Optional[int] = None
     practiced_ai_today: bool = False
+    apns_enabled: bool = False
     reward_seconds: int
     next_reward_seconds: int
     days: list[ReminderDayPreview] = Field(default_factory=list)
@@ -66,6 +67,7 @@ NotificationKindLiteral = Literal[
     "streak_broken",
     "inactive_nudge",
     "ai_practice",
+    "feedback_reply",
 ]
 
 

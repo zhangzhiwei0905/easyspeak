@@ -13,6 +13,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setVoiceSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getMuteState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openNotificationSettings", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getApnsEnvironment", returnType: CAPPluginReturnPromise),
     ]
 
     @objc func setAmbientSession(_ call: CAPPluginCall) {
@@ -63,6 +64,14 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["opened": opened])
             }
         }
+    }
+
+    @objc func getApnsEnvironment(_ call: CAPPluginCall) {
+        #if DEBUG
+        call.resolve(["environment": "sandbox"])
+        #else
+        call.resolve(["environment": "production"])
+        #endif
     }
 }
 

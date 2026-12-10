@@ -13,6 +13,7 @@ from app.models.daily import DailyContent
 from app.models.quota import ConversationSession
 from app.models.user import User, UserNotificationLog
 from app.utils.activity import SHANGHAI_TZ
+from app.utils.apns import is_apns_configured
 from app.utils.checkin import checkin_status
 from app.utils.difficulty import (
     DEFAULT_DIFFICULTY,
@@ -237,6 +238,7 @@ def build_reminder_plan(db: Session, user: User) -> dict:
         "consecutive_checkin_days": consecutive_days,
         "days_since_last_checkin": days_since_last,
         "practiced_ai_today": practiced_ai,
+        "apns_enabled": is_apns_configured(),
         "reward_seconds": status["reward_seconds"],
         "next_reward_seconds": status["next_reward_seconds"],
         "days": days,

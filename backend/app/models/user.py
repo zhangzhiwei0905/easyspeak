@@ -94,9 +94,32 @@ class UserNotificationLog(Base):
     scheduled_at = Column(DateTime, nullable=False, index=True)
     status = Column(String(16), nullable=False, default="scheduled", server_default="scheduled")
     platform = Column(String(16), nullable=True)
+    delivery_channel = Column(String(16), nullable=True)
+    dispatch_key = Column(String(96), nullable=True, unique=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     __table_args__ = (
         Index("ix_user_notif_openid_status_sched", "openid", "status", "scheduled_at"),
+    )
+
+
+class UserPushToken(Base):
+    """Registered native push device tokens (currently iOS APNs)."""
+    __tablename__ = "user_push_tokens"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    openid = Column(String(64), ForeignKey("users.openid"), nullable=False, index=True)
+    platform = Column(String(16), nullable=False, default="ios", server_default="ios")
+    token = Column(String(256), nullable=False, unique=True)
+    apns_env = Column(String(16), nullable=False, default="production", server_default="production")
+    app_version = Column(String(32), nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    last_error = Column(String(120), nullable=True)
+    last_sent_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("ix_user_push_tokens_openid_platform_active", "openid", "platform", "is_active"),
     )

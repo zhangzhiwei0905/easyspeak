@@ -271,6 +271,33 @@ def _ensure_review_excluded_columns():
                 raise exc
 
 
+def _ensure_notification_push_columns():
+    """Idempotently add APNs delivery columns and unique dispatch key index on existing DBs."""
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    if "user_notification_logs" not in table_names:
+        return
+    existing = {col["name"] for col in inspector.get_columns("user_notification_logs")}
+    for column, ddl in (
+        ("delivery_channel", "VARCHAR(16)"),
+        ("dispatch_key", "VARCHAR(96)"),
+    ):
+        if column in existing:
+            continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE user_notification_logs ADD COLUMN {column} {ddl}"))
+        except SQLAlchemyError as exc:
+            refreshed = {col["name"] for col in inspect(engine).get_columns("user_notification_logs")}
+            if column not in refreshed:
+                raise exc
+    with engine.begin() as conn:
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_user_notif_dispatch_key "
+            "ON user_notification_logs (dispatch_key)"
+        ))
+
+
 def _ensure_performance_indexes():
     """Create composite indexes to eliminate full-table scans on hot endpoints."""
     inspector = inspect(engine)
@@ -312,6 +339,7 @@ async def lifespan(app: FastAPI):
     _ensure_review_excluded_columns()
     _ensure_difficulty_columns_and_constraints()
     _ensure_feedback_conversation_columns()
+    _ensure_notification_push_columns()
     _ensure_performance_indexes()
     from app.utils.conversation_schema import ensure_conversation_schema
     ensure_conversation_schema(engine)
@@ -343,6 +371,8 @@ async def lifespan(app: FastAPI):
     )
     user_exception_task = start_user_exception_worker()
     user_exception_cleanup_task = asyncio.create_task(cleanup_loop())
+    from app.utils.push_notifications import apns_reminder_loop
+    apns_reminder_task = asyncio.create_task(apns_reminder_loop())
     try:
         yield
     finally:
@@ -351,6 +381,7 @@ async def lifespan(app: FastAPI):
         fish_lifecycle_task.cancel()
         elevenlabs_transcript_task.cancel()
         user_exception_cleanup_task.cancel()
+        apns_reminder_task.cancel()
         await shutdown_relays()
         await drain_transcript_writes()
         await stop_user_exception_worker()
@@ -361,6 +392,7 @@ async def lifespan(app: FastAPI):
             elevenlabs_transcript_task,
             user_exception_task,
             user_exception_cleanup_task,
+            apns_reminder_task,
             return_exceptions=True,
         )
 

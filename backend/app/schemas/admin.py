@@ -80,6 +80,20 @@ class AIProviderTestRequest(BaseModel):
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
 
 
+class AIProviderModelsRequest(BaseModel):
+    provider_id: Optional[str] = None
+    protocol: Optional[AIProtocol] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+class AIProviderModelsResult(BaseModel):
+    ok: bool
+    protocol: str = "openai_compatible"
+    models: list[str] = Field(default_factory=list)
+    error: str = ""
+
+
 class AIImageConfigOut(BaseModel):
     base_url: str
     model: str
@@ -88,6 +102,8 @@ class AIImageConfigOut(BaseModel):
     api_key_preview: str
     enabled: bool
     sources: dict[str, str]
+    provider_id: Optional[str] = None
+    provider_name: str = ""
 
 
 class AIConfigOut(BaseModel):
@@ -101,16 +117,20 @@ class AIConfigOut(BaseModel):
     image: AIImageConfigOut
     providers: list[AIProviderOut] = Field(default_factory=list)
     default_provider_id: Optional[str] = None
+    default_provider_name: str = ""
 
 
 class AIConfigUpdate(BaseModel):
+    text_provider_id: Optional[str] = None
+    text_model: Optional[str] = None
     base_url: Optional[str] = None
     api_key: Optional[str] = None  # 传空串 = 清除 DB 覆盖、回退 env
     model: Optional[str] = None
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
     prompts: Optional[dict[str, str]] = None  # key → 模板；空串 = 恢复默认
     prompt_models: Optional[dict[str, Optional[PromptModelBindingIn]]] = None
-    # 图像生成（OpenAI 兼容 images/generations）；base_url/api_key 空串 = 清除覆盖、回退继承文本模型
+    # 图像生成（OpenAI 兼容 images/generations）；支持直接选供应商或回退继承文本模型
+    image_provider_id: Optional[str] = None
     image_base_url: Optional[str] = None
     image_api_key: Optional[str] = None
     image_model: Optional[str] = None
@@ -127,6 +147,7 @@ class AITestRequest(BaseModel):
 
 
 class AIImageTestRequest(BaseModel):
+    provider_id: Optional[str] = None
     base_url: Optional[str] = None
     api_key: Optional[str] = None
     model: Optional[str] = None

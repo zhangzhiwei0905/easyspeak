@@ -129,10 +129,13 @@ def new_job(
         try:
             if kind not in ("image", "revision_image", "content_audit"):
                 job["base_hash"] = content_hash(session, date.fromisoformat(date_str), diff)
-                if not job["model"]:
-                    from app.utils.content_gen import resolve_content_provider
+                from app.utils.content_gen import resolve_content_provider
 
-                    job["model"] = resolve_content_provider(session, diff).model
+                cfg = resolve_content_provider(session, diff)
+                if not job["model"]:
+                    job["model"] = cfg.model
+                job["provider_id"] = cfg.provider_id
+                job["provider_name"] = cfg.provider_name
             _persist(job, session)
         finally:
             if own_session:
@@ -256,7 +259,7 @@ def list_issues(db, *, page=1, size=20):
     query = db.query(GenerationJob.snapshot_json).order_by(
         GenerationJob.started_at.desc(), GenerationJob.id.desc(),
     ).yield_per(200)
-    fields = ("id", "kind", "date", "difficulty", "cefr_level", "model", "status", "progress",
+    fields = ("id", "kind", "date", "difficulty", "cefr_level", "model", "provider_name", "status", "progress",
               "started_at", "finished_at", "duration_ms", "error", "retry_of")
     for row in query:
         job = json.loads(row[0])
@@ -546,6 +549,18 @@ def start_regenerate_job(target: date, retry_of=None, difficulty: str = "interme
     def run():
         db = SessionLocal()
         try:
+            from app.utils.content_gen import resolve_content_provider
+
+            active_cfg = resolve_content_provider(db, diff)
+            with _lock:
+                if (
+                    job.get("model") != active_cfg.model
+                    or job.get("provider_name") != active_cfg.provider_name
+                ):
+                    job["model"] = active_cfg.model
+                    job["provider_id"] = active_cfg.provider_id
+                    job["provider_name"] = active_cfg.provider_name
+                    _persist(job, db)
             day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
             supersede_sibling_active_revisions(
@@ -565,10 +580,7 @@ def start_regenerate_job(target: date, retry_of=None, difficulty: str = "interme
                 "phrases": len(day["phrases"]),
                 "words": len(day["words"]),
             }
-            from app.utils.content_gen import resolve_content_provider
-
-            model = resolve_content_provider(db, diff).model
-            record_done(job, result, f"待审核 {result['phrases']} 短语 / {result['words']} 单词", model, db=db)
+            record_done(job, result, f"待审核 {result['phrases']} 短语 / {result['words']} 单词", active_cfg.model, db=db)
             start_revision_image_job_safely(revision.id)
         except BaseException as exc:  # noqa: BLE001
             db.rollback()

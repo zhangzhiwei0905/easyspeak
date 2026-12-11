@@ -113,6 +113,9 @@ export interface GenerationIssueResponse {
   size: number
   failed_count: number
   running_count: number
+  active_provider_name?: string
+  active_model?: string
+  active_models?: Record<string, { provider_name: string; model: string }>
 }
 
 /* ===== 口语题库审核 ===== */
@@ -326,6 +329,8 @@ export interface AIImageConfig {
   api_key_preview: string
   enabled: boolean
   sources: Record<string, string>
+  provider_id?: string | null
+  provider_name?: string
 }
 
 export interface AIConfig {
@@ -339,6 +344,14 @@ export interface AIConfig {
   image: AIImageConfig
   providers?: AIProviderItem[]
   default_provider_id?: string | null
+  default_provider_name?: string
+}
+
+export interface AIProviderModelsResult {
+  ok: boolean
+  protocol: string
+  models: string[]
+  error: string
 }
 
 export interface AITestResult {
@@ -453,6 +466,7 @@ export interface GenJob {
   difficulty?: DifficultyTier
   cefr_level?: string
   model: string
+  provider_name?: string | null
   status: 'running' | 'done' | 'failed'
   /** 0-95 由流式输出估算，100 = 完成 */
   progress: number

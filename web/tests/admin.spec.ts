@@ -2408,3 +2408,241 @@ test('admin users table supports custom column presets, toggles, reorder persist
   await page.getByRole('dialog', { name: '自定义展示列' }).getByRole('button', { name: '恢复默认' }).click()
   await expect(page.locator('.admin-users__table thead')).not.toContainText('记忆与复习')
 })
+
+test('admin AI provider panel supports iOS toggles, one-click model fetch, provider-only text/image picks, and Dec 15 retry with switched model', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-key'))
+
+  const providersState = [
+    {
+      id: 'prov-amz',
+      name: 'Amazingzz',
+      protocol: 'openai_compatible',
+      base_url: 'https://amz.example.com/v1',
+      models: ['gpt-4o', 'gpt-5'],
+      default_model: 'gpt-4o',
+      temperature: 0.8,
+      enabled: true,
+      is_default: true,
+      api_key_set: true,
+      api_key_preview: 'sk-a****1234',
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 'prov-bak',
+      name: 'Backup Art',
+      protocol: 'openai_compatible',
+      base_url: 'https://art.example.com/v1',
+      models: ['wan2.7-image-pro', 'claude-sonnet-4-5'],
+      default_model: 'claude-sonnet-4-5',
+      temperature: 0.7,
+      enabled: true,
+      is_default: false,
+      api_key_set: true,
+      api_key_preview: 'sk-b****5678',
+      created_at: '2026-12-02T00:00:00Z',
+      updated_at: '2026-12-02T00:00:00Z',
+    },
+  ]
+
+  let imageState = {
+    provider_id: null as string | null,
+    provider_name: '跟随默认（Amazingzz）',
+    base_url: 'https://amz.example.com/v1',
+    model: 'wan2.7-image-pro',
+    size: '1792x1024',
+    api_key_set: true,
+    api_key_preview: 'sk-a****1234',
+    enabled: false,
+    sources: { base_url: 'inherit', api_key: 'inherit', model: 'default', size: 'default', enabled: 'default' },
+  }
+
+  let issuePhase: 'failed' | 'running' = 'failed'
+  const providerPutPayloads: Array<{ id: string; body: Record<string, unknown> }> = []
+  const configPutPayloads: Array<Record<string, unknown>> = []
+  let retryCalls = 0
+
+  await page.route('**/api/v1/admin/autofill', (route) => route.fulfill({
+    json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null },
+  }))
+  await page.route('**/api/v1/admin/content/revisions**', (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1 },
+  }))
+  await page.route('**/api/v1/admin/ai/providers', (route) => route.fulfill({
+    json: { items: providersState },
+  }))
+  await page.route('**/api/v1/admin/ai/providers/*', (route) => {
+    const id = route.request().url().split('/').pop()!
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      providerPutPayloads.push({ id, body })
+      const target = providersState.find((p) => p.id === id)!
+      if (typeof body.enabled === 'boolean') target.enabled = body.enabled
+      if (body.is_default === true) {
+        for (const p of providersState) p.is_default = p.id === id
+      }
+      if (Array.isArray(body.models)) target.models = body.models as string[]
+      if (typeof body.default_model === 'string') {
+        target.default_model = body.default_model
+        if (body.default_model && !target.models.includes(body.default_model)) {
+          target.models = [body.default_model, ...target.models]
+        }
+      }
+      if (typeof body.temperature === 'number') target.temperature = body.temperature
+      return route.fulfill({ json: target })
+    }
+    return route.fulfill({ json: { items: providersState } })
+  })
+  await page.route('**/api/v1/admin/ai/providers/models', (route) => route.fulfill({
+    json: {
+      ok: true,
+      protocol: 'openai_compatible',
+      models: ['gpt-4o', 'gpt-5', 'gpt-6.2-sol', 'gpt-image-1'],
+      error: '',
+    },
+  }))
+  await page.route('**/api/v1/admin/ai/config', (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      configPutPayloads.push(body)
+      if (typeof body.text_provider_id === 'string' && body.text_provider_id) {
+        for (const p of providersState) p.is_default = p.id === body.text_provider_id
+        const active = providersState.find((p) => p.id === body.text_provider_id)!
+        if (typeof body.text_model === 'string' && body.text_model) {
+          active.default_model = body.text_model
+          if (!active.models.includes(body.text_model)) active.models = [body.text_model, ...active.models]
+        }
+      }
+      if (typeof body.image_provider_id === 'string') {
+        const imgProv = providersState.find((p) => p.id === body.image_provider_id)
+        imageState = {
+          ...imageState,
+          provider_id: body.image_provider_id || null,
+          provider_name: imgProv ? imgProv.name : '跟随默认',
+          base_url: imgProv ? imgProv.base_url : imageState.base_url,
+        }
+      }
+      if (typeof body.image_model === 'string') imageState.model = body.image_model
+      if (typeof body.image_enabled === 'boolean') imageState.enabled = body.image_enabled
+    }
+    const def = providersState.find((p) => p.is_default && p.enabled) ?? providersState[0]
+    return route.fulfill({
+      json: {
+        base_url: def.base_url,
+        model: def.default_model,
+        temperature: def.temperature,
+        api_key_set: true,
+        api_key_preview: def.api_key_preview,
+        sources: { base_url: 'default_provider', api_key: 'default_provider', model: 'default_provider', temperature: 'default_provider' },
+        prompts: [
+          { key: 'prompt.daily_content', value: 'daily', default: 'daily', is_default: true, model_binding: null },
+        ],
+        image: imageState,
+        providers: providersState,
+        default_provider_id: def.id,
+        default_provider_name: def.name,
+      },
+    })
+  })
+  await page.route('**/api/v1/admin/generate/issues*', (route) => {
+    const def = providersState.find((p) => p.is_default && p.enabled) ?? providersState[0]
+    return route.fulfill({
+      json: {
+        items: [{
+          id: issuePhase === 'failed' ? 'job-1215' : 'job-1215-retry',
+          kind: 'autofill',
+          date: '2026-12-15',
+          difficulty: 'intermediate',
+          cefr_level: 'B1-B2',
+          model: issuePhase === 'failed' ? 'gpt-4o' : def.default_model,
+          provider_name: issuePhase === 'failed' ? 'Amazingzz' : def.name,
+          status: issuePhase,
+          progress: issuePhase === 'failed' ? 0 : 15,
+          started_at: '2026-12-11T00:00:00Z',
+          finished_at: issuePhase === 'failed' ? '2026-12-11T00:01:00Z' : null,
+          error: issuePhase === 'failed' ? 'ProviderError: 请求超时' : null,
+          retry_of: issuePhase === 'running' ? 'job-1215' : null,
+        }],
+        total: 1,
+        page: 1,
+        pages: 1,
+        size: 20,
+        failed_count: issuePhase === 'failed' ? 1 : 0,
+        running_count: issuePhase === 'running' ? 1 : 0,
+        active_provider_name: def.name,
+        active_model: def.default_model,
+        active_models: {
+          intermediate: { provider_name: def.name, model: def.default_model },
+        },
+      },
+    })
+  })
+  await page.route('**/api/v1/admin/generate/job/job-1215/retry', (route) => {
+    retryCalls += 1
+    issuePhase = 'running'
+    const def = providersState.find((p) => p.is_default && p.enabled) ?? providersState[0]
+    return route.fulfill({
+      json: { job_id: 'job-1215-retry', status: 'running', model: def.default_model, provider_name: def.name },
+    })
+  })
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: 'AI 模型与提示词' }).click()
+
+  // 1. iPhone-style switch toggles Backup Art off then back on
+  const backupSwitch = page.getByRole('switch', { name: '启用供应商 Backup Art' })
+  await expect(backupSwitch).toHaveAttribute('aria-checked', 'true')
+  await backupSwitch.click()
+  await expect(backupSwitch).toHaveAttribute('aria-checked', 'false')
+  expect(providerPutPayloads.some((c) => c.id === 'prov-bak' && c.body.enabled === false)).toBe(true)
+  await backupSwitch.click()
+  await expect(backupSwitch).toHaveAttribute('aria-checked', 'true')
+
+  // 2. Edit Amazingzz, one-click fetch models, search & pick gpt-6.2-sol, set as default, save
+  await page.getByRole('button', { name: '编辑 Amazingzz' }).click()
+  const modal = page.getByRole('dialog', { name: '编辑模型供应商' })
+  await modal.getByRole('button', { name: '一键获取模型' }).click()
+  await expect(modal.getByText('已获取 4 个可用模型')).toBeVisible()
+
+  await modal.getByLabel('筛选获取的模型').fill('gpt-6.2-sol')
+  await modal.getByRole('group', { name: '获取到的模型选项' }).getByRole('checkbox', { name: /gpt-6\.2-sol/ }).check()
+  await modal.getByLabel('默认模型').selectOption('gpt-6.2-sol')
+  await modal.getByRole('button', { name: '保存供应商' }).click()
+  await expect(modal).toBeHidden()
+
+  const amzEdit = providerPutPayloads.find((c) => c.id === 'prov-amz')
+  expect(amzEdit?.body.default_model).toBe('gpt-6.2-sol')
+  const amzCard = page.locator('.admin-provider-card').filter({ hasText: 'Amazingzz' })
+  await expect(amzCard).toContainText('默认模型：gpt-6.2-sol')
+
+  // 3. Bottom text & image cards select provider + model without Base URL / API Key fields
+  await expect(page.locator('.admin-ai-grid input[type="password"]')).toHaveCount(0)
+  await expect(page.getByLabel('默认文本模型供应商')).toHaveValue('prov-amz')
+  await expect(page.getByLabel('默认文本模型', { exact: true })).toHaveValue('gpt-6.2-sol')
+
+  await page.getByLabel('图像模型供应商').selectOption('prov-bak')
+  await expect(page.getByLabel('图像模型', { exact: true })).toHaveValue('wan2.7-image-pro')
+  await page.getByRole('switch', { name: '启用主题配图生成' }).click()
+  await page.getByRole('button', { name: '保存全部配置' }).click()
+
+  await expect.poll(() => configPutPayloads.length).toBe(1)
+  expect(configPutPayloads[0]).toMatchObject({
+    text_provider_id: 'prov-amz',
+    text_model: 'gpt-6.2-sol',
+    image_provider_id: 'prov-bak',
+    image_model: 'wan2.7-image-pro',
+    image_enabled: true,
+  })
+  expect(configPutPayloads[0]).not.toHaveProperty('base_url')
+  expect(configPutPayloads[0]).not.toHaveProperty('image_base_url')
+
+  // 4. Switch to 每日课程 -> 生成异常, verify Dec 15 retry adopts Amazingzz · gpt-6.2-sol
+  await page.getByRole('tab', { name: '每日课程' }).click()
+  await page.getByRole('tab', { name: '生成异常' }).click()
+  await expect(page.locator('.admin-issues__active-model')).toContainText('Amazingzz')
+  await expect(page.locator('.admin-issues__active-model')).toContainText('gpt-6.2-sol')
+  await page.locator('.admin-issue-row').filter({ hasText: '2026-12-15' }).getByRole('button', { name: '重新生成' }).click()
+  await expect.poll(() => retryCalls).toBe(1)
+  await expect(page.getByText('已开始使用 Amazingzz · gpt-6.2-sol 重新生成')).toBeVisible()
+})

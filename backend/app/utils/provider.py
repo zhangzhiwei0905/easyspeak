@@ -27,7 +27,8 @@ MODEL_KEY = "ai.model"
 TEMPERATURE_KEY = "ai.temperature"
 PROMPT_MODELS_KEY = "ai.prompt_models"
 
-# 图像生成（OpenAI 兼容 images/generations）：base_url/api_key 默认继承文本模型
+# 图像生成（OpenAI 兼容 images/generations）：默认继承文本模型，也可绑定已配置供应商
+IMAGE_PROVIDER_ID_KEY = "image.provider_id"
 IMAGE_BASE_URL_KEY = "image.base_url"
 IMAGE_API_KEY_KEY = "image.api_key"
 IMAGE_MODEL_KEY = "image.model"
@@ -36,7 +37,7 @@ IMAGE_ENABLED_KEY = "image.enabled"
 
 _PROVIDER_KEYS = (
     BASE_URL_KEY, API_KEY_KEY, MODEL_KEY, TEMPERATURE_KEY,
-    IMAGE_BASE_URL_KEY, IMAGE_API_KEY_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY, IMAGE_ENABLED_KEY,
+    IMAGE_PROVIDER_ID_KEY, IMAGE_BASE_URL_KEY, IMAGE_API_KEY_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY, IMAGE_ENABLED_KEY,
 )
 
 SUPPORTED_PROTOCOLS = ("openai_compatible", "openai_responses", "anthropic", "gemini")
@@ -67,8 +68,10 @@ class ImageProviderConfig:
     model: str
     size: str
     enabled: bool
-    # 每个字段实际来源："db" | "env" | "default" | "inherit"（继承文本模型）
+    # 每个字段实际来源："db" | "env" | "default" | "inherit" | "provider"
     sources: dict = field(default_factory=dict)
+    provider_id: Optional[str] = None
+    provider_name: str = ""
 
 
 def get_setting(db: Optional[Session], key: str) -> Optional[str]:
@@ -111,6 +114,7 @@ def normalize_base_url(url: str, protocol: str = "openai_compatible") -> str:
         "/completions",
         "/responses",
         "/messages",
+        "/models",
     ):
         if url.lower().endswith(suffix):
             url = url[: -len(suffix)].rstrip("/")
@@ -287,6 +291,66 @@ def remove_provider_from_prompt_bindings(db: Session, provider_id: str) -> None:
             set_setting(db, PROMPT_MODELS_KEY, json.dumps(current, ensure_ascii=False))
         else:
             set_setting(db, PROMPT_MODELS_KEY, None)
+
+
+def cleanup_provider_references(db: Session, provider_id: str) -> None:
+    """Remove deleted provider references from prompt bindings and image provider binding."""
+    remove_provider_from_prompt_bindings(db, provider_id)
+    if (get_setting(db, IMAGE_PROVIDER_ID_KEY) or "").strip() == provider_id:
+        set_setting(db, IMAGE_PROVIDER_ID_KEY, None)
+
+
+def clear_stale_default_prompt_bindings(
+    db: Session,
+    new_default_models: list[str],
+    new_default_model: str,
+) -> None:
+    """Drop stale provider_id='default' bindings whose pinned model no longer belongs to default provider."""
+    current = get_prompt_model_bindings(db)
+    changed = False
+    valid_models = {m.strip() for m in new_default_models if m and m.strip()}
+    if new_default_model and new_default_model.strip():
+        valid_models.add(new_default_model.strip())
+    for key in list(current.keys()):
+        entry = current[key]
+        if (entry.get("provider_id") or "").strip() != "default":
+            continue
+        bound_model = (entry.get("model") or "").strip()
+        if bound_model and bound_model not in valid_models:
+            current.pop(key, None)
+            changed = True
+    if changed:
+        if current:
+            set_setting(db, PROMPT_MODELS_KEY, json.dumps(current, ensure_ascii=False))
+        else:
+            set_setting(db, PROMPT_MODELS_KEY, None)
+
+
+def ensure_enabled_default_provider(
+    db: Session,
+    *,
+    exclude_id: Optional[str] = None,
+) -> Optional[AIProvider]:
+    """Ensure an enabled default AIProvider exists when at least one enabled provider remains."""
+    existing_query = db.query(AIProvider).filter(
+        AIProvider.is_default.is_(True),
+        AIProvider.enabled.is_(True),
+    )
+    if exclude_id:
+        existing_query = existing_query.filter(AIProvider.id != exclude_id)
+    existing = existing_query.first()
+    if existing is not None:
+        return existing
+
+    candidate_query = db.query(AIProvider).filter(AIProvider.enabled.is_(True))
+    if exclude_id:
+        candidate_query = candidate_query.filter(AIProvider.id != exclude_id)
+    candidate = candidate_query.order_by(AIProvider.created_at.asc(), AIProvider.id.asc()).first()
+    if candidate is None:
+        return None
+    db.query(AIProvider).filter(AIProvider.id != candidate.id).update({"is_default": False})
+    candidate.is_default = True
+    return candidate
 
 
 def _resolve_legacy_provider(db: Optional[Session] = None, *, model: Optional[str] = None) -> ProviderConfig:
@@ -505,7 +569,7 @@ def resolve_provider(
 
 
 def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
-    """图像生成配置：DB(image.*) > env(IMAGE_*) > 继承文本模型(ai.*/GLM_*) + 内置默认。
+    """图像生成配置：指定供应商(image.provider_id) > DB(image.*) > env(IMAGE_*) > 继承文本模型 + 内置默认。
 
     生产中文本模型已是阿里云百炼 compatible-mode（同一个 API Key 可调
     images/generations），因此 base_url/api_key 留空继承即可直接使用；
@@ -513,9 +577,6 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
     """
     env = get_settings()
     stored = _stored_settings(db)
-    chat = resolve_provider(db)
-    if chat.protocol != "openai_compatible":
-        chat = _resolve_legacy_provider(db)
 
     def pick(key: str, env_value: str, default: str, default_source: str) -> tuple[str, str]:
         if stored.get(key):
@@ -525,8 +586,27 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
             return env_value, "env"
         return default, default_source
 
-    base_url, base_src = pick(IMAGE_BASE_URL_KEY, env.IMAGE_API_BASE, chat.base_url, "inherit")
-    api_key, key_src = pick(IMAGE_API_KEY_KEY, env.IMAGE_API_KEY, chat.api_key, "inherit")
+    provider_id: Optional[str] = None
+    provider_name = ""
+    bound_pid = (stored.get(IMAGE_PROVIDER_ID_KEY) or "").strip()
+    bound_row = db.get(AIProvider, bound_pid) if (bound_pid and db is not None) else None
+
+    if bound_row is not None and bound_row.enabled:
+        base_url = normalize_base_url(bound_row.base_url, "openai_compatible").rstrip("/")
+        base_src = "provider"
+        api_key = (bound_row.api_key or "").strip()
+        key_src = "provider"
+        provider_id = bound_row.id
+        provider_name = bound_row.name
+    else:
+        chat = resolve_provider(db)
+        if chat.protocol != "openai_compatible":
+            chat = _resolve_legacy_provider(db)
+        base_url, base_src = pick(IMAGE_BASE_URL_KEY, env.IMAGE_API_BASE, chat.base_url, "inherit")
+        api_key, key_src = pick(IMAGE_API_KEY_KEY, env.IMAGE_API_KEY, chat.api_key, "inherit")
+        if base_src == "inherit" and chat.provider_id not in (None, "default"):
+            provider_name = f"跟随默认（{chat.provider_name}）"
+
     model, model_src = pick(IMAGE_MODEL_KEY, env.IMAGE_MODEL, DEFAULT_IMAGE_MODEL, "default")
     size, size_src = pick(IMAGE_SIZE_KEY, env.IMAGE_SIZE, "", "default")
     if size:
@@ -556,6 +636,8 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
             "size": size_src,
             "enabled": enabled_src,
         },
+        provider_id=provider_id,
+        provider_name=provider_name,
     )
 
 
@@ -601,6 +683,101 @@ def _anthropic_messages_url(base_url: str) -> str:
     if re.search(r"/v\d+$", clean, flags=re.IGNORECASE):
         return f"{clean}/messages"
     return f"{clean}/v1/messages"
+
+
+def _anthropic_models_url(base_url: str) -> str:
+    clean = normalize_base_url(base_url, "anthropic").rstrip("/")
+    if re.search(r"/v\d+$", clean, flags=re.IGNORECASE):
+        return f"{clean}/models"
+    return f"{clean}/v1/models"
+
+
+def _extract_model_ids(data: object, protocol: str) -> list[str]:
+    """Extract deduplicated, sorted model IDs from OpenAI / Anthropic / Gemini /models responses."""
+    raw_items: list = []
+    if isinstance(data, dict):
+        if isinstance(data.get("data"), list):
+            raw_items = data["data"]
+        elif isinstance(data.get("models"), list):
+            raw_items = data["models"]
+    elif isinstance(data, list):
+        raw_items = data
+
+    seen: set[str] = set()
+    models: list[str] = []
+    for item in raw_items:
+        candidate = ""
+        if isinstance(item, str):
+            candidate = item.strip()
+        elif isinstance(item, dict):
+            candidate = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
+        if not candidate:
+            continue
+        if protocol == "gemini" and candidate.startswith("models/"):
+            candidate = candidate[len("models/"):].strip()
+        if candidate and candidate not in seen:
+            seen.add(candidate)
+            models.append(candidate)
+    return sorted(models, key=str.lower)
+
+
+async def fetch_provider_models(
+    base_url: str,
+    api_key: str,
+    protocol: str = "openai_compatible",
+    *,
+    timeout: float = 20.0,
+    client: Optional[httpx.AsyncClient] = None,
+) -> list[str]:
+    """Fetch supported model IDs from the provider's /models endpoint according to protocol."""
+    proto = (protocol or "openai_compatible").strip()
+    if proto not in SUPPORTED_PROTOCOLS:
+        raise ProviderError(f"不支持的模型协议：{proto}")
+    clean_url = normalize_base_url(base_url, proto).rstrip("/")
+    clean_key = (api_key or "").strip()
+    if not clean_url:
+        raise ProviderError("请填写 Base URL")
+    if not clean_key:
+        raise ProviderError("请填写 API Key")
+
+    def _redact(text: str) -> str:
+        return text.replace(clean_key, "[redacted]") if clean_key else text
+
+    if proto in ("openai_compatible", "openai_responses"):
+        url = f"{clean_url}/models"
+        headers = {"Authorization": f"Bearer {clean_key}"}
+    elif proto == "anthropic":
+        url = _anthropic_models_url(clean_url)
+        headers = {
+            "x-api-key": clean_key,
+            "anthropic-version": "2023-06-01",
+        }
+    else:  # gemini
+        url = f"{_gemini_base_url(clean_url)}/models?pageSize=1000"
+        headers = {"x-goog-api-key": clean_key}
+
+    try:
+        client_ctx = contextlib.nullcontext(client) if client is not None else httpx.AsyncClient(timeout=timeout)
+        async with client_ctx as active_client:
+            resp = await active_client.get(url, headers=headers, timeout=timeout)
+            if (
+                resp.status_code == 404
+                and proto in ("openai_compatible", "openai_responses")
+                and not re.search(r"/v\d+$", clean_url, flags=re.IGNORECASE)
+            ):
+                resp = await active_client.get(f"{clean_url}/v1/models", headers=headers, timeout=timeout)
+    except httpx.HTTPError as exc:
+        raise ProviderError(_redact(f"连接失败：{exc}")) from exc
+
+    if resp.status_code != 200:
+        raise ProviderError(_redact(f"上游返回 {resp.status_code}：{resp.text[:200]}"))
+
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise ProviderError(f"响应不是 JSON：{exc}") from exc
+
+    return _extract_model_ids(data, proto)
 
 
 def _gemini_base_url(base_url: str) -> str:

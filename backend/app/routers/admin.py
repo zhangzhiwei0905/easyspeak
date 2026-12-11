@@ -45,7 +45,8 @@ from app.utils.publication import (
 )
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
-    AIProviderCreate, AIProviderOut, AIProviderTestRequest, AIProviderUpdate,
+    AIProviderCreate, AIProviderModelsRequest, AIProviderModelsResult, AIProviderOut,
+    AIProviderTestRequest, AIProviderUpdate,
     AutofillUpdate, DayAIAuditRequest, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptModelBindingOut, PromptOut,
     WordCreate, WordUpdate,
@@ -59,13 +60,16 @@ from app.schemas.daily import ContentImport, ContentImportBatch
 from app.config import get_settings
 from app.utils.conversation_provider import ConversationProvider, MAX_GEMINI_PROMPT_CHARS
 from app.utils.provider import (
-    ProviderConfig, ProviderError, ImageProviderConfig, all_provider_secrets, chat_completion,
-    list_ai_providers, mask_secret, normalize_base_url, normalize_models_list,
-    parse_provider_models, prompt_defaults, remove_provider_from_prompt_bindings,
+    ProviderConfig, ProviderError, ImageProviderConfig, SUPPORTED_PROTOCOLS,
+    all_provider_secrets, chat_completion, cleanup_provider_references,
+    clear_stale_default_prompt_bindings, ensure_enabled_default_provider,
+    fetch_provider_models, list_ai_providers, mask_secret, normalize_base_url,
+    normalize_models_list, parse_provider_models, prompt_defaults,
     resolve_image_provider, resolve_prompt_binding_info, resolve_provider,
     save_prompt_model_bindings, serialize_ai_provider, set_setting,
     API_KEY_KEY, BASE_URL_KEY, MODEL_KEY, TEMPERATURE_KEY,
-    IMAGE_API_KEY_KEY, IMAGE_BASE_URL_KEY, IMAGE_ENABLED_KEY, IMAGE_MODEL_KEY, IMAGE_SIZE_KEY,
+    IMAGE_API_KEY_KEY, IMAGE_BASE_URL_KEY, IMAGE_ENABLED_KEY, IMAGE_MODEL_KEY,
+    IMAGE_PROVIDER_ID_KEY, IMAGE_SIZE_KEY,
 )
 from app.utils.image_gen import (
     MAX_IMAGE_BYTES, ImageGenerationError, apply_category_cover, sniff_image_type,
@@ -613,7 +617,9 @@ def get_ai_config(
             model_binding=PromptModelBindingOut(**binding) if binding else None,
         ))
     providers = [AIProviderOut(**serialize_ai_provider(row)) for row in list_ai_providers(db)]
-    default_provider_id = next((p.id for p in providers if p.is_default and p.enabled), None)
+    default_provider = next((p for p in providers if p.is_default and p.enabled), None)
+    default_provider_id = default_provider.id if default_provider else None
+    default_provider_name = default_provider.name if default_provider else (cfg.provider_name or "")
     return AIConfigOut(
         base_url=cfg.base_url,
         model=cfg.model,
@@ -630,9 +636,12 @@ def get_ai_config(
             api_key_preview=mask_secret(img.api_key),
             enabled=img.enabled,
             sources=img.sources,
+            provider_id=img.provider_id,
+            provider_name=img.provider_name,
         ),
         providers=providers,
         default_provider_id=default_provider_id,
+        default_provider_name=default_provider_name,
     )
 
 
@@ -643,14 +652,68 @@ def update_ai_config(
     _: str = Depends(verify_admin),
 ):
     """保存供应商配置 / 提示词。空串表示清除覆盖、回退 env / 默认（图像项回退继承文本模型）。"""
-    if payload.base_url is not None:
-        set_setting(db, BASE_URL_KEY, normalize_base_url(payload.base_url))
-    if payload.api_key is not None:
-        set_setting(db, API_KEY_KEY, payload.api_key.strip())
-    if payload.model is not None:
-        set_setting(db, MODEL_KEY, payload.model.strip())
-    if payload.temperature is not None:
-        set_setting(db, TEMPERATURE_KEY, str(payload.temperature))
+    if payload.text_provider_id is not None:
+        clean_pid = payload.text_provider_id.strip()
+        if clean_pid:
+            text_row = db.get(AIProvider, clean_pid)
+            if text_row is None:
+                raise HTTPException(status_code=400, detail="未知文本模型供应商 ID")
+            if not text_row.enabled:
+                raise HTTPException(status_code=400, detail=f"模型供应商「{text_row.name}」已停用，请先开启后再选择")
+            db.query(AIProvider).filter(AIProvider.id != text_row.id).update({"is_default": False})
+            text_row.is_default = True
+            existing_models = parse_provider_models(text_row.models_json)
+            next_model = payload.text_model if payload.text_model is not None else payload.model
+            if next_model is not None and next_model.strip():
+                models, default_model = normalize_models_list(existing_models, next_model.strip())
+                text_row.models_json = json.dumps(models, ensure_ascii=False)
+                text_row.default_model = default_model
+            else:
+                models = existing_models
+                default_model = (text_row.default_model or "").strip() or (models[0] if models else "")
+            if payload.temperature is not None:
+                text_row.temperature = payload.temperature
+            text_row.updated_at = datetime.now(timezone.utc)
+            clear_stale_default_prompt_bindings(db, models, default_model)
+        else:
+            if payload.base_url is not None:
+                set_setting(db, BASE_URL_KEY, normalize_base_url(payload.base_url))
+            if payload.api_key is not None:
+                set_setting(db, API_KEY_KEY, payload.api_key.strip())
+            if payload.model is not None:
+                set_setting(db, MODEL_KEY, payload.model.strip())
+            if payload.temperature is not None:
+                set_setting(db, TEMPERATURE_KEY, str(payload.temperature))
+    else:
+        if payload.base_url is not None:
+            set_setting(db, BASE_URL_KEY, normalize_base_url(payload.base_url))
+        if payload.api_key is not None:
+            set_setting(db, API_KEY_KEY, payload.api_key.strip())
+        if payload.model is not None:
+            set_setting(db, MODEL_KEY, payload.model.strip())
+        if payload.temperature is not None:
+            set_setting(db, TEMPERATURE_KEY, str(payload.temperature))
+
+    if payload.image_provider_id is not None:
+        clean_img_pid = payload.image_provider_id.strip()
+        if clean_img_pid:
+            img_row = db.get(AIProvider, clean_img_pid)
+            if img_row is None:
+                raise HTTPException(status_code=400, detail="未知生图模型供应商 ID")
+            if not img_row.enabled:
+                raise HTTPException(status_code=400, detail=f"生图供应商「{img_row.name}」已停用，请先开启后再选择")
+            set_setting(db, IMAGE_PROVIDER_ID_KEY, clean_img_pid)
+            if payload.image_base_url is None:
+                set_setting(db, IMAGE_BASE_URL_KEY, None)
+            if payload.image_api_key is None:
+                set_setting(db, IMAGE_API_KEY_KEY, None)
+        else:
+            set_setting(db, IMAGE_PROVIDER_ID_KEY, None)
+            if payload.image_base_url is None:
+                set_setting(db, IMAGE_BASE_URL_KEY, None)
+            if payload.image_api_key is None:
+                set_setting(db, IMAGE_API_KEY_KEY, None)
+
     if payload.image_base_url is not None:
         set_setting(db, IMAGE_BASE_URL_KEY, normalize_base_url(payload.image_base_url))
     if payload.image_api_key is not None:
@@ -698,7 +761,14 @@ def create_admin_ai_provider(
 ):
     """新增模型供应商配置。"""
     models, default_model = normalize_models_list(payload.models, payload.default_model)
-    if payload.is_default:
+    has_enabled_default = (
+        db.query(AIProvider)
+        .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+        .first()
+        is not None
+    )
+    effective_is_default = bool(payload.is_default) or (bool(payload.enabled) and not has_enabled_default)
+    if effective_is_default:
         db.query(AIProvider).update({"is_default": False})
     now = datetime.now(timezone.utc)
     row = AIProvider(
@@ -711,11 +781,13 @@ def create_admin_ai_provider(
         default_model=default_model,
         temperature=payload.temperature,
         enabled=payload.enabled,
-        is_default=payload.is_default,
+        is_default=effective_is_default,
         created_at=now,
         updated_at=now,
     )
     db.add(row)
+    if effective_is_default and payload.enabled:
+        clear_stale_default_prompt_bindings(db, models, default_model)
     db.commit()
     db.refresh(row)
     reset_config_cache()
@@ -748,7 +820,12 @@ def update_admin_ai_provider(
 
     existing_models = parse_provider_models(row.models_json)
     next_models = payload.models if payload.models is not None else existing_models
-    next_default = payload.default_model if payload.default_model is not None else row.default_model
+    if payload.default_model is not None:
+        next_default = payload.default_model
+    elif payload.models is not None and row.default_model not in payload.models:
+        next_default = payload.models[0] if payload.models else ""
+    else:
+        next_default = row.default_model
     models, default_model = normalize_models_list(next_models, next_default)
     row.models_json = json.dumps(models, ensure_ascii=False)
     row.default_model = default_model
@@ -758,10 +835,30 @@ def update_admin_ai_provider(
     if payload.enabled is not None:
         row.enabled = payload.enabled
     if payload.is_default is True:
+        if payload.enabled is None:
+            row.enabled = True
         db.query(AIProvider).filter(AIProvider.id != provider_id).update({"is_default": False})
         row.is_default = True
     elif payload.is_default is False:
         row.is_default = False
+
+    if not row.enabled and row.is_default:
+        row.is_default = False
+
+    if row.enabled and row.is_default:
+        clear_stale_default_prompt_bindings(db, models, default_model)
+    elif row.enabled and payload.is_default is not False:
+        promoted = ensure_enabled_default_provider(db)
+        if promoted is not None and promoted.id == row.id:
+            clear_stale_default_prompt_bindings(db, models, default_model)
+    elif not row.enabled:
+        promoted = ensure_enabled_default_provider(db, exclude_id=provider_id)
+        if promoted is not None:
+            clear_stale_default_prompt_bindings(
+                db,
+                parse_provider_models(promoted.models_json),
+                promoted.default_model or "",
+            )
 
     row.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -776,15 +873,69 @@ def delete_admin_ai_provider(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """删除模型供应商并自动清理关联的提示词绑定。"""
+    """删除模型供应商并自动清理关联的提示词绑定与图像供应商引用。"""
     row = db.get(AIProvider, provider_id)
     if row is None:
         raise HTTPException(status_code=404, detail="模型供应商不存在")
-    remove_provider_from_prompt_bindings(db, provider_id)
+    was_default = bool(row.is_default)
+    cleanup_provider_references(db, provider_id)
     db.delete(row)
+    db.flush()
+    if was_default:
+        promoted = ensure_enabled_default_provider(db, exclude_id=provider_id)
+        if promoted is not None:
+            clear_stale_default_prompt_bindings(
+                db,
+                parse_provider_models(promoted.models_json),
+                promoted.default_model or "",
+            )
     db.commit()
     reset_config_cache()
     return {"status": "deleted", "id": provider_id}
+
+
+@router.post("/ai/providers/models", response_model=AIProviderModelsResult)
+async def fetch_admin_ai_provider_models(
+    payload: AIProviderModelsRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """按指定协议读取供应商 /models 列表（支持已保存或弹窗临时填写的地址与密钥）。"""
+    saved_row: Optional[AIProvider] = None
+    if payload.provider_id:
+        saved_row = db.get(AIProvider, payload.provider_id.strip())
+        if saved_row is None:
+            return AIProviderModelsResult(
+                ok=False,
+                protocol=payload.protocol or "openai_compatible",
+                error="指定的模型供应商不存在",
+            )
+    protocol = (
+        payload.protocol
+        or (saved_row.protocol if saved_row and saved_row.protocol in SUPPORTED_PROTOCOLS else "openai_compatible")
+    )
+    raw_base_url = (
+        payload.base_url
+        if payload.base_url is not None and payload.base_url.strip()
+        else (saved_row.base_url if saved_row else "")
+    )
+    base_url = normalize_base_url(raw_base_url, protocol).rstrip("/")
+    api_key = (payload.api_key or "").strip() or ((saved_row.api_key or "").strip() if saved_row else "")
+    if not base_url:
+        return AIProviderModelsResult(ok=False, protocol=protocol, error="请先填写 Base URL")
+    if not api_key:
+        return AIProviderModelsResult(ok=False, protocol=protocol, error="请先填写 API Key")
+    try:
+        models = await fetch_provider_models(base_url, api_key, protocol)
+    except Exception as exc:  # noqa: BLE001
+        msg = str(exc).replace(api_key, "[redacted]") if api_key else str(exc)
+        return AIProviderModelsResult(ok=False, protocol=protocol, models=[], error=msg)
+    return AIProviderModelsResult(
+        ok=True,
+        protocol=protocol,
+        models=models,
+        error="" if models else "接口未返回模型列表，可手动添加模型",
+    )
 
 
 @router.post("/ai/providers/test", response_model=AITestResult)
@@ -795,29 +946,55 @@ async def test_admin_ai_provider(
 ):
     """按指定协议测试任意已保存或表单临时编辑的供应商与模型。"""
     base_cfg: Optional[ProviderConfig] = None
+    saved_row: Optional[AIProvider] = None
     if payload.provider_id:
-        try:
-            base_cfg = resolve_provider(db, provider_id=payload.provider_id, model=payload.model)
-        except ProviderError as exc:
-            return AITestResult(
-                ok=False,
-                latency_ms=0,
-                model=(payload.model or "").strip(),
-                protocol=payload.protocol or "openai_compatible",
-                error=str(exc),
-            )
-    protocol = payload.protocol or (getattr(base_cfg, "protocol", "openai_compatible") if base_cfg else "openai_compatible")
-    base_url = normalize_base_url(
-        payload.base_url if payload.base_url is not None else (base_cfg.base_url if base_cfg else ""),
-        protocol,
-    ).rstrip("/")
-    api_key = (payload.api_key or "").strip() or (base_cfg.api_key if base_cfg else "")
-    model = (payload.model or (base_cfg.model if base_cfg else "")).strip()
-    temperature = (
-        payload.temperature
-        if payload.temperature is not None
+        clean_pid = payload.provider_id.strip()
+        if clean_pid == "default":
+            try:
+                base_cfg = resolve_provider(db, provider_id=clean_pid, model=payload.model)
+            except ProviderError as exc:
+                return AITestResult(
+                    ok=False,
+                    latency_ms=0,
+                    model=(payload.model or "").strip(),
+                    protocol=payload.protocol or "openai_compatible",
+                    error=str(exc),
+                )
+        else:
+            saved_row = db.get(AIProvider, clean_pid)
+            if saved_row is None:
+                return AITestResult(
+                    ok=False,
+                    latency_ms=0,
+                    model=(payload.model or "").strip(),
+                    protocol=payload.protocol or "openai_compatible",
+                    error="指定的模型供应商不存在",
+                )
+    protocol = (
+        payload.protocol
+        or (saved_row.protocol if saved_row and saved_row.protocol in SUPPORTED_PROTOCOLS else None)
+        or (getattr(base_cfg, "protocol", "openai_compatible") if base_cfg else "openai_compatible")
+    )
+    fallback_url = saved_row.base_url if saved_row else (base_cfg.base_url if base_cfg else "")
+    fallback_key = (saved_row.api_key or "").strip() if saved_row else (base_cfg.api_key if base_cfg else "")
+    saved_models = parse_provider_models(saved_row.models_json) if saved_row else []
+    fallback_model = (
+        ((saved_row.default_model or "").strip() or (saved_models[0] if saved_models else ""))
+        if saved_row
+        else (base_cfg.model if base_cfg else "")
+    )
+    fallback_temp = (
+        float(saved_row.temperature if saved_row.temperature is not None else 0.8)
+        if saved_row
         else (base_cfg.temperature if base_cfg else 0.8)
     )
+    base_url = normalize_base_url(
+        payload.base_url if payload.base_url is not None else fallback_url,
+        protocol,
+    ).rstrip("/")
+    api_key = (payload.api_key or "").strip() or fallback_key
+    model = (payload.model or fallback_model).strip()
+    temperature = payload.temperature if payload.temperature is not None else fallback_temp
     if not base_url:
         return AITestResult(ok=False, latency_ms=0, model=model, protocol=protocol, error="请填写 Base URL")
     if not api_key:
@@ -867,9 +1044,25 @@ async def test_image_connection(
 
     注意：这是付费操作（一张图费用）。"""
     saved = resolve_image_provider(db)
+    selected_row: Optional[AIProvider] = None
+    if payload.provider_id and payload.provider_id.strip():
+        selected_row = db.get(AIProvider, payload.provider_id.strip())
+        if selected_row is None:
+            return AITestResult(
+                ok=False,
+                latency_ms=0,
+                model=(payload.model or saved.model or "").strip(),
+                error="指定的生图供应商不存在",
+            )
     cfg = ImageProviderConfig(
-        base_url=normalize_base_url(payload.base_url or saved.base_url),
-        api_key=(payload.api_key or "").strip() or saved.api_key,
+        base_url=normalize_base_url(
+            payload.base_url
+            or (selected_row.base_url if selected_row is not None else saved.base_url)
+        ),
+        api_key=(
+            (payload.api_key or "").strip()
+            or ((selected_row.api_key or "").strip() if selected_row is not None else saved.api_key)
+        ),
         model=(payload.model or saved.model).strip(),
         size=(payload.size if payload.size is not None else saved.size).replace("*", "x"),
         enabled=True,
@@ -1217,12 +1410,25 @@ def generation_issues(
     page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db), _: str = Depends(verify_admin),
 ):
+    from app.utils.content_gen import resolve_content_provider
+
     result = gen_jobs.list_issues(db, page=page, size=size)
     secrets = [*all_provider_secrets(db), settings.ADMIN_API_KEY, settings.JWT_SECRET_KEY]
     for item in result["items"]:
         for secret in secrets:
             if secret and len(secret) > 6 and item.get("error"):
                 item["error"] = item["error"].replace(secret, "[redacted]")
+    active_models: dict[str, dict[str, str]] = {}
+    for diff in DIFFICULTIES:
+        cfg = resolve_content_provider(db, diff)
+        active_models[diff] = {
+            "provider_name": cfg.provider_name or "",
+            "model": cfg.model or "",
+        }
+    default_active = active_models.get("intermediate") or {}
+    result["active_provider_name"] = default_active.get("provider_name", "")
+    result["active_model"] = default_active.get("model", "")
+    result["active_models"] = active_models
     return result
 
 
@@ -1244,7 +1450,12 @@ def retry_generation(
         except ValueError:
             target = None
         job = gen_jobs.start_distractor_prewarm_job(content_id, target)
-        return {"job_id": job["id"], "status": job["status"]}
+        return {
+            "job_id": job["id"],
+            "status": job["status"],
+            "model": job.get("model") or "",
+            "provider_name": job.get("provider_name") or "",
+        }
     if previous["status"] != "failed" or previous["kind"] not in ("preview", "regenerate", "autofill"):
         raise HTTPException(409, "只有失败的内容生成任务可以重试")
     try:
@@ -1253,7 +1464,12 @@ def retry_generation(
         raise HTTPException(422, "生成任务的课程日期无效")
     diff = previous.get("difficulty") or "intermediate"
     job = gen_jobs.start_regenerate_job(target, retry_of=job_id, difficulty=diff)
-    return {"job_id": job["id"], "status": job["status"]}
+    return {
+        "job_id": job["id"],
+        "status": job["status"],
+        "model": job.get("model") or "",
+        "provider_name": job.get("provider_name") or "",
+    }
 
 
 @router.post("/content/{content_id}/distractors/prewarm")

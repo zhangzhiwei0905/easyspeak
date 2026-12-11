@@ -144,7 +144,7 @@ export default function AdminContentWorkspace({ onPick }: {
         />
       )}
       {view === 'library' && <AdminContentLibrary onPick={onPick} onAuditDay={openDayAudit} />}
-      {view === 'issues' && <GenerationIssues />}
+      {view === 'issues' && <GenerationIssues onRetried={issues.refresh} />}
 
       <AdminDayAuditModal
         open={auditOpen}
@@ -156,7 +156,7 @@ export default function AdminContentWorkspace({ onPick }: {
   )
 }
 
-function GenerationIssues() {
+function GenerationIssues({ onRetried }: { onRetried?: () => void }) {
   const [page, setPage] = useState(1)
   const data = useAdminApi<GenerationIssueResponse>(() => adminApi.get(`/admin/generate/issues?page=${page}&size=20`), [page])
   const [busy, setBusy] = useState<string | null>(null)
@@ -180,10 +180,17 @@ function GenerationIssues() {
     setBusy(id)
     setRetryError(null)
     try {
-      await adminApi.post(`/admin/generate/job/${id}/retry`, {})
+      const res = await adminApi.post<{ job_id: string; status: string; model?: string; provider_name?: string }>(
+        `/admin/generate/job/${id}/retry`,
+        {},
+      )
       setSelectedId(null)
       data.refresh()
-      toast('已开始重新生成')
+      onRetried?.()
+      const usedModel = res?.model
+        ? `${res.provider_name ? `${res.provider_name} · ` : ''}${res.model}`
+        : ''
+      toast(usedModel ? `已开始使用 ${usedModel} 重新生成` : '已开始重新生成')
     } catch (error) {
       setRetryError(error instanceof Error ? error.message : '重试失败')
     } finally {
@@ -199,6 +206,22 @@ function GenerationIssues() {
         </button>
       </div>
       {retryError && <p className="admin-inline-error" role="alert">{retryError}</p>}
+      {data.data?.active_model && (
+        <div className="admin-issues__active-model">
+          <span>
+            当前重新生成将采用：
+            <strong>
+              {data.data.active_provider_name ? `${data.data.active_provider_name} · ` : ''}
+              <span className="mono">{data.data.active_model}</span>
+            </strong>
+          </span>
+          {data.data.active_models && Object.keys(data.data.active_models).length > 0 && (
+            <span className="hint" style={{ fontSize: 12 }}>
+              重新生成将实时读取当前已保存的供应商与模型配置
+            </span>
+          )}
+        </div>
+      )}
       {data.error ? (
         <ErrorState message={data.error} onRetry={data.refresh} />
       ) : !data.data ? (
@@ -216,7 +239,9 @@ function GenerationIssues() {
                   <span className={`admin-status${item.status === 'failed' ? ' is-error' : ''}`}>
                     {item.status === 'failed' ? '生成失败' : item.retry_of ? '重试中' : '生成中'}
                   </span>
-                  <p className="hint">{formatDateTime(item.finished_at || item.started_at)} · {item.model || '模型未记录'}</p>
+                  <p className="hint">
+                    {formatDateTime(item.finished_at || item.started_at)} · {item.provider_name ? `${item.provider_name} · ` : ''}{item.model || '模型未记录'}
+                  </p>
                   {item.error && <p className="admin-issue-row__error">{item.error}</p>}
                 </div>
                 <div className="admin-issue-row__actions">
@@ -249,7 +274,7 @@ function GenerationIssues() {
               <dt>任务编号</dt><dd className="mono">{selected.id}</dd>
               <dt>开始时间</dt><dd>{formatDateTime(selected.started_at)}</dd>
               <dt>结束时间</dt><dd>{formatDateTime(selected.finished_at)}</dd>
-              <dt>模型</dt><dd>{selected.model || '未记录'}</dd>
+              <dt>模型</dt><dd>{selected.provider_name ? `${selected.provider_name} · ` : ''}{selected.model || '未记录'}</dd>
             </dl>
             <pre className="admin-error-log">{selected.error || '任务正在执行'}</pre>
             <button className="btn btn-primary" disabled={!!busy || selected.status !== 'failed'} onClick={() => void retry(selected.id)}>

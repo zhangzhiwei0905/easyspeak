@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.15',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-11 08:56:09',
+    summary: '修复管理端「AI 模型与提示词」模型供应商管理与「生成异常」失败重试模型切换体验：1. 修复编辑供应商修改默认模型不生效的问题，新增卡片内快捷设为默认操作，并新增 POST /api/v1/admin/ai/providers/models 多协议一键拉取模型接口（支持 OpenAI 兼容 / OpenAI Responses / Anthropic / Gemini 拉取、搜索筛选、勾选启用与手动补充）；2. 供应商卡片启停、编辑弹窗及生图总开关全面升级为 iPhone 风格滑动开关（停用默认供应商时自动顺延下一个已开启供应商）；3. 下方「默认文本模型」与「图像模型（主题封面）」改为直接选择已开启供应商与对应模型（新增 image.provider_id 绑定，无需重复填写 Base URL 与 API Key），并在提示词单独绑定冲突时提供一键清理；4. 「每日课程 → 生成异常」展示当前生效的重新生成供应商与模型，切换供应商保存后点击重新生成即时采用新模型执行。',
+  },
+  {
     version: '0.28.14',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-10 16:22:54',

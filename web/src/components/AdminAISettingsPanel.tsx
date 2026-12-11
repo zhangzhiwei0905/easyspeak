@@ -5,6 +5,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RefreshCw,
   Star,
   Trash2,
   X,
@@ -19,6 +20,7 @@ import type {
   AIConfig,
   AIProtocol,
   AIProviderItem,
+  AIProviderModelsResult,
   AITestResult,
   PromptModelBinding,
 } from '../types/admin'
@@ -56,7 +58,10 @@ const PROTOCOL_OPTIONS: Array<{
 ]
 
 const PROTOCOL_LABELS: Record<string, string> = Object.fromEntries(
-  PROTOCOL_OPTIONS.map((item) => [item.value, item.label.split(' ')[0] + (item.value === 'openai_responses' ? ' Responses' : item.value === 'openai_compatible' ? ' 兼容' : '')]),
+  PROTOCOL_OPTIONS.map((item) => [
+    item.value,
+    item.label.split(' ')[0] + (item.value === 'openai_responses' ? ' Responses' : item.value === 'openai_compatible' ? ' 兼容' : ''),
+  ]),
 )
 
 const PROMPT_LABELS: Record<string, string> = {
@@ -69,17 +74,27 @@ const PROMPT_LABELS: Record<string, string> = {
   'prompt.difficulty.advanced': '高级难度指南（C1–C2）',
 }
 
+const CONTENT_PROMPT_KEYS = new Set([
+  'prompt.daily_content',
+  'prompt.difficulty.beginner',
+  'prompt.difficulty.intermediate',
+  'prompt.difficulty.advanced',
+])
+
+const IMAGE_MODEL_HINT_RE = /wan|image|dall|flux|cogview|imagen|seedream|kolors|gpt-image/i
+
 interface SettingsDraft {
+  text_provider_id?: string
+  text_model?: string
   base_url?: string
   model?: string
   temperature?: string
   api_key?: string
   prompts?: Record<string, string>
   prompt_models?: Record<string, { provider_id: string; model: string } | null>
-  image_base_url?: string
+  image_provider_id?: string
   image_model?: string
   image_size?: string
-  image_api_key?: string
   image_enabled?: boolean
 }
 
@@ -91,7 +106,10 @@ interface ProviderFormDraft {
   api_key: string
   api_key_set?: boolean
   api_key_preview?: string
-  modelsText: string
+  selectedModels: string[]
+  fetchedModels: string[]
+  modelSearch: string
+  customModelInput: string
   default_model: string
   temperature: string
   enabled: boolean
@@ -111,6 +129,45 @@ function parseModelsInput(raw: string): string[] {
   return out
 }
 
+function normalizeUniqueModels(models: string[], ensureModel?: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of models) {
+    const trimmed = item.trim()
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed)
+      out.push(trimmed)
+    }
+  }
+  const extra = (ensureModel ?? '').trim()
+  if (extra && !seen.has(extra)) {
+    out.unshift(extra)
+  }
+  return out
+}
+
+function applySelectedModels(
+  prev: ProviderFormDraft,
+  nextModels: string[],
+  preferredDefault?: string,
+): ProviderFormDraft {
+  const cleaned = normalizeUniqueModels(nextModels)
+  const pref = (preferredDefault ?? '').trim()
+  let nextDefault = ''
+  if (pref && cleaned.includes(pref)) {
+    nextDefault = pref
+  } else if (prev.default_model.trim() && cleaned.includes(prev.default_model.trim())) {
+    nextDefault = prev.default_model.trim()
+  } else {
+    nextDefault = cleaned[0] ?? ''
+  }
+  return {
+    ...prev,
+    selectedModels: cleaned,
+    default_model: nextDefault,
+  }
+}
+
 function protocolMeta(protocol: string) {
   return PROTOCOL_OPTIONS.find((item) => item.value === protocol) ?? PROTOCOL_OPTIONS[0]
 }
@@ -121,7 +178,10 @@ function emptyProviderDraft(isFirst: boolean): ProviderFormDraft {
     protocol: 'openai_compatible',
     base_url: '',
     api_key: '',
-    modelsText: '',
+    selectedModels: [],
+    fetchedModels: [],
+    modelSearch: '',
+    customModelInput: '',
     default_model: '',
     temperature: '0.8',
     enabled: true,
@@ -131,6 +191,10 @@ function emptyProviderDraft(isFirst: boolean): ProviderFormDraft {
 
 function draftFromProvider(p: AIProviderItem): ProviderFormDraft {
   const proto = (PROTOCOL_OPTIONS.some((o) => o.value === p.protocol) ? p.protocol : 'openai_compatible') as AIProtocol
+  const selectedModels = normalizeUniqueModels(p.models, p.default_model)
+  const defaultModel = p.default_model && selectedModels.includes(p.default_model)
+    ? p.default_model
+    : (selectedModels[0] ?? '')
   return {
     id: p.id,
     name: p.name,
@@ -139,12 +203,43 @@ function draftFromProvider(p: AIProviderItem): ProviderFormDraft {
     api_key: '',
     api_key_set: p.api_key_set,
     api_key_preview: p.api_key_preview,
-    modelsText: p.models.join('\n'),
-    default_model: p.default_model,
+    selectedModels,
+    fetchedModels: [],
+    modelSearch: '',
+    customModelInput: '',
+    default_model: defaultModel,
     temperature: String(p.temperature),
     enabled: p.enabled,
     is_default: p.is_default,
   }
+}
+
+function IOSSwitch({
+  checked,
+  disabled,
+  label,
+  size = 'md',
+  onChange,
+}: {
+  checked: boolean
+  disabled?: boolean
+  label: string
+  size?: 'sm' | 'md'
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={`admin-ios-switch${size === 'sm' ? ' admin-ios-switch--sm' : ''}${checked ? ' is-on' : ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="admin-ios-switch__thumb" />
+    </button>
+  )
 }
 
 export default function AdminAISettingsPanel() {
@@ -155,8 +250,11 @@ export default function AdminAISettingsPanel() {
   const [subTab, setSubTab] = useState<'providers' | 'prompts'>('providers')
   const [draft, setDraft] = useState<SettingsDraft>({})
   const [saving, setSaving] = useState(false)
+  const [clearingOverrides, setClearingOverrides] = useState(false)
 
-  // Legacy fallback + image test states
+  // Bottom text & image test states
+  const [textCustomMode, setTextCustomMode] = useState(false)
+  const [imageCustomMode, setImageCustomMode] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<AITestResult | null>(null)
   const [imgTesting, setImgTesting] = useState(false)
@@ -165,24 +263,58 @@ export default function AdminAISettingsPanel() {
   // Multi-provider management state
   const [providerModal, setProviderModal] = useState<ProviderFormDraft | null>(null)
   const [providerSaving, setProviderSaving] = useState(false)
+  const [fetchingModels, setFetchingModels] = useState(false)
+  const [fetchModelsError, setFetchModelsError] = useState<string | null>(null)
+  const [fetchModelsNotice, setFetchModelsNotice] = useState<string | null>(null)
   const [modalTesting, setModalTesting] = useState(false)
   const [modalTestResult, setModalTestResult] = useState<AITestResult | null>(null)
   const [cardTestModel, setCardTestModel] = useState<Record<string, string>>({})
   const [cardTestingId, setCardTestingId] = useState<string | null>(null)
   const [cardTestResults, setCardTestResults] = useState<Record<string, AITestResult>>({})
+  const [togglingProviderId, setTogglingProviderId] = useState<string | null>(null)
+  const [settingDefaultModelId, setSettingDefaultModelId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AIProviderItem | null>(null)
 
   const providers = cfg?.providers ?? []
   const enabledProviders = providers.filter((p) => p.enabled)
 
+  // Resolved text provider & model selection
+  const defaultEnabledProvider = enabledProviders.find((p) => p.is_default) ?? enabledProviders[0]
+  const selectedTextProviderId = draft.text_provider_id !== undefined
+    ? draft.text_provider_id
+    : (cfg?.default_provider_id && enabledProviders.some((p) => p.id === cfg.default_provider_id)
+        ? cfg.default_provider_id
+        : (defaultEnabledProvider?.id ?? ''))
+  const selectedTextProvider = enabledProviders.find((p) => p.id === selectedTextProviderId)
+  const selectedTextModels = selectedTextProvider?.models ?? []
+  const textModel = draft.text_model !== undefined
+    ? draft.text_model
+    : (selectedTextProvider
+        ? (selectedTextProvider.id === cfg?.default_provider_id
+            ? (cfg?.model || selectedTextProvider.default_model || selectedTextModels[0] || '')
+            : (selectedTextProvider.default_model || selectedTextModels[0] || ''))
+        : (draft.model ?? cfg?.model ?? ''))
+
+  // Legacy fallback fields (only shown when no enabled providers exist)
   const baseUrl = draft.base_url ?? cfg?.base_url ?? ''
   const model = draft.model ?? cfg?.model ?? ''
-  const temperature = draft.temperature ?? (cfg ? String(cfg.temperature) : '0.8')
+  const temperature = draft.temperature ?? (selectedTextProvider ? String(selectedTextProvider.temperature) : (cfg ? String(cfg.temperature) : '0.8'))
   const apiKey = draft.api_key ?? ''
-  const imgBaseUrl = draft.image_base_url ?? cfg?.image?.base_url ?? ''
+
+  // Resolved image provider & model selection
+  const rawServerImagePid = cfg?.image?.provider_id ?? ''
+  const serverImagePid = rawServerImagePid && enabledProviders.some((p) => p.id === rawServerImagePid)
+    ? rawServerImagePid
+    : ''
+  const selectedImageProviderId = draft.image_provider_id !== undefined
+    ? draft.image_provider_id
+    : serverImagePid
+  const effectiveImageProvider = selectedImageProviderId
+    ? enabledProviders.find((p) => p.id === selectedImageProviderId)
+    : selectedTextProvider
+  const imageProviderModels = effectiveImageProvider?.models ?? []
   const imgModel = draft.image_model ?? cfg?.image?.model ?? ''
   const imgSize = draft.image_size ?? cfg?.image?.size ?? ''
-  const imgApiKey = draft.image_api_key ?? ''
   const imgEnabled = draft.image_enabled ?? cfg?.image?.enabled ?? false
 
   const promptValue = (key: string) =>
@@ -209,20 +341,63 @@ export default function AdminAISettingsPanel() {
     }))
   }
 
-  const testLegacy = async () => {
+  const overridingContentPrompts = (cfg?.prompts ?? []).filter((p) => {
+    if (!CONTENT_PROMPT_KEYS.has(p.key)) return false
+    const binding = effectivePromptBinding(p.key, p.model_binding)
+    if (!binding) return false
+    if (!selectedTextProviderId) return true
+    if (binding.provider_id === 'default') {
+      return Boolean(binding.model && binding.model !== textModel.trim())
+    }
+    if (binding.provider_id !== selectedTextProviderId) return true
+    return Boolean(binding.model && binding.model !== textModel.trim())
+  })
+
+  const clearContentPromptOverrides = async () => {
+    if (overridingContentPrompts.length === 0) return
+    setClearingOverrides(true)
+    try {
+      const clearMap = Object.fromEntries(overridingContentPrompts.map((p) => [p.key, null]))
+      await adminApi.put('/admin/ai/config', { prompt_models: clearMap })
+      setDraft((prev) => {
+        if (!prev.prompt_models) return prev
+        const nextBindings = { ...prev.prompt_models }
+        for (const p of overridingContentPrompts) {
+          delete nextBindings[p.key]
+        }
+        return { ...prev, prompt_models: nextBindings }
+      })
+      showToast('已清除内容生成提示词的单独绑定，将跟随默认文本模型')
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '清除绑定失败')
+    } finally {
+      setClearingOverrides(false)
+    }
+  }
+
+  const testSelectedTextModel = async () => {
     setTesting(true)
     setTestResult(null)
     try {
-      setTestResult(await adminApi.post<AITestResult>('/admin/ai/test', {
-        base_url: baseUrl || undefined,
-        model: model || undefined,
-        api_key: apiKey.trim() || undefined,
-      }))
+      if (enabledProviders.length > 0 && selectedTextProviderId) {
+        setTestResult(await adminApi.post<AITestResult>('/admin/ai/providers/test', {
+          provider_id: selectedTextProviderId,
+          model: textModel.trim() || undefined,
+          temperature: Number(temperature) || 0.8,
+        }))
+      } else {
+        setTestResult(await adminApi.post<AITestResult>('/admin/ai/test', {
+          base_url: baseUrl || undefined,
+          model: model || undefined,
+          api_key: apiKey.trim() || undefined,
+        }))
+      }
     } catch (e) {
       setTestResult({
         ok: false,
         latency_ms: 0,
-        model,
+        model: enabledProviders.length > 0 ? textModel : model,
         reply: '',
         error: e instanceof Error ? e.message : '测试失败',
       })
@@ -235,11 +410,11 @@ export default function AdminAISettingsPanel() {
     setImgTesting(true)
     setImgTestResult(null)
     try {
+      const targetProviderId = selectedImageProviderId || selectedTextProviderId || undefined
       setImgTestResult(await adminApi.post<AITestResult>('/admin/ai/image-test', {
-        base_url: imgBaseUrl.trim() || undefined,
+        provider_id: targetProviderId,
         model: imgModel.trim() || undefined,
         size: imgSize.trim() || undefined,
-        api_key: imgApiKey.trim() || undefined,
       }))
     } catch (e) {
       setImgTestResult({
@@ -255,26 +430,45 @@ export default function AdminAISettingsPanel() {
   }
 
   const saveAllConfig = async () => {
+    if (!cfg) return
     setSaving(true)
     try {
-      const prompts = Object.fromEntries(
-        (cfg?.prompts ?? []).map((p) => [p.key, draft.prompts?.[p.key] ?? p.value]),
-      )
-      await adminApi.put('/admin/ai/config', {
-        base_url: baseUrl,
-        model,
-        temperature: Number(temperature) || 0.8,
-        api_key: apiKey.trim() || undefined,
-        prompts,
-        prompt_models: draft.prompt_models,
-        image_base_url: imgBaseUrl,
-        image_model: imgModel,
-        image_size: imgSize,
-        image_api_key: imgApiKey.trim() || undefined,
+      const payload: Record<string, unknown> = {
+        image_model: imgModel.trim(),
+        image_size: imgSize.trim(),
         image_enabled: imgEnabled,
-      })
+      }
+      if (enabledProviders.length > 0 && selectedTextProviderId) {
+        payload.text_provider_id = selectedTextProviderId
+        payload.text_model = textModel.trim()
+        payload.temperature = Number(temperature) || 0.8
+      } else {
+        payload.base_url = baseUrl
+        payload.model = model
+        payload.temperature = Number(temperature) || 0.8
+        if (apiKey.trim()) payload.api_key = apiKey.trim()
+      }
+      if (enabledProviders.length > 0 || draft.image_provider_id !== undefined || cfg.image?.provider_id) {
+        payload.image_provider_id = selectedImageProviderId
+      }
+      if (draft.prompts && Object.keys(draft.prompts).length > 0) {
+        const changedPrompts: Record<string, string> = {}
+        for (const [k, v] of Object.entries(draft.prompts)) {
+          const def = cfg.prompts.find((p) => p.key === k)?.default
+          changedPrompts[k] = def !== undefined && v === def ? '' : v
+        }
+        payload.prompts = changedPrompts
+      }
+      if (draft.prompt_models && Object.keys(draft.prompt_models).length > 0) {
+        payload.prompt_models = draft.prompt_models
+      }
+
+      await adminApi.put('/admin/ai/config', payload)
       showToast('已保存，立即生效')
       setDraft({})
+      setCardTestModel({})
+      setTextCustomMode(false)
+      setImageCustomMode(false)
       refresh()
     } catch (e) {
       showToast(e instanceof Error ? e.message : '保存失败')
@@ -309,9 +503,62 @@ export default function AdminAISettingsPanel() {
     }
   }
 
+  const toggleProviderEnabled = async (provider: AIProviderItem, nextEnabled: boolean) => {
+    if (togglingProviderId) return
+    setTogglingProviderId(provider.id)
+    try {
+      await adminApi.put(`/admin/ai/providers/${provider.id}`, { enabled: nextEnabled })
+      if (!nextEnabled && draft.text_provider_id === provider.id) {
+        setDraft((prev) => ({ ...prev, text_provider_id: undefined, text_model: undefined }))
+      }
+      if (!nextEnabled && draft.image_provider_id === provider.id) {
+        setDraft((prev) => ({ ...prev, image_provider_id: '' }))
+      }
+      showToast(nextEnabled ? `已开启「${provider.name}」` : `已停用「${provider.name}」`)
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '切换供应商状态失败')
+    } finally {
+      setTogglingProviderId(null)
+    }
+  }
+
+  const setCardDefaultModel = async (provider: AIProviderItem, nextModel: string) => {
+    const cleanModel = nextModel.trim()
+    if (!cleanModel) return
+    setSettingDefaultModelId(provider.id)
+    try {
+      const nextModels = normalizeUniqueModels(provider.models, cleanModel)
+      await adminApi.put(`/admin/ai/providers/${provider.id}`, {
+        models: nextModels,
+        default_model: cleanModel,
+      })
+      setCardTestModel((prev) => {
+        const copy = { ...prev }
+        delete copy[provider.id]
+        return copy
+      })
+      if (draft.text_provider_id === provider.id) {
+        setDraft((prev) => ({ ...prev, text_model: cleanModel }))
+      }
+      showToast(`已将「${provider.name}」默认模型设为 ${cleanModel}`)
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '更新默认模型失败')
+    } finally {
+      setSettingDefaultModelId(null)
+    }
+  }
+
   const setAsDefaultProvider = async (provider: AIProviderItem) => {
     try {
       await adminApi.put(`/admin/ai/providers/${provider.id}`, { is_default: true, enabled: true })
+      setDraft((prev) => ({
+        ...prev,
+        text_provider_id: provider.id,
+        text_model: provider.default_model || provider.models[0] || '',
+        temperature: String(provider.temperature),
+      }))
       showToast(`已将「${provider.name}」设为默认供应商`)
       refresh()
     } catch (e) {
@@ -332,9 +579,95 @@ export default function AdminAISettingsPanel() {
     }
   }
 
+  const openNewProviderModal = () => {
+    setModalTestResult(null)
+    setFetchModelsError(null)
+    setFetchModelsNotice(null)
+    setProviderModal(emptyProviderDraft(providers.length === 0))
+  }
+
+  const openEditProviderModal = (provider: AIProviderItem) => {
+    setModalTestResult(null)
+    setFetchModelsError(null)
+    setFetchModelsNotice(null)
+    setProviderModal(draftFromProvider(provider))
+  }
+
+  const fetchModalModels = async () => {
+    if (!providerModal) return
+    if (!providerModal.base_url.trim()) {
+      setFetchModelsError('请先填写 Base URL')
+      setFetchModelsNotice(null)
+      return
+    }
+    if (!providerModal.api_key.trim() && !(providerModal.id && providerModal.api_key_set)) {
+      setFetchModelsError('请先填写 API Key')
+      setFetchModelsNotice(null)
+      return
+    }
+    setFetchingModels(true)
+    setFetchModelsError(null)
+    setFetchModelsNotice(null)
+    try {
+      const res = await adminApi.post<AIProviderModelsResult>('/admin/ai/providers/models', {
+        provider_id: providerModal.id,
+        protocol: providerModal.protocol,
+        base_url: providerModal.base_url.trim(),
+        api_key: providerModal.api_key.trim() || undefined,
+      })
+      if (res.ok) {
+        const fetched = normalizeUniqueModels(res.models)
+        setProviderModal((prev) => (prev ? { ...prev, fetchedModels: fetched } : prev))
+        setFetchModelsNotice(
+          fetched.length > 0
+            ? `已获取 ${fetched.length} 个可用模型，勾选需要启用的模型`
+            : (res.error || '接口未返回模型列表，可手动添加'),
+        )
+      } else {
+        setFetchModelsError(res.error || '获取模型列表失败')
+      }
+    } catch (e) {
+      setFetchModelsError(e instanceof Error ? e.message : '获取模型列表失败')
+    } finally {
+      setFetchingModels(false)
+    }
+  }
+
+  const addCustomModelsToModal = () => {
+    if (!providerModal) return
+    const items = parseModelsInput(providerModal.customModelInput)
+    if (items.length === 0) return
+    setProviderModal((prev) => {
+      if (!prev) return prev
+      const next = applySelectedModels(prev, [...prev.selectedModels, ...items])
+      return { ...next, customModelInput: '' }
+    })
+  }
+
+  const toggleFetchedModel = (modelId: string, checked: boolean) => {
+    setProviderModal((prev) => {
+      if (!prev) return prev
+      const nextList = checked
+        ? [...prev.selectedModels, modelId]
+        : prev.selectedModels.filter((item) => item !== modelId)
+      return applySelectedModels(prev, nextList)
+    })
+  }
+
+  const removeSelectedModel = (modelId: string) => {
+    setProviderModal((prev) => {
+      if (!prev) return prev
+      return applySelectedModels(
+        prev,
+        prev.selectedModels.filter((item) => item !== modelId),
+      )
+    })
+  }
+
   const testModalProvider = async () => {
     if (!providerModal) return
-    const models = parseModelsInput(providerModal.modelsText)
+    const extra = parseModelsInput(providerModal.customModelInput)
+    const models = normalizeUniqueModels([...providerModal.selectedModels, ...extra])
     const testModel = (providerModal.default_model || models[0] || '').trim()
     setModalTesting(true)
     setModalTestResult(null)
@@ -368,22 +701,40 @@ export default function AdminAISettingsPanel() {
       showToast('请填写供应商名称与 Base URL')
       return
     }
-    const models = parseModelsInput(providerModal.modelsText)
+    const extra = parseModelsInput(providerModal.customModelInput)
+    const chosenDefault = providerModal.default_model.trim()
+    const models = normalizeUniqueModels([...providerModal.selectedModels, ...extra], chosenDefault)
+    const defaultModel = chosenDefault && models.includes(chosenDefault)
+      ? chosenDefault
+      : (models[0] ?? '')
     const payload = {
       name: providerModal.name.trim(),
       protocol: providerModal.protocol,
       base_url: providerModal.base_url.trim(),
       api_key: providerModal.api_key.trim() || undefined,
       models,
-      default_model: providerModal.default_model.trim() || models[0] || '',
+      default_model: defaultModel,
       temperature: Number(providerModal.temperature) || 0.8,
       enabled: providerModal.enabled,
       is_default: providerModal.is_default,
     }
+    const editedId = providerModal.id
     setProviderSaving(true)
     try {
-      if (providerModal.id) {
-        await adminApi.put(`/admin/ai/providers/${providerModal.id}`, payload)
+      if (editedId) {
+        await adminApi.put(`/admin/ai/providers/${editedId}`, payload)
+        setCardTestModel((prev) => {
+          const copy = { ...prev }
+          delete copy[editedId]
+          return copy
+        })
+        if (draft.text_provider_id === editedId) {
+          setDraft((prev) => ({
+            ...prev,
+            text_model: defaultModel,
+            temperature: String(payload.temperature),
+          }))
+        }
         showToast('供应商已更新')
       } else {
         await adminApi.post('/admin/ai/providers', {
@@ -411,12 +762,16 @@ export default function AdminAISettingsPanel() {
     env: '环境变量',
     default: '内置默认',
     inherit: '继承文本模型',
-    provider: '默认供应商',
+    provider: '已选供应商',
     default_provider: '默认供应商',
   }
 
-  const modalParsedModels = providerModal ? parseModelsInput(providerModal.modelsText) : []
   const modalProtoMeta = providerModal ? protocolMeta(providerModal.protocol) : PROTOCOL_OPTIONS[0]
+  const modalSelectedSet = new Set(providerModal?.selectedModels ?? [])
+  const modalSearchQuery = (providerModal?.modelSearch ?? '').trim().toLowerCase()
+  const modalFilteredFetched = (providerModal?.fetchedModels ?? []).filter((m) =>
+    !modalSearchQuery || m.toLowerCase().includes(modalSearchQuery),
+  )
 
   return (
     <div className="admin-settings">
@@ -424,7 +779,7 @@ export default function AdminAISettingsPanel() {
         <div>
           <h2 className="admin-panel__title">AI 模型与提示词</h2>
           <p className="admin-panel__sub">
-            管理多个多协议模型供应商，为不同提示词分别绑定模型，并配置默认生成与配图接口
+            管理多个多协议模型供应商，一键拉取可用模型，并直接为文本与生图任务选择供应商和模型
           </p>
         </div>
         <button className="btn btn-primary" disabled={saving} onClick={() => void saveAllConfig()}>
@@ -459,18 +814,15 @@ export default function AdminAISettingsPanel() {
           <section className="admin-panel" aria-label="多模型供应商列表">
             <div className="admin-section-head">
               <div>
-                <h3 style={{ fontSize: 16 }}>已接入供应商（支持多协议与测试）</h3>
+                <h3 style={{ fontSize: 16 }}>已接入供应商（支持一键拉取模型与快捷开关）</h3>
                 <p className="hint" style={{ fontSize: 12.5 }}>
-                  支持 OpenAI 兼容、OpenAI Responses、Anthropic 与 Gemini 协议；可在「提示词与模型绑定」按任务单独选用
+                  支持 OpenAI 兼容、OpenAI Responses、Anthropic 与 Gemini 协议；填入 Base URL 与 API Key 后可一键获取全部模型
                 </p>
               </div>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
-                  setModalTestResult(null)
-                  setProviderModal(emptyProviderDraft(providers.length === 0))
-                }}
+                onClick={openNewProviderModal}
               >
                 <Plus size={14} />新增供应商
               </button>
@@ -478,7 +830,7 @@ export default function AdminAISettingsPanel() {
 
             {providers.length === 0 ? (
               <div className="admin-empty" style={{ paddingBlock: 24 }}>
-                尚未添加多协议供应商，当前使用下方「默认兜底配置」。点击右上角「新增供应商」即可录入多个运营商与模型。
+                尚未添加模型供应商。点击右上角「新增供应商」录入 Base URL、API Key 并一键获取支持的模型。
               </div>
             ) : (
               <div className="admin-provider-grid">
@@ -491,6 +843,9 @@ export default function AdminAISettingsPanel() {
                   )
                   const cardResult = cardTestResults[provider.id]
                   const isBusy = cardTestingId === provider.id
+                  const canPromoteModel = Boolean(
+                    selectedModel.trim() && selectedModel.trim() !== provider.default_model,
+                  )
                   return (
                     <article
                       key={provider.id}
@@ -502,14 +857,21 @@ export default function AdminAISettingsPanel() {
                           <span className="admin-pill is-neutral">
                             {PROTOCOL_LABELS[provider.protocol] ?? provider.protocol}
                           </span>
-                          {provider.is_default && (
+                          {provider.is_default && provider.enabled && (
                             <span className="admin-pill is-published">默认供应商</span>
                           )}
                           {!provider.enabled && (
                             <span className="admin-pill is-rejected">已停用</span>
                           )}
                         </div>
-                        <div className="row" style={{ gap: 4 }}>
+                        <div className="admin-provider-card__actions">
+                          <IOSSwitch
+                            size="sm"
+                            checked={provider.enabled}
+                            disabled={togglingProviderId === provider.id}
+                            label={`启用供应商 ${provider.name}`}
+                            onChange={(next) => void toggleProviderEnabled(provider, next)}
+                          />
                           {!provider.is_default && (
                             <button
                               type="button"
@@ -526,10 +888,7 @@ export default function AdminAISettingsPanel() {
                             className="icon-button"
                             title="编辑供应商"
                             aria-label={`编辑 ${provider.name}`}
-                            onClick={() => {
-                              setModalTestResult(null)
-                              setProviderModal(draftFromProvider(provider))
-                            }}
+                            onClick={() => openEditProviderModal(provider)}
                           >
                             <Pencil size={15} />
                           </button>
@@ -547,6 +906,9 @@ export default function AdminAISettingsPanel() {
 
                       <div className="admin-provider-card__meta">
                         <span className="mono">{provider.base_url}</span>
+                        <span>
+                          默认模型：<strong className="mono">{provider.default_model || '未设置'}</strong>
+                        </span>
                         <span>
                           Key：{provider.api_key_set ? provider.api_key_preview : '未配置'} · 温度 {provider.temperature}
                         </span>
@@ -579,6 +941,19 @@ export default function AdminAISettingsPanel() {
                             [provider.id]: e.target.value,
                           }))}
                         />
+                        {canPromoteModel && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            disabled={settingDefaultModelId === provider.id}
+                            onClick={() => void setCardDefaultModel(provider, selectedModel)}
+                          >
+                            {settingDefaultModelId === provider.id
+                              ? <Loader2 size={14} className="spin" />
+                              : <Check size={14} />}
+                            设为默认
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
@@ -606,51 +981,220 @@ export default function AdminAISettingsPanel() {
 
           <div className="admin-ai-grid">
             <div className="admin-panel admin-form">
-              <div className="admin-form__head"><span>默认兜底文本模型（OpenAI 兼容）</span></div>
-              <label className="admin-field">
-                <span className="admin-field__label">Base URL（中转站地址，如 https://relay.example.com/v1）</span>
-                <input
-                  className="admin-input"
-                  value={baseUrl}
-                  onChange={(e) => setDraft({ ...draft, base_url: e.target.value })}
-                />
-              </label>
-              <label className="admin-field">
-                <span className="admin-field__label">模型名（如 glm-4.7、gpt-4o-mini、deepseek-v4-flash）</span>
-                <input
-                  className="admin-input"
-                  value={model}
-                  onChange={(e) => setDraft({ ...draft, model: e.target.value })}
-                />
-              </label>
-              <label className="admin-field">
-                <span className="admin-field__label">
-                  API Key
-                  {cfg.api_key_set
-                    ? `（已保存 ${cfg.api_key_preview}，来源：${sourceLabel[cfg.sources.api_key] ?? cfg.sources.api_key}；留空保持不变）`
-                    : '（未设置）'}
-                </span>
-                <input
-                  className="admin-input"
-                  type="password"
-                  value={apiKey}
-                  placeholder={cfg.api_key_set ? '••••••••' : 'sk-...'}
-                  onChange={(e) => setDraft({ ...draft, api_key: e.target.value })}
-                />
-              </label>
-              <label className="admin-field">
-                <span className="admin-field__label">温度（当前 {cfg.temperature}）</span>
-                <input
-                  className="admin-input"
-                  value={temperature}
-                  onChange={(e) => setDraft({ ...draft, temperature: e.target.value })}
-                />
-              </label>
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn btn-outline btn-sm" disabled={testing} onClick={() => void testLegacy()}>
-                  {testing ? <Loader2 size={14} className="spin" /> : '⚡'}测试连接
-                </button>
+              <div className="admin-form__head">
+                <span>默认文本模型</span>
+                {selectedTextProvider && (
+                  <span className="admin-pill is-published">
+                    {selectedTextProvider.name}
+                  </span>
+                )}
               </div>
+
+              {enabledProviders.length > 0 ? (
+                <>
+                  <label className="admin-field">
+                    <span className="admin-field__label">供应商</span>
+                    <select
+                      className="admin-input"
+                      aria-label="默认文本模型供应商"
+                      value={selectedTextProviderId}
+                      onChange={(e) => {
+                        const nextPid = e.target.value
+                        const nextProv = enabledProviders.find((p) => p.id === nextPid)
+                        setTextCustomMode(false)
+                        setDraft((prev) => ({
+                          ...prev,
+                          text_provider_id: nextPid,
+                          text_model: nextProv?.default_model || nextProv?.models[0] || '',
+                          temperature: nextProv ? String(nextProv.temperature) : prev.temperature,
+                        }))
+                        setTestResult(null)
+                      }}
+                    >
+                      {enabledProviders.map((prov) => (
+                        <option key={prov.id} value={prov.id}>
+                          {prov.name}（{PROTOCOL_LABELS[prov.protocol] ?? prov.protocol}）
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="admin-field">
+                    <span className="admin-field__label">模型</span>
+                    {selectedTextModels.length > 0 ? (
+                      <>
+                        <select
+                          className="admin-input"
+                          aria-label="默认文本模型"
+                          value={
+                            textCustomMode || (textModel !== '' && !selectedTextModels.includes(textModel))
+                              ? '__custom__'
+                              : (textModel || selectedTextModels[0] || '')
+                          }
+                          onChange={(e) => {
+                            if (e.target.value === '__custom__') {
+                              setTextCustomMode(true)
+                            } else {
+                              setTextCustomMode(false)
+                              setDraft((prev) => ({ ...prev, text_model: e.target.value }))
+                            }
+                          }}
+                        >
+                          {selectedTextModels.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                          <option value="__custom__">自定义模型名…</option>
+                        </select>
+                        {(textCustomMode || (textModel !== '' && !selectedTextModels.includes(textModel))) && (
+                          <input
+                            className="admin-input"
+                            aria-label="自定义文本模型名"
+                            placeholder="输入模型名，如 gpt-6.2-sol"
+                            value={textModel}
+                            onChange={(e) => setDraft((prev) => ({ ...prev, text_model: e.target.value }))}
+                          />
+                        )}
+                      </>
+                    ) : (
+                      <input
+                        className="admin-input"
+                        aria-label="默认文本模型"
+                        placeholder="输入模型名，如 gpt-6.2-sol"
+                        value={textModel}
+                        onChange={(e) => setDraft((prev) => ({ ...prev, text_model: e.target.value }))}
+                      />
+                    )}
+                  </label>
+
+                  <label className="admin-field">
+                    <span className="admin-field__label">温度（0 - 2）</span>
+                    <input
+                      className="admin-input"
+                      aria-label="默认文本温度"
+                      value={temperature}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, temperature: e.target.value }))}
+                    />
+                  </label>
+
+                  {selectedTextProvider && (
+                    <div className="admin-provider-summary-bar">
+                      <span>
+                        已复用「{selectedTextProvider.name}」配置（{PROTOCOL_LABELS[selectedTextProvider.protocol] ?? selectedTextProvider.protocol}）
+                      </span>
+                      <span className="mono">{selectedTextProvider.base_url}</span>
+                      <span>
+                        Key：{selectedTextProvider.api_key_set ? selectedTextProvider.api_key_preview : '未配置'}
+                      </span>
+                    </div>
+                  )}
+
+                  {overridingContentPrompts.length > 0 && (
+                    <div className="admin-prompt-override-notice" role="status">
+                      <span>
+                        以下提示词已单独绑定模型，会覆盖上方默认选择：
+                        {overridingContentPrompts.map((p) => PROMPT_LABELS[p.key] ?? p.key).join('、')}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={clearingOverrides}
+                        onClick={() => void clearContentPromptOverrides()}
+                      >
+                        {clearingOverrides ? <Loader2 size={14} className="spin" /> : null}
+                        清除提示词单独绑定
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="row" style={{ gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={testing}
+                      onClick={() => void testSelectedTextModel()}
+                    >
+                      {testing ? <Loader2 size={14} className="spin" /> : <Zap size={14} />}
+                      测试连接
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="admin-provider-summary-bar">
+                    <span>暂无已开启的多协议供应商，请先新增或开启供应商。</span>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ marginTop: 6 }}
+                        onClick={openNewProviderModal}
+                      >
+                        <Plus size={14} />立即新增供应商
+                      </button>
+                    </div>
+                  </div>
+
+                  <details className="admin-collapse">
+                    <summary className="admin-collapse__summary">
+                      <span>无可用供应商时的环境变量/兜底配置（当前 {cfg.model}）</span>
+                      <ChevronDown size={15} className="admin-collapse__chevron" aria-hidden />
+                    </summary>
+                    <div className="admin-form" style={{ marginTop: 10 }}>
+                      <label className="admin-field">
+                        <span className="admin-field__label">Base URL</span>
+                        <input
+                          className="admin-input"
+                          value={baseUrl}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, base_url: e.target.value }))}
+                        />
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field__label">模型名</span>
+                        <input
+                          className="admin-input"
+                          value={model}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
+                        />
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field__label">
+                          API Key
+                          {cfg.api_key_set
+                            ? `（已保存 ${cfg.api_key_preview}，来源：${sourceLabel[cfg.sources.api_key] ?? cfg.sources.api_key}）`
+                            : '（未设置）'}
+                        </span>
+                        <input
+                          className="admin-input"
+                          type="password"
+                          value={apiKey}
+                          placeholder={cfg.api_key_set ? '••••••••' : 'sk-...'}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, api_key: e.target.value }))}
+                        />
+                      </label>
+                      <label className="admin-field">
+                        <span className="admin-field__label">温度</span>
+                        <input
+                          className="admin-input"
+                          value={temperature}
+                          onChange={(e) => setDraft((prev) => ({ ...prev, temperature: e.target.value }))}
+                        />
+                      </label>
+                      <div className="row" style={{ gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={testing}
+                          onClick={() => void testSelectedTextModel()}
+                        >
+                          {testing ? <Loader2 size={14} className="spin" /> : <Zap size={14} />}
+                          测试连接
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                </>
+              )}
+
               {testResult && (
                 <div className={`admin-test-result${testResult.ok ? ' is-ok' : ' is-bad'}`}>
                   {testResult.ok
@@ -663,63 +1207,141 @@ export default function AdminAISettingsPanel() {
             <div className="admin-panel admin-form">
               <div className="admin-form__head">
                 <span>图像模型（主题封面）</span>
-                <label className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer', fontWeight: 500 }}>
-                  <input
-                    type="checkbox"
+                <label className="admin-switch-label">
+                  <IOSSwitch
+                    size="sm"
                     checked={imgEnabled}
-                    onChange={(e) => setDraft({ ...draft, image_enabled: e.target.checked })}
+                    label="启用主题配图生成"
+                    onChange={(next) => setDraft((prev) => ({ ...prev, image_enabled: next }))}
                   />
-                  启用主题配图生成
+                  <span>{imgEnabled ? '已开启' : '已关闭'}</span>
                 </label>
               </div>
+
               <label className="admin-field">
-                <span className="admin-field__label">
-                  Base URL
-                  {cfg.image.sources.base_url === 'inherit'
-                    ? `（留空继承文本模型：${cfg.image.base_url}）`
-                    : `（来源：${sourceLabel[cfg.image.sources.base_url] ?? cfg.image.sources.base_url}）`}
-                </span>
-                <input
+                <span className="admin-field__label">供应商</span>
+                <select
                   className="admin-input"
-                  value={imgBaseUrl}
-                  onChange={(e) => setDraft({ ...draft, image_base_url: e.target.value })}
-                />
+                  aria-label="图像模型供应商"
+                  value={selectedImageProviderId}
+                  onChange={(e) => {
+                    const nextPid = e.target.value
+                    const nextProv = nextPid
+                      ? enabledProviders.find((p) => p.id === nextPid)
+                      : selectedTextProvider
+                    const suggestedModel = nextProv?.models.find((m) => IMAGE_MODEL_HINT_RE.test(m))
+                    const nextModel = nextPid
+                      ? (suggestedModel ?? (nextProv?.models.includes(imgModel) ? imgModel : (nextProv?.models[0] ?? imgModel)))
+                      : (suggestedModel ?? imgModel)
+                    setImageCustomMode(false)
+                    setDraft((prev) => ({
+                      ...prev,
+                      image_provider_id: nextPid,
+                      image_model: nextModel,
+                    }))
+                    setImgTestResult(null)
+                  }}
+                >
+                  <option value="">
+                    跟随默认文本供应商{selectedTextProvider ? `（${selectedTextProvider.name}）` : ''}
+                  </option>
+                  {enabledProviders.map((prov) => (
+                    <option key={prov.id} value={prov.id}>
+                      {prov.name}（{PROTOCOL_LABELS[prov.protocol] ?? prov.protocol}）
+                    </option>
+                  ))}
+                </select>
               </label>
+
               <label className="admin-field">
-                <span className="admin-field__label">模型名（如 wan2.7-image-pro、cogview-4）</span>
-                <input
-                  className="admin-input"
-                  value={imgModel}
-                  onChange={(e) => setDraft({ ...draft, image_model: e.target.value })}
-                />
+                <span className="admin-field__label">模型</span>
+                {imageProviderModels.length > 0 ? (
+                  <>
+                    <select
+                      className="admin-input"
+                      aria-label="图像模型"
+                      value={
+                        imageCustomMode || (imgModel !== '' && !imageProviderModels.includes(imgModel))
+                          ? '__custom__'
+                          : (imgModel || imageProviderModels[0] || '')
+                      }
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setImageCustomMode(true)
+                        } else {
+                          setImageCustomMode(false)
+                          setDraft((prev) => ({ ...prev, image_model: e.target.value }))
+                        }
+                      }}
+                    >
+                      {imageProviderModels.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                      <option value="__custom__">自定义模型名…</option>
+                    </select>
+                    {(imageCustomMode || (imgModel !== '' && !imageProviderModels.includes(imgModel))) && (
+                      <input
+                        className="admin-input"
+                        aria-label="自定义图像模型名"
+                        placeholder="如 wan2.7-image-pro、gpt-image-1"
+                        value={imgModel}
+                        onChange={(e) => setDraft((prev) => ({ ...prev, image_model: e.target.value }))}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <input
+                    className="admin-input"
+                    aria-label="图像模型"
+                    placeholder="如 wan2.7-image-pro、cogview-4"
+                    value={imgModel}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, image_model: e.target.value }))}
+                  />
+                )}
               </label>
-              <label className="admin-field">
-                <span className="admin-field__label">
-                  API Key
-                  {cfg.image.api_key_set
-                    ? `（已保存 ${cfg.image.api_key_preview}，来源：${sourceLabel[cfg.image.sources.api_key] ?? cfg.image.sources.api_key}；留空保持不变）`
-                    : '（留空继承文本模型的 Key）'}
-                </span>
-                <input
-                  className="admin-input"
-                  type="password"
-                  value={imgApiKey}
-                  placeholder={cfg.image.api_key_set ? '••••••••' : '继承文本模型'}
-                  onChange={(e) => setDraft({ ...draft, image_api_key: e.target.value })}
-                />
-              </label>
+
               <label className="admin-field">
                 <span className="admin-field__label">
                   尺寸（当前 {cfg.image.size || '模型默认'}；宽幅封面可填 1792x1024）
                 </span>
                 <input
                   className="admin-input"
+                  aria-label="图像尺寸"
                   value={imgSize}
-                  onChange={(e) => setDraft({ ...draft, image_size: e.target.value })}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, image_size: e.target.value }))}
                 />
               </label>
+
+              <div className="admin-provider-summary-bar">
+                {effectiveImageProvider ? (
+                  <>
+                    <span>
+                      复用「{effectiveImageProvider.name}」接口与 Key（无需重复填写）
+                    </span>
+                    <span className="mono">{effectiveImageProvider.base_url}</span>
+                    <span>
+                      Key：{effectiveImageProvider.api_key_set ? effectiveImageProvider.api_key_preview : '未配置'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      当前接口：{cfg.image.base_url || '未配置'}（{sourceLabel[cfg.image.sources.base_url] ?? cfg.image.sources.base_url}）
+                    </span>
+                    <span>
+                      Key：{cfg.image.api_key_set ? cfg.image.api_key_preview : '未配置'}
+                    </span>
+                  </>
+                )}
+              </div>
+
               <div className="row" style={{ gap: 8 }}>
-                <button className="btn btn-outline btn-sm" disabled={imgTesting} onClick={() => void testImage()}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={imgTesting}
+                  onClick={() => void testImage()}
+                >
                   {imgTesting ? <Loader2 size={14} className="spin" /> : '🎨'}测试生图（产生少量费用）
                 </button>
               </div>
@@ -746,7 +1368,7 @@ export default function AdminAISettingsPanel() {
             const bindingBadge = binding
               ? `${
                 binding.provider_id === 'default'
-                  ? '默认配置'
+                  ? '全局默认'
                   : (selectedProvider?.name ?? p.model_binding?.provider_name ?? '已绑定')
               } · ${binding.model || selectedProvider?.default_model || cfg.model}`
               : '跟随全局默认'
@@ -789,7 +1411,9 @@ export default function AdminAISettingsPanel() {
                           }}
                         >
                           <option value="">跟随全局默认（不单独指定）</option>
-                          <option value="default">全局默认配置（{cfg.model}）</option>
+                          {binding?.provider_id === 'default' && (
+                            <option value="default">全局默认配置（旧版兼容 · {cfg.model}）</option>
+                          )}
                           {enabledProviders.map((prov) => (
                             <option key={prov.id} value={prov.id}>
                               {prov.name}（{PROTOCOL_LABELS[prov.protocol] ?? prov.protocol}）
@@ -928,7 +1552,7 @@ export default function AdminAISettingsPanel() {
                   <span className="admin-field__label">供应商名称</span>
                   <input
                     className="admin-input"
-                    placeholder="例如：Anthropic 官方 / OpenAI 中转 / Google Gemini"
+                    placeholder="例如：Amazingzz / Anthropic 官方 / OpenAI 中转"
                     value={providerModal.name}
                     onChange={(e) => setProviderModal({ ...providerModal, name: e.target.value })}
                   />
@@ -977,34 +1601,160 @@ export default function AdminAISettingsPanel() {
                 />
               </label>
 
-              <label className="admin-field">
-                <span className="admin-field__label">可用模型列表（每行或逗号分隔，支持提前录入多个模型）</span>
-                <textarea
-                  className="admin-textarea"
-                  rows={3}
-                  placeholder={'claude-sonnet-4-5\ngpt-4.1\ngemini-2.5-pro'}
-                  value={providerModal.modelsText}
-                  onChange={(e) => setProviderModal({ ...providerModal, modelsText: e.target.value })}
-                />
-              </label>
+              <div className="admin-model-picker">
+                <div className="admin-model-picker__head">
+                  <span className="admin-field__label" style={{ margin: 0 }}>
+                    可用模型（已选 {providerModal.selectedModels.length} 个）
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={fetchingModels || providerSaving}
+                    onClick={() => void fetchModalModels()}
+                  >
+                    {fetchingModels ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                    一键获取模型
+                  </button>
+                </div>
+
+                {fetchModelsNotice && (
+                  <p className="hint" style={{ fontSize: 12, margin: 0 }}>{fetchModelsNotice}</p>
+                )}
+                {fetchModelsError && (
+                  <p className="admin-inline-error" role="alert" style={{ margin: 0 }}>{fetchModelsError}</p>
+                )}
+
+                {providerModal.selectedModels.length > 0 && (
+                  <div className="admin-model-picker__selected" aria-label="已选模型列表">
+                    {providerModal.selectedModels.map((m) => {
+                      const isDef = m === providerModal.default_model
+                      return (
+                        <span
+                          key={m}
+                          className={`admin-model-selected-chip${isDef ? ' is-default' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="admin-model-selected-chip__pick"
+                            title={isDef ? '当前默认模型' : '点击设为默认模型'}
+                            onClick={() => setProviderModal({ ...providerModal, default_model: m })}
+                          >
+                            <span className="mono">{m}</span>
+                            {isDef && <span>(默认)</span>}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-model-selected-chip__remove"
+                            aria-label={`移除模型 ${m}`}
+                            onClick={() => removeSelectedModel(m)}
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {providerModal.fetchedModels.length > 0 && (
+                  <>
+                    <input
+                      className="admin-input"
+                      aria-label="筛选获取的模型"
+                      placeholder="搜索获取到的模型，如 gpt-6.2-sol"
+                      value={providerModal.modelSearch}
+                      onChange={(e) => setProviderModal({ ...providerModal, modelSearch: e.target.value })}
+                    />
+                    <div className="admin-model-picker__toolbar">
+                      <span className="hint" style={{ fontSize: 12 }}>
+                        匹配 {modalFilteredFetched.length} / {providerModal.fetchedModels.length} 个模型
+                      </span>
+                      <div className="row" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => setProviderModal((prev) => (
+                            prev ? applySelectedModels(prev, [...prev.selectedModels, ...modalFilteredFetched]) : prev
+                          ))}
+                        >
+                          全选当前结果
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => setProviderModal((prev) => (
+                            prev ? applySelectedModels(prev, []) : prev
+                          ))}
+                        >
+                          清空已选
+                        </button>
+                      </div>
+                    </div>
+                    <div className="admin-model-picker__list" role="group" aria-label="获取到的模型选项">
+                      {modalFilteredFetched.length === 0 ? (
+                        <span className="hint" style={{ fontSize: 12, padding: 6 }}>没有匹配的模型</span>
+                      ) : (
+                        modalFilteredFetched.map((m) => (
+                          <label key={m} className="admin-model-picker__item">
+                            <input
+                              type="checkbox"
+                              checked={modalSelectedSet.has(m)}
+                              onChange={(e) => toggleFetchedModel(m, e.target.checked)}
+                            />
+                            <span className="mono">{m}</span>
+                            {m === providerModal.default_model && (
+                              <span className="admin-pill is-published" style={{ marginLeft: 'auto' }}>默认</span>
+                            )}
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </>
+                )}
+
+                <div className="admin-model-picker__add">
+                  <input
+                    className="admin-input"
+                    aria-label="手动添加模型名"
+                    placeholder="手动输入模型名（支持逗号分隔），如 gpt-6.2-sol"
+                    value={providerModal.customModelInput}
+                    onChange={(e) => setProviderModal({ ...providerModal, customModelInput: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addCustomModelsToModal()
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={addCustomModelsToModal}
+                  >
+                    <Plus size={14} />添加模型
+                  </button>
+                </div>
+              </div>
 
               <div className="admin-provider-modal__row">
                 <label className="admin-field">
                   <span className="admin-field__label">默认模型</span>
-                  {modalParsedModels.length > 0 ? (
+                  {providerModal.selectedModels.length > 0 ? (
                     <select
                       className="admin-input"
-                      value={modalParsedModels.includes(providerModal.default_model) ? providerModal.default_model : modalParsedModels[0]}
+                      aria-label="默认模型"
+                      value={providerModal.default_model}
                       onChange={(e) => setProviderModal({ ...providerModal, default_model: e.target.value })}
                     >
-                      {modalParsedModels.map((m) => (
+                      {providerModal.selectedModels.map((m) => (
                         <option key={m} value={m}>{m}</option>
                       ))}
                     </select>
                   ) : (
                     <input
                       className="admin-input"
-                      placeholder="例如：claude-sonnet-4-5"
+                      aria-label="默认模型"
+                      placeholder="例如：gpt-6.2-sol"
                       value={providerModal.default_model}
                       onChange={(e) => setProviderModal({ ...providerModal, default_model: e.target.value })}
                     />
@@ -1022,22 +1772,24 @@ export default function AdminAISettingsPanel() {
               </div>
 
               <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
-                <label className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
+                <div className="admin-provider-switch-row">
+                  <IOSSwitch
+                    size="sm"
                     checked={providerModal.enabled}
-                    onChange={(e) => setProviderModal({ ...providerModal, enabled: e.target.checked })}
+                    label="启用该供应商"
+                    onChange={(next) => setProviderModal({ ...providerModal, enabled: next })}
                   />
-                  启用该供应商
-                </label>
-                <label className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
+                  <span>启用该供应商</span>
+                </div>
+                <div className="admin-provider-switch-row">
+                  <IOSSwitch
+                    size="sm"
                     checked={providerModal.is_default}
-                    onChange={(e) => setProviderModal({ ...providerModal, is_default: e.target.checked })}
+                    label="设为全局默认供应商"
+                    onChange={(next) => setProviderModal({ ...providerModal, is_default: next })}
                   />
-                  设为全局默认供应商
-                </label>
+                  <span>设为全局默认供应商</span>
+                </div>
               </div>
 
               {modalTestResult && (

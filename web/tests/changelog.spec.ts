@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.14 conclusion-first admin content review and date-aggregated library', () => {
+test('current release notes describe v0.28.15 admin AI provider management, model discovery, and retry model resolution', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.14')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-10 16:22:54')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.15')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-11 08:56:09')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    'AI 模型与提示词',
+    '默认模型',
+    'POST /api/v1/admin/ai/providers/models',
+    'iPhone 风格滑动开关',
+    'image.provider_id',
+    '生成异常',
+    '重新生成',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.14 release notes describe conclusion-first admin content review and date-aggregated library', () => {
+  const v02814 = APP_CHANGELOG.find((entry) => entry.version === '0.28.14')
+  expect(v02814?.date).toBe('2026-12-10 16:22:54')
+  expect(v02814?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '内容审核',
     '内容生成',
@@ -16,7 +33,7 @@ test('current release notes describe v0.28.14 conclusion-first admin content rev
     '内容库',
     'GET /api/v1/admin/content/library/days',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02814?.summary).toContain(change)
   }
 })
 

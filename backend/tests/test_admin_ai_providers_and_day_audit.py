@@ -35,13 +35,16 @@ from app.utils.content_audit import AUDIT_PROMPT_KEY, compute_payload_hash  # no
 from app.utils.content_gen import DIFFICULTY_PROMPT_KEYS, PROMPT_KEY, resolve_content_provider  # noqa: E402
 from app.utils.provider import (  # noqa: E402
     ProviderConfig,
+    ProviderError,
     _build_protocol_request,
     _extract_sse_thinking_piece,
     chat_completion,
+    fetch_provider_models,
     iter_anthropic_sse_pieces,
     iter_gemini_sse_pieces,
     iter_responses_sse_pieces,
     iter_sse_pieces,
+    resolve_image_provider,
     resolve_provider,
 )
 from app.utils.publication import review_revision, stage_content  # noqa: E402
@@ -309,6 +312,66 @@ class MultiProtocolUnitTest(unittest.IsolatedAsyncioTestCase):
                 client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post)
                 out = await chat_completion(cfg, [{"role": "user", "content": "hi"}])
             self.assertEqual(out, expected)
+
+    async def test_fetch_provider_models_across_protocols_and_redaction(self):
+        class FakeResp:
+            def __init__(self, status_code: int, body: object):
+                self.status_code = status_code
+                self._body = body
+                self.text = json.dumps(body) if isinstance(body, (dict, list)) else str(body)
+
+            def json(self):
+                if isinstance(self._body, str):
+                    raise ValueError("not json")
+                return self._body
+
+        # 1. OpenAI compatible without /v1 -> 404 on /models falls back to /v1/models
+        seen_urls: list[str] = []
+
+        async def fake_oai_get(url, headers=None, timeout=None):
+            seen_urls.append(url)
+            if url == "https://relay.example.com/models":
+                return FakeResp(404, {"error": "not found"})
+            return FakeResp(200, {"data": [{"id": "gpt-6.2-sol"}, {"id": "gpt-4o"}, {"id": "gpt-6.2-sol"}]})
+
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.get = AsyncMock(side_effect=fake_oai_get)
+            models = await fetch_provider_models("https://relay.example.com/models", "sk-secret", "openai_compatible")
+        self.assertEqual(seen_urls, ["https://relay.example.com/models", "https://relay.example.com/v1/models"])
+        self.assertEqual(models, ["gpt-4o", "gpt-6.2-sol"])
+
+        # 2. Anthropic /v1/models
+        async def fake_ant_get(url, headers=None, timeout=None):
+            self.assertEqual(url, "https://api.anthropic.com/v1/models")
+            self.assertEqual(headers["x-api-key"], "sk-ant")
+            return FakeResp(200, {"data": [{"id": "claude-sonnet-4-5"}, {"id": "claude-opus-4-1"}]})
+
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.get = AsyncMock(side_effect=fake_ant_get)
+            ant_models = await fetch_provider_models("https://api.anthropic.com", "sk-ant", "anthropic")
+        self.assertEqual(ant_models, ["claude-opus-4-1", "claude-sonnet-4-5"])
+
+        # 3. Gemini strips models/ prefix
+        async def fake_gem_get(url, headers=None, timeout=None):
+            self.assertIn("/v1beta/models?pageSize=1000", url)
+            self.assertEqual(headers["x-goog-api-key"], "gk-gem")
+            return FakeResp(200, {"models": [{"name": "models/gemini-2.5-pro"}, {"name": "models/gemini-2.5-flash"}]})
+
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.get = AsyncMock(side_effect=fake_gem_get)
+            gem_models = await fetch_provider_models("https://generativelanguage.googleapis.com", "gk-gem", "gemini")
+        self.assertEqual(gem_models, ["gemini-2.5-flash", "gemini-2.5-pro"])
+
+        # 4. Upstream error redacts api_key
+        async def fake_err_get(url, headers=None, timeout=None):
+            return FakeResp(401, {"error": "bad key sk-secret-leak-123"})
+
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.get = AsyncMock(side_effect=fake_err_get)
+            with self.assertRaises(ProviderError) as ctx:
+                await fetch_provider_models("https://relay.example.com/v1", "sk-secret-leak-123", "openai_compatible")
+        self.assertNotIn("sk-secret-leak-123", str(ctx.exception))
+        self.assertIn("[redacted]", str(ctx.exception))
 
 
 class AdminProvidersAndDayAuditTest(unittest.TestCase):
@@ -770,6 +833,197 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         self.assertIn("cover-int-keep.png", inter_rows[0]["cover_image_url"])
         pub_newer = self.client.post(f"/api/v1/admin/content/revisions/{newer_id}/publish", headers=ADMIN_KEY)
         self.assertEqual(pub_newer.status_code, 200, pub_newer.text)
+
+    def test_provider_models_fetch_default_model_switch_toggles_and_image_binding(self):
+        amz = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Amazingzz",
+            "protocol": "openai_compatible",
+            "base_url": "https://amz.example.com/v1",
+            "api_key": "sk-amz-key-1234",
+            "models": ["gpt-4o", "gpt-5"],
+            "default_model": "gpt-4o",
+            "is_default": True,
+        }).json()
+        backup = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Backup Studio",
+            "protocol": "openai_compatible",
+            "base_url": "https://backup.example.com/v1",
+            "api_key": "sk-backup-key-5678",
+            "models": ["claude-sonnet-4-5", "wan2.7-image-pro"],
+            "default_model": "claude-sonnet-4-5",
+            "enabled": True,
+            "is_default": False,
+        }).json()
+
+        # 1. Disable Amazingzz -> Backup becomes default (no silent legacy fallback)
+        toggled_off = self.client.put(f"/api/v1/admin/ai/providers/{amz['id']}", headers=ADMIN_KEY, json={
+            "enabled": False,
+        })
+        self.assertEqual(toggled_off.status_code, 200)
+        self.assertFalse(toggled_off.json()["enabled"])
+        self.assertFalse(toggled_off.json()["is_default"])
+
+        cfg_after_off = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
+        self.assertEqual(cfg_after_off["default_provider_id"], backup["id"])
+        self.assertEqual(cfg_after_off["model"], "claude-sonnet-4-5")
+
+        # Fetching models and testing still work on a disabled provider via saved provider_id
+        with patch("app.routers.admin.fetch_provider_models", new=AsyncMock(return_value=["gpt-5", "gpt-6.2-sol"])) as mock_fetch:
+            models_resp = self.client.post("/api/v1/admin/ai/providers/models", headers=ADMIN_KEY, json={
+                "provider_id": amz["id"],
+            })
+        self.assertEqual(models_resp.status_code, 200)
+        self.assertTrue(models_resp.json()["ok"])
+        self.assertEqual(models_resp.json()["models"], ["gpt-5", "gpt-6.2-sol"])
+        self.assertEqual(mock_fetch.await_args.args[1], "sk-amz-key-1234")
+
+        with patch("app.routers.admin.chat_completion", new=AsyncMock(return_value="pong")):
+            test_disabled = self.client.post("/api/v1/admin/ai/providers/test", headers=ADMIN_KEY, json={
+                "provider_id": amz["id"],
+                "model": "gpt-6.2-sol",
+            })
+        self.assertTrue(test_disabled.json()["ok"])
+
+        # 2. Re-enable Amazingzz and replace models without resending default_model -> updates cleanly without re-adding gpt-4o
+        self.client.put(f"/api/v1/admin/ai/providers/{amz['id']}", headers=ADMIN_KEY, json={
+            "enabled": True,
+            "models": ["gpt-6.2-sol"],
+            "is_default": True,
+        })
+        cfg_updated = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
+        self.assertEqual(cfg_updated["default_provider_id"], amz["id"])
+        self.assertEqual(cfg_updated["model"], "gpt-6.2-sol")
+        amz_after = next(p for p in cfg_updated["providers"] if p["id"] == amz["id"])
+        self.assertEqual(amz_after["default_model"], "gpt-6.2-sol")
+        self.assertEqual(amz_after["models"], ["gpt-6.2-sol"])
+
+        # 3. Bottom text & image provider selection via PUT /admin/ai/config
+        cfg_saved = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "text_provider_id": amz["id"],
+            "text_model": "gpt-6.2-sol",
+            "temperature": 0.6,
+            "image_provider_id": backup["id"],
+            "image_model": "wan2.7-image-pro",
+            "image_size": "1792x1024",
+            "image_enabled": True,
+        }).json()
+        self.assertEqual(cfg_saved["default_provider_id"], amz["id"])
+        self.assertEqual(cfg_saved["default_provider_name"], "Amazingzz")
+        self.assertEqual(cfg_saved["model"], "gpt-6.2-sol")
+        self.assertEqual(cfg_saved["image"]["provider_id"], backup["id"])
+        self.assertEqual(cfg_saved["image"]["provider_name"], "Backup Studio")
+        self.assertEqual(cfg_saved["image"]["base_url"], "https://backup.example.com/v1")
+        self.assertEqual(cfg_saved["image"]["model"], "wan2.7-image-pro")
+
+        db = self.SessionLocal()
+        try:
+            img_cfg = resolve_image_provider(db)
+            self.assertEqual(img_cfg.provider_id, backup["id"])
+            self.assertEqual(img_cfg.base_url, "https://backup.example.com/v1")
+            self.assertEqual(img_cfg.api_key, "sk-backup-key-5678")
+        finally:
+            db.close()
+
+        # Image test with provider_id uses that provider's base_url and api_key
+        with patch("app.routers.admin.generate_image", new=AsyncMock(return_value=(b"img", "image/webp"))) as mock_gen_img:
+            img_test = self.client.post("/api/v1/admin/ai/image-test", headers=ADMIN_KEY, json={
+                "provider_id": amz["id"],
+                "model": "gpt-image-1",
+            })
+        self.assertTrue(img_test.json()["ok"])
+        passed_img_cfg = mock_gen_img.await_args.args[1]
+        self.assertEqual(passed_img_cfg.base_url, "https://amz.example.com/v1")
+        self.assertEqual(passed_img_cfg.api_key, "sk-amz-key-1234")
+        self.assertEqual(passed_img_cfg.model, "gpt-image-1")
+
+        # Deleting Backup cleans up image_provider_id and falls back to default provider
+        self.client.delete(f"/api/v1/admin/ai/providers/{backup['id']}", headers=ADMIN_KEY)
+        cfg_after_del = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
+        self.assertIsNone(cfg_after_del["image"]["provider_id"])
+        self.assertEqual(cfg_after_del["image"]["base_url"], "https://amz.example.com/v1")
+
+    def test_dec15_failed_generation_retry_uses_switched_provider_and_model(self):
+        target = date(2026, 12, 15)
+        old_provider = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Old Vendor",
+            "protocol": "openai_compatible",
+            "base_url": "https://old.example.com/v1",
+            "api_key": "sk-old-secret-0001",
+            "models": ["qwen3.5-plus"],
+            "default_model": "qwen3.5-plus",
+            "is_default": True,
+        }).json()
+
+        # Seed a stale provider_id="default" prompt binding + failed 2026-12-15 job
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "prompt_models": {
+                PROMPT_KEY: {"provider_id": "default", "model": "qwen3.5-plus"},
+            }
+        })
+        db = self.SessionLocal()
+        try:
+            failed_job = gen_jobs.new_job("autofill", target.isoformat(), model="qwen3.5-plus", db=db, difficulty="intermediate")
+            gen_jobs.record_fail(failed_job, "ProviderError: 上游超时", db=db)
+        finally:
+            db.close()
+
+        # Create Amazingzz with gpt-6.2-sol and switch active text model via /admin/ai/config
+        amz = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Amazingzz",
+            "protocol": "openai_compatible",
+            "base_url": "https://amazingzz.example.com/v1",
+            "api_key": "sk-amz-secret-9876",
+            "models": ["gpt-4o", "gpt-6.2-sol"],
+            "default_model": "gpt-4o",
+            "is_default": False,
+        }).json()
+        self.assertEqual(old_provider["default_model"], "qwen3.5-plus")
+
+        switch_resp = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "text_provider_id": amz["id"],
+            "text_model": "gpt-6.2-sol",
+        })
+        self.assertEqual(switch_resp.status_code, 200)
+        self.assertEqual(switch_resp.json()["default_provider_name"], "Amazingzz")
+        self.assertEqual(switch_resp.json()["model"], "gpt-6.2-sol")
+
+        issues_before = self.client.get("/api/v1/admin/generate/issues", headers=ADMIN_KEY).json()
+        self.assertEqual(issues_before["failed_count"], 1)
+        self.assertEqual(issues_before["active_provider_name"], "Amazingzz")
+        self.assertEqual(issues_before["active_model"], "gpt-6.2-sol")
+        self.assertEqual(issues_before["items"][0]["date"], "2026-12-15")
+
+        captured_cfg = {}
+
+        async def fake_stream(cfg, messages, on_delta=None, **_kw):
+            captured_cfg["model"] = cfg.model
+            captured_cfg["base_url"] = cfg.base_url
+            captured_cfg["api_key"] = cfg.api_key
+            captured_cfg["provider_name"] = cfg.provider_name
+            payload = _build_day(target, difficulty="intermediate", cefr_level="B1-B2", seed="r")
+            text = json.dumps(payload, ensure_ascii=False)
+            if on_delta:
+                on_delta(text)
+            return text
+
+        with patch("app.utils.content_gen.chat_completion_stream", new=fake_stream):
+            retry_resp = self.client.post(f"/api/v1/admin/generate/job/{failed_job['id']}/retry", headers=ADMIN_KEY)
+            self.assertEqual(retry_resp.status_code, 200, retry_resp.text)
+            retry_data = retry_resp.json()
+            self.assertEqual(retry_data["model"], "gpt-6.2-sol")
+            self.assertEqual(retry_data["provider_name"], "Amazingzz")
+            done_job = self._wait_job(retry_data["job_id"])
+
+        self.assertEqual(done_job["status"], "done", done_job)
+        self.assertEqual(done_job["model"], "gpt-6.2-sol")
+        self.assertEqual(captured_cfg, {
+            "model": "gpt-6.2-sol",
+            "base_url": "https://amazingzz.example.com/v1",
+            "api_key": "sk-amz-secret-9876",
+            "provider_name": "Amazingzz",
+        })
+        issues_after = self.client.get("/api/v1/admin/generate/issues", headers=ADMIN_KEY).json()
+        self.assertEqual(issues_after["failed_count"], 0)
 
 
 if __name__ == "__main__":

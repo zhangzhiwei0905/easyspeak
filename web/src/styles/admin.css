@@ -6131,6 +6131,10 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   border-color: color-mix(in srgb, var(--color-success) 35%, var(--color-border));
 }
 
+.admin-journey-item.is-review {
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
+}
+
 .admin-journey-item__main {
   display: flex;
   align-items: baseline;

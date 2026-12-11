@@ -63,6 +63,7 @@ X-API-Key: <admin key>
   `phase_entered` / `lesson_exited` / `lesson_backgrounded` event to bucket
   exposure/recall (`1-3`, `4-6`, `7-10`) and quiz (`1-5`, `6-10`, `11-15`,
   `16-20`, or `重试` when `item_index >= base_total * 2`).
+- **Review journey integration (`learning-journey`)**: `build_user_learning_journey` also queries `ReviewLog` (ordered ascending), folds `reviewed_at` into `last_active_at`, groups contiguous same-day review logs separated by `<= 15 minutes` into `kind="review"`, `event="review_completed"` timeline items (with `total_items`, `phrase_count`, `word_count`, `passed_count`, `failed_count`, `duration_seconds`), and reports `review_sessions` and `reviewed_items`.
 - **Cascade deletion**: `DELETE /api/v1/admin/users/{user_id}` must delete
   `LearningFunnelEvent` rows before deleting the parent `User` row.
 
@@ -72,5 +73,5 @@ X-API-Key: <admin key>
   `event_id` idempotency, unknown event `422`, unknown metadata silent drop,
   time-clamping & `business_date` computation, admin summary `cohort_steps`,
   `activity_steps`, `dropoffs` (including quiz retry bucket), `daily`, user
-  `learning-journey` (`last_stop`, timeline merge, 30-day problems), and user
+  `learning-journey` (`last_stop`, timeline merge including `ReviewLog` rounds, 30-day problems), and user
   deletion cascade cleanup.

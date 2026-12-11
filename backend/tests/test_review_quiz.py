@@ -744,6 +744,49 @@ class ReviewQuizApiTest(unittest.TestCase):
             self.assertIn("选择合适的短语", question["prompt"])
             self.assertEqual([option["key"] for option in question["options"]], ["A", "B", "C", "D"])
 
+    def test_legacy_review_due_deduplicates_progress_and_excludes_review_excluded(self):
+        now = datetime.now(timezone.utc)
+        db = self.SessionLocal()
+        try:
+            db.add_all([
+                UserProgress(
+                    openid="test-user",
+                    phrase_id=1,
+                    mastery=1,
+                    review_count=1,
+                    last_review=now - timedelta(days=1),
+                    next_review=now - timedelta(minutes=10),
+                ),
+                UserProgress(
+                    openid="test-user",
+                    word_id=2,
+                    mastery=5,
+                    review_excluded=True,
+                    review_count=1,
+                    last_review=now - timedelta(days=1),
+                    next_review=now - timedelta(hours=1),
+                ),
+            ])
+            db.commit()
+        finally:
+            db.close()
+
+        due = self.client.get("/api/v1/review/due")
+        self.assertEqual(due.status_code, 200)
+        data = due.json()
+        keys = [(item["item_type"], item["id"]) for item in data["items"]]
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(set(keys), {("phrase", 1), ("word", 1)})
+
+        complete = self.client.post("/api/v1/review/complete", json={
+            "item_type": "word",
+            "item_id": 2,
+            "mastery": 4,
+        })
+        self.assertEqual(complete.status_code, 200)
+        self.assertEqual(complete.json()["updated"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

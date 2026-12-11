@@ -203,10 +203,16 @@ No startup creation, backfill or activation. Policy remains disabled by default.
 
 `/daily/today` counts `UserProgress` rows for formal lesson completion. An active-policy
 Learn progress save must therefore upsert those rows as well as the unified memory
-outcome. A v2 save does this only when its `progress` activity claim is newly accepted;
-an identical replay returns `created=0, updated=0` and cannot increment `review_count`
-again. The no-envelope compatibility path also projects valid Learn items, but retains
-its documented lack of an exactly-once promise.
+outcome. A newly accepted v2 `progress` activity claim performs the normal upsert.
+An identical old-receipt replay instead repairs only missing projection rows: existing
+rows are skipped completely, so their mastery, review count and timestamps cannot be
+rewritten. Repair creates each missing row from the decision's CURRENT memory state,
+uses the original receipt `accepted_at` for `last_review`/`created_at`, and returns the
+number created with `updated=0`. Once the projection is complete, replay returns
+`created=0, updated=0`. The duplicate achievement event remains `applied=False`; repair
+never replays achievements or creates another LearnSession. The no-envelope
+compatibility path also projects valid Learn items, but retains its documented lack of
+an exactly-once promise.
 
 This is a projection, not another scheduler: set `mastery` from each decision's CURRENT
 `step` and `next_review` from its CURRENT `due_on` at Shanghai midnight, while retaining
@@ -216,19 +222,22 @@ or call `calculate_next_review_at` in active/frozen compatibility behavior. Usin
 memory result. Quiz and Review must not create these formal Learn markers merely by
 encountering an item; do not "fix" Home by counting every `MemoryState` as learned.
 
-Wrong: return immediately after `apply_submission`, leaving `/daily/today` at 0/1 after
-a successful phrase lesson. Correct: claim the progress part, atomically upsert the
-compatibility row from the current memory projection, then independently acknowledge
-the report. `backend/tests/test_memory_activity.py` verifies the authenticated daily
-response, exact replay, one LearnSession, both legacy/no-envelope behavior and that the
-old scheduler is never called.
+Wrong: return immediately after `apply_submission`, or project only on a first claim,
+leaving `/daily/today` at 0 after an old accepted receipt is replayed. Also wrong:
+upserting every existing row during that repair and incrementing `review_count` again.
+Correct: claim the progress part, atomically upsert on first acceptance or insert only
+missing compatibility rows on identical replay, then independently acknowledge the
+report. `backend/tests/test_memory_activity.py` verifies the authenticated daily
+response, first claim, missing/partial/complete replay, original receipt timestamps,
+unchanged existing rows, no achievement/LearnSession replay, both legacy/no-envelope
+behavior and that the old scheduler is never called.
 
 
 ## Public memory read model (v1; policy remains disabled by default)
 
 `app.utils.memory_projection.public_memory(db: Session, openid: str, now: datetime | None = None) -> PublicMemory` is the single PUBLIC course-item query/count projection. `PublicMemory.select(queue_filter: str = "due") -> list[PublicMemoryItem]` does not mutate state. `memory_enabled(db: Session) -> bool` gates active/frozen readers; disabled readers retain legacy compatibility. Never use the private scalar serializer directly as a visibility query.
 
-- Join authenticated user's `MemoryState` to the matching typed Word/Phrase and the real publication helper at `now` (including Shanghai 09:00 release), with a correlated `UserProgress` typed-item `EXISTS` for the same user. Hidden, future, deleted items, Quiz-only states and dictionary favorites are outside this inventory. Historical duplicate progress rows must not duplicate states. Word:1 and phrase:1 remain distinct.
+- Join authenticated user's `MemoryState` to the matching typed Word/Phrase and the real publication helper at `now` (including Shanghai 09:00 release), with a correlated `UserProgress` typed-item `EXISTS` for the same user. Hidden, future, deleted items, Quiz-only states and dictionary favorites are outside this inventory. Items whose `UserProgress.review_excluded` is true (or `MemoryState.review_excluded` is true) remain excluded (`review_excluded=True, phase="mastered", due=False`) without dropping them from `counts["review_excluded"]` or `counts["mastered"]`. Historical duplicate progress rows must not duplicate states. Word:1 and phrase:1 remain distinct.
 - Every included state is exactly `mastered` (step4) or `consolidating` (steps0–3), for every valid interval/origin. Dates NEVER demote a phase. `unlearned` is visible course inventory minus included formal typed states, not dictionary size, never-seen history or every internal MemoryState.
 - Independent flags/counts: due, overdue, pending_error, legacy_pending, correction_today, checked_today, passed_today. Correction today requires a current pending error and failure today. Due pass OR fail counts one typed item/day via reducer checked_on; passed_on is cleared by later same-day failure. Acquisition, early practice and same-day correction do not manufacture due checks.
 - Consumers: Profile progress summary, Review overview/full queue, Quiz optional memory counts, achievement mastery qualification, admin user learned_items/avg_mastery. Quiz wrong counts/generation instead use the QuizRecord projection below. Admin deliberately uses the SAME PUBLIC scope, not wider editorial inventory; active avg_mastery is average 0–4 step, not a mastered count. Formal LearnSession/course/day activity and all permanent award thresholds remain unchanged.
@@ -237,7 +246,7 @@ old scheduler is never called.
 
 `GET /review/queue?queue_filter=due&offset=0&limit=50` returns `projection_version:1`, `policy_mode`, named `counts`, `items`, FULL unique `total`, `offset`, `limit`. Limit is 1–100. Filters: due, overdue, pending_error, legacy_pending, correction_today, consolidating, mastered, all. Each item includes scalar state/version, independent flags, text/meaning and supported historical quiz types. It is read-only (no activity issuance). Disabled policy returns explicit disabled/empty capability, not active legacy-derived mastery.
 
-`GET /review/due` additionally accepts queue_filter and comma-separated item_keys (e.g. `word:1,phrase:1`). All selections must be public and belong to the requested server filter. The server alone selects the queue, fixes fallback checks pre-answer, and issues existing sealed v2 activity contexts. At most 50 items are issued; total is the full matching unique count. Existing same-activity replay remains immutable; a changed filter cannot rewrite a sealed activity. No frontend scheduler or client-defined reduced check list.
+`GET /review/due` additionally accepts queue_filter and comma-separated item_keys (e.g. `word:1,phrase:1`). All selections must be public and belong to the requested server filter (and all items in `source="review"` `GET /review/due` / `POST /memory/checkpoint` / `POST /review/complete` require formal `UserProgress`). When at least four learned items exist for that type, Review question distractors prefer the user's learned `UserProgress` items before falling back to the broader public pool. The server alone selects the queue, fixes fallback checks pre-answer, and issues existing sealed v2 activity contexts. At most 50 items are issued; total is the full matching unique count. Existing same-activity replay remains immutable; a changed filter cannot rewrite a sealed activity. No frontend scheduler or client-defined reduced check list.
 
 Review overview and progress summary expose optional `memory` counts; Quiz stats likewise. With active/frozen policy these counts are authoritative; old mastery/window formulas are disabled-only compatibility. Legacy memory_summary.forgetting_count is zero when active; consolidating/mastered/new map to shared phase/unlearned counts, not old interval windows.
 

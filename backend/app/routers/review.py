@@ -201,12 +201,53 @@ def _review_fallback_types(item_type: str, used_types: set[str]) -> list[str]:
     return remaining
 
 
+def _learned_review_pools(
+    db: Session,
+    openid: str,
+    phrase_pool: list[Phrase],
+    word_pool: list[Word],
+) -> tuple[list[Phrase], list[Word]]:
+    rows = (
+        db.query(UserProgress.phrase_id, UserProgress.word_id)
+        .filter(UserProgress.openid == openid)
+        .all()
+    )
+    learned_phrase_ids = {row.phrase_id for row in rows if row.phrase_id is not None}
+    learned_word_ids = {row.word_id for row in rows if row.word_id is not None}
+    return (
+        [p for p in phrase_pool if p.id in learned_phrase_ids],
+        [w for w in word_pool if w.id in learned_word_ids],
+    )
+
+
+def _build_review_question_prefer_learned(
+    question_type: str,
+    phrase: Optional[Phrase],
+    word: Optional[Word],
+    phrase_pool: list[Phrase],
+    word_pool: list[Word],
+    learned_phrase_pool: Optional[list[Phrase]] = None,
+    learned_word_pool: Optional[list[Word]] = None,
+):
+    if phrase is not None and learned_phrase_pool and len(learned_phrase_pool) >= 4:
+        question = _build_review_question(question_type, phrase, None, learned_phrase_pool, word_pool)
+        if question and (question.interaction_type != "choice" or len(question.options) >= 4):
+            return question
+    if word is not None and learned_word_pool and len(learned_word_pool) >= 4:
+        question = _build_review_question(question_type, None, word, phrase_pool, learned_word_pool)
+        if question and (question.interaction_type != "choice" or len(question.options) >= 4):
+            return question
+    return _build_review_question(question_type, phrase, word, phrase_pool, word_pool)
+
+
 def _build_targeted_review_quizzes(
     record: UserProgress,
     phrase: Optional[Phrase],
     word: Optional[Word],
     phrase_pool: list[Phrase],
     word_pool: list[Word],
+    learned_phrase_pool: Optional[list[Phrase]] = None,
+    learned_word_pool: Optional[list[Word]] = None,
 ) -> list[dict]:
     item_type = "phrase" if phrase else "word"
     target_count = _question_count_for_mastery(record.mastery)
@@ -219,7 +260,9 @@ def _build_targeted_review_quizzes(
         for question_type in candidates:
             if question_type in used_types:
                 continue
-            question = _build_review_question(question_type, phrase, word, phrase_pool, word_pool)
+            question = _build_review_question_prefer_learned(
+                question_type, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+            )
             payload = _quiz_to_dict(question)
             if payload:
                 questions.append(payload)
@@ -231,7 +274,9 @@ def _build_targeted_review_quizzes(
     for question_type in _review_fallback_types(item_type, used_types):
         if len(questions) >= target_count:
             break
-        question = _build_review_question(question_type, phrase, word, phrase_pool, word_pool)
+        question = _build_review_question_prefer_learned(
+            question_type, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+        )
         payload = _quiz_to_dict(question)
         if payload:
             questions.append(payload)
@@ -322,12 +367,17 @@ def _build_review_item(
     word: Optional[Word],
     phrase_pool: Optional[list[Phrase]] = None,
     word_pool: Optional[list[Word]] = None,
+    learned_phrase_pool: Optional[list[Phrase]] = None,
+    learned_word_pool: Optional[list[Word]] = None,
 ) -> Optional[ReviewItem]:
     phrase_pool = phrase_pool or []
     word_pool = word_pool or []
     if phrase:
         examples = [example for example in [phrase.example_1, phrase.example_2, phrase.example_3] if example]
-        stage2, stage3, final_quiz = _build_phrase_review_quizzes(phrase, phrase_pool)
+        preferred_phrases = learned_phrase_pool if learned_phrase_pool and len(learned_phrase_pool) >= 4 else phrase_pool
+        stage2, stage3, final_quiz = _build_phrase_review_quizzes(phrase, preferred_phrases)
+        if preferred_phrases is not phrase_pool and (len(stage2["options"]) < 4 or len(stage3["options"]) < 4):
+            stage2, stage3, final_quiz = _build_phrase_review_quizzes(phrase, phrase_pool)
         return ReviewItem(
             id=phrase.id,
             item_type="phrase",
@@ -337,14 +387,19 @@ def _build_review_item(
             examples=examples,
             source=phrase.source,
             next_review_at=record.next_review,
-            review_quizzes=_build_targeted_review_quizzes(record, phrase, None, phrase_pool, word_pool),
+            review_quizzes=_build_targeted_review_quizzes(
+                record, phrase, None, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+            ),
             stage2_quiz=stage2,
             stage3_quiz=stage3,
             final_quiz=final_quiz,
         )
 
     if word:
-        stage2, stage3, final_quiz = _build_word_review_quizzes(word, word_pool)
+        preferred_words = learned_word_pool if learned_word_pool and len(learned_word_pool) >= 4 else word_pool
+        stage2, stage3, final_quiz = _build_word_review_quizzes(word, preferred_words)
+        if preferred_words is not word_pool and (len(stage2["options"]) < 4 or len(stage3["options"]) < 4):
+            stage2, stage3, final_quiz = _build_word_review_quizzes(word, word_pool)
         return ReviewItem(
             id=word.id,
             item_type="word",
@@ -354,7 +409,9 @@ def _build_review_item(
             examples=[word.example] if word.example else [],
             part_of_speech=word.part_of_speech,
             next_review_at=record.next_review,
-            review_quizzes=_build_targeted_review_quizzes(record, None, word, phrase_pool, word_pool),
+            review_quizzes=_build_targeted_review_quizzes(
+                record, None, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+            ),
             stage2_quiz=stage2,
             stage3_quiz=stage3,
             final_quiz=final_quiz,
@@ -776,6 +833,9 @@ def get_due_reviews(
     if memory_version == 2 and activity_id and mode != "disabled":
         previous = existing_activity(db, user, activity_id, "review")
         if previous:
+            for check in previous.manifest["checks"]:
+                if not has_formal_progress(db, user.openid, check["item_type"], check["item_id"]):
+                    raise ValueError("review requires formally learned content")
             db.commit()
             return ReviewDueResponse.model_validate(previous.response)
     if mode != "disabled":
@@ -791,14 +851,23 @@ def get_due_reviews(
             public_progress(),
         )
         .order_by(UserProgress.next_review.asc())
-        .limit(50)
         .all()
     )
+    unique_records: list[UserProgress] = []
+    seen_keys: set[tuple[str, int]] = set()
+    for record in due_records:
+        key = ("phrase", record.phrase_id) if record.phrase_id else ("word", record.word_id)
+        if not key[1] or key in seen_keys:
+            continue
+        seen_keys.add(key)
+        unique_records.append(record)
+    total_unique = len(unique_records)
 
     items: list[ReviewItem] = []
     phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
     word_pool = db.query(Word).filter(public_item(Word)).all()
-    for record in due_records:
+    learned_phrase_pool, learned_word_pool = _learned_review_pools(db, user.openid, phrase_pool, word_pool)
+    for record in unique_records[:50]:
         phrase = None
         word = None
         if record.phrase_id:
@@ -806,12 +875,14 @@ def get_due_reviews(
         elif record.word_id:
             word = db.query(Word).filter(Word.id == record.word_id).first()
 
-        item = _build_review_item(record, phrase, word, phrase_pool, word_pool)
+        item = _build_review_item(
+            record, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+        )
         if item:
             items.append(item)
 
     db.commit()
-    return ReviewDueResponse(items=items, total=len(items))
+    return ReviewDueResponse(items=items, total=total_unique)
 
 
 @router.post("/complete", response_model=ReviewCompleteResponse)
@@ -884,7 +955,7 @@ def complete_review(
     next_review_at = None
     updated = 0
     model = Phrase if update.item_type == "phrase" else Word
-    if record and 0 <= update.mastery <= 5 and db.query(model.id).filter(model.id == update.item_id, public_item(model)).first() is not None:
+    if record and not record.review_excluded and 0 <= update.mastery <= 5 and db.query(model.id).filter(model.id == update.item_id, public_item(model)).first() is not None:
         record.mastery = update.mastery
         record.review_count = (record.review_count or 0) + 1
         record.last_review = now
@@ -1037,6 +1108,7 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
             raise HTTPException(422, "selection contains missing, hidden or out-of-filter items")
     phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
     word_pool = db.query(Word).filter(public_item(Word)).all()
+    learned_phrase_pool, learned_word_pool = _learned_review_pools(db, user.openid, phrase_pool, word_pool)
     items = []
     checks = []
     for projected in selected:
@@ -1046,7 +1118,9 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
             next_review=datetime.combine(state.due_on, time.min, tzinfo=SHANGHAI_TZ))
         phrase = target if state.item_type == "phrase" else None
         word = target if state.item_type == "word" else None
-        item = _build_review_item(record, phrase, word, phrase_pool, word_pool)
+        item = _build_review_item(
+            record, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+        )
         item.memory = projected.data
         if not item.review_quizzes:
             fallback = item.stage2_quiz

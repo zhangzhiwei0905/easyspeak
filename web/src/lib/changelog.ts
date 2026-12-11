@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.17',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-11 15:14:44',
+    summary: '修复间隔复习范围、无草稿逐词队列、学习轨迹记录及完成音效一致性：1. 间隔复习严格限定为已正式学习过的内容，public_memory() 关联校验 UserProgress.review_excluded == False 防止排除项回流，POST /memory/checkpoint（source="review"）与 GET /review/due 复盘均校验正式学习记录，复习干扰项优先从用户已学词池抽取，兼容路径同步去重并过滤排除项；2. 移除「继续复习」本地草稿机制，每次进入均以新 activity_id 拉取最新到期队列，按单个词汇连续完成全部环节后即时进入下一个间隔队列，中途退出下次自动续接未复习词条；同时在管理后台「学习轨迹」补齐 ReviewLog 间隔复习记录（同日 15 分钟内聚合展示复习项数、通过/需巩固与耗时）；3. 统一复习完成与每日打卡完成音效（共用 completion-20261209.mp3），并修复 iOS 音频上下文重置后音效缓存未重新预热的问题。',
+  },
+  {
     version: '0.28.16',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-11 09:58:12',

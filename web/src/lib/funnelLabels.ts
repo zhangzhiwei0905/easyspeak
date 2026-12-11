@@ -15,6 +15,7 @@ export const FUNNEL_EVENT_LABELS: Record<string, string> = {
   trial_completed: '完成体验课',
   learn_session: '正式完课入库',
   check_in: '获得每日打卡',
+  review_completed: '完成间隔复习',
 }
 
 export const FUNNEL_PHASE_LABELS: Record<string, string> = {
@@ -81,6 +82,23 @@ export function formatTimelineSummary(item: AdminJourneyTimelineItem): { title: 
     return {
       title: `完成${lt}`,
       detail: [total, dur].filter(Boolean).join(' · '),
+    }
+  }
+  if (item.kind === 'review') {
+    const total = typeof f.total_items === 'number' ? `${f.total_items} 项` : ''
+    const phraseCount = typeof f.phrase_count === 'number' ? f.phrase_count : 0
+    const wordCount = typeof f.word_count === 'number' ? f.word_count : 0
+    const breakdown = [
+      phraseCount > 0 ? `短语 ${phraseCount}` : '',
+      wordCount > 0 ? `单词 ${wordCount}` : '',
+    ].filter(Boolean).join(' / ')
+    const passedText = typeof f.passed_count === 'number' && f.passed_count > 0 ? `通过 ${f.passed_count}` : ''
+    const failedText = typeof f.failed_count === 'number' && f.failed_count > 0 ? `需巩固 ${f.failed_count}` : ''
+    const durSec = typeof f.duration_seconds === 'number' ? f.duration_seconds : 0
+    const dur = durSec >= 60 ? `${Math.round(durSec / 60)} 分` : durSec > 0 ? `${durSec} 秒` : ''
+    return {
+      title: '完成间隔复习',
+      detail: [total, breakdown, passedText, failedText, dur].filter(Boolean).join(' · '),
     }
   }
   const title = FUNNEL_EVENT_LABELS[item.event] ?? item.event

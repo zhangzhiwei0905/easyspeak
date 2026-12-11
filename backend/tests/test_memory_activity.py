@@ -787,6 +787,14 @@ class MemoryActivityTests(unittest.TestCase):
         due_ids = {item["id"] for item in self.client.get("/api/v1/review/due").json()["items"]}
         self.assertIn(items[0]["id"], due_ids)
 
+    def test_review_checkpoint_requires_formal_progress(self):
+        self.state(kind="word", item_id=1, step=0, due=DAY, formal=False)
+        envelope = self.issue(source="review", activity_id="review-checkpoint-unlearned", kinds=[("word", 1)])
+        envelope["items"][0]["answers"] = [envelope["items"][0]["answers"][0]]
+        envelope["items"][0]["answers"][0]["answer"] = "wrong"
+        self.post("memory/checkpoint", envelope, expected=422)
+        self.assertEqual(self.db.query(MemoryEvent).count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

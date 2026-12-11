@@ -22,19 +22,17 @@ import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achiev
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
-import { activityRequest, archiveActivity, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryItem, readActivityValue, persistActivityValue, type MemoryActivityDraft } from '../lib/memoryActivity'
+import { activityStorageKey, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryItem, type MemoryActivityDraft } from '../lib/memoryActivity'
 
 type Mode = 'overview' | 'session' | 'summary'
-interface ReviewDraft {
-  mode: Mode; entries: QueueEntry[]; entryIdx: number; selectedKey: string | null; submitted: boolean
-  reorderWords: string[]; tilePool: { text: string; used: boolean }[]
-  itemStats: Record<string, ItemStat>; ratings: { text: string; mastery: number }[]
-  achievementFeedback?: AchievementFeedback; pendingBodies: Record<string, unknown>
-}
 
 interface QueueEntry {
   item: ReviewItem
   quiz: QuizQuestion
+  itemOrder: number
+  totalItems: number
+  stageIndex: number
+  stageTotal: number
 }
 
 interface ItemStat {
@@ -44,6 +42,29 @@ interface ItemStat {
 }
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
+
+function newReviewActivityId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+  } catch {
+    /* fallback below */
+  }
+  return `review-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function clearStoredReviewKeys(activityId?: string) {
+  try {
+    localStorage.removeItem(activityStorageKey('review'))
+    localStorage.removeItem(activityStorageKey('request:review'))
+    if (activityId) {
+      localStorage.removeItem(activityStorageKey(`memory:${activityId}`))
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
 
 /** 依正确率映射掌握度（对齐 review.js） */
 function masteryFromAccuracy(acc: number): number {
@@ -136,15 +157,9 @@ export default function Review() {
   const saving = useRef(false)
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const pendingBodies = useRef<Record<string, unknown>>({})
-  const persistReview = (extra: Partial<ReviewDraft> = {}) => {
-    persistActivityValue('review', { mode, entries, entryIdx, selectedKey, submitted, reorderWords, tilePool,
-      itemStats, ratings, achievementFeedback, pendingBodies: pendingBodies.current, ...extra })
-  }
   useEffect(() => {
-    if (mode === 'overview' || !entries.length) return
-    try { persistReview() } catch { setSessionErr('本地草稿保存失败，请检查设备存储后重试') }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, entries, entryIdx, selectedKey, submitted, reorderWords, tilePool, itemStats, ratings, achievementFeedback])
+    clearStoredReviewKeys()
+  }, [])
   const [completionSession, setCompletionSession] = useState(0)
   const playCompletion = useCompletionAudio(`${mode === 'overview' ? 'overview' : 'session'}:${completionSession}`)
 
@@ -153,58 +168,46 @@ export default function Review() {
     setLoadingSession(true)
     setSessionErr(null)
     try {
-      const saved = readActivityValue<ReviewDraft>('review')
-      const restoreMemory = (items: ReviewItem[]) => {
-        memory.current = beginMemoryActivity(items[0]?.review_quizzes[0]?.memory_activity ?? undefined,
-          items.map((item) => ({ item_type: item.item_type, item_id: item.id,
-            check_ids: item.review_quizzes.flatMap((q) => q.check_id ? [q.check_id] : []) })))
-      }
-      if (saved?.entries.length) {
-        restoreMemory([...new Map(saved.entries.map((e) => [`${e.item.item_type}:${e.item.id}`, e.item])).values()])
-        setEntries(saved.entries); setEntryIdx(saved.entryIdx); setSelectedKey(saved.selectedKey)
-        setSubmitted(saved.submitted); setReorderWords(saved.reorderWords); setTilePool(saved.tilePool)
-        setItemStats(saved.itemStats); setRatings(saved.ratings); setAchievementFeedback(saved.achievementFeedback)
-        pendingBodies.current = saved.pendingBodies ?? {}
-        const q = saved.entries[saved.entryIdx]?.quiz
-        if (q) setReadyQuizId(`${saved.entryIdx}:${q.question_type}:${q.question_id}`)
-        setMode(saved.mode === 'summary' ? 'summary' : 'session')
-        return
-      }
-      const settings = { queue_filter: 'due' }
-      const request: Record<string, unknown> = activityRequest('review', settings)
-      const params = new URLSearchParams({ memory_version: '2', activity_id: String(request.activity_id),
-        queue_filter: 'due' })
+      clearStoredReviewKeys(memory.current?.context.activity_id)
+      const activityId = newReviewActivityId()
+      const params = new URLSearchParams({
+        memory_version: '2',
+        activity_id: activityId,
+        queue_filter: 'due',
+      })
       const due = await api.get<{ items: ReviewItem[] }>(`/review/due?${params}`)
-      restoreMemory(due.items)
       const withQuiz = due.items.filter((it) => it.review_quizzes.length > 0)
       if (withQuiz.length === 0) {
-        archiveActivity('request:review')
+        memory.current = undefined
         toast('今天没有可复习的内容')
-        setLoadingSession(false)
+        setMode('overview')
+        overview.refresh()
         return
       }
-      // 展平成逐题队列 → 整体洗牌 → 相邻同项尽量错开
-      let queue: QueueEntry[] = withQuiz.flatMap((item) =>
-        item.review_quizzes.map((quiz) => ({ item, quiz })),
+      memory.current = beginMemoryActivity(
+        withQuiz[0]?.review_quizzes[0]?.memory_activity ?? undefined,
+        withQuiz.map((item) => ({
+          item_type: item.item_type,
+          item_id: item.id,
+          check_ids: item.review_quizzes.flatMap((q) => q.check_id ? [q.check_id] : []),
+        })),
       )
-      queue = shuffle(queue)
-      for (let i = 1; i < queue.length; i++) {
-        if (queue[i].item.id === queue[i - 1].item.id) {
-          const j = queue.findIndex(
-            (q, k) => k > i && q.item.id !== queue[i].item.id,
-          )
-          if (j > -1) {
-            ;[queue[i], queue[j]] = [queue[j], queue[i]]
-          }
-        }
-      }
+      // 按词条逐个连续完成全部环节，不跨词条打乱
+      const queue: QueueEntry[] = withQuiz.flatMap((item, itemOrder) =>
+        item.review_quizzes.map((quiz, stageIndex) => ({
+          item,
+          quiz,
+          itemOrder,
+          totalItems: withQuiz.length,
+          stageIndex,
+          stageTotal: item.review_quizzes.length,
+        })),
+      )
       const stats: Record<string, ItemStat> = {}
       withQuiz.forEach((it) => {
         stats[`${it.item_type}:${it.id}`] = { done: 0, correct: 0, total: it.review_quizzes.length }
       })
       pendingBodies.current = {}
-      persistActivityValue('review', { mode: 'session', entries: queue, entryIdx: 0, selectedKey: null,
-        submitted: false, reorderWords: [], tilePool: [], itemStats: stats, ratings: [], pendingBodies: {} })
       setEntries(queue)
       setEntryIdx(0)
       setItemStats(stats)
@@ -212,6 +215,9 @@ export default function Review() {
       setAchievementFeedback(undefined)
       setSelectedKey(null)
       setSubmitted(false)
+      setReorderWords([])
+      setTilePool([])
+      setReadyQuizId(null)
       setMode('session')
     } catch (e) {
       setSessionErr(e instanceof Error ? e.message : '加载失败')
@@ -296,8 +302,8 @@ export default function Review() {
           pendingBodies.current[itemKey] = { item_type: current.item.item_type, item_id: itemId, mastery,
             ...(envelope ? { memory: envelope } : {}) }
         }
-        persistReview()
         const response = await api.post<{ capability_refresh?: boolean }>('/review/complete', pendingBodies.current[itemKey])
+        delete pendingBodies.current[itemKey]
         // Receipts describe accepted evidence, not current state. Refetch instead of applying old projections.
         if (response.capability_refresh) setCapabilityNotice(true)
         setAchievementFeedback((previous) => mergeAchievementFeedback(previous, readAchievementFeedback(response)))
@@ -310,15 +316,6 @@ export default function Review() {
       }
     }
 
-    try {
-      persistReview({ itemStats: nextStats, selectedKey: null, submitted: false, reorderWords: [],
-        entryIdx: entryIdx + 1 < entries.length ? entryIdx + 1 : entryIdx,
-        mode: entryIdx + 1 < entries.length ? 'session' : 'summary',
-        ratings: nextStats[itemKey].done >= nextStats[itemKey].total
-          ? [...ratings, { text: current.item.text, mastery: memory.current
-            ? (nextStats[itemKey].correct === nextStats[itemKey].total ? 4 : 0)
-            : masteryFromAccuracy(nextStats[itemKey].correct / nextStats[itemKey].total) }] : ratings })
-    } catch { setSessionErr('结果已确认，但本地确认保存失败，请重试'); return }
     if (nextStats[itemKey].done >= nextStats[itemKey].total) {
       const mastery = memory.current ? (nextStats[itemKey].correct === nextStats[itemKey].total ? 4 : 0)
         : masteryFromAccuracy(nextStats[itemKey].correct / nextStats[itemKey].total)
@@ -331,6 +328,7 @@ export default function Review() {
     if (entryIdx + 1 < entries.length) {
       setEntryIdx(entryIdx + 1)
     } else {
+      clearStoredReviewKeys(memory.current?.context.activity_id)
       setMode('summary')
       void playCompletion()
     }
@@ -367,7 +365,6 @@ export default function Review() {
     try {
       const answer = setupReorder ? reorderWords.join(' ') : quiz.options.find((o) => o.key === selectedKey)?.text ?? ''
       if (quiz.check_id) recordMemoryAnswer(memory.current, { check_id: quiz.check_id, answer }, !ok)
-      persistReview({ submitted: true })
     } catch { setSessionErr('无法保存首次回答，请检查设备存储后重试'); return }
     if (!answerAudio.start(ok)) return
     void flushMemoryCheckpoints(memory.current, api.post).catch(() => { /* Exact early receipt is retried before finalizing. */ })
@@ -393,7 +390,6 @@ export default function Review() {
   /* ===== 渲染：总览 ===== */
   if (mode === 'overview') {
     const ov = overview.data
-    const hasSavedDraft = !!readActivityValue<ReviewDraft>('review')
     return (
       <div className="page">
         <PageHeader title="练习" subtitle="让学过的表达，留得更久。" />
@@ -408,8 +404,8 @@ export default function Review() {
           <>
             <section className="practice-start">
               <div><div className="muted">今日待复习</div><strong>{ov.due_count}<small>项</small></strong></div>
-              {ov.due_count > 0 || hasSavedDraft
-                ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : hasSavedDraft ? '继续复习' : '开始复习'} <ArrowRight size={17} /></button>
+              {ov.due_count > 0
+                ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : '开始复习'} <ArrowRight size={17} /></button>
                 : <span className="muted">{ov.memory ? '今天没有到期检验' : '今天已完成，明天继续'}</span>}
             </section>
             {ov.policy_mode === 'frozen' && <p role="status">复习功能维护中，暂不接受新练习。</p>}
@@ -609,7 +605,8 @@ export default function Review() {
         <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
             <span className="hint mono" style={{ fontSize: 13 }}>
-              第 {entryIdx + 1} / {entries.length} 题
+              第 {current.itemOrder + 1} / {current.totalItems} 项
+              {current.stageTotal > 1 ? ` · 第 ${current.stageIndex + 1}/${current.stageTotal} 环节` : ''}
             </span>
             <span className="tag">
               {current.item.item_type === 'phrase' ? '短语' : '单词'}
@@ -732,8 +729,15 @@ export default function Review() {
           )}
           </div>
         </div>
-        {confirmExit && <Confirm title="退出本轮复习？" desc="本轮题目和首次回答已保存在此设备，下次可以继续。" confirmText="退出"
-          onCancel={() => setConfirmExit(false)} onConfirm={() => { setConfirmExit(false); setMode('overview'); overview.refresh() }} />}
+        {confirmExit && <Confirm title="退出复习？" desc="已完成全部环节的词汇已自动进入下一复习队列，下次进入将接着复习剩余内容。" confirmText="退出"
+          onCancel={() => setConfirmExit(false)} onConfirm={() => {
+            answerAudio.cancel()
+            clearStoredReviewKeys(memory.current?.context.activity_id)
+            memory.current = undefined
+            setConfirmExit(false)
+            setMode('overview')
+            overview.refresh()
+          }} />}
       </div>
     )
   }
@@ -782,20 +786,16 @@ export default function Review() {
 
       <AchievementCelebration feedback={achievementFeedback} />
 
-      <button className="btn btn-primary btn-block btn-lg" onClick={() => {
-        try { archiveActivity('review'); archiveActivity('request:review') }
-        catch { setSessionErr('本地确认保存失败'); return }
-        void startReview()
-      }}>
+      <button className="btn btn-primary btn-block btn-lg" onClick={() => void startReview()}>
         再来一轮
       </button>
       <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz', { replace: true })}>
         去测一测 <ArrowRight size={15} />
       </button>
       <button className="btn btn-outline btn-block" onClick={() => {
-         try { archiveActivity('review'); archiveActivity('request:review') } catch { setSessionErr('本地确认保存失败'); return }
-         setMode('overview'); overview.refresh()
-       }}>
+        setMode('overview')
+        overview.refresh()
+      }}>
         返回
       </button>
     </div>

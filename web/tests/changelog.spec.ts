@@ -2,11 +2,29 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.16 unified synchronous AI live progress bars', () => {
+test('current release notes describe v0.28.17 spaced review formal scope, stateless queue, learning journey, and completion SFX', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.16')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-11 09:58:12')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.17')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-11 15:14:44')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '已正式学习',
+    'review_excluded',
+    '继续复习',
+    'activity_id',
+    '学习轨迹',
+    'ReviewLog',
+    'completion-20261209.mp3',
+    'iOS',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.16 release notes describe unified synchronous AI live progress bars', () => {
+  const v02816 = APP_CHANGELOG.find((entry) => entry.version === '0.28.16')
+  expect(v02816?.date).toBe('2026-12-11 09:58:12')
+  expect(v02816?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '实时进度条',
     'on_thinking',
@@ -16,7 +34,7 @@ test('current release notes describe v0.28.16 unified synchronous AI live progre
     '重试生成封面',
     '口语题库',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02816?.summary).toContain(change)
   }
 })
 

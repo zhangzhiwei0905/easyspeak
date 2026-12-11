@@ -22,6 +22,7 @@ from app.database import Base, get_db
 from app.models.checkin import LearningCheckIn
 from app.models.learn_session import LearnSession
 from app.models.learning_funnel import LearningFunnelEvent
+from app.models.review_log import ReviewLog
 from app.models.user import User
 from app.models.user_exception import UserExceptionLog
 from app.routers import admin, learn
@@ -346,6 +347,69 @@ class LearningFunnelTest(unittest.TestCase):
         del_resp = self.client.delete(f"/api/v1/admin/users/{OPENID_B}", headers=ADMIN)
         self.assertEqual(del_resp.status_code, 200, del_resp.text)
         self.assertEqual(self.db.query(LearningFunnelEvent).filter_by(openid=OPENID_B).count(), 0)
+
+    def test_learning_journey_includes_grouped_review_logs_and_review_only_user(self):
+        yesterday = NOW - timedelta(days=1)
+        round2_start = NOW + timedelta(hours=2)
+        round2_end = round2_start + timedelta(minutes=4)
+        user_b_review_at = NOW + timedelta(minutes=30)
+
+        self.db.add_all([
+            # User A round 1 (yesterday): 1 phrase passed + 1 word failed
+            ReviewLog(openid=OPENID_A, item_type="phrase", item_id=1, mastery=4, reviewed_at=yesterday.replace(tzinfo=None)),
+            ReviewLog(openid=OPENID_A, item_type="word", item_id=1, mastery=0, reviewed_at=(yesterday + timedelta(minutes=3)).replace(tzinfo=None)),
+            # User A round 2 (today, 2h+ later): word:2 failed then corrected (deduped to passed), plus phrase:2
+            ReviewLog(openid=OPENID_A, item_type="word", item_id=2, mastery=0, reviewed_at=round2_start.replace(tzinfo=None)),
+            ReviewLog(openid=OPENID_A, item_type="word", item_id=2, mastery=4, reviewed_at=(round2_start + timedelta(minutes=2)).replace(tzinfo=None)),
+            ReviewLog(openid=OPENID_A, item_type="phrase", item_id=2, mastery=4, reviewed_at=round2_end.replace(tzinfo=None)),
+            # User B: ONLY ReviewLog rows, no funnel events or learn sessions
+            ReviewLog(openid=OPENID_B, item_type="word", item_id=5, mastery=0, reviewed_at=user_b_review_at.replace(tzinfo=None)),
+        ])
+        self.db.commit()
+
+        journey_a = self.client.get(f"/api/v1/admin/users/{OPENID_A}/learning-journey", headers=ADMIN)
+        self.assertEqual(journey_a.status_code, 200, journey_a.text)
+        ja = journey_a.json()
+        self.assertEqual(ja["review_sessions"], 2)
+        self.assertEqual(ja["reviewed_items"], 5)
+        self.assertEqual(ja["last_active_at"], round2_end.isoformat())
+        reviews_a = [item for item in ja["timeline"] if item["kind"] == "review"]
+        self.assertEqual(len(reviews_a), 2)
+        self.assertEqual(reviews_a[0]["event"], "review_completed")
+        self.assertEqual(reviews_a[0]["fields"], {
+            "total_items": 2,
+            "phrase_count": 1,
+            "word_count": 1,
+            "passed_count": 2,
+            "failed_count": 0,
+            "duration_seconds": 240,
+        })
+        self.assertEqual(reviews_a[1]["fields"], {
+            "total_items": 2,
+            "phrase_count": 1,
+            "word_count": 1,
+            "passed_count": 1,
+            "failed_count": 1,
+            "duration_seconds": 180,
+        })
+
+        journey_b = self.client.get(f"/api/v1/admin/users/{OPENID_B}/learning-journey", headers=ADMIN)
+        self.assertEqual(journey_b.status_code, 200, journey_b.text)
+        jb = journey_b.json()
+        self.assertEqual(jb["review_sessions"], 1)
+        self.assertEqual(jb["reviewed_items"], 1)
+        self.assertEqual(jb["last_active_at"], user_b_review_at.isoformat())
+        self.assertEqual(len(jb["timeline"]), 1)
+        self.assertEqual(jb["timeline"][0]["kind"], "review")
+        self.assertEqual(jb["timeline"][0]["event"], "review_completed")
+        self.assertEqual(jb["timeline"][0]["fields"], {
+            "total_items": 1,
+            "phrase_count": 0,
+            "word_count": 1,
+            "passed_count": 0,
+            "failed_count": 1,
+            "duration_seconds": 0,
+        })
 
 
 if __name__ == "__main__":

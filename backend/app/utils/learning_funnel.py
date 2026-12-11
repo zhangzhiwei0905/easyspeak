@@ -11,6 +11,7 @@ from sqlalchemy import func
 from app.models.checkin import LearningCheckIn
 from app.models.learn_session import LearnSession
 from app.models.learning_funnel import LearningFunnelEvent
+from app.models.review_log import ReviewLog
 from app.models.user import User
 from app.models.user_exception import UserExceptionLog
 from app.schemas.learning_funnel import (
@@ -54,6 +55,7 @@ ALLOWED_METADATA_KEYS = {
     "reason",
 }
 ALLOWED_MODES = {"today", "history", "practice"}
+REVIEW_SESSION_GAP = timedelta(minutes=15)
 
 
 def sanitize_funnel_metadata(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
@@ -440,6 +442,12 @@ def build_user_learning_journey(db: Session, user: User) -> AdminUserLearningJou
         .order_by(LearningCheckIn.local_date.asc(), LearningCheckIn.id.asc())
         .all()
     )
+    review_rows = (
+        db.query(ReviewLog)
+        .filter(ReviewLog.openid == openid)
+        .order_by(ReviewLog.reviewed_at.asc(), ReviewLog.id.asc())
+        .all()
+    )
     cutoff = retention_cutoff()
     exception_rows = (
         db.query(UserExceptionLog)
@@ -459,6 +467,23 @@ def build_user_learning_journey(db: Session, user: User) -> AdminUserLearningJou
     for ci in checkin_rows:
         if ci.created_at:
             activity_times.append(_as_utc_datetime(ci.created_at))
+    review_groups: list[list[ReviewLog]] = []
+    prev_review_dt: Optional[datetime] = None
+    for rl in review_rows:
+        if rl.reviewed_at is None:
+            continue
+        dt = _as_utc_datetime(rl.reviewed_at)
+        activity_times.append(dt)
+        if (
+            not review_groups
+            or prev_review_dt is None
+            or dt - prev_review_dt > REVIEW_SESSION_GAP
+            or _shanghai_date(dt) != _shanghai_date(prev_review_dt)
+        ):
+            review_groups.append([rl])
+        else:
+            review_groups[-1].append(rl)
+        prev_review_dt = dt
     last_active_at = utc_iso(max(activity_times)) if activity_times else (
         user.last_study_date.isoformat() if user.last_study_date else None
     )
@@ -554,6 +579,35 @@ def build_user_learning_journey(db: Session, user: User) -> AdminUserLearningJou
             ),
         ))
 
+    for group in review_groups:
+        start_dt = _as_utc_datetime(group[0].reviewed_at)
+        end_dt = _as_utc_datetime(group[-1].reviewed_at)
+        latest_by_item: dict[tuple[str, int], ReviewLog] = {}
+        for row in group:
+            latest_by_item[(row.item_type, row.item_id)] = row
+        total_items = len(latest_by_item)
+        phrase_count = sum(1 for (kind, _) in latest_by_item if kind == "phrase")
+        word_count = sum(1 for (kind, _) in latest_by_item if kind == "word")
+        passed_count = sum(1 for row in latest_by_item.values() if (row.mastery or 0) >= 3)
+        failed_count = total_items - passed_count
+        duration_seconds = max(0, int((end_dt - start_dt).total_seconds()))
+        timeline_entries.append((
+            end_dt,
+            AdminJourneyTimelineItem(
+                at=utc_iso(end_dt) or "",
+                kind="review",
+                event="review_completed",
+                fields={
+                    "total_items": total_items,
+                    "phrase_count": phrase_count,
+                    "word_count": word_count,
+                    "passed_count": passed_count,
+                    "failed_count": failed_count,
+                    "duration_seconds": duration_seconds,
+                },
+            ),
+        ))
+
     problem_groups: dict[tuple[str, Optional[str]], dict[str, Any]] = {}
     for exc in exception_rows:
         dt = _as_utc_datetime(exc.occurred_at)
@@ -611,6 +665,8 @@ def build_user_learning_journey(db: Session, user: User) -> AdminUserLearningJou
         first_lesson_at=first_lesson_at,
         lessons_completed=len(learn_rows),
         checkins=len(checkin_rows),
+        review_sessions=len(review_groups),
+        reviewed_items=len(review_rows),
         last_active_at=last_active_at,
         last_stop=last_stop,
         timeline=timeline,

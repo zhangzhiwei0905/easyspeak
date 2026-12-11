@@ -2252,6 +2252,19 @@ test('admin merged funnel tab renders steps, dropoffs, chart/table toggle and us
       ],
       timeline: [
         {
+          at: '2026-12-09T03:05:00Z',
+          kind: 'review',
+          event: 'review_completed',
+          fields: {
+            total_items: 3,
+            phrase_count: 1,
+            word_count: 2,
+            passed_count: 2,
+            failed_count: 1,
+            duration_seconds: 180,
+          },
+        },
+        {
           at: '2026-12-09T03:00:00Z',
           kind: 'funnel',
           event: 'lesson_exited',
@@ -2316,6 +2329,8 @@ test('admin merged funnel tab renders steps, dropoffs, chart/table toggle and us
   const detailDialog = page.getByRole('dialog', { name: '用户详情' })
   await detailDialog.getByRole('tab', { name: '学习轨迹' }).click()
   await expect(detailDialog).toContainText('停在：12-09 短语课 · 测验 4/20')
+  await expect(detailDialog).toContainText('完成间隔复习')
+  await expect(detailDialog).toContainText('3 项 · 短语 1 / 单词 2 · 通过 2 · 需巩固 1 · 3 分')
   await expect(detailDialog).toContainText('iOS 用户听不到答对/答错音效')
 })
 

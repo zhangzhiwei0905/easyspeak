@@ -259,49 +259,118 @@ test('Learn persistence preserves global owner-bound and legacy-unassigned recor
   expect(result.legacy).not.toBeNull()
 })
 
-test('Review v2 restores full checkset and pending final save then reround issues a new activity', async ({ page }) => {
+test('Review v2 clears legacy drafts, groups stages per item, exits without 继续复习, and resumes remaining due items', async ({ page }) => {
   await mockApp(page)
   await recoveryMedia(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('easyspeak_activity:v2:local:review', JSON.stringify({ mode: 'session', entries: [{ stale: true }] }))
+    localStorage.setItem('easyspeak_activity:v2:local:request:review', JSON.stringify({ activity_id: 'stale-review' }))
+  })
   const issued: string[] = []
-  const finals: any[] = []
+  const finals: Array<{ item_type: string; item_id: number; memory?: { items?: Array<{ answers?: unknown[] }> } }> = []
+  let completedWord = false
+  await page.route('**/api/v1/review/overview?*', (route) => route.fulfill({
+    json: {
+      due_count: completedWord ? 1 : 2,
+      today_review_count: 2,
+      memory_summary: { forgetting_count: completedWord ? 1 : 2, consolidating_count: 0, mastered_count: 4, new_count: 0 },
+      calendar_dates: [],
+    },
+  }))
   await page.route('**/api/v1/review/due*', (route) => {
     const id = new URL(route.request().url()).searchParams.get('activity_id')!
     issued.push(id)
     const context = { version: 2, source: 'review', activity_id: id }
-    return route.fulfill({ json: { memory_activity: context, items: [{ ...review, review_quizzes: [0, 1, 2].map((index) => ({ ...choice, check_id: `review:${index}`, memory_activity: context })) }] } })
+    const wordItem = {
+      ...review,
+      id: 1,
+      item_type: 'word',
+      text: 'barista',
+      review_quizzes: [0, 1].map((index) => ({
+        ...choice,
+        question_id: 1 + index,
+        check_id: `word:1:${index}`,
+        memory_activity: context,
+      })),
+    }
+    const phraseItem = {
+      ...review,
+      id: 2,
+      item_type: 'phrase',
+      text: 'For here or to go?',
+      meaning: '堂食还是带走？',
+      review_quizzes: [{
+        ...choice,
+        question_id: 2,
+        question_type: 'phrase_meaning_choice',
+        prompt: 'For here or to go? 是什么意思？',
+        check_id: 'phrase:2:0',
+        memory_activity: context,
+      }],
+    }
+    return route.fulfill({
+      json: {
+        memory_activity: context,
+        items: completedWord ? [phraseItem] : [wordItem, phraseItem],
+        total: completedWord ? 1 : 2,
+      },
+    })
   })
   await page.route('**/api/v1/review/complete', (route) => {
-    finals.push(route.request().postDataJSON())
-    return route.fulfill({ status: finals.length === 1 ? 503 : 200, json: finals.length === 1 ? { detail: 'offline final' } : { ok: true } })
+    const body = route.request().postDataJSON()
+    finals.push(body)
+    if (finals.length === 1) {
+      return route.fulfill({ status: 503, json: { detail: 'offline final' } })
+    }
+    if (body.item_type === 'word' && body.item_id === 1) {
+      completedWord = true
+    }
+    return route.fulfill({ json: { updated: 1 } })
   })
-  await page.goto('/review')
+
+  await page.goto('/practice/review')
+  await expect(page.getByRole('button', { name: '开始复习', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '继续复习', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => ({
+    review: localStorage.getItem('easyspeak_activity:v2:local:review'),
+    req: localStorage.getItem('easyspeak_activity:v2:local:request:review'),
+  }))).toEqual({ review: null, req: null })
+
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
+  await expect(page.getByText('第 1 / 2 项 · 第 1/2 环节')).toBeVisible()
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
-  await page.reload()
-  await page.getByRole('button', { name: '继续复习', exact: true }).click()
-  for (let index = 0; index < 2; index++) {
-    await page.locator('.opt').first().click()
-    await page.getByRole('button', { name: '提交答案', exact: true }).click()
-    await page.getByRole('button', { name: '继续', exact: true }).click()
-  }
-  await expect(page.getByRole('button', { name: '重试保存', exact: true })).toBeVisible()
-  await page.reload()
-  await page.getByRole('button', { name: '继续复习', exact: true }).click()
+
+  await expect(page.getByText('第 1 / 2 项 · 第 2/2 环节')).toBeVisible()
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
-  await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '重试保存', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '重试保存', exact: true }).click()
+
   expect(finals).toHaveLength(2)
   expect(finals[1]).toEqual(finals[0])
-  expect(finals[0].memory.items[0].answers).toHaveLength(3)
-  expect(new Set(issued).size).toBe(1)
-  await page.reload()
-  await page.getByRole('button', { name: '继续复习', exact: true }).click()
-  await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
-  expect(finals).toHaveLength(2)
-  await page.getByRole('button', { name: '再来一轮', exact: true }).click()
-  await expect(page.locator('.opt').first()).toBeVisible()
+  expect(finals[0].memory?.items?.[0]?.answers).toHaveLength(2)
+  await expect(page.getByText('第 2 / 2 项')).toBeVisible()
+  await expect(page.getByText('For here or to go? 是什么意思？')).toBeVisible()
+
+  // Exit halfway: no "继续复习", remaining queue loads on next "开始复习"
+  await page.getByRole('button', { name: '退出复习', exact: true }).click()
+  await expect(page.getByText('退出复习？')).toBeVisible()
+  await page.getByRole('button', { name: '退出', exact: true }).click()
+
+  await expect(page.getByRole('button', { name: '开始复习', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '继续复习', exact: true })).toHaveCount(0)
+  await expect(page.locator('.practice-start')).toContainText('1项')
+
+  await page.getByRole('button', { name: '开始复习', exact: true }).click()
   expect(new Set(issued).size).toBe(2)
+  await expect(page.getByText('For here or to go? 是什么意思？')).toBeVisible()
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '提交答案', exact: true }).click()
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
 })
 
 // These imports intentionally execute in Playwright's Node discovery process, without Vite or localStorage.

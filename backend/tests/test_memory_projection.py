@@ -218,3 +218,57 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual(self.get("review/queue")["policy_mode"], "disabled")
         self.assertEqual(self.client.get("/api/v1/review/queue?queue_filter=forgotten").status_code, 422)
         self.assertEqual(self.client.get("/api/v1/review/queue?offset=-1").status_code, 422)
+
+    def test_user_progress_review_excluded_hides_due_even_when_memory_state_not_excluded(self):
+        self.state(step=0, due=DAY, formal=True)
+        progress = self.db.query(UserProgress).filter_by(openid=self.auth, word_id=1).one()
+        progress.review_excluded = True
+        self.db.commit()
+
+        overview = self.overview()
+        self.assertEqual(overview["due_count"], 0)
+        self.assertEqual(overview["excluded_count"], 1)
+        self.assertEqual(overview["memory"]["due"], 0)
+        self.assertEqual(overview["memory"]["review_excluded"], 1)
+        self.assertEqual(overview["memory"]["mastered"], 1)
+        self.assertEqual(self.get("review/due?memory_version=2&activity_id=excl")["items"], [])
+        self.assertEqual([it["item_id"] for it in self.get("review/excluded")["items"]], [1])
+
+    def test_review_due_excludes_quiz_only_and_prefers_learned_distractors(self):
+        from app.models.phrase import Phrase
+
+        self.db.add_all([
+            Word(id=6, content_id=1, word="sugar", meaning="糖", phonetic="/ˈʃʊɡər/"),
+            Word(id=7, content_id=1, word="milk", meaning="牛奶", phonetic="/mɪlk/"),
+            Phrase(id=2, content_id=1, phrase="take off", meaning="起飞", explanation="起飞"),
+            Phrase(id=3, content_id=1, phrase="fill out", meaning="填写", explanation="填写"),
+            Phrase(id=4, content_id=1, phrase="check out", meaning="退房", explanation="退房"),
+        ])
+        self.db.commit()
+
+        # Learned words: 1 (due), 4, 5, 6 (not due). Unlearned words: 2 (quiz-only due), 7 (unseen).
+        self.state(kind="word", item_id=1, step=0, due=DAY, formal=True)
+        self.state(kind="word", item_id=4, step=1, due=DAY + timedelta(days=3), formal=True)
+        self.state(kind="word", item_id=5, step=2, due=DAY + timedelta(days=7), formal=True)
+        self.state(kind="word", item_id=6, step=3, due=DAY + timedelta(days=15), formal=True)
+        self.state(kind="word", item_id=2, step=0, due=DAY, formal=False)  # Quiz-only: must never appear in review
+        # Only 1 learned phrase (< 4): still falls back cleanly to public phrases.
+        self.state(kind="phrase", item_id=1, step=0, due=DAY, formal=True)
+
+        due = self.get("review/due?memory_version=2&activity_id=learned-only")
+        self.assertEqual({(item["item_type"], item["id"]) for item in due["items"]}, {("word", 1), ("phrase", 1)})
+
+        word_item = next(item for item in due["items"] if item["item_type"] == "word")
+        allowed_word_options = {"refill", "coffee", "table", "sugar", "续杯", "咖啡", "桌子", "糖"}
+        for quiz in [word_item["stage2_quiz"], *word_item["review_quizzes"]]:
+            if quiz.get("options"):
+                option_texts = {opt["text"] for opt in quiz["options"]}
+                self.assertEqual(len(option_texts), 4)
+                self.assertTrue(option_texts.issubset(allowed_word_options), option_texts)
+                self.assertFalse(option_texts & {"water", "水", "milk", "牛奶"})
+
+        phrase_item = next(item for item in due["items"] if item["item_type"] == "phrase")
+        self.assertGreaterEqual(len(phrase_item["review_quizzes"]), 1)
+        choice_quiz = next((q for q in phrase_item["review_quizzes"] if q.get("interaction_type") == "choice"), None)
+        if choice_quiz is not None:
+            self.assertEqual(len(choice_quiz["options"]), 4)

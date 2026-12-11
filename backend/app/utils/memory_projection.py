@@ -73,13 +73,18 @@ def public_memory(db: Session, openid: str, now: datetime | None = None) -> Publ
             UserProgress.openid == openid,
             progress_column == MemoryState.item_id,
         ).exists()
-        rows = db.query(MemoryState, model).join(model, MemoryState.item_id == model.id).filter(
+        active_formal_progress = db.query(UserProgress.id).filter(
+            UserProgress.openid == openid,
+            progress_column == MemoryState.item_id,
+            UserProgress.review_excluded == False,
+        ).exists()
+        rows = db.query(MemoryState, model, active_formal_progress).join(model, MemoryState.item_id == model.id).filter(
             MemoryState.openid == openid, MemoryState.item_type == item_type, visible,
             formal_membership,
         ).all()
-        for state, target in rows:
+        for state, target, has_active_progress in rows:
             data = memory_projection(state)
-            excluded = bool(getattr(state, "review_excluded", False))
+            excluded = bool(getattr(state, "review_excluded", False)) or not bool(has_active_progress)
             if excluded:
                 data.update(
                     phase="mastered",

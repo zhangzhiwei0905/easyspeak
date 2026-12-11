@@ -191,6 +191,7 @@ function closeIOSAmbientContextForCapture() {
   iosAudioCtx = null
   iosTtsGain = null
   iosResumePromise = null
+  iosSfxWarmed = false
   iosSfxBufferCache.clear()
   if (prev && iosCtxState(prev) !== 'closed') {
     try {
@@ -281,6 +282,7 @@ function createIOSAudioContext(): AudioContext | null {
     if (iosAudioCtx === ctx && iosCtxState(ctx) === 'closed') {
       iosAudioCtx = null
       iosTtsGain = null
+      iosSfxWarmed = false
       iosSfxBufferCache.clear()
     }
   })
@@ -302,6 +304,7 @@ function resetIOSAudioContext(): AudioContext | null {
   iosAudioCtx = null
   iosTtsGain = null
   iosResumePromise = null
+  iosSfxWarmed = false
   iosSfxBufferCache.clear()
   if (prev && iosCtxState(prev) !== 'closed') {
     try {
@@ -853,7 +856,7 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
     if (iosCaptureSessionCount > 0) return
     const target = event?.target
     if (target instanceof Element && target.closest('[data-voice-capture-start]')) return
-    if (iosAudioCtx && iosCtxState(iosAudioCtx) === 'running') return
+    if (iosAudioCtx && iosCtxState(iosAudioCtx) === 'running' && iosSfxWarmed) return
     unlockIOSAudioContext(true)
   }
   document.addEventListener('touchstart', onIOSGesture, { capture: true, passive: true })

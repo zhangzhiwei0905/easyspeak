@@ -319,3 +319,22 @@ test('clicking Continue early during answer audio cancels SFX/TTS and plays comp
   expect(await completionPlays(page)).toHaveLength(1)
   expect((await marks(page)).some((m) => m.event === 'pause')).toBe(true)
 })
+
+test('Learn check-in and Review play the exact same completion SFX asset', async ({ page }) => {
+  await mockApp(page)
+  await trackMedia(page)
+  await page.goto('/learn/1/phrase')
+  await finishLearning(page)
+  await expect(page.getByText('今日打卡完成', { exact: true })).toBeVisible()
+  await expect.poll(() => completionPlays(page).then((plays) => plays.length)).toBe(1)
+  const learnPlay = (await completionPlays(page))[0]
+
+  await startReview(page)
+  await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
+  await expect.poll(() => completionPlays(page).then((plays) => plays.length)).toBe(1)
+  const reviewPlay = (await completionPlays(page))[0]
+
+  expect(new URL(learnPlay.src).pathname).toBe(completion)
+  expect(new URL(reviewPlay.src).pathname).toBe(completion)
+  expect(reviewPlay.src).toBe(learnPlay.src)
+})

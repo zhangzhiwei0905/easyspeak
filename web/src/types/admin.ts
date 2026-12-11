@@ -1158,7 +1158,7 @@ export interface AdminJourneyStop {
 
 export interface AdminJourneyTimelineItem {
   at: string
-  kind: 'funnel' | 'session' | 'checkin' | 'exception'
+  kind: 'funnel' | 'session' | 'checkin' | 'review' | 'exception'
   event: string
   fields: Record<string, unknown>
 }
@@ -1179,6 +1179,8 @@ export interface AdminUserLearningJourney {
   first_lesson_at: string | null
   lessons_completed: number
   checkins: number
+  review_sessions?: number
+  reviewed_items?: number
   last_active_at: string | null
   last_stop: AdminJourneyStop | null
   timeline: AdminJourneyTimelineItem[]

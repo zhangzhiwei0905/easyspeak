@@ -82,7 +82,7 @@ class AdminJourneyStop(BaseModel):
 
 class AdminJourneyTimelineItem(BaseModel):
     at: str
-    kind: Literal["funnel", "session", "checkin", "exception"]
+    kind: Literal["funnel", "session", "checkin", "review", "exception"]
     event: str
     fields: dict[str, Any] = Field(default_factory=dict)
 
@@ -103,6 +103,8 @@ class AdminUserLearningJourney(BaseModel):
     first_lesson_at: Optional[str] = None
     lessons_completed: int = 0
     checkins: int = 0
+    review_sessions: int = 0
+    reviewed_items: int = 0
     last_active_at: Optional[str] = None
     last_stop: Optional[AdminJourneyStop] = None
     timeline: list[AdminJourneyTimelineItem] = Field(default_factory=list)

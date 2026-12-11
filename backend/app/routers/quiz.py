@@ -8,7 +8,7 @@ import re
 from urllib.parse import unquote
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -823,7 +823,13 @@ def distractor_coverage(db: Session, content_id: int) -> tuple[int, int]:
     return sum(1 for key in keys if key in cached), len(keys)
 
 
-async def prewarm_content_distractors(db: Session, content_id: int, *, batch_size: int = 1) -> dict:
+async def prewarm_content_distractors(
+    db: Session,
+    content_id: int,
+    *,
+    batch_size: int = 1,
+    on_progress: Optional[Callable[[int, str], None]] = None,
+) -> dict:
     """为该课全部选择题预热 AI 干扰项缓存（发布钩子/手动补齐/重试）。
 
     已缓存的组合直接跳过（不重复付费调用）；AI 失败的组合不写缓存，
@@ -837,6 +843,11 @@ async def prewarm_content_distractors(db: Session, content_id: int, *, batch_siz
         question for question in questions
         if _distractor_cache_key("quiz", question.question_id, question.question_type) not in cached
     ]
+    if on_progress:
+        if not pending:
+            on_progress(95, f"全部 {len(questions)} 题已有干扰项缓存，无需重复生成")
+        else:
+            on_progress(5, f"共 {len(questions)} 题，待生成 {len(pending)} 题 AI 干扰项…")
     # 干扰项校验是「未发布条目黑名单」语义：预热时本课尚未开放，须把本课
     # 条目从黑名单排除（开放后即公开）；正式出题时黑名单 = 全部未发布条目。
     phrase_pool: dict[int, Phrase] = {
@@ -875,6 +886,10 @@ async def prewarm_content_distractors(db: Session, content_id: int, *, batch_siz
             if isinstance(outcome, Exception):
                 logger.warning("distractor prewarm item failed: %s", outcome)
         db.commit()
+        if on_progress and pending:
+            processed = min(len(pending), start + len(batch))
+            pct = min(95, 5 + int(processed / len(pending) * 90))
+            on_progress(pct, f"正在生成 AI 干扰项（{processed}/{len(pending)} 题）…")
         if start + batch_size < len(pending):
             await asyncio.sleep(0.4)  # 请求间隔，避免触发供应商并发/频控拒连
 

@@ -36,7 +36,15 @@ import type {
   AuditWordBefore,
   BatchRevisionReviewResponse,
   ContentRevision,
+  GenJob,
 } from '../types/admin'
+import {
+  IMAGE_GEN_STEPS,
+  computeElapsedSeconds,
+  currentTimestampMs,
+  pollGenJob,
+} from '../lib/aiJobProgress'
+import { AIJobProgressCard } from './AIJobProgress'
 import ThemeCover from './ThemeCover'
 
 export default function DayReviewFocusModal({
@@ -92,7 +100,18 @@ export default function DayReviewFocusModal({
   const [dayBatchBusy, setDayBatchBusy] = useState(false)
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null)
   const [coverBusy, setCoverBusy] = useState(false)
+  const [coverJob, setCoverJob] = useState<{ revisionId: string; job: GenJob; startedAtMs: number } | null>(null)
+  const [coverNowMs, setCoverNowMs] = useState(() => Date.now())
+  const coverAbortRef = useRef<AbortController | null>(null)
   const [revertBusy, setRevertBusy] = useState(false)
+
+  useEffect(() => {
+    if (!coverJob || coverJob.job.status !== 'running') return
+    const timer = window.setInterval(() => setCoverNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [coverJob])
+
+  useEffect(() => () => { coverAbortRef.current?.abort() }, [])
 
   useEffect(() => {
     if (!open) {
@@ -128,6 +147,12 @@ export default function DayReviewFocusModal({
   }, [group, resolvedTier])
 
   const activeItemId = open && activeItem ? activeItem.id : null
+  const activeCoverJob = coverJob && activeItemId && coverJob.revisionId === activeItemId ? coverJob : null
+
+  useEffect(() => {
+    const controller = coverAbortRef.current
+    return () => { controller?.abort() }
+  }, [open, activeItemId])
   const detail = useAdminApi<ContentRevision | null>(
     () => (activeItemId ? adminApi.get(`/admin/content/revisions/${activeItemId}`) : Promise.resolve(null)),
     [activeItemId, detailTick, refreshSignal],
@@ -281,14 +306,64 @@ export default function DayReviewFocusModal({
 
   const retryCover = async () => {
     if (!activeItem || coverBusy) return
+    coverAbortRef.current?.abort()
+    const controller = new AbortController()
+    coverAbortRef.current = controller
+    const now = currentTimestampMs()
+    const targetRevisionId = activeItem.id
+    setCoverNowMs(now)
     setCoverBusy(true)
     try {
-      await adminApi.post<{ job_id: string; status: string }>(`/admin/content/revisions/${activeItem.id}/image/retry`, {})
-      toast('已开始重新生成封面')
-      detail.refresh()
-      onMutated()
+      const { job_id } = await adminApi.post<{ job_id: string; status: string }>(
+        `/admin/content/revisions/${targetRevisionId}/image/retry`,
+        {},
+      )
+      setCoverJob({
+        revisionId: targetRevisionId,
+        startedAtMs: now,
+        job: {
+          id: job_id,
+          kind: 'revision_image',
+          date: activeItem.date,
+          model: '',
+          status: 'running',
+          progress: 10,
+          stage: 'preparing',
+          stage_label: '正在准备草稿封面提示词…',
+          started_at: new Date(now).toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        },
+      })
+      const job = await pollGenJob(job_id, {
+        intervalMs: 850,
+        signal: controller.signal,
+        onUpdate: (snap) => setCoverJob((prev) => (
+          prev && prev.revisionId === targetRevisionId ? { ...prev, job: snap } : prev
+        )),
+      })
+      if (job.status === 'done') {
+        toast('主题封面已就绪')
+        setCoverJob(null)
+        detail.refresh()
+        onMutated()
+      } else {
+        toast(job.error || '封面生成失败，请重试')
+        detail.refresh()
+        onMutated()
+      }
     } catch (error) {
-      toast(error instanceof Error ? error.message : '封面重试启动失败，请重试')
+      if ((error as DOMException)?.name === 'AbortError') return
+      const msg = error instanceof Error ? error.message : '封面重试启动失败，请重试'
+      setCoverJob((prev) => (
+        prev && prev.revisionId === targetRevisionId
+          ? { ...prev, job: { ...prev.job, status: 'failed', error: msg } }
+          : prev
+      ))
+      toast(msg)
     } finally {
       setCoverBusy(false)
     }
@@ -776,6 +851,22 @@ export default function DayReviewFocusModal({
                         {coverBusy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
                         重试生成封面
                       </button>
+                    )}
+                    {activeCoverJob && (
+                      <AIJobProgressCard
+                        compact
+                        title={activeCoverJob.job.status === 'failed' ? '封面生成失败' : 'AI 正在重新生成封面'}
+                        status={activeCoverJob.job.status}
+                        progress={activeCoverJob.job.progress ?? 0}
+                        stage={activeCoverJob.job.stage}
+                        stageLabel={activeCoverJob.job.stage_label}
+                        steps={IMAGE_GEN_STEPS}
+                        providerName={activeCoverJob.job.provider_name}
+                        model={activeCoverJob.job.model}
+                        elapsedSec={computeElapsedSeconds(activeCoverJob.job.started_at, activeCoverJob.startedAtMs, coverNowMs)}
+                        error={activeCoverJob.job.error}
+                        summary={activeCoverJob.job.summary}
+                      />
                     )}
                   </div>
                 </div>

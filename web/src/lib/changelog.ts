@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.16',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-11 09:58:12',
+    summary: '为全系统所有 AI 生成与 AI 评审入口升级同步实时进度条与阶段状态反馈：1. 后端 gen_jobs / content_gen / autofill / quiz 新增思考阶段（on_thinking，模型深度思考中不再卡 0%）、流式生成阶段、校验与自动重试阶段、落库阶段及生图进度心跳，/admin/generate/issues 同步返回 stage 与 stage_label 并修复大类/预热任务日期解析边界；2. 前端新增统一 AIJobProgress 进度卡片与弹窗组件（含步骤条、百分比进度条、模型供应商徽标与已耗时秒数）；3. 管理端「生成异常 → 重新生成」「单日编辑 → 替换预览 / 生成封面 / 预热干扰项」「内容审核 → 重试生成封面」「大类封面 → 重新生成」及「口语题库 → 补题耗时」全面接入同步实时进度展示。',
+  },
+  {
     version: '0.28.15',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-11 08:56:09',

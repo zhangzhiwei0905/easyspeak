@@ -520,7 +520,7 @@
 .admin-empty, .admin-list-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 180px; color: var(--color-text-secondary); font-size: 14px; }
 .admin-inline-error { color: var(--color-error); font-size: 13px; margin-block: 10px; }
 .admin-issue-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 18px; border-bottom: 1px solid var(--color-border); }
-.admin-issue-row > div:first-child { min-width: 0; }
+.admin-issue-row > div:first-child { min-width: 0; flex: 1; }
 .admin-issue-row p { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .admin-issue-row__error { color: var(--color-error); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .admin-issue-row__actions { display: flex; align-items: center; gap: 10px; flex: none; }
@@ -541,6 +541,7 @@
   .admin-cell-count { grid-column: 1; grid-row: 5; }
   .admin-cell-action { grid-column: 2; grid-row: 2 / span 4; justify-self: end; align-self: center; }
   .admin-issue-row { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .admin-issue-row > div:first-child { width: 100%; }
   .admin-issue-row__actions { align-self: flex-end; }
 }
 
@@ -8356,4 +8357,196 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
   .admin-lib-expanded-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ===== 统一 AI 任务实时进度卡片 ===== */
+
+.admin-job-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-job-progress--compact {
+  padding: 10px 12px;
+  gap: 7px;
+  background: var(--color-card);
+}
+
+.admin-job-progress.is-done {
+  border-color: color-mix(in srgb, var(--color-success) 42%, transparent);
+  background: color-mix(in srgb, var(--tint-success) 48%, var(--color-surface));
+}
+
+.admin-job-progress.is-failed {
+  border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
+  background: color-mix(in srgb, var(--tint-error, var(--color-error)) 8%, var(--color-surface));
+}
+
+.admin-job-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.admin-job-progress__title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.admin-job-progress.is-running .admin-job-progress__title-row svg {
+  color: var(--color-primary);
+  flex: none;
+}
+
+.admin-job-progress.is-done .admin-job-progress__title-row svg {
+  color: var(--color-success);
+  flex: none;
+}
+
+.admin-job-progress.is-failed .admin-job-progress__title-row svg {
+  color: var(--color-error);
+  flex: none;
+}
+
+.admin-job-progress__title {
+  overflow-wrap: anywhere;
+}
+
+.admin-job-progress__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.admin-job-progress__model {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.admin-job-progress__pct {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.admin-job-progress__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-job-progress__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.admin-job-progress__step.is-active {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+
+.admin-job-progress__step.is-done {
+  border-color: color-mix(in srgb, var(--color-success) 38%, transparent);
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+
+.admin-job-progress__step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.admin-job-progress__step.is-active .admin-job-progress__step-num {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.admin-job-progress__step.is-done .admin-job-progress__step-num {
+  background: var(--color-success);
+  color: #fff;
+}
+
+.admin-job-progress__track {
+  height: 9px;
+  width: 100%;
+}
+
+.admin-job-progress--compact .admin-job-progress__track {
+  height: 7px;
+}
+
+.admin-job-progress.is-failed .admin-job-progress__track .fill {
+  background: var(--color-error);
+}
+
+.admin-job-progress__stage {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.admin-job-progress__error {
+  font-size: 12.5px;
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.admin-job-progress__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-issue-row__progress {
+  margin-top: 10px;
+}
+
+.admin-issues__live-banner {
+  margin-bottom: 14px;
+}
+
+.speaking-admin__elapsed {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
 }

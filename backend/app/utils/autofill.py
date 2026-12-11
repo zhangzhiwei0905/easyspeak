@@ -182,7 +182,13 @@ async def _pass_async(db) -> dict:
             for diff in day_diffs:
                 job = gen_jobs.new_job("autofill", d.isoformat(), db=db, difficulty=diff)
                 try:
-                    day = await generate_day_content(db, d, difficulty=diff)
+                    gen_kwargs = {"difficulty": diff}
+                    if gen_jobs._accepts_kwarg(generate_day_content, "on_progress"):
+                        gen_kwargs["on_progress"] = gen_jobs._progress_updater(job, db=db)
+                    if gen_jobs._accepts_kwarg(generate_day_content, "on_status"):
+                        gen_kwargs["on_status"] = lambda **kw: gen_jobs.update_job_status(job, **kw, db=db)
+                    day = await generate_day_content(db, d, **gen_kwargs)
+                    gen_jobs.update_job_status(job, pct=95, stage="saving", stage_label="正在写入待审核草稿…", force_persist=True, db=db)
                     day = {**day, "difficulty": diff, "cefr_level": cefr_for_difficulty(diff)}
                     revision = stage_content(db, ContentImport(**day), job["base_hash"])
                     job["revision_id"] = revision.id

@@ -461,7 +461,7 @@ export interface DayAuditTierProgress {
 /** 生成任务（预览/重新生成/自动补货/按日审计），POST 后轮询 GET /admin/generate/job/{id} */
 export interface GenJob {
   id: string
-  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image' | 'content_audit'
+  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image' | 'category' | 'distractor' | 'content_audit'
   date: string
   difficulty?: DifficultyTier
   cefr_level?: string

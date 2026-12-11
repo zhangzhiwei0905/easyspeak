@@ -5,10 +5,11 @@
 导致短语和例句内容重复。
 """
 
+import inspect
 import json
 import re
 from datetime import date
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from sqlalchemy.orm import Session
 
@@ -493,22 +494,70 @@ def normalize_text(text: str) -> str:
     return re.sub(r"[^\w\s]", "", (text or "").lower()).replace(" ", "").strip()
 
 
-async def _chat(cfg, messages: list[dict], on_progress: Optional[Callable[[int], None]] = None) -> str:
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    """Detect whether a helper or test mock accepts a keyword argument."""
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == name and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
+
+
+async def _chat(
+    cfg,
+    messages: list[dict],
+    on_progress: Optional[Callable[[int], None]] = None,
+    on_status: Optional[Callable[..., None]] = None,
+) -> str:
     """流式优先（能出进度条）；流式不可用时回退非流式。鉴权类错误不回退直接抛。"""
+    thinking_chars = 0
     received = 0
+    last_pct = 0
+
+    def emit_progress(pct: int, stage: Optional[str] = None, stage_label: Optional[str] = None) -> None:
+        nonlocal last_pct
+        clamped = max(last_pct, min(92 if on_status else 95, int(pct)))
+        last_pct = clamped
+        if on_progress:
+            on_progress(clamped)
+        if on_status:
+            on_status(pct=clamped, stage=stage, stage_label=stage_label)
+
+    def on_thinking(piece: str) -> None:
+        nonlocal thinking_chars
+        thinking_chars += len(piece or "")
+        pct = min(32, 10 + int(thinking_chars / 2000 * 22))
+        emit_progress(pct, "thinking", "模型深度思考中…")
 
     def on_delta(piece: str) -> None:
         nonlocal received
-        received += len(piece)
-        if on_progress:
-            on_progress(min(95, int(received / EXPECTED_OUTPUT_CHARS * 100)))
+        received += len(piece or "")
+        if on_status:
+            pct = min(92, 32 + int(received / EXPECTED_OUTPUT_CHARS * 60))
+        else:
+            pct = min(95, int(received / EXPECTED_OUTPUT_CHARS * 100))
+        emit_progress(pct, "streaming", f"正在流式生成课程内容（已接收 {received} 字）…")
+
+    stream_kwargs: dict[str, Any] = {"on_delta": on_delta}
+    if _accepts_kwarg(chat_completion_stream, "on_thinking"):
+        stream_kwargs["on_thinking"] = on_thinking
 
     try:
-        return await chat_completion_stream(cfg, messages, on_delta=on_delta)
+        return await chat_completion_stream(cfg, messages, **stream_kwargs)
     except ProviderError as exc:
         msg = str(exc)
         if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
             raise  # 鉴权问题回退也没意义
+        if on_status:
+            on_status(pct=max(last_pct, 45), stage="streaming", stage_label="流式通道不可用，已切换普通请求等待模型响应…")
         return await chat_completion(cfg, messages, max_tokens=None, timeout=300.0)
 
 
@@ -528,8 +577,16 @@ async def generate_day_content(
     attempts: int = 2,
     on_progress: Optional[Callable[[int], None]] = None,
     difficulty: str = "intermediate",
+    on_status: Optional[Callable[..., None]] = None,
 ) -> dict:
     """生成一天指定难度的内容（含重试）。提示词带同难度近期短语与已有小主题禁用表，校验对同难度全量做。"""
+    def emit_status(pct: Optional[int] = None, stage: Optional[str] = None, stage_label: Optional[str] = None) -> None:
+        if pct is not None and on_progress:
+            on_progress(pct)
+        if on_status:
+            on_status(pct=pct, stage=stage, stage_label=stage_label)
+
+    emit_status(5, "preparing", "正在准备主题、难度规范与历史去重词库…")
     diff = normalize_difficulty(difficulty) or "intermediate"
     cfg = resolve_content_provider(db, diff)
     existing = _all_phrase_set(db, target, difficulty=diff)
@@ -548,9 +605,16 @@ async def generate_day_content(
 
     messages: list[dict] = [{"role": "user", "content": prompt}]
     last_error = "未知错误"
-    for _ in range(attempts):
+    for attempt_idx in range(1, attempts + 1):
+        if attempt_idx == 1:
+            emit_status(8, "preparing", f"正在连接 {cfg.model} 准备生成课程内容…")
+        else:
+            emit_status(25, "repairing", f"校验未通过，正在第 {attempt_idx}/{attempts} 次自动重试…")
         try:
-            raw = await _chat(cfg, messages, on_progress=on_progress)
+            chat_kwargs: dict[str, Any] = {"on_progress": on_progress}
+            if on_status is not None and _accepts_kwarg(_chat, "on_status"):
+                chat_kwargs["on_status"] = on_status
+            raw = await _chat(cfg, messages, **chat_kwargs)
         except ProviderError as exc:
             msg = str(exc)
             if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
@@ -560,6 +624,7 @@ async def generate_day_content(
                 {"role": "user", "content": f"上一条调用失败（{last_error}）。请重新生成，只输出一个 JSON 对象。"},
             ]
             continue
+        emit_status(93, "validating", "正在校验 JSON 结构、条目数量与历史去重…")
         try:
             day = json.loads(strip_fence(raw))
         except json.JSONDecodeError as exc:

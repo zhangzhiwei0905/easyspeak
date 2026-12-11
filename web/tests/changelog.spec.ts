@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.15 admin AI provider management, model discovery, and retry model resolution', () => {
+test('current release notes describe v0.28.16 unified synchronous AI live progress bars', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.15')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-11 08:56:09')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.16')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-11 09:58:12')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '实时进度条',
+    'on_thinking',
+    'AIJobProgress',
+    '生成异常',
+    '预热干扰项',
+    '重试生成封面',
+    '口语题库',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.15 release notes describe admin AI provider management, model discovery, and retry model resolution', () => {
+  const v02815 = APP_CHANGELOG.find((entry) => entry.version === '0.28.15')
+  expect(v02815?.date).toBe('2026-12-11 08:56:09')
+  expect(v02815?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     'AI 模型与提示词',
     '默认模型',
@@ -16,7 +33,7 @@ test('current release notes describe v0.28.15 admin AI provider management, mode
     '生成异常',
     '重新生成',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02815?.summary).toContain(change)
   }
 })
 

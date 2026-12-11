@@ -371,6 +371,104 @@ test('a failed retry request leaves the error detail available for another attem
   expect(state.retries).toBe(2)
 })
 
+test('issue retry displays synchronous live progress stages until completion and stays bounded at 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 900 })
+  const { state } = await workspace(page)
+  let pollCount = 0
+  await page.route('**/api/v1/admin/generate/job/retry-job', async (route) => {
+    pollCount += 1
+    if (pollCount === 1) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'retry-job',
+          kind: 'regenerate',
+          date: '2026-11-14',
+          difficulty: 'intermediate',
+          model: 'gpt-6.2-sol',
+          provider_name: 'Amazingzz',
+          status: 'running',
+          progress: 22,
+          stage: 'thinking',
+          stage_label: '模型深度思考中…',
+          started_at: new Date().toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+          retry_of: 'failed-job',
+        }),
+      })
+    }
+    if (pollCount === 2) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'retry-job',
+          kind: 'regenerate',
+          date: '2026-11-14',
+          difficulty: 'intermediate',
+          model: 'gpt-6.2-sol',
+          provider_name: 'Amazingzz',
+          status: 'running',
+          progress: 68,
+          stage: 'streaming',
+          stage_label: '正在流式生成课程内容（已接收 4200 字）…',
+          started_at: new Date().toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+          retry_of: 'failed-job',
+        }),
+      })
+    }
+    state.phase = 'done'
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'retry-job',
+        kind: 'regenerate',
+        date: '2026-11-14',
+        difficulty: 'intermediate',
+        model: 'gpt-6.2-sol',
+        provider_name: 'Amazingzz',
+        status: 'done',
+        progress: 100,
+        stage: 'done',
+        stage_label: '待审核 10 短语 / 10 单词',
+        started_at: new Date(Date.now() - 4000).toISOString(),
+        finished_at: new Date().toISOString(),
+        duration_ms: 4000,
+        summary: '待审核 10 短语 / 10 单词',
+        result: { date: '2026-11-14' },
+        error: null,
+        retry_of: 'failed-job',
+      }),
+    })
+  })
+
+  await page.goto('/admin?view=issues')
+  await page.getByRole('button', { name: '重新生成', exact: true }).click()
+
+  const progressBar = page.getByRole('progressbar')
+  await expect(progressBar).toBeVisible()
+  await expect(page.getByText('模型深度思考中…')).toBeVisible()
+  await expect(page.getByText('22%')).toBeVisible()
+  await expect(page.getByText(/已耗时 \d+s/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+
+  await expect(page.getByText('正在流式生成课程内容（已接收 4200 字）…')).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('68%')).toBeVisible()
+
+  await expect(page.getByText('暂无生成异常')).toBeVisible({ timeout: 5000 })
+})
+
 for (const width of [360, 390, 768, 1440]) {
   for (const theme of ['light', 'dark']) {
     test(`admin workspace stays bounded at ${width}px in ${theme}`, async ({ page }, testInfo) => {

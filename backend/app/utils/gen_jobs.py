@@ -8,12 +8,13 @@
 """
 
 import asyncio
+import inspect
 import logging
 import threading
 import time
 import uuid
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from app.database import SessionLocal  # 测试里替换为测试库
 from app.config import get_settings
@@ -39,6 +40,23 @@ _category_running: dict[str, dict] = {}
 _prewarm_running: dict[int, dict] = {}
 _audit_running: dict[str, dict] = {}
 _audit_last_persist: dict[str, float] = {}
+_job_last_persist: dict[str, float] = {}
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == name and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
 
 
 def _now_iso() -> str:
@@ -70,6 +88,7 @@ def reset() -> None:
         _prewarm_running.clear()
         _audit_running.clear()
         _audit_last_persist.clear()
+        _job_last_persist.clear()
 
 
 def find_running(date_str: str, kind: str, difficulty: str = "intermediate") -> Optional[dict]:
@@ -101,6 +120,16 @@ def new_job(
     else:
         diff = normalize_difficulty(difficulty) or "intermediate"
         cefr = cefr_for_difficulty(diff)
+    _DEFAULT_STAGE_LABELS = {
+        "preview": "正在准备主题与历史去重词库…",
+        "regenerate": "正在准备主题与历史去重词库…",
+        "autofill": "正在准备主题与历史去重词库…",
+        "image": "正在准备封面提示词与生图配置…",
+        "revision_image": "正在准备封面提示词与生图配置…",
+        "category": "正在准备大类封面提示词与生图配置…",
+        "distractor": "正在扫描课程选择题与已有干扰项缓存…",
+        "content_audit": "第 1/4 步 · 正在读取三档课程草稿与历史去重词库…",
+    }
     job = {
         "id": uuid.uuid4().hex[:12],
         "kind": kind,  # preview 预览草稿 / regenerate 覆盖生成 / autofill 自动补货 / content_audit 按日审计
@@ -110,6 +139,8 @@ def new_job(
         "model": model,
         "status": "running",
         "progress": 0,  # 0-95 由流式输出估算，100 = 完成
+        "stage": "preparing",
+        "stage_label": _DEFAULT_STAGE_LABELS.get(kind, "正在准备任务…"),
         "started_at": _now_iso(),
         "finished_at": None,
         "duration_ms": None,
@@ -120,14 +151,12 @@ def new_job(
         "revision_id": revision_id,
     }
     if kind == "content_audit":
-        job["stage"] = "preparing"
-        job["stage_label"] = "第 1/4 步 · 正在读取三档课程草稿与历史去重词库…"
         job["tier_progress"] = {}
     with _lock:
         own_session = db is None
         session = db or SessionLocal()
         try:
-            if kind not in ("image", "revision_image", "content_audit"):
+            if kind in ("preview", "regenerate", "autofill"):
                 job["base_hash"] = content_hash(session, date.fromisoformat(date_str), diff)
                 from app.utils.content_gen import resolve_content_provider
 
@@ -136,6 +165,24 @@ def new_job(
                     job["model"] = cfg.model
                 job["provider_id"] = cfg.provider_id
                 job["provider_name"] = cfg.provider_name
+            elif kind in ("image", "revision_image", "category"):
+                img_cfg = resolve_image_provider(session)
+                if not job["model"] and img_cfg.model:
+                    job["model"] = img_cfg.model
+                if not job.get("provider_id") and getattr(img_cfg, "provider_id", None):
+                    job["provider_id"] = img_cfg.provider_id
+                if not job.get("provider_name") and getattr(img_cfg, "provider_name", None):
+                    job["provider_name"] = img_cfg.provider_name
+            elif kind == "distractor":
+                from app.utils.ai_client import HARD_DISTRACTOR_PROMPT_KEY
+
+                q_cfg = resolve_provider(session, prompt_key=HARD_DISTRACTOR_PROMPT_KEY)
+                if not job["model"] and q_cfg.model:
+                    job["model"] = q_cfg.model
+                if not job.get("provider_id") and q_cfg.provider_id:
+                    job["provider_id"] = q_cfg.provider_id
+                if not job.get("provider_name") and q_cfg.provider_name:
+                    job["provider_name"] = q_cfg.provider_name
             _persist(job, session)
         finally:
             if own_session:
@@ -147,11 +194,79 @@ def new_job(
     return job
 
 
-def update_progress(job: dict, pct: int) -> None:
+def update_progress(job: dict, pct: int, db=None) -> None:
     with _lock:
         if job["status"] == "running":
             job["progress"] = max(job["progress"], min(95, int(pct)))
-            _persist(job)
+            _persist(job, db=db)
+
+
+def update_job_status(
+    job: dict,
+    *,
+    pct: Optional[int] = None,
+    stage: Optional[str] = None,
+    stage_label: Optional[str] = None,
+    force_persist: bool = False,
+    db=None,
+) -> None:
+    """Update live stage text and progress percentage for a running job (throttled)."""
+    with _lock:
+        if job["status"] != "running":
+            return
+        significant = force_persist
+        if pct is not None:
+            new_pct = max(job["progress"], min(95, int(pct)))
+            if new_pct != job["progress"]:
+                job["progress"] = new_pct
+        if stage is not None and stage != job.get("stage"):
+            job["stage"] = stage
+            significant = True
+        if stage_label is not None and stage_label != job.get("stage_label"):
+            job["stage_label"] = stage_label
+            job["summary"] = stage_label
+            if job.get("stage") in ("preparing", "saving"):
+                significant = True
+        now = time.monotonic()
+        last = _job_last_persist.get(job["id"], 0.0)
+        if significant or (now - last) >= 0.45:
+            _job_last_persist[job["id"]] = now
+            _persist(job, db=db)
+
+
+def _start_progress_bridge(
+    job: dict,
+    stop_event: threading.Event,
+    *,
+    start_pct: int = 18,
+    max_pct: int = 86,
+    step: int = 4,
+    interval: float = 1.5,
+    stage: str = "generating",
+    stage_label: str = "正在调用生图模型绘制封面…",
+) -> threading.Thread:
+    """Smoothly advance progress while awaiting non-streaming API calls (e.g. image gen)."""
+    update_job_status(
+        job,
+        pct=start_pct,
+        stage=stage,
+        stage_label=stage_label,
+        force_persist=True,
+    )
+
+    def _tick() -> None:
+        current = start_pct
+        while not stop_event.wait(interval):
+            with _lock:
+                if job["status"] != "running":
+                    break
+            if current < max_pct:
+                current = min(max_pct, current + step)
+                update_job_status(job, pct=current, stage=stage, stage_label=stage_label)
+
+    thread = threading.Thread(target=_tick, daemon=True, name=f"job-bridge-{job['id']}")
+    thread.start()
+    return thread
 
 
 def update_audit_status(
@@ -195,10 +310,12 @@ def update_audit_status(
 def record_done(job: dict, result: dict, summary: str, model: str = "", db=None) -> dict:
     with _lock:
         job.update(status="done", result=result, summary=summary,
-                   finished_at=_now_iso(), error=None, progress=100)
+                   finished_at=_now_iso(), error=None, progress=100,
+                   stage="done", stage_label=summary or "已完成")
         if model:
             job["model"] = model
         job["duration_ms"] = int((time.time() - _started_ts(job)) * 1000)
+        _job_last_persist.pop(job["id"], None)
         _persist(job, db)
     return job
 
@@ -207,8 +324,10 @@ def record_fail(job: dict, error: object, db=None) -> dict:
     # 带异常类型名，避免再出现只有一个 "0" 的错误（那其实是 KeyError(0)）
     text = f"{type(error).__name__}: {error}" if isinstance(error, BaseException) else str(error)
     with _lock:
-        job.update(status="failed", error=text[:500], finished_at=_now_iso())
+        job.update(status="failed", error=text[:500], finished_at=_now_iso(),
+                   stage="failed", stage_label="执行失败")
         job["duration_ms"] = int((time.time() - _started_ts(job)) * 1000)
+        _job_last_persist.pop(job["id"], None)
         _persist(job, db)
     return job
 
@@ -260,7 +379,7 @@ def list_issues(db, *, page=1, size=20):
         GenerationJob.started_at.desc(), GenerationJob.id.desc(),
     ).yield_per(200)
     fields = ("id", "kind", "date", "difficulty", "cefr_level", "model", "provider_name", "status", "progress",
-              "started_at", "finished_at", "duration_ms", "error", "retry_of")
+              "stage", "stage_label", "started_at", "finished_at", "duration_ms", "error", "retry_of")
     for row in query:
         job = json.loads(row[0])
         if job.get("kind") not in ("autofill", "regenerate", "preview"):
@@ -325,8 +444,21 @@ def start_image_job(content_id: int, target_date: Optional[date] = None) -> Opti
         try:
             content = db.query(DailyContent).filter_by(id=content_id).first()
             if content:
-                ok = asyncio.run(generate_content_image(db, content))
+                update_job_status(job, pct=10, stage="preparing", stage_label="正在准备封面提示词…", force_persist=True)
+                stop_event = threading.Event()
+                bridge = _start_progress_bridge(
+                    job,
+                    stop_event,
+                    stage="generating",
+                    stage_label="正在调用生图模型绘制主题封面…",
+                )
+                try:
+                    ok = asyncio.run(generate_content_image(db, content))
+                finally:
+                    stop_event.set()
+                    bridge.join(timeout=0.5)
                 if ok:
+                    update_job_status(job, pct=94, stage="saving", stage_label="正在保存封面图片…", force_persist=True)
                     record_done(job, {"content_id": content_id}, "主题配图已就绪",
                                 model=resolve_image_provider(db).model)
                 else:
@@ -373,8 +505,21 @@ def start_revision_image_job(revision_id: str, retry_of=None) -> Optional[dict]:
             if revision is None:
                 record_fail(job, "课程草稿已移除", db=db)
                 return
-            ok = asyncio.run(generate_revision_image(db, revision))
+            update_job_status(job, pct=10, stage="preparing", stage_label="正在准备草稿封面提示词…", force_persist=True)
+            stop_event = threading.Event()
+            bridge = _start_progress_bridge(
+                job,
+                stop_event,
+                stage="generating",
+                stage_label="正在调用生图模型绘制课程封面…",
+            )
+            try:
+                ok = asyncio.run(generate_revision_image(db, revision))
+            finally:
+                stop_event.set()
+                bridge.join(timeout=0.5)
             if ok:
+                update_job_status(job, pct=94, stage="saving", stage_label="正在保存封面图片…", force_persist=True)
                 record_done(
                     job, {"revision_id": revision_id}, "主题封面已就绪", model=cfg.model, db=db,
                 )
@@ -426,7 +571,20 @@ def start_category_image_job(category: str) -> Optional[dict]:
     def run():
         db = SessionLocal()
         try:
-            created = asyncio.run(generate_category_image(db, category, force=True))
+            update_job_status(job, pct=10, stage="preparing", stage_label="正在准备大类封面提示词…", force_persist=True)
+            stop_event = threading.Event()
+            bridge = _start_progress_bridge(
+                job,
+                stop_event,
+                stage="generating",
+                stage_label="正在调用生图模型绘制大类封面…",
+            )
+            try:
+                created = asyncio.run(generate_category_image(db, category, force=True))
+            finally:
+                stop_event.set()
+                bridge.join(timeout=0.5)
+            update_job_status(job, pct=94, stage="saving", stage_label="正在保存大类封面…", force_persist=True)
             record_done(job, {"category": category, "created": created},
                         "大类封面已更新", model=resolve_image_provider(db).model)
         except BaseException as exc:  # noqa: BLE001 — 线程内任何异常都要落记录
@@ -467,7 +625,14 @@ def start_distractor_prewarm_job(content_id: int, target_date: Optional[date] = 
         db = SessionLocal()
         try:
             from app.routers.quiz import prewarm_content_distractors
-            stats = asyncio.run(prewarm_content_distractors(db, content_id))
+
+            def _on_prewarm_progress(pct: int, label: str) -> None:
+                update_job_status(job, pct=pct, stage="generating", stage_label=label)
+
+            kwargs: dict[str, Any] = {}
+            if _accepts_kwarg(prewarm_content_distractors, "on_progress"):
+                kwargs["on_progress"] = _on_prewarm_progress
+            stats = asyncio.run(prewarm_content_distractors(db, content_id, **kwargs))
             if stats["questions"] == 0:
                 record_done(job, stats, "该课没有可 AI 增强的选择题", model=model, db=db)
             elif stats["ready"] >= stats["questions"]:
@@ -505,7 +670,14 @@ def start_preview_job(target: date, difficulty: str = "intermediate") -> dict:
         try:
             from app.utils.content_gen import resolve_content_provider
 
-            day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
+            gen_kwargs: dict[str, Any] = {
+                "on_progress": _progress_updater(job),
+                "difficulty": diff,
+            }
+            if _accepts_kwarg(generate_day_content, "on_status"):
+                gen_kwargs["on_status"] = lambda **kw: update_job_status(job, **kw)
+            day = asyncio.run(generate_day_content(db, target, **gen_kwargs))
+            update_job_status(job, pct=95, stage="saving", stage_label="正在校验并写入待审核草稿…", force_persist=True)
             model = resolve_content_provider(db, diff).model
             day["model"] = model
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
@@ -561,7 +733,14 @@ def start_regenerate_job(target: date, retry_of=None, difficulty: str = "interme
                     job["provider_id"] = active_cfg.provider_id
                     job["provider_name"] = active_cfg.provider_name
                     _persist(job, db)
-            day = asyncio.run(generate_day_content(db, target, on_progress=_progress_updater(job), difficulty=diff))
+            gen_kwargs: dict[str, Any] = {
+                "on_progress": _progress_updater(job),
+                "difficulty": diff,
+            }
+            if _accepts_kwarg(generate_day_content, "on_status"):
+                gen_kwargs["on_status"] = lambda **kw: update_job_status(job, **kw)
+            day = asyncio.run(generate_day_content(db, target, **gen_kwargs))
+            update_job_status(job, pct=95, stage="saving", stage_label="正在校验并写入待审核草稿…", force_persist=True)
             revision = stage_content(db, ContentImport(**day), job["base_hash"])
             supersede_sibling_active_revisions(
                 db,
@@ -652,6 +831,7 @@ def start_day_audit_job(
             with _lock:
                 job["stage"] = "done"
                 job["stage_label"] = f"审计完成 · {summary}"
+                _audit_last_persist.pop(job["id"], None)
             record_done(job, result, summary, model=result.get("auditor_model") or cfg.model, db=db)
         except BaseException as exc:  # noqa: BLE001
             db.rollback()
@@ -668,7 +848,7 @@ def start_day_audit_job(
     return job
 
 
-def _progress_updater(job: dict):
+def _progress_updater(job: dict, db=None):
     """流式输出 → 任务进度；节流到 ~0.5s 一次，避免高频抢锁。"""
     state = {"last": 0.0}
 
@@ -677,6 +857,6 @@ def _progress_updater(job: dict):
         if pct < 95 and now - state["last"] < 0.5:
             return
         state["last"] = now
-        update_progress(job, pct)
+        update_progress(job, pct, db=db)
 
     return on_progress

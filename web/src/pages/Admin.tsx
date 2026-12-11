@@ -15,6 +15,15 @@ import ConversationSettingsPanel from '../components/ConversationSettingsPanel'
 import AdminAISettingsPanel from '../components/AdminAISettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import AdminDayAuditModal from '../components/AdminDayAuditModal'
+import { AIJobProgressCard, AIJobProgressModal } from '../components/AIJobProgress'
+import {
+  CONTENT_GEN_STEPS,
+  DISTRACTOR_STEPS,
+  IMAGE_GEN_STEPS,
+  computeElapsedSeconds,
+  currentTimestampMs,
+  pollGenJob,
+} from '../lib/aiJobProgress'
 import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
 import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
@@ -33,17 +42,6 @@ import type {
   RedeemCodeGenerateResponse, RedeemCodeItem, RedeemCodeListResponse, RedeemCodePlain,
 } from '../types/admin'
 import '../styles/admin.css'
-
-/** 生成任务跑在服务端后台，这里轮询到终态（最长 15 分钟） */
-async function waitForJob(jobId: string, intervalMs = 3000): Promise<GenJob> {
-  for (let i = 0; i < 300; i++) {
-    const job = await adminApi.get<GenJob>(`/admin/generate/job/${jobId}`)
-    if (job.status === 'done') return job
-    if (job.status === 'failed') throw new Error(job.error || '生成失败')
-    await new Promise((r) => setTimeout(r, intervalMs))
-  }
-  throw new Error('等待超时（15 分钟），可稍后刷新后台查看结果')
-}
 
 /** 后台内容管理：按日管理 AI 生成的短语/单词/干扰项，配置中转站模型与提示词 */
 
@@ -390,6 +388,22 @@ function AdminCoversPanel() {
   >({})
   const [dayImageFailures, setDayImageFailures] = useState<Record<string, string>>({})
   const [preview, setPreview] = useState<CoverPreviewState | null>(null)
+  const [activeCoverJob, setActiveCoverJob] = useState<{
+    title: string
+    job: GenJob
+    startedAtMs: number
+    retryTarget: { kind: 'category'; category: string } | { kind: 'day'; day: CoverDay }
+  } | null>(null)
+  const [coverNowMs, setCoverNowMs] = useState(() => Date.now())
+  const coverPollAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!activeCoverJob || activeCoverJob.job.status !== 'running') return
+    const timer = window.setInterval(() => setCoverNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [activeCoverJob])
+
+  useEffect(() => () => { coverPollAbortRef.current?.abort() }, [])
 
   const openPreview = (src: string, alt: string, title: string) => {
     setPreview({ src, alt, title })
@@ -403,14 +417,54 @@ function AdminCoversPanel() {
   }
 
   const regenerateCategory = async (category: string) => {
+    const catLabel = data?.categories.find((c) => c.key === category)?.label || category
+    coverPollAbortRef.current?.abort()
+    const controller = new AbortController()
+    coverPollAbortRef.current = controller
+    const now = currentTimestampMs()
+    setCoverNowMs(now)
     setBusy(`cat:${category}`)
     try {
       const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/covers/category/${category}/generate`, {})
-      const job = await waitForJob(job_id)
-      showToast(job.status === 'done' ? '大类封面已更新' : job.error || '生成失败')
-      refresh()
+      setActiveCoverJob({
+        title: `正在生成「${catLabel}」大类封面`,
+        startedAtMs: now,
+        retryTarget: { kind: 'category', category },
+        job: {
+          id: job_id,
+          kind: 'category',
+          date: category,
+          model: '',
+          status: 'running',
+          progress: 10,
+          stage: 'preparing',
+          stage_label: '正在准备大类封面提示词…',
+          started_at: new Date(now).toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        },
+      })
+      const job = await pollGenJob(job_id, {
+        intervalMs: 850,
+        signal: controller.signal,
+        onUpdate: (snap) => setActiveCoverJob((prev) => (prev ? { ...prev, job: snap } : prev)),
+      })
+      if (job.status === 'done') {
+        showToast(job.summary || '大类封面已更新')
+        setActiveCoverJob(null)
+        refresh()
+      }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '生成失败')
+      if ((e as DOMException)?.name === 'AbortError') return
+      const msg = e instanceof Error ? e.message : '生成失败'
+      setActiveCoverJob((prev) => (prev ? {
+        ...prev,
+        job: { ...prev.job, status: 'failed', error: msg },
+      } : prev))
+      showToast(msg)
     } finally {
       setBusy(null)
     }
@@ -430,14 +484,53 @@ function AdminCoversPanel() {
   }
 
   const regenerateDay = async (day: CoverDay) => {
+    coverPollAbortRef.current?.abort()
+    const controller = new AbortController()
+    coverPollAbortRef.current = controller
+    const now = currentTimestampMs()
+    setCoverNowMs(now)
     setBusy(`day:${day.date}`)
     try {
       const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/day/${day.date}/image`, {})
-      const job = await waitForJob(job_id)
-      showToast(job.status === 'done' ? '封面已生成' : job.error || '生成失败')
-      refresh()
+      setActiveCoverJob({
+        title: `正在生成 ${day.date} 专属封面（${day.theme_zh}）`,
+        startedAtMs: now,
+        retryTarget: { kind: 'day', day },
+        job: {
+          id: job_id,
+          kind: 'image',
+          date: day.date,
+          model: '',
+          status: 'running',
+          progress: 10,
+          stage: 'preparing',
+          stage_label: '正在准备主题封面提示词…',
+          started_at: new Date(now).toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        },
+      })
+      const job = await pollGenJob(job_id, {
+        intervalMs: 850,
+        signal: controller.signal,
+        onUpdate: (snap) => setActiveCoverJob((prev) => (prev ? { ...prev, job: snap } : prev)),
+      })
+      if (job.status === 'done') {
+        showToast('封面已生成')
+        setActiveCoverJob(null)
+        refresh()
+      }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '生成失败')
+      if ((e as DOMException)?.name === 'AbortError') return
+      const msg = e instanceof Error ? e.message : '生成失败'
+      setActiveCoverJob((prev) => (prev ? {
+        ...prev,
+        job: { ...prev.job, status: 'failed', error: msg },
+      } : prev))
+      showToast(msg)
     } finally {
       setBusy(null)
     }
@@ -656,6 +749,38 @@ function AdminCoversPanel() {
         </div>
       </details>
       {preview && <CoverPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
+      <AIJobProgressModal
+        open={Boolean(activeCoverJob)}
+        title={activeCoverJob?.title}
+        status={activeCoverJob?.job.status ?? 'running'}
+        progress={activeCoverJob?.job.progress ?? 0}
+        stage={activeCoverJob?.job.stage}
+        stageLabel={activeCoverJob?.job.stage_label}
+        steps={IMAGE_GEN_STEPS}
+        providerName={activeCoverJob?.job.provider_name}
+        model={activeCoverJob?.job.model}
+        elapsedSec={activeCoverJob ? computeElapsedSeconds(activeCoverJob.job.started_at, activeCoverJob.startedAtMs, coverNowMs) : 0}
+        error={activeCoverJob?.job.error}
+        summary={activeCoverJob?.job.summary}
+        onClose={() => setActiveCoverJob(null)}
+        actions={activeCoverJob?.job.status === 'failed' ? (
+          <>
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const target = activeCoverJob.retryTarget
+                if (target.kind === 'category') void regenerateCategory(target.category)
+                else void regenerateDay(target.day)
+              }}
+            >
+              <RefreshCw size={14} />重试
+            </button>
+            <button className="btn btn-outline btn-sm" onClick={() => setActiveCoverJob(null)}>
+              <X size={14} />关闭
+            </button>
+          </>
+        ) : undefined}
+      />
     </div>
   )
 }
@@ -677,13 +802,33 @@ function DayEditor({ dateStr, initialDifficulty, onBack }: {
     () => adminApi.get(`/admin/content/day/${dateStr}${diffQuery}`), [dateStr, tier],
   )
   // 生成弹框：running(进度条) → failed(错误) ；draft 存在时弹框显示勾选替换
-  const [modal, setModal] = useState<{ phase: 'running' | 'failed'; jobId: string; progress: number; error?: string } | null>(null)
+  const [modal, setModal] = useState<{
+    phase: 'running' | 'failed'
+    jobId: string
+    progress: number
+    stage?: string
+    stageLabel?: string
+    model?: string
+    providerName?: string | null
+    error?: string
+  } | null>(null)
   const [draft, setDraft] = useState<DraftDay | null>(null)
   const [waited, setWaited] = useState(0)
   const [section, setSection] = useState<'phrase' | 'word' | 'distractor'>('phrase')
   const [generatingImage, setGeneratingImage] = useState(false)
+  const [imageJob, setImageJob] = useState<{ job: GenJob; startedAtMs: number } | null>(null)
+  const [imageNowMs, setImageNowMs] = useState(() => Date.now())
+  const imageAbortRef = useRef<AbortController | null>(null)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [auditModalOpen, setAuditModalOpen] = useState(false)
+
+  useEffect(() => {
+    if (!imageJob || imageJob.job.status !== 'running') return
+    const timer = window.setInterval(() => setImageNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [imageJob])
+
+  useEffect(() => () => { imageAbortRef.current?.abort() }, [])
 
   /** 后端返回的 image_url 是 /api/v1/... 相对路径，展示时拼上 API 基地址 */
   // 有效封面：专属配图优先，否则回落到大类默认图（均可点击看原图）
@@ -704,14 +849,48 @@ function DayEditor({ dateStr, initialDifficulty, onBack }: {
   }
 
   const generateImage = async () => {
+    imageAbortRef.current?.abort()
+    const controller = new AbortController()
+    imageAbortRef.current = controller
+    const now = currentTimestampMs()
+    setImageNowMs(now)
     setGeneratingImage(true)
     try {
       const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/day/${dateStr}/image${diffQuery}`, {})
-      const job = await waitForJob(job_id)
-      showToast(job.status === 'done' ? '主题配图已就绪' : job.error || '配图失败，已保留兜底图')
-      refresh()
+      setImageJob({
+        startedAtMs: now,
+        job: {
+          id: job_id,
+          kind: 'image',
+          date: dateStr,
+          model: '',
+          status: 'running',
+          progress: 10,
+          stage: 'preparing',
+          stage_label: '正在准备主题封面提示词…',
+          started_at: new Date(now).toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        },
+      })
+      const job = await pollGenJob(job_id, {
+        intervalMs: 850,
+        signal: controller.signal,
+        onUpdate: (snap) => setImageJob((prev) => (prev ? { ...prev, job: snap } : prev)),
+      })
+      if (job.status === 'done') {
+        showToast('主题配图已就绪')
+        setImageJob(null)
+        refresh()
+      }
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '配图失败')
+      if ((error as DOMException)?.name === 'AbortError') return
+      const msg = error instanceof Error ? error.message : '配图失败'
+      setImageJob((prev) => (prev ? { ...prev, job: { ...prev.job, status: 'failed', error: msg } } : prev))
+      showToast(msg)
     } finally {
       setGeneratingImage(false)
     }
@@ -743,16 +922,32 @@ function DayEditor({ dateStr, initialDifficulty, onBack }: {
           setModal(null)
           showToast(`待审核草稿已生成（${job.model}，${Math.round((job.duration_ms ?? 0) / 1000)}s）`)
         } else if (job.status === 'failed') {
-          setModal({ phase: 'failed', jobId: runningJobId, progress: 0, error: job.error ?? '生成失败' })
+          setModal({
+            phase: 'failed',
+            jobId: runningJobId,
+            progress: job.progress ?? 0,
+            stage: 'failed',
+            stageLabel: job.stage_label || '生成失败',
+            model: job.model,
+            providerName: job.provider_name,
+            error: job.error ?? '生成失败',
+          })
         } else {
-          setModal((m) => (m && m.phase === 'running' ? { ...m, progress: job.progress ?? m.progress } : m))
+          setModal((m) => (m && m.phase === 'running' ? {
+            ...m,
+            progress: job.progress ?? m.progress,
+            stage: job.stage ?? m.stage,
+            stageLabel: job.stage_label ?? m.stageLabel,
+            model: job.model || m.model,
+            providerName: job.provider_name ?? m.providerName,
+          } : m))
         }
       } catch {
         /* 网络抖动，下一秒再试 */
       }
     }
     void tick()
-    const poll = window.setInterval(() => void tick(), 1000)
+    const poll = window.setInterval(() => void tick(), 900)
     const timer = window.setInterval(() => setWaited((s) => s + 1), 1000)
     return () => {
       stop = true
@@ -766,7 +961,13 @@ function DayEditor({ dateStr, initialDifficulty, onBack }: {
     setWaited(0)
     void adminApi
       .post<{ job_id: string }>(`/admin/generate/day/${dateStr}/preview${diffQuery}`, {})
-      .then(({ job_id }) => setModal({ phase: 'running', jobId: job_id, progress: 0 }))
+      .then(({ job_id }) => setModal({
+        phase: 'running',
+        jobId: job_id,
+        progress: 5,
+        stage: 'preparing',
+        stageLabel: '正在准备主题与历史去重词库…',
+      }))
       .catch((e: unknown) => showToast(e instanceof Error ? e.message : '启动失败'))
   }
 
@@ -911,32 +1112,38 @@ function DayEditor({ dateStr, initialDifficulty, onBack }: {
           <div className="modal">
             {modal?.phase === 'running' && (
               <div className="modal__body">
-                <div className="modal__title">AI 正在生成替换草稿</div>
-                <div className="hint" style={{ fontSize: 13, marginBottom: 12 }}>
-                  {day.theme_zh} · 已等待 {waited}s
-                </div>
-                <div className="track" style={{ height: 10 }}>
-                  <div className="fill" style={{ width: `${modal.progress}%`, transition: 'width .4s ease' }} />
-                </div>
-                <div className="row" style={{ justifyContent: 'space-between', marginTop: 6 }}>
-                  <span className="hint mono" style={{ fontSize: 12 }}>{modal.progress}%</span>
-                  <span className="hint" style={{ fontSize: 12 }}>进度按模型输出量估算</span>
-                </div>
+                <AIJobProgressCard
+                  title={`AI 正在生成替换草稿 · ${day.theme_zh}`}
+                  status="running"
+                  progress={modal.progress}
+                  stage={modal.stage}
+                  stageLabel={modal.stageLabel || '进度按模型输出量估算'}
+                  steps={CONTENT_GEN_STEPS}
+                  providerName={modal.providerName}
+                  model={modal.model}
+                  elapsedSec={waited}
+                />
               </div>
             )}
             {modal?.phase === 'failed' && (
               <div className="modal__body">
-                <div className="modal__title" style={{ color: 'var(--color-error)' }}>生成失败</div>
-                <div className="hint" style={{ fontSize: 13, wordBreak: 'break-all', margin: '8px 0 14px' }}>
-                  {modal.error}
-                </div>
-                <div className="hint" style={{ fontSize: 12, marginBottom: 12 }}>
-                  常见原因：API Key 无效（401）、中转站上游不可用（502）、模型输出不合规。
-                </div>
-                <div className="row" style={{ gap: 8 }}>
-                  <button className="btn btn-primary" onClick={startPreview}><RefreshCw size={14} />重试</button>
-                  <button className="btn btn-outline" onClick={() => setModal(null)}><X size={14} />关闭</button>
-                </div>
+                <AIJobProgressCard
+                  title="生成失败"
+                  status="failed"
+                  progress={modal.progress}
+                  stage="failed"
+                  stageLabel={modal.stageLabel || '常见原因：API Key 无效（401）、中转站上游不可用（502）、模型输出不合规。'}
+                  providerName={modal.providerName}
+                  model={modal.model}
+                  elapsedSec={waited}
+                  error={modal.error}
+                  actions={(
+                    <>
+                      <button className="btn btn-primary" onClick={startPreview}><RefreshCw size={14} />重试</button>
+                      <button className="btn btn-outline" onClick={() => setModal(null)}><X size={14} />关闭</button>
+                    </>
+                  )}
+                />
               </div>
             )}
             {!modal && draft && (
@@ -950,6 +1157,32 @@ function DayEditor({ dateStr, initialDifficulty, onBack }: {
           </div>
         </div>
       )}
+
+      <AIJobProgressModal
+        open={Boolean(imageJob)}
+        title={`AI 正在生成主题封面 · ${day.theme_zh}`}
+        status={imageJob?.job.status ?? 'running'}
+        progress={imageJob?.job.progress ?? 0}
+        stage={imageJob?.job.stage}
+        stageLabel={imageJob?.job.stage_label}
+        steps={IMAGE_GEN_STEPS}
+        providerName={imageJob?.job.provider_name}
+        model={imageJob?.job.model}
+        elapsedSec={imageJob ? computeElapsedSeconds(imageJob.job.started_at, imageJob.startedAtMs, imageNowMs) : 0}
+        error={imageJob?.job.error}
+        summary={imageJob?.job.summary}
+        onClose={() => setImageJob(null)}
+        actions={imageJob?.job.status === 'failed' ? (
+          <>
+            <button className="btn btn-primary btn-sm" onClick={() => void generateImage()}>
+              <RefreshCw size={14} />重试
+            </button>
+            <button className="btn btn-outline btn-sm" onClick={() => setImageJob(null)}>
+              <X size={14} />关闭
+            </button>
+          </>
+        ) : undefined}
+      />
 
       <AdminDayAuditModal
         open={auditModalOpen}
@@ -1443,21 +1676,64 @@ function DistractorSection({ contentId }: { contentId: number }) {
   const [edits, setEdits] = useState<Record<number, string>>({})
   const [savingId, setSavingId] = useState<number | null>(null)
   const [prewarming, setPrewarming] = useState(false)
+  const [prewarmJob, setPrewarmJob] = useState<{ job: GenJob; startedAtMs: number } | null>(null)
+  const [prewarmNowMs, setPrewarmNowMs] = useState(() => Date.now())
+  const prewarmAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!prewarmJob || prewarmJob.job.status !== 'running') return
+    const timer = window.setInterval(() => setPrewarmNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [prewarmJob])
+
+  useEffect(() => () => { prewarmAbortRef.current?.abort() }, [])
 
   /** 预热/补齐该课全部选择题的 AI 干扰项（后台任务，已缓存的跳过） */
   const prewarm = async () => {
+    prewarmAbortRef.current?.abort()
+    const controller = new AbortController()
+    prewarmAbortRef.current = controller
+    const now = currentTimestampMs()
+    setPrewarmNowMs(now)
     setPrewarming(true)
     try {
       const { job_id } = await adminApi.post<{ job_id: string }>(`/admin/content/${contentId}/distractors/prewarm`, {})
-      const job = await waitForJob(job_id)
+      setPrewarmJob({
+        startedAtMs: now,
+        job: {
+          id: job_id,
+          kind: 'distractor',
+          date: '',
+          model: '',
+          status: 'running',
+          progress: 5,
+          stage: 'preparing',
+          stage_label: '正在扫描课程选择题与已有干扰项缓存…',
+          started_at: new Date(now).toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        },
+      })
+      const job = await pollGenJob(job_id, {
+        intervalMs: 850,
+        signal: controller.signal,
+        onUpdate: (snap) => setPrewarmJob((prev) => (prev ? { ...prev, job: snap } : prev)),
+      })
       if (job.status === 'done') {
         showToast(job.summary || '干扰项已预热')
+        setPrewarmJob(null)
+        refresh()
       } else {
         showToast(job.error || '部分题目预热失败，可重试补齐')
       }
-      refresh()
     } catch (e) {
-      showToast(e instanceof Error ? e.message : '预热失败')
+      if ((e as DOMException)?.name === 'AbortError') return
+      const msg = e instanceof Error ? e.message : '预热失败'
+      setPrewarmJob((prev) => (prev ? { ...prev, job: { ...prev.job, status: 'failed', error: msg } } : prev))
+      showToast(msg)
     } finally {
       setPrewarming(false)
     }
@@ -1498,14 +1774,44 @@ function DistractorSection({ contentId }: { contentId: number }) {
 
   // 预热按钮：发布后自动预热失败、或想给存量课补齐时手动触发（已缓存的组合会跳过）
   const prewarmBar = (
-    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-      <span className="hint" style={{ fontSize: 12 }}>
-        发布时会自动预热全部选择题；这里可手动补齐缺失的（已缓存的不会重复生成）。
-      </span>
-      <button className="btn btn-outline" disabled={prewarming} onClick={() => void prewarm()}>
-        {prewarming ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-        {prewarming ? '预热中…' : '预热干扰项'}
-      </button>
+    <div style={{ marginBottom: 12 }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <span className="hint" style={{ fontSize: 12 }}>
+          发布时会自动预热全部选择题；这里可手动补齐缺失的（已缓存的不会重复生成）。
+        </span>
+        <button className="btn btn-outline" disabled={prewarming} onClick={() => void prewarm()}>
+          {prewarming ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+          {prewarming ? '预热中…' : '预热干扰项'}
+        </button>
+      </div>
+      {prewarmJob && (
+        <div style={{ marginTop: 10 }}>
+          <AIJobProgressCard
+            compact
+            title={prewarmJob.job.status === 'failed' ? 'AI 干扰项预热未完全成功' : 'AI 正在预热选择题干扰项'}
+            status={prewarmJob.job.status}
+            progress={prewarmJob.job.progress ?? 0}
+            stage={prewarmJob.job.stage}
+            stageLabel={prewarmJob.job.stage_label}
+            steps={DISTRACTOR_STEPS}
+            providerName={prewarmJob.job.provider_name}
+            model={prewarmJob.job.model}
+            elapsedSec={computeElapsedSeconds(prewarmJob.job.started_at, prewarmJob.startedAtMs, prewarmNowMs)}
+            error={prewarmJob.job.error}
+            summary={prewarmJob.job.summary}
+            actions={prewarmJob.job.status === 'failed' ? (
+              <>
+                <button className="btn btn-outline btn-sm" onClick={() => void prewarm()}>
+                  <RefreshCw size={13} />重试补齐
+                </button>
+                <button className="btn btn-outline btn-sm" onClick={() => setPrewarmJob(null)}>
+                  <X size={13} />收起
+                </button>
+              </>
+            ) : undefined}
+          />
+        </div>
+      )}
     </div>
   )
 

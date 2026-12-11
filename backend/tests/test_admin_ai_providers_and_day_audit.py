@@ -1025,6 +1025,138 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         issues_after = self.client.get("/api/v1/admin/generate/issues", headers=ADMIN_KEY).json()
         self.assertEqual(issues_after["failed_count"], 0)
 
+    def test_regenerate_and_issues_expose_live_stage_and_thinking_progress(self):
+        target = date(2026, 12, 18)
+        self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Amazingzz",
+            "protocol": "openai_compatible",
+            "base_url": "https://amazingzz.example.com/v1",
+            "api_key": "sk-amz-secret-9876",
+            "models": ["gpt-6.2-sol"],
+            "default_model": "gpt-6.2-sol",
+            "is_default": True,
+        })
+        db = self.SessionLocal()
+        try:
+            failed_job = gen_jobs.new_job("autofill", target.isoformat(), model="gpt-6.2-sol", db=db, difficulty="intermediate")
+            gen_jobs.record_fail(failed_job, "ProviderError: 上游超时", db=db)
+        finally:
+            db.close()
+
+        thinking_seen = threading.Event()
+        streaming_seen = threading.Event()
+        release_stream = threading.Event()
+
+        async def fake_stream(cfg, messages, on_delta=None, on_thinking=None, **_kw):
+            if on_thinking:
+                on_thinking("thinking " * 80)
+                thinking_seen.set()
+            release_stream.wait(timeout=3.0)
+            payload = _build_day(target, difficulty="intermediate", cefr_level="B1-B2", seed="s")
+            text = json.dumps(payload, ensure_ascii=False)
+            if on_delta:
+                on_delta(text)
+                streaming_seen.set()
+            return text
+
+        with patch("app.utils.content_gen.chat_completion_stream", new=fake_stream):
+            retry_resp = self.client.post(f"/api/v1/admin/generate/job/{failed_job['id']}/retry", headers=ADMIN_KEY)
+            self.assertEqual(retry_resp.status_code, 200, retry_resp.text)
+            job_id = retry_resp.json()["job_id"]
+
+            self.assertTrue(thinking_seen.wait(timeout=3.0), "expected on_thinking callback")
+            # Wait briefly for throttled snapshot persistence during thinking
+            snap = None
+            for _ in range(40):
+                res = self.client.get(f"/api/v1/admin/generate/job/{job_id}", headers=ADMIN_KEY).json()
+                if res.get("stage") == "thinking" and "深度思考" in (res.get("stage_label") or ""):
+                    snap = res
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(snap)
+            self.assertEqual(snap["stage"], "thinking")
+            self.assertIn("思考", snap["stage_label"])
+
+            issues_running = self.client.get("/api/v1/admin/generate/issues", headers=ADMIN_KEY).json()
+            self.assertEqual(issues_running["running_count"], 1)
+            self.assertEqual(issues_running["items"][0]["stage"], "thinking")
+            self.assertIn("思考", issues_running["items"][0]["stage_label"])
+
+            release_stream.set()
+            self.assertTrue(streaming_seen.wait(timeout=3.0))
+            done_job = self._wait_job(job_id)
+
+        self.assertEqual(done_job["status"], "done", done_job)
+        self.assertEqual(done_job["stage"], "done")
+        self.assertEqual(done_job["progress"], 100)
+
+    def test_category_image_and_distractor_prewarm_report_stage_and_progress(self):
+        # Enable image provider & text provider
+        provider = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "ImgAndText",
+            "protocol": "openai_compatible",
+            "base_url": "https://img.example.com/v1",
+            "api_key": "sk-img-key-1234",
+            "models": ["gpt-4o", "gpt-image-1"],
+            "default_model": "gpt-4o",
+            "is_default": True,
+        }).json()
+        self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "image_enabled": True,
+            "image_provider_id": provider["id"],
+            "image_model": "gpt-image-1",
+        })
+
+        def wait_thread_and_get(job_id: str, thread_prefix: str) -> dict:
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                t = next((th for th in threading.enumerate() if th.name == f"gen-job-{thread_prefix}"), None)
+                if t is None or not t.is_alive():
+                    snap = self.client.get(f"/api/v1/admin/generate/job/{job_id}", headers=ADMIN_KEY).json()
+                    if snap.get("status") != "running":
+                        return snap
+                time.sleep(0.03)
+            raise AssertionError(f"job {job_id} thread {thread_prefix} did not finish in time")
+
+        with patch("app.utils.gen_jobs.generate_category_image", new=AsyncMock(return_value=True)):
+            cat_job = gen_jobs.start_category_image_job("daily")
+            self.assertIsNotNone(cat_job)
+            done_cat = wait_thread_and_get(cat_job["id"], "category-daily")
+        self.assertEqual(done_cat["status"], "done", done_cat)
+        self.assertEqual(done_cat["stage"], "done")
+        self.assertEqual(done_cat["progress"], 100)
+        self.assertEqual(done_cat["stage_label"], "大类封面已更新")
+
+        # Distractor prewarm job forwards real per-question progress callbacks
+        mid_seen = threading.Event()
+        release_pw = threading.Event()
+
+        async def fake_prewarm(db, cid, *, batch_size=1, on_progress=None):
+            if on_progress:
+                on_progress(42, "正在生成 AI 干扰项（5/12 题）…")
+            mid_seen.set()
+            release_pw.wait(timeout=3.0)
+            return {"questions": 12, "ready": 12, "newly": 12, "failed": 0}
+
+        with patch("app.routers.quiz.prewarm_content_distractors", new=fake_prewarm):
+            pw_job = gen_jobs.start_distractor_prewarm_job(99, date(2026, 12, 18))
+            self.assertIsNotNone(pw_job)
+            self.assertTrue(mid_seen.wait(timeout=3.0))
+            mid = None
+            for _ in range(30):
+                snap = self.client.get(f"/api/v1/admin/generate/job/{pw_job['id']}", headers=ADMIN_KEY).json()
+                if "5/12" in (snap.get("stage_label") or ""):
+                    mid = snap
+                    break
+                time.sleep(0.03)
+            self.assertIsNotNone(mid)
+            self.assertGreaterEqual(mid.get("progress", 0), 42)
+            self.assertEqual(mid.get("stage"), "generating")
+            release_pw.set()
+            done_pw = wait_thread_and_get(pw_job["id"], "prewarm-99")
+        self.assertEqual(done_pw["status"], "done", done_pw)
+        self.assertEqual(done_pw["progress"], 100)
+
 
 if __name__ == "__main__":
     unittest.main()

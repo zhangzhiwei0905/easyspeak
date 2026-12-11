@@ -12,6 +12,7 @@ import type {
   SpeakingDifficulty, SpeakingGenerationJob, SpeakingQuestionStatus,
   SpeakingRegister,
 } from '../types/admin'
+import { computeElapsedSeconds } from '../lib/aiJobProgress'
 import { ErrorState } from './States'
 
 const STATUS_LABELS: Record<SpeakingQuestionStatus, string> = {
@@ -101,6 +102,7 @@ export default function AdminSpeakingWorkspace() {
   const [batchRejectOpen, setBatchRejectOpen] = useState(false)
   const [batchRejectReason, setBatchRejectReason] = useState('')
   const [batchError, setBatchError] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   const categories = useAdminApi<{ categories: AdminSpeakingCategory[] }>(
@@ -144,6 +146,7 @@ export default function AdminSpeakingWorkspace() {
 
   useEffect(() => {
     if (!runningJobIds) return
+    const elapsedTicker = window.setInterval(() => setNowMs(Date.now()), 1000)
     const ids = runningJobIds.split(',')
     let cancelled = false
     let polling = false
@@ -202,6 +205,7 @@ export default function AdminSpeakingWorkspace() {
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      window.clearInterval(elapsedTicker)
     }
     // Category/question refreshers intentionally use the current hooks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -483,6 +487,9 @@ export default function AdminSpeakingWorkspace() {
             </span>
             <small>
               {currentJob.model || '模型记录中'} · {formatDateTime(currentJob.started_at)}
+              {currentJob.status === 'running' && (
+                <span className="speaking-admin__elapsed mono"> · 已耗时 {computeElapsedSeconds(currentJob.started_at, undefined, nowMs)}s</span>
+              )}
             </small>
             {currentJob.status === 'running' && (
               <div className="speaking-admin__job-progress">

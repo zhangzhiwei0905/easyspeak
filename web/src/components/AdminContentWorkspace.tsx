@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, Eye, Loader2, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
@@ -6,12 +6,14 @@ import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { formatDateTime } from '../lib/format'
 import { toast } from '../lib/toast'
+import { CONTENT_GEN_STEPS, computeElapsedSeconds, currentTimestampMs } from '../lib/aiJobProgress'
+import { AIJobProgressCard } from './AIJobProgress'
 import { ErrorState } from './States'
 import AdminContentLibrary from './AdminContentLibrary'
 import AdminDayAuditModal from './AdminDayAuditModal'
 import AdminPager from './AdminPager'
 import ContentReviewQueue from './ContentReviewQueue'
-import type { AutofillStatus, GenerationIssueResponse } from '../types/admin'
+import type { AutofillStatus, GenerationIssueResponse, GenJob } from '../types/admin'
 
 function AutofillControl() {
   const status = useAdminApi<AutofillStatus>(() => adminApi.get('/admin/autofill'), [])
@@ -162,29 +164,151 @@ function GenerationIssues({ onRetried }: { onRetried?: () => void }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [retryError, setRetryError] = useState<string | null>(null)
+  const [trackedJobs, setTrackedJobs] = useState<Record<string, GenJob>>({})
+  const [trackedStartMs, setTrackedStartMs] = useState<Record<string, number>>({})
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const notifiedJobsRef = useRef<Set<string>>(new Set())
+  const latestIssuesRef = useRef(data.data)
   const dialog = useRef<HTMLDialogElement>(null)
   const selected = data.data?.items.find((item) => item.id === selectedId)
   const refresh = data.refresh
   const runningCount = data.data?.running_count ?? 0
+
+  useEffect(() => {
+    latestIssuesRef.current = data.data
+  }, [data.data])
+
   useEffect(() => {
     if (selected && !dialog.current?.open) dialog.current?.showModal()
     if (!selected && dialog.current?.open) dialog.current.close()
   }, [selected])
+
+  const activeRunningIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const item of data.data?.items ?? []) {
+      if (item.status === 'running') ids.add(item.id)
+    }
+    for (const [id, job] of Object.entries(trackedJobs)) {
+      if (job.status === 'running') ids.add(id)
+    }
+    return [...ids]
+  }, [data.data?.items, trackedJobs])
+  const activeRunningKey = activeRunningIds.join(',')
+
   useEffect(() => {
-    if (runningCount <= 0) return
-    const timer = window.setInterval(() => { if (!document.hidden) refresh() }, 5000)
+    if (!activeRunningKey && runningCount <= 0) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh()
+    }, 1500)
     return () => clearInterval(timer)
-  }, [refresh, runningCount])
+  }, [activeRunningKey, refresh, runningCount])
+
+  useEffect(() => {
+    if (!activeRunningKey) return
+    const ticker = window.setInterval(() => setNowMs(Date.now()), 1000)
+    const ids = activeRunningKey.split(',').filter(Boolean)
+    let cancelled = false
+
+    const pollOnce = async () => {
+      if (document.hidden) return
+      const results = await Promise.allSettled(
+        ids.map((id) => adminApi.get<GenJob>(`/admin/generate/job/${id}`)),
+      )
+      if (cancelled) return
+      let refreshed = false
+      const updates: Record<string, GenJob> = {}
+      const staleIds: string[] = []
+      const snapshot = latestIssuesRef.current
+      const currentItems = snapshot?.items ?? []
+      const currentRunningCount = snapshot?.running_count ?? 0
+      results.forEach((outcome, index) => {
+        const jobId = ids[index]
+        if (outcome.status !== 'fulfilled') {
+          const stillListed = currentItems.some((item) => item.id === jobId)
+          if (!stillListed && snapshot && currentRunningCount === 0) {
+            staleIds.push(jobId)
+          }
+          return
+        }
+        const job = outcome.value
+        if (!job?.id) return
+        updates[job.id] = job
+        if ((job.status === 'done' || job.status === 'failed') && !notifiedJobsRef.current.has(job.id)) {
+          notifiedJobsRef.current.add(job.id)
+          const sec = Math.max(0, Math.round((job.duration_ms ?? 0) / 1000))
+          const modelLabel = [job.provider_name, job.model].filter(Boolean).join(' · ')
+          if (job.status === 'done') {
+            toast(`${job.date} 重新生成完成${modelLabel ? `（${modelLabel}` : ''}${modelLabel && sec > 0 ? `，耗时 ${sec}s` : ''}${modelLabel ? '）' : ''}`)
+          } else {
+            toast(job.error || `${job.date} 重新生成失败`)
+          }
+          refreshed = true
+        }
+      })
+      if (Object.keys(updates).length > 0 || staleIds.length > 0) {
+        setTrackedJobs((prev) => {
+          const next = { ...prev, ...updates }
+          for (const staleId of staleIds) {
+            if (next[staleId]?.status === 'running') {
+              delete next[staleId]
+            }
+          }
+          return next
+        })
+      }
+      if (refreshed) {
+        refresh()
+        onRetried?.()
+      }
+    }
+
+    void pollOnce()
+    const timer = window.setInterval(() => void pollOnce(), 900)
+    return () => {
+      cancelled = true
+      window.clearInterval(ticker)
+      window.clearInterval(timer)
+    }
+  }, [activeRunningKey, onRetried, refresh])
+
   const retry = async (id: string) => {
     if (busy) return
     setBusy(id)
     setRetryError(null)
+    const sourceItem = data.data?.items.find((item) => item.id === id)
     try {
       const res = await adminApi.post<{ job_id: string; status: string; model?: string; provider_name?: string }>(
         `/admin/generate/job/${id}/retry`,
         {},
       )
       setSelectedId(null)
+      const now = currentTimestampMs()
+      const seedModel = res?.model || sourceItem?.model || ''
+      const seedProvider = res?.provider_name ?? sourceItem?.provider_name ?? null
+      setTrackedStartMs((prev) => ({ ...prev, [res.job_id]: now }))
+      setTrackedJobs((prev) => ({
+        ...prev,
+        [res.job_id]: {
+          id: res.job_id,
+          kind: 'regenerate',
+          date: sourceItem?.date ?? '',
+          difficulty: sourceItem?.difficulty,
+          cefr_level: sourceItem?.cefr_level,
+          model: seedModel,
+          provider_name: seedProvider,
+          status: 'running',
+          progress: 5,
+          stage: 'preparing',
+          stage_label: '已启动任务，正在准备主题与历史去重词库…',
+          started_at: new Date(now).toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+          retry_of: id,
+        },
+      }))
       data.refresh()
       onRetried?.()
       const usedModel = res?.model
@@ -197,6 +321,11 @@ function GenerationIssues({ onRetried }: { onRetried?: () => void }) {
       setBusy(null)
     }
   }
+
+  const issueItemIds = new Set((data.data?.items ?? []).map((item) => item.id))
+  const orphanTrackedJobs = Object.values(trackedJobs).filter((job) => !issueItemIds.has(job.id))
+  const runningOrphanCount = orphanTrackedJobs.filter((job) => job.status === 'running').length
+
   return (
     <section className="admin-panel admin-issues" aria-label="生成异常">
       <div className="admin-section-head">
@@ -222,33 +351,90 @@ function GenerationIssues({ onRetried }: { onRetried?: () => void }) {
           )}
         </div>
       )}
+      {orphanTrackedJobs.map((job) => (
+        <div key={job.id} className="admin-issues__live-banner">
+          <AIJobProgressCard
+            compact
+            title={`${job.date || '当前任务'}${job.difficulty ? `（${difficultyMeta(job.difficulty).badgeText}）` : ''} ${job.status === 'done' ? '重新生成已完成' : job.status === 'failed' ? '重新生成失败' : '正在重新生成'}`}
+            status={job.status}
+            progress={job.progress ?? 0}
+            stage={job.stage}
+            stageLabel={job.stage_label}
+            steps={CONTENT_GEN_STEPS}
+            providerName={job.provider_name}
+            model={job.model}
+            elapsedSec={job.duration_ms != null ? Math.round(job.duration_ms / 1000) : computeElapsedSeconds(job.started_at, trackedStartMs[job.id], nowMs)}
+            summary={job.summary}
+            error={job.error}
+            actions={job.status !== 'running' ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setTrackedJobs((prev) => {
+                  const next = { ...prev }
+                  delete next[job.id]
+                  return next
+                })}
+              >
+                <X size={13} />收起
+              </button>
+            ) : undefined}
+          />
+        </div>
+      ))}
       {data.error ? (
         <ErrorState message={data.error} onRetry={data.refresh} />
       ) : !data.data ? (
         <div className="admin-list-loading" role="status"><Loader2 className="spin" size={20} />加载任务</div>
       ) : (
         <>
-          {data.data.items.length === 0 && <div className="admin-empty"><Check size={20} />暂无生成异常</div>}
+          {data.data.items.length === 0 && runningOrphanCount === 0 && (
+            <div className="admin-empty"><Check size={20} />暂无生成异常</div>
+          )}
           {data.data.items.map((item) => {
             const issueMeta = difficultyMeta(item.difficulty)
+            const liveJob = trackedJobs[item.id]
+            const effectiveStatus = liveJob?.status ?? item.status
+            const effectiveProgress = liveJob?.progress ?? item.progress ?? 0
+            const effectiveStage = liveJob?.stage ?? item.stage
+            const effectiveStageLabel = liveJob?.stage_label ?? item.stage_label
+            const effectiveProvider = liveJob?.provider_name ?? item.provider_name
+            const effectiveModel = liveJob?.model ?? item.model
+            const effectiveError = liveJob?.error ?? item.error
             return (
               <article className="admin-issue-row" key={item.id}>
                 <div>
                   <strong className="mono">{item.date}</strong>
                   <span className={`admin-difficulty-pill is-${issueMeta.tier}`} style={{ marginLeft: 8 }}>{issueMeta.badgeText}</span>
-                  <span className={`admin-status${item.status === 'failed' ? ' is-error' : ''}`}>
-                    {item.status === 'failed' ? '生成失败' : item.retry_of ? '重试中' : '生成中'}
+                  <span className={`admin-status${effectiveStatus === 'failed' ? ' is-error' : ''}`}>
+                    {effectiveStatus === 'failed' ? '生成失败' : effectiveStatus === 'done' ? '已完成' : item.retry_of ? '重试中' : '生成中'}
                   </span>
                   <p className="hint">
-                    {formatDateTime(item.finished_at || item.started_at)} · {item.provider_name ? `${item.provider_name} · ` : ''}{item.model || '模型未记录'}
+                    {formatDateTime(item.finished_at || item.started_at)} · {effectiveProvider ? `${effectiveProvider} · ` : ''}{effectiveModel || '模型未记录'}
                   </p>
-                  {item.error && <p className="admin-issue-row__error">{item.error}</p>}
+                  {effectiveError && effectiveStatus !== 'running' && (
+                    <p className="admin-issue-row__error">{effectiveError}</p>
+                  )}
+                  {effectiveStatus === 'running' && (
+                    <AIJobProgressCard
+                      compact
+                      className="admin-issue-row__progress"
+                      status="running"
+                      progress={effectiveProgress}
+                      stage={effectiveStage}
+                      stageLabel={effectiveStageLabel || 'AI 正在后台生成课程内容…'}
+                      steps={CONTENT_GEN_STEPS}
+                      providerName={effectiveProvider}
+                      model={effectiveModel}
+                      elapsedSec={computeElapsedSeconds(liveJob?.started_at ?? item.started_at, trackedStartMs[item.id], nowMs)}
+                    />
+                  )}
                 </div>
                 <div className="admin-issue-row__actions">
                   <button className="icon-button" title="查看错误详情" aria-label={`查看 ${item.date} 错误详情`} onClick={() => setSelectedId(item.id)}>
                     <Eye size={17} />
                   </button>
-                  <button className="btn btn-outline btn-sm" disabled={!!busy || item.status !== 'failed'} onClick={() => void retry(item.id)}>
+                  <button className="btn btn-outline btn-sm" disabled={!!busy || effectiveStatus !== 'failed'} onClick={() => void retry(item.id)}>
                     {busy === item.id ? <Loader2 size={15} className="spin" /> : <RotateCcw size={15} />}重新生成
                   </button>
                 </div>

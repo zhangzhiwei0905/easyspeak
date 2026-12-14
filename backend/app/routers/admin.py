@@ -4103,3 +4103,117 @@ def admin_user_learning_journey(
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
     return build_user_learning_journey(db, user)
+
+
+# ==================== Bark 管理员通知配置 ====================
+
+class BarkConfigOut(BaseModel):
+    enabled: bool
+    url_set: bool
+    url_preview: str
+    notify_register: bool
+    notify_checkin: bool
+    group: str
+    source: str
+
+
+class BarkConfigUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    url: Optional[str] = None
+    notify_register: Optional[bool] = None
+    notify_checkin: Optional[bool] = None
+    group: Optional[str] = None
+
+    class Config:
+        extra = "forbid"
+
+
+class BarkTestRequest(BaseModel):
+    url: Optional[str] = None
+    group: Optional[str] = None
+
+    class Config:
+        extra = "forbid"
+
+
+class BarkTestResult(BaseModel):
+    ok: bool
+    message: str
+    latency_ms: int = 0
+
+
+@router.get("/bark/config", response_model=BarkConfigOut)
+def get_bark_config(
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.bark import resolve_bark_config, serialize_bark_config
+
+    response.headers["Cache-Control"] = "no-store"
+    return BarkConfigOut(**serialize_bark_config(resolve_bark_config(db)))
+
+
+@router.put("/bark/config", response_model=BarkConfigOut)
+def put_bark_config(
+    payload: BarkConfigUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.bark import save_bark_config, serialize_bark_config
+
+    headers = {"Cache-Control": "no-store"}
+    response.headers.update(headers)
+    try:
+        cfg = save_bark_config(
+            db,
+            enabled=payload.enabled,
+            url=payload.url,
+            notify_register=payload.notify_register,
+            notify_checkin=payload.notify_checkin,
+            group=payload.group,
+        )
+        db.commit()
+        return BarkConfigOut(**serialize_bark_config(cfg))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc), headers=headers) from exc
+
+
+@router.post("/bark/test", response_model=BarkTestResult)
+def test_bark_config(
+    payload: BarkTestRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.bark import (
+        BARK_DEFAULT_GROUP,
+        resolve_bark_config,
+        send_bark_notification,
+        validate_bark_url,
+    )
+
+    headers = {"Cache-Control": "no-store"}
+    response.headers.update(headers)
+    cfg = resolve_bark_config(db)
+    draft_url = (payload.url or "").strip()
+    if draft_url:
+        try:
+            target_url = validate_bark_url(draft_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc), headers=headers) from exc
+    elif cfg.url:
+        target_url = cfg.url
+    else:
+        raise HTTPException(status_code=400, detail="请先填写或保存 Bark 推送地址", headers=headers)
+
+    target_group = (payload.group or "").strip() or cfg.group or BARK_DEFAULT_GROUP
+    result = send_bark_notification(
+        url=target_url,
+        title="EasySpeak 测试通知",
+        body="Bark 通知配置正常，新用户注册与每日打卡将实时推送至此设备。",
+        group=target_group,
+    )
+    return BarkTestResult(**result)

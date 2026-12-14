@@ -1,5 +1,5 @@
 """WeChat login and JWT auth."""
-from fastapi import APIRouter, Depends, HTTPException, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, Request
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
@@ -13,6 +13,7 @@ from app.utils.difficulty import (
     parse_learning_scenarios,
 )
 from app.utils.publication import visible_before
+from app.utils.bark import schedule_bark_registration_notification
 from app.utils.client_platform import detect_client_platform, record_client_version, record_study_platform
 from app.utils.user_identity import identity_from_openid, mask_email, mask_openid
 from jose import jwt
@@ -85,7 +86,12 @@ def me(user: User = Depends(get_current_user)):
 
 
 @router.post("/login", response_model=WxLoginResponse)
-async def wx_login(request: WxLoginRequest, http_request: Request, db: Session = Depends(get_db)):
+async def wx_login(
+    request: WxLoginRequest,
+    http_request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     """
     WeChat mini program login.
     Exchange code for openid via WeChat API, create user if new.
@@ -125,13 +131,19 @@ async def wx_login(request: WxLoginRequest, http_request: Request, db: Session =
         db.add(user)
         db.commit()
         db.refresh(user)
+        schedule_bark_registration_notification(db, background_tasks, user)
 
     token = create_token(openid)
     return WxLoginResponse(token=token, openid=openid, is_new_user=is_new)
 
 
 @router.post("/web-login", response_model=WxLoginResponse)
-def web_login(request: WebLoginRequest, http_request: Request, db: Session = Depends(get_db)):
+def web_login(
+    request: WebLoginRequest,
+    http_request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     """
     Access-code login for the web/PWA client (personal use).
     Disabled (404) unless WEB_ACCESS_CODE is configured.
@@ -152,6 +164,7 @@ def web_login(request: WebLoginRequest, http_request: Request, db: Session = Dep
         db.add(user)
         db.commit()
         db.refresh(user)
+        schedule_bark_registration_notification(db, background_tasks, user)
 
     token = create_token(openid)
     return WxLoginResponse(token=token, openid=openid, is_new_user=is_new)

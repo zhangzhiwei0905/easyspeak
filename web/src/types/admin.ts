@@ -1186,3 +1186,27 @@ export interface AdminUserLearningJourney {
   timeline: AdminJourneyTimelineItem[]
   problems: AdminJourneyProblem[]
 }
+
+export interface AdminBarkConfig {
+  enabled: boolean
+  url_set: boolean
+  url_preview: string
+  notify_register: boolean
+  notify_checkin: boolean
+  group: string
+  source: 'database' | 'env' | 'default'
+}
+
+export interface AdminBarkConfigUpdate {
+  enabled?: boolean
+  url?: string
+  notify_register?: boolean
+  notify_checkin?: boolean
+  group?: string
+}
+
+export interface AdminBarkTestResult {
+  ok: boolean
+  message: string
+  latency_ms: number
+}

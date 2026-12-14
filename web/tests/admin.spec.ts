@@ -565,7 +565,7 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
     '每日课程', '口语题库', '大类封面',
     '用户管理', '用户反馈', '兑换码', '异常监控',
-    '语音对话', 'AI 模型与提示词', '热更新发布', '版本日志',
+    '语音对话', 'AI 模型与提示词', 'Bark 通知', '热更新发布', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
 
@@ -2660,4 +2660,97 @@ test('admin AI provider panel supports iOS toggles, one-click model fetch, provi
   await page.locator('.admin-issue-row').filter({ hasText: '2026-12-15' }).getByRole('button', { name: '重新生成' }).click()
   await expect.poll(() => retryCalls).toBe(1)
   await expect(page.getByText('已开始使用 Amazingzz · gpt-6.2-sol 重新生成')).toBeVisible()
+})
+
+test('admin Bark notification settings panel supports config save, toggles, and test push on desktop and mobile', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-admin-key'))
+
+  let barkConfig = {
+    enabled: false,
+    url_set: false,
+    url_preview: '',
+    notify_register: true,
+    notify_checkin: true,
+    group: 'EasySpeak',
+    source: 'default',
+  }
+  const putPayloads: Array<Record<string, unknown>> = []
+  const testPayloads: Array<Record<string, unknown>> = []
+
+  await page.route('**/api/v1/admin/**', (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (path.endsWith('/ai/config')) return route.fulfill({ json: { base_url: '', model: '', temperature: 0.7, api_key_set: false, api_key_preview: '', sources: {}, prompts: [], providers: [], image: { base_url: '', model: '', size: '', api_key_set: false, api_key_preview: '', enabled: false, sources: {} } } })
+    if (path.endsWith('/users/new-summary')) return route.fulfill({ json: { new_count: 0 } })
+    if (path.endsWith('/feedback/summary')) return route.fulfill({ json: { pending_count: 0, unread_admin_count: 0 } })
+    if (path.endsWith('/autofill')) return route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } })
+    if (path.endsWith('/generate/issues')) return route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } })
+    if (path.endsWith('/content/categories')) return route.fulfill({ json: [{ key: 'life', label: '生活场景' }] })
+    if (path.endsWith('/content/library/days')) return route.fulfill({ json: { items: [], total: 0, total_items: 0, page: 1, size: 10, pages: 1 } })
+    if (path.endsWith('/bark/config')) {
+      if (req.method() === 'PUT') {
+        const body = req.postDataJSON() as Record<string, unknown>
+        putPayloads.push(body)
+        barkConfig = {
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : barkConfig.enabled,
+          url_set: body.url === '' ? false : Boolean(body.url) || barkConfig.url_set,
+          url_preview: body.url === ''
+            ? ''
+            : body.url
+              ? 'https://api.day.app/Test****9876'
+              : barkConfig.url_preview,
+          notify_register: typeof body.notify_register === 'boolean' ? body.notify_register : barkConfig.notify_register,
+          notify_checkin: typeof body.notify_checkin === 'boolean' ? body.notify_checkin : barkConfig.notify_checkin,
+          group: typeof body.group === 'string' && body.group ? body.group : 'EasySpeak',
+          source: 'database',
+        }
+      }
+      return route.fulfill({ json: barkConfig })
+    }
+    if (path.endsWith('/bark/test') && req.method() === 'POST') {
+      const body = req.postDataJSON() as Record<string, unknown>
+      testPayloads.push(body)
+      return route.fulfill({ json: { ok: true, message: '发送成功', latency_ms: 42 } })
+    }
+    return route.fulfill({ json: { items: [], total: 0, page: 1 } })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: 'Bark 通知' }).click()
+
+  const panel = page.getByRole('region', { name: 'Bark 通知配置' })
+  await expect(panel).toBeVisible()
+  await expect(panel.getByRole('switch', { name: '启用 Bark 通知' })).toHaveAttribute('aria-checked', 'false')
+
+  await panel.getByLabel('Bark 推送地址').fill('https://api.day.app/TestDeviceKey9876/这里改成你自己的推送内容')
+  // Entering URL on unset config auto-enables Bark notification
+  await expect(panel.getByRole('switch', { name: '启用 Bark 通知' })).toHaveAttribute('aria-checked', 'true')
+  await panel.getByLabel('Bark 通知分组').fill('EasySpeakOps')
+  await panel.getByRole('switch', { name: '每日打卡完成通知' }).click()
+  await expect(panel.getByRole('switch', { name: '每日打卡完成通知' })).toHaveAttribute('aria-checked', 'false')
+  await panel.getByRole('switch', { name: '每日打卡完成通知' }).click()
+
+  await panel.getByRole('button', { name: '保存配置' }).click()
+  await expect.poll(() => putPayloads.length).toBe(1)
+  expect(putPayloads[0]).toEqual({
+    enabled: true,
+    url: 'https://api.day.app/TestDeviceKey9876/这里改成你自己的推送内容',
+    notify_register: true,
+    notify_checkin: true,
+    group: 'EasySpeakOps',
+  })
+  await expect(panel.getByText('已保存 Bark 通知配置')).toBeVisible()
+  await expect(panel.locator('.admin-bark__preview')).toHaveText('https://api.day.app/Test****9876')
+
+  await panel.getByRole('button', { name: '发送测试通知' }).click()
+  await expect.poll(() => testPayloads.length).toBe(1)
+  expect(testPayloads[0]).toEqual({ group: 'EasySpeakOps' })
+  await expect(panel.getByText(/测试推送已发送（42ms）/)).toBeVisible()
+
+  // Mobile layout check (no horizontal overflow)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(panel.getByRole('button', { name: '清除已存地址' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })

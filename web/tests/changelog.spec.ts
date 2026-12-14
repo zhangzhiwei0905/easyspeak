@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.18 known-mastery audio reset and button responsiveness fix', () => {
+test('current release notes describe v0.28.19 Bark admin notification rollout', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.18')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-14 10:19:06')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.19')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-14 14:06:50')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    'Bark',
+    '注册',
+    '打卡',
+    '脱敏',
+    '审核测试账号',
+    '系统配置 → Bark 通知',
+    '一键测试推送',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.18 release notes describe known-mastery audio reset and button responsiveness fix', () => {
+  const v02818 = APP_CHANGELOG.find((entry) => entry.version === '0.28.18')
+  expect(v02818?.date).toBe('2026-12-14 10:19:06')
+  expect(v02818?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '已掌握',
     '撤销',
@@ -15,7 +32,7 @@ test('current release notes describe v0.28.18 known-mastery audio reset and butt
     'submitQuiz',
     'Playwright',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02818?.summary).toContain(change)
   }
 })
 

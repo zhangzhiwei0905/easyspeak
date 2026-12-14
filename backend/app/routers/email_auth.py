@@ -8,7 +8,7 @@ import re
 import secrets
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -21,6 +21,7 @@ from app.schemas.user import (
     EmailSendResponse,
 )
 from app.utils import email_otp
+from app.utils.bark import schedule_bark_registration_notification
 from app.utils.client_platform import detect_client_platform
 from app.utils.difficulty import needs_level_survey, normalize_difficulty
 from app.utils.ratelimit import rate_limited
@@ -73,7 +74,12 @@ async def email_send(request: Request, body: EmailSendRequest, db: Session = Dep
 
 
 @router.post("/email/login", response_model=EmailLoginResponse)
-async def email_login(request: Request, body: EmailLoginRequest, db: Session = Depends(get_db)):
+async def email_login(
+    request: Request,
+    body: EmailLoginRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     """邮箱验证码一键登录/注册：核验通过后老用户发 token，新用户自动建号。"""
     email = body.email.strip().lower()
     code = body.code.strip()
@@ -110,6 +116,7 @@ async def email_login(request: Request, body: EmailLoginRequest, db: Session = D
         db.add(user)
         db.commit()
         db.refresh(user)
+        schedule_bark_registration_notification(db, background_tasks, user)
 
     token = create_token(user.openid)
     return EmailLoginResponse(

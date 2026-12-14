@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.28.18"
+    APP_VERSION: str = "0.28.19"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)
@@ -143,6 +143,14 @@ class Settings(BaseSettings):
     APNS_PRIVATE_KEY: str = ""
     APNS_PRIVATE_KEY_PATH: str = ""
     APNS_USE_SANDBOX: bool = False
+
+    # Bark 管理员运营通知（新用户注册 / 每日打卡完成；后台「Bark 通知」DB 配置优先于这些 env）
+    BARK_URL: str = ""
+    BARK_ENABLED: bool = False
+    BARK_NOTIFY_REGISTER: bool = True
+    BARK_NOTIFY_CHECKIN: bool = True
+    BARK_GROUP: str = "EasySpeak"
+    BARK_PROXY: str = ""
 
     class Config:
         env_file = ".env"

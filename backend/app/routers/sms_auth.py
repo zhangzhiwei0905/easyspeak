@@ -7,7 +7,7 @@ import logging
 import re
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -20,6 +20,7 @@ from app.schemas.user import (
     SmsSendResponse,
 )
 from app.utils import aliyun_sms
+from app.utils.bark import schedule_bark_registration_notification
 from app.utils.client_platform import detect_client_platform
 from app.utils.difficulty import needs_level_survey, normalize_difficulty
 from app.utils.ratelimit import rate_limited
@@ -78,7 +79,12 @@ async def sms_send(request: Request, body: SmsSendRequest, db: Session = Depends
 
 
 @router.post("/sms/login", response_model=SmsLoginResponse)
-async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depends(get_db)):
+async def sms_login(
+    request: Request,
+    body: SmsLoginRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     """验证码一键登录/注册：核验通过后老用户发 token，新用户自动建号。"""
     phone = body.phone.strip()
     code = body.code.strip()
@@ -121,6 +127,7 @@ async def sms_login(request: Request, body: SmsLoginRequest, db: Session = Depen
         db.add(user)
         db.commit()
         db.refresh(user)
+        schedule_bark_registration_notification(db, background_tasks, user)
 
     token = create_token(openid)
     return SmsLoginResponse(

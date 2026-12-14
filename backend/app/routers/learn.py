@@ -11,7 +11,7 @@ import random
 import re
 import uuid
 from typing import Literal, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -56,6 +56,7 @@ from app.utils.learning_progress import (
     course_learning_progress, has_formal_progress, today_learning_completed,
 )
 from app.utils.checkin import checkin_feedback, grant_learning_checkin
+from app.utils.bark import schedule_bark_checkin_notification
 from app.utils.memory import mark_memory_review_excluded, memory_projection
 from app.schemas.learning_funnel import FunnelEventAccepted, FunnelEventBatchIn
 from app.utils.learning_funnel import ingest_funnel_events
@@ -896,6 +897,7 @@ async def update_learn_progress(
 @activity_transaction
 async def submit_learn_report(
     request: LearnReportRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -962,13 +964,24 @@ async def submit_learn_report(
 
     feedback = event.finish(db, applied=True)
     checkin = None
+    new_checkin = None
+    theme_zh = content.theme_zh
     if today_learning_completed(db, user.openid, local_date):
-        grant_learning_checkin(db, user, local_date)
+        new_checkin, _ = grant_learning_checkin(db, user, local_date)
         checkin = checkin_feedback(db, user, local_date)
     db.query(LearnSessionDraft).filter_by(
         openid=user.openid, content_id=request.content_id, learn_type=request.learn_type,
     ).delete(synchronize_session=False)
     db.commit()
+    if new_checkin is not None:
+        schedule_bark_checkin_notification(
+            db,
+            background_tasks,
+            user,
+            new_checkin,
+            theme_zh=theme_zh,
+            learn_type=request.learn_type,
+        )
 
     return LearnReportResponse(
         study_streak=user.study_streak or 0,

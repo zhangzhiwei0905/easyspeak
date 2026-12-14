@@ -14,7 +14,10 @@ export function useAnswerAudio(key: string, text = '') {
     sequence.current = null
     advancing.current = false
     return () => {
-      sequence.current?.controller.abort()
+      const current = sequence.current
+      sequence.current = null
+      advancing.current = false
+      current?.controller.abort()
       stopAudio()
     }
   }, [key])
@@ -45,7 +48,10 @@ export function useAnswerAudio(key: string, text = '') {
   }
 
   const cancel = () => {
-    sequence.current?.controller.abort()
+    const current = sequence.current
+    sequence.current = null
+    advancing.current = false
+    current?.controller.abort()
     stopAudio()
   }
 

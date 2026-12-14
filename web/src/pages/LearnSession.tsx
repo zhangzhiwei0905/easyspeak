@@ -154,10 +154,20 @@ function LearnSessionInner() {
       return true
     } catch { setDraftError(true); return false }
   }
-  const answerAudio = useAnswerAudio(`${phase}:${quizIndex}:${recallIndex}`)
-  const playCompletion = useCompletionAudio(`${contentId}:${learnType}`)
-
   const items = useMemo(() => session?.items ?? [], [session])
+  const exposureItem = items[exposureIndex]
+  const activeQuizEntry = quizQueue[quizIndex]
+  const recallItem = useMemo(() => {
+    const id = recallOrder[recallIndex]
+    return items.find((it) => it.id === id)
+  }, [recallOrder, recallIndex, items])
+  const answerAudioKey = phase === 'quiz'
+    ? `quiz:${quizIndex}:${activeQuizEntry?.item.id ?? ''}:${activeQuizEntry?.stage ?? ''}`
+    : phase === 'recall'
+      ? `recall:${recallIndex}:${recallItem?.id ?? ''}`
+      : phase
+  const answerAudio = useAnswerAudio(answerAudioKey)
+  const playCompletion = useCompletionAudio(`${contentId}:${learnType}`)
   const completionFeedback = pendingSave.current?.achievementFeedback
   const completionCheckIn = pendingSave.current?.checkIn
   const dailyCompleted = saved && pendingSave.current?.dailyCompleted === true
@@ -503,7 +513,6 @@ function LearnSessionInner() {
   }, [contentId, learnType, isPracticeReplay])
 
   /* ===== 曝光计时 + 自动发音 ===== */
-  const exposureItem = items[exposureIndex]
   useEffect(() => {
     if (phase !== 'exposure' || !exposureItem) return
     setExposureReady(false)
@@ -541,7 +550,6 @@ function LearnSessionInner() {
   }, [phase, exposureIndex, exposureItem, items])
 
   /* ===== 阶段 2/3 测验 ===== */
-  const activeQuizEntry = quizQueue[quizIndex]
   const quiz = activeQuizEntry
     ? activeQuizEntry.stage === 2
       ? activeQuizEntry.item.stage2_quiz
@@ -549,7 +557,7 @@ function LearnSessionInner() {
     : null
 
   const submitQuiz = () => {
-    if (!selectedKey || !quiz || !activeQuizEntry) return
+    if (!selectedKey || !quiz || !activeQuizEntry || submitted) return
     const ok = selectedKey === quiz.answer
     if (!recordFirst(`${activeQuizEntry.item.type}:${activeQuizEntry.item.id}:stage${activeQuizEntry.stage}`, selectedKey, !ok)) return
     if (!answerAudio.start(ok, itemText(activeQuizEntry.item))) return
@@ -617,11 +625,6 @@ function LearnSessionInner() {
   }
 
   /* ===== 阶段 4 回忆 ===== */
-  const recallItem = useMemo(() => {
-    const id = recallOrder[recallIndex]
-    return items.find((it) => it.id === id)
-  }, [recallOrder, recallIndex, items])
-
   useEffect(() => {
     if (phase !== 'recall' || !recallItem) return
     prefetchTts(itemText(recallItem))
@@ -782,7 +785,7 @@ function LearnSessionInner() {
   }, [])
 
   const checkWordSelect = (filled: (string | null)[]) => {
-    if (!recallItem || !recallItem.stage4_quiz) return
+    if (!recallItem || !recallItem.stage4_quiz || wordSelectDone) return
     const st4 = recallItem.stage4_quiz
     const answer = st4.type === 'letter_select'
       ? [...st4.correct_phrase.replace(/\s+/g, '')]
@@ -925,6 +928,8 @@ function LearnSessionInner() {
     } else if (quizQueue.length > 0) {
       setPhase('quiz')
       setQuizIndex(0)
+      setSelectedKey(null)
+      setSubmitted(false)
     } else if (recallOrder.length > 0) {
       setPhase('recall')
       setRecallIndex(0)

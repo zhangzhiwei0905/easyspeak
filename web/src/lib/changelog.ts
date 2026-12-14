@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.18',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-14 10:19:06',
+    summary: '修复学习过程中点击「已掌握」或「撤销」后跳转到下一题偶发「确认 / 确认答案 / 继续」按钮无反应的问题：1. 修复 useAnswerAudio.cancel() 与副作用清理未重置 sequence / advancing 状态的问题；2. 将 LearnSession 的答题音频作用域键细化至当前词条与题型（quiz 含 item.id 与 stage，recall 含 item.id），避免同阶段同索引原位替换后残留旧音频序列阻塞后续答题提交与推进；3. 补充 submitQuiz / checkWordSelect 防重入及阶段切换状态复位保护，并新增测验与回忆阶段的 Playwright 回归用例。',
+  },
+  {
     version: '0.28.17',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-11 15:14:44',

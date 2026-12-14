@@ -423,3 +423,204 @@ test('clicking 已掌握 advances cleanly to the next word without sticky focus 
   )
   expect(knownStillFocused).toBe(false)
 })
+
+function makeWordLearnItems(options: { firstStage4?: boolean; secondStage4?: boolean } = {}) {
+  const stage4For = (word: string, meaning: string) => ({
+    type: 'letter_select' as const,
+    prompt: meaning,
+    word_tiles: [...word],
+    correct_phrase: word,
+  })
+  return [words[0], words[1]].map((w, idx) => {
+    const includeStage4 = idx === 0 ? options.firstStage4 : options.secondStage4
+    return {
+      ...w,
+      type: 'word' as const,
+      stage2_quiz: { question: `${w.word} 释义`, options: choice.options, answer: 'A' },
+      stage3_quiz: { question: `${w.word} 语境`, options: choice.options, answer: 'A' },
+      ...(includeStage4 ? { stage4_quiz: stage4For(w.word, w.meaning) } : {}),
+    }
+  })
+}
+
+async function mockRecallDraft(page: Page, items: ReturnType<typeof makeWordLearnItems>) {
+  const attemptPassed = {
+    stage2Passed: true,
+    stage3Passed: true,
+    stage2First: true,
+    stage3First: true,
+    enteredRetry: false,
+  }
+  const recallDraft = {
+    version: 2,
+    session: {
+      session_id: 'sess-recall-known-regression',
+      learn_type: 'word',
+      theme_zh: content.theme_zh,
+      theme_en: content.theme_en,
+      total_items: items.length,
+      batch_size: items.length,
+      already_completed: false,
+      other_type_completed: true,
+      items,
+    },
+    phase: 'recall',
+    exposureIndex: 0,
+    quizQueue: [],
+    quizIndex: 0,
+    retryQueue: [],
+    attemptState: Object.fromEntries(items.map((it) => [it.id, attemptPassed])),
+    recallOrder: items.map((it) => it.id),
+    recallIndex: 0,
+    masteryResults: {},
+    knownIds: [],
+    savedAt: Date.now(),
+    startTime: Date.now() - 10_000,
+  }
+  await page.route('**/api/v1/learn/draft*', (route) => {
+    const method = route.request().method()
+    if (method === 'GET') {
+      return route.fulfill({ json: { draft: recallDraft, saved_at_ms: recallDraft.savedAt, already_completed: false } })
+    }
+    return route.fulfill({ json: { status: 'ok', saved_at_ms: recallDraft.savedAt } })
+  })
+}
+
+test('marking 已掌握 after submitting a quiz question keeps 确认 and 继续 responsive on the next item', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+  const items = makeWordLearnItems()
+
+  await page.route('**/api/v1/learn/session', (route) => route.fulfill({ json: {
+    session_id: 'quiz-known-post-submit',
+    learn_type: 'word',
+    theme_zh: content.theme_zh,
+    theme_en: content.theme_en,
+    total_items: items.length,
+    batch_size: items.length,
+    items,
+  } }))
+
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+
+  // Stage 2 item 1: submit answer (starts answerAudio), then mark 已掌握
+  await expect(page.locator('.learn-stage-tag')).toHaveText('第二阶段 · 理解')
+  await expect(page.locator('.prompt')).toHaveText('barista 释义')
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(page.getByText('回答正确')).toBeVisible()
+  await expect(page.getByRole('button', { name: '继续', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+
+  // Item 2 replaces item 1 at quizIndex=0; 确认 and 继续 must remain responsive
+  await expect(page.locator('.prompt')).toHaveText('espresso 释义')
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(page.getByText('回答正确')).toBeVisible()
+  const continueBtn = page.getByRole('button', { name: '继续', exact: true })
+  await expect(continueBtn).toBeVisible()
+  await continueBtn.click()
+
+  await expect(page.locator('.learn-stage-tag')).toHaveText('第三阶段 · 运用')
+  await expect(page.locator('.prompt')).toHaveText('espresso 语境')
+})
+
+test('undoing 已掌握 after submitting the replacement quiz question keeps 确认 and 继续 responsive', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+  const items = makeWordLearnItems()
+
+  await page.route('**/api/v1/learn/session', (route) => route.fulfill({ json: {
+    session_id: 'quiz-known-undo-submit',
+    learn_type: 'word',
+    theme_zh: content.theme_zh,
+    theme_en: content.theme_en,
+    total_items: items.length,
+    batch_size: items.length,
+    items,
+  } }))
+
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card__en')).toHaveText('barista')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.locator('.learn-card__en')).toHaveText('espresso')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+
+  // Mark item 1 known -> moves in-place at quizIndex=0 to item 2 -> submit item 2 -> undo back to item 1
+  await expect(page.locator('.prompt')).toHaveText('barista 释义')
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+  await expect(page.locator('.prompt')).toHaveText('espresso 释义')
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(page.getByText('回答正确')).toBeVisible()
+
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.locator('.prompt')).toHaveText('barista 释义')
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(page.getByText('回答正确')).toBeVisible()
+  const continueBtn = page.getByRole('button', { name: '继续', exact: true })
+  await expect(continueBtn).toBeVisible()
+  await continueBtn.click()
+
+  await expect(page.locator('.prompt')).toHaveText('espresso 释义')
+})
+
+test('marking 已掌握 after skipping recall spelling keeps 确认答案 and 继续 responsive on the next item', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+  await mockRecallDraft(page, makeWordLearnItems({ firstStage4: true, secondStage4: true }))
+
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card .learn-stage-tag')).toHaveText('拼出这个单词')
+  await expect(page.locator('.learn-card__zh')).toHaveText('咖啡师')
+
+  await page.getByRole('button', { name: '跳过', exact: true }).click()
+  await expect(page.getByRole('button', { name: '继续', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+
+  await expect(page.locator('.learn-card .learn-stage-tag')).toHaveText('拼出这个单词')
+  await expect(page.locator('.learn-card__zh')).toHaveText('浓缩咖啡')
+  for (const ch of 'espresso') {
+    await page.keyboard.press(ch)
+  }
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await expect(page.getByText('拼写正确')).toBeVisible()
+  const continueBtn = page.getByRole('button', { name: '继续', exact: true })
+  await expect(continueBtn).toBeVisible()
+  await continueBtn.click()
+
+  await expect(page.getByText('学习记录已保存')).toBeVisible()
+})
+
+test('marking 已掌握 after revealing self-recall keeps 确认答案 and 继续 responsive on the next spelling item', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+  await mockRecallDraft(page, makeWordLearnItems({ firstStage4: false, secondStage4: true }))
+
+  await page.goto('/learn/1/word')
+  await expect(page.locator('.learn-card .learn-stage-tag')).toHaveText('用英语怎么说？')
+  await expect(page.locator('.learn-card__zh')).toHaveText('咖啡师')
+
+  await page.getByRole('button', { name: '揭示答案', exact: true }).click()
+  await expect(page.getByRole('button', { name: '记住了', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '已掌握', exact: true }).click()
+
+  await expect(page.locator('.learn-card .learn-stage-tag')).toHaveText('拼出这个单词')
+  await expect(page.locator('.learn-card__zh')).toHaveText('浓缩咖啡')
+  for (const ch of 'espresso') {
+    await page.keyboard.press(ch)
+  }
+  await page.getByRole('button', { name: '确认答案', exact: true }).click()
+  await expect(page.getByText('拼写正确')).toBeVisible()
+  const continueBtn = page.getByRole('button', { name: '继续', exact: true })
+  await expect(continueBtn).toBeVisible()
+  await continueBtn.click()
+
+  await expect(page.getByText('学习记录已保存')).toBeVisible()
+})

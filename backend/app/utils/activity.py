@@ -14,6 +14,7 @@ from app.models.user import User
 from app.schemas.user import TodayActivity
 
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+LATE_NIGHT_CUTOFF_HOUR = 4
 
 
 def _as_utc_datetime(value: datetime) -> datetime:
@@ -26,8 +27,15 @@ def _as_utc_datetime(value: datetime) -> datetime:
 def _shanghai_date(value: datetime) -> date:
     return _as_utc_datetime(value).astimezone(SHANGHAI_TZ).date()
 
+
 def shanghai_today() -> date:
     return _shanghai_date(datetime.now(timezone.utc))
+
+
+def study_business_date(now: Optional[datetime] = None) -> date:
+    """Return the study business date using the 04:00 Asia/Shanghai cutoff."""
+    local = _as_utc_datetime(now or datetime.now(timezone.utc)).astimezone(SHANGHAI_TZ)
+    return local.date() if local.hour >= LATE_NIGHT_CUTOFF_HOUR else local.date() - timedelta(days=1)
 
 
 def utc_iso(value: Optional[datetime]) -> Optional[str]:
@@ -39,8 +47,13 @@ def _shanghai_day_range(day: date) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
-def _calculate_active_streak_days(active_dates: set[date], now: datetime) -> int:
-    today = _shanghai_date(now)
+def _study_business_day_range(day: date) -> tuple[datetime, datetime]:
+    """Return [day 04:00 Shanghai, (day + 1) 04:00 Shanghai) in UTC."""
+    start = datetime.combine(day, time(LATE_NIGHT_CUTOFF_HOUR), tzinfo=SHANGHAI_TZ)
+    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+
+
+def _calculate_active_streak_days_for_date(active_dates: set[date], today: date) -> int:
     yesterday = today - timedelta(days=1)
     if today in active_dates:
         cursor = today
@@ -53,6 +66,10 @@ def _calculate_active_streak_days(active_dates: set[date], now: datetime) -> int
         streak += 1
         cursor -= timedelta(days=1)
     return streak
+
+
+def _calculate_active_streak_days(active_dates: set[date], now: datetime) -> int:
+    return _calculate_active_streak_days_for_date(active_dates, study_business_date(now))
 
 
 def _longest_active_streak_days(active_dates: set[date]) -> int:
@@ -88,8 +105,7 @@ class ActivitySnapshot:
 
     @property
     def current_streak(self) -> int:
-        start, _ = _shanghai_day_range(self.today)
-        return _calculate_active_streak_days(self.active_dates, start)
+        return _calculate_active_streak_days_for_date(self.active_dates, self.today)
 
     @property
     def longest_streak(self) -> int:
@@ -111,8 +127,8 @@ class ActivitySnapshot:
 
 
 def activity_snapshot(openid: str, db: Session, now: datetime) -> ActivitySnapshot:
-    today = _shanghai_date(now)
-    _, end = _shanghai_day_range(today)
+    today = study_business_date(now)
+    _, end = _study_business_day_range(today)
     source_days = {}
     for source, model, timestamp in (
         ("learn", LearnSession, LearnSession.created_at),
@@ -122,7 +138,7 @@ def activity_snapshot(openid: str, db: Session, now: datetime) -> ActivitySnapsh
         rows = db.query(timestamp).filter(
             model.openid == openid, timestamp.isnot(None), timestamp < end,
         ).all()
-        source_days[source] = [_shanghai_date(row[0]) for row in rows]
+        source_days[source] = [study_business_date(row[0]) for row in rows]
     return ActivitySnapshot(today=today, source_days=source_days)
 
 
@@ -133,11 +149,12 @@ def _activity_summary(
 
 
 def update_legacy_study_day(user: User, now: datetime) -> None:
-    today = _shanghai_date(now)
-    if user.last_study_date != today:
-        user.study_streak = (
-            (user.study_streak or 0) + 1
-            if user.last_study_date == today - timedelta(days=1) else 1
-        )
-        user.total_study_days = (user.total_study_days or 0) + 1
-        user.last_study_date = today
+    today = study_business_date(now)
+    if user.last_study_date is not None and today <= user.last_study_date:
+        return
+    user.study_streak = (
+        (user.study_streak or 0) + 1
+        if user.last_study_date == today - timedelta(days=1) else 1
+    )
+    user.total_study_days = (user.total_study_days or 0) + 1
+    user.last_study_date = today

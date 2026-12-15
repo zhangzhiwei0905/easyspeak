@@ -402,6 +402,73 @@ class AdminUsersDashboardTest(unittest.TestCase):
                 f"{handler.__name__} must be synchronous def to run in FastAPI threadpool",
             )
 
+    def test_late_night_study_before_four_am_preserves_streak_and_aligns_trend(self):
+        now_shanghai = datetime(2026, 12, 4, 10, 0, tzinfo=SHANGHAI_TZ)
+        now_utc = now_shanghai.astimezone(timezone.utc)
+
+        user_late = User(
+            openid="sms:13800008678",
+            created_at=_utc_naive(datetime(2026, 11, 30, 10, 0, tzinfo=SHANGHAI_TZ)),
+            study_streak=1,
+            total_study_days=2,
+            last_study_date=date(2026, 12, 4),
+        )
+        self.db.add(user_late)
+        self.db.add_all([
+            LearnSession(
+                openid=user_late.openid, learn_type="phrase", total_items=10, duration_seconds=120,
+                created_at=_utc_naive(datetime(2026, 12, 1, 21, 0, tzinfo=SHANGHAI_TZ)),
+            ),
+            LearnSession(
+                openid=user_late.openid, learn_type="phrase", total_items=10, duration_seconds=120,
+                created_at=_utc_naive(datetime(2026, 12, 2, 22, 0, tzinfo=SHANGHAI_TZ)),
+            ),
+            LearnSession(
+                openid=user_late.openid, learn_type="phrase", total_items=10, duration_seconds=120,
+                created_at=_utc_naive(datetime(2026, 12, 4, 0, 30, tzinfo=SHANGHAI_TZ)),  # Business day Dec 3
+            ),
+            LearningCheckIn(
+                openid=user_late.openid,
+                local_date=date(2026, 12, 3),
+                streak_day=3,
+                reward_seconds=420,
+                created_at=_utc_naive(datetime(2026, 12, 4, 0, 30, tzinfo=SHANGHAI_TZ)),
+            ),
+        ])
+        self.db.commit()
+
+        with patch("app.routers.admin._admin_users_now", return_value=now_utc):
+            resp = self.client.get("/api/v1/admin/users", headers=self._headers())
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        item = payload["items"][0]
+        dash = payload["dashboard"]
+        self.assertEqual(item["active_streak_days"], 3)
+        self.assertFalse(item["active_today"])
+        self.assertEqual(item["total_study_days"], 3)
+        self.assertEqual(dash["active_today"], 0)
+        self.assertEqual(dash["active_yesterday"], 1)
+        self.assertEqual(dash["checked_in_yesterday"], 1)
+
+        trend_by_date = {p["date"]: p for p in dash["daily_trend"]}
+        self.assertEqual(trend_by_date["2026-12-03"], {
+            "date": "2026-12-03", "new_users": 0, "checkins": 1, "active_users": 1,
+        })
+        self.assertEqual(trend_by_date["2026-12-04"]["active_users"], 0)
+
+    def test_pg_study_business_day_col_compiles_with_four_hour_cutoff(self):
+        from sqlalchemy.dialects import postgresql
+
+        compiled = str(
+            admin._pg_study_business_day_col(LearnSession.created_at).compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+        self.assertIn("Asia/Shanghai", compiled)
+        self.assertIn("INTERVAL '4 hours'", compiled)
+
 
 if __name__ == "__main__":
     unittest.main()

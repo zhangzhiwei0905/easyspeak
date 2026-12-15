@@ -787,6 +787,116 @@ class ReviewQuizApiTest(unittest.TestCase):
         self.assertEqual(complete.status_code, 200)
         self.assertEqual(complete.json()["updated"], 0)
 
+    def test_quiz_stats_late_night_before_four_am_preserves_streak(self):
+        db = self.SessionLocal()
+        try:
+            db.add_all([
+                QuizRecord(
+                    openid="test-user",
+                    quiz_type="phrase_meaning_choice",
+                    question_id=1,
+                    correct=True,
+                    answered_at=datetime(2026, 5, 19, 13, 0, tzinfo=timezone.utc),  # May 19 21:00 Shanghai
+                ),
+                QuizRecord(
+                    openid="test-user",
+                    quiz_type="phrase_meaning_choice",
+                    question_id=2,
+                    correct=True,
+                    answered_at=datetime(2026, 5, 20, 14, 0, tzinfo=timezone.utc),  # May 20 22:00 Shanghai
+                ),
+                QuizRecord(
+                    openid="test-user",
+                    quiz_type="phrase_meaning_choice",
+                    question_id=3,
+                    correct=True,
+                    answered_at=datetime(2026, 5, 21, 16, 30, tzinfo=timezone.utc),  # May 22 00:30 Shanghai -> May 21
+                ),
+            ])
+            db.commit()
+        finally:
+            db.close()
+
+        original_now = quiz.datetime
+
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime(2026, 5, 22, 2, 0, tzinfo=timezone.utc)  # May 22 10:00 Shanghai
+                return value.astimezone(tz) if tz else value.replace(tzinfo=None)
+
+        quiz.datetime = FixedDateTime
+        try:
+            response = self.client.get("/api/v1/quiz/stats")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["streak_days"], 3)
+
+            # Moving that third answer to 04:00 Shanghai leaves a gap on May 21 -> streak drops to 1.
+            db = self.SessionLocal()
+            try:
+                third = db.query(QuizRecord).filter_by(question_id=3).one()
+                third.answered_at = datetime(2026, 5, 21, 20, 0, tzinfo=timezone.utc)  # May 22 04:00 Shanghai
+                db.commit()
+            finally:
+                db.close()
+
+            after = self.client.get("/api/v1/quiz/stats")
+            self.assertEqual(after.status_code, 200)
+            self.assertEqual(after.json()["streak_days"], 1)
+        finally:
+            quiz.datetime = original_now
+
+    def test_review_overview_attributes_late_night_activity_to_previous_business_day(self):
+        late_night_utc = datetime(2026, 5, 31, 16, 30, tzinfo=timezone.utc)  # Jun 1 00:30 Shanghai -> May 31
+        db = self.SessionLocal()
+        try:
+            db.add(DailyContent(
+                date=date(2026, 5, 31),
+                theme_zh="五月收官",
+                theme_en="May Finale",
+                category="daily",
+                category_zh="日常",
+                status="published",
+            ))
+            db.add(UserProgress(
+                openid="test-user",
+                phrase_id=1,
+                mastery=4,
+                created_at=late_night_utc,
+            ))
+            db.add(ReviewLog(
+                openid="test-user",
+                item_type="phrase",
+                item_id=1,
+                mastery=4,
+                reviewed_at=late_night_utc,
+            ))
+            db.add(LearnSession(
+                openid="test-user",
+                content_id=1,
+                learn_type="phrase",
+                total_items=5,
+                first_pass_correct=5,
+                created_at=late_night_utc + timedelta(minutes=5),
+            ))
+            db.commit()
+        finally:
+            db.close()
+
+        may = self.client.get("/api/v1/review/overview?year=2026&month=5")
+        self.assertEqual(may.status_code, 200)
+        may_days = {item["date"]: item for item in may.json()["calendar_dates"]}
+        self.assertEqual(may_days["2026-05-31"]["reviewed_count"], 1)
+        self.assertTrue(may_days["2026-05-31"]["learned"])
+        self.assertEqual(may_days["2026-05-31"]["first_pass_rate"], 100.0)
+
+        june = self.client.get("/api/v1/review/overview?year=2026&month=6")
+        self.assertEqual(june.status_code, 200)
+        june_days = {item["date"]: item for item in june.json()["calendar_dates"]}
+        self.assertEqual(june_days["2026-06-01"]["reviewed_count"], 0)
+        self.assertFalse(june_days["2026-06-01"]["learned"])
+        self.assertIsNone(june_days["2026-06-01"]["first_pass_rate"])
+
 
 if __name__ == "__main__":
     unittest.main()

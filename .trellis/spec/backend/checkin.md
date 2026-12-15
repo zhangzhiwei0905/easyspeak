@@ -34,17 +34,19 @@ Applies to the daily learning check-in, its AI-conversation quota reward and
   whenever phrases exist; a phrase-less lesson falls back to requiring the word
   group (`course_learning_progress.daily_completed` still tracks whether all
   groups in the lesson are finished).
-- Business day is `visible_before()`: the Shanghai calendar date after 09:00,
-  otherwise the previous date. This keeps a lesson learned at 00:30 tied to
-  the lesson that is still open, not to the upcoming day.
+- Business day is `study_business_date()`: the Shanghai calendar date at/after
+  04:00, otherwise the previous date (`LATE_NIGHT_CUTOFF_HOUR = 4`). This keeps
+  a lesson learned between 00:00 and 03:59 tied to the previous business day's
+  still-open lesson instead of the upcoming day.
 - The Learn report captures `local_date` once, before any reward checks, and
   passes it into completion, grant and feedback helpers. Do not recompute the
-  business date inside the same transaction, because a report crossing 09:00
+  business date inside the same transaction, because a report crossing 04:00
   could otherwise check yesterday's completion against today's row.
 - The ladder is `5/6/7/8/9/10/15` minutes. A consecutive next day advances one
   step; day 8 starts a new ladder at 5 minutes while the overall streak keeps
   counting. A missed day restarts the ladder at day 1.
-- Check-in streak is independent of `active_streak_days`/`study_streak`.
+- Check-in streak is independent of `active_streak_days`/`study_streak`, though
+  both share the 04:00 Asia/Shanghai study business day cutoff.
   Review and quiz activity never creates a check-in or advances this ladder.
 - The grant adds `balance_seconds` and `gifted_seconds`, writes a
   `QuotaTransaction(kind="check_in")`, and links it from the check-in row.

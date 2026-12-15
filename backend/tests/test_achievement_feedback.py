@@ -34,10 +34,16 @@ from app.schemas.user import ReviewCompleteResponse
 from app.utils.achievements import (
     ACHIEVEMENTS, STANDARD_ACHIEVEMENTS, ULTIMATE_ACHIEVEMENT_ID, AchievementEvent,
 )
-from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, _shanghai_date, activity_snapshot
+from app.utils.activity import (
+    SHANGHAI_TZ,
+    _as_utc_datetime,
+    _shanghai_date,
+    activity_snapshot,
+    update_legacy_study_day,
+)
 from app.utils.publication import public_filters as actual_public_filters
 
-NOW = datetime(2026, 11, 2, 16, 5, tzinfo=timezone.utc)  # Nov 3, 00:05 in Shanghai.
+NOW = datetime(2026, 11, 2, 20, 5, tzinfo=timezone.utc)  # Nov 3, 04:05 in Shanghai.
 OPENID = "achievement-user"
 REPORT = {
     "content_id": 1, "learn_type": "word", "total_items": 10,
@@ -95,19 +101,13 @@ class AchievementFeedbackTest(unittest.TestCase):
             p = patch.object(module, "datetime", FixedDateTime)
             p.start()
             self.addCleanup(p.stop)
-        # Keep the activity clock at 00:05 while making the day's 09:00 release visible.
-        for target_patch in (
-            patch.object(
-                learn, "public_filters",
-                lambda now=None: actual_public_filters(FixedDateTime.current + timedelta(hours=9)),
-            ),
-            patch.object(
-                learn, "study_business_date",
-                lambda now=None: _shanghai_date(FixedDateTime.current),
-            ),
-        ):
-            target_patch.start()
-            self.addCleanup(target_patch.stop)
+        # Keep the activity clock at 04:05 while making the day's 09:00 release visible.
+        p = patch.object(
+            learn, "public_filters",
+            lambda now=None: actual_public_filters(FixedDateTime.current + timedelta(hours=5)),
+        )
+        p.start()
+        self.addCleanup(p.stop)
         with self.sessions() as db:
             db.add(User(openid=OPENID, study_streak=99, total_study_days=0))
             db.add(DailyContent(
@@ -159,11 +159,11 @@ class AchievementFeedbackTest(unittest.TestCase):
         with self.sessions() as db:
             db.add(ReviewLog(
                 openid=OPENID, item_type="word", item_id=1, mastery=1,
-                reviewed_at=datetime(2026, 11, 1, 15, 59, tzinfo=timezone.utc),
+                reviewed_at=datetime(2026, 11, 1, 19, 59, tzinfo=timezone.utc),  # Nov 2 03:59 Shanghai -> Nov 1
             ))
             db.add(QuizRecord(
                 openid=OPENID, quiz_type="word_meaning_choice", question_id=1, correct=False,
-                answered_at=datetime(2026, 11, 1, 16, 1, tzinfo=timezone.utc),
+                answered_at=datetime(2026, 11, 1, 20, 1, tzinfo=timezone.utc),  # Nov 2 04:01 Shanghai -> Nov 2
             ))
             db.commit()
 
@@ -201,7 +201,7 @@ class AchievementFeedbackTest(unittest.TestCase):
             # Tomorrow cannot extend today's current or historical streak.
             db.add(QuizRecord(
                 openid=OPENID, quiz_type="word_meaning_choice", question_id=1, correct=True,
-                answered_at=datetime(2026, 11, 3, 16, 0, tzinfo=timezone.utc),
+                answered_at=datetime(2026, 11, 3, 20, 0, tzinfo=timezone.utc),  # Nov 4 04:00 Shanghai
             ))
             db.commit()
             snapshot = activity_snapshot(OPENID, db, NOW)
@@ -728,6 +728,136 @@ class AchievementFeedbackTest(unittest.TestCase):
         self.assertEqual(len(ACHIEVEMENTS), 18)
         self.assertEqual(ACHIEVEMENTS[-1]["id"], ULTIMATE_ACHIEVEMENT_ID)
         self.assertNotIn(ULTIMATE_ACHIEVEMENT_ID, {award["id"] for award in STANDARD_ACHIEVEMENTS})
+
+    def test_late_night_study_before_four_am_bridges_streak_and_total_study_days(self):
+        with self.sessions() as db:
+            owner = db.get(User, OPENID)
+            owner.study_streak = 2
+            owner.total_study_days = 2
+            owner.last_study_date = date(2026, 11, 2)
+            db.add_all([
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=10,
+                    created_at=datetime(2026, 11, 1, 13, 0, tzinfo=timezone.utc),  # Nov 1 21:00 Shanghai
+                ),
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="phrase", total_items=10,
+                    created_at=datetime(2026, 11, 2, 14, 0, tzinfo=timezone.utc),  # Nov 2 22:00 Shanghai
+                ),
+                DailyContent(
+                    id=2, date=date(2026, 11, 4), theme_zh="day4", theme_en="day4",
+                    category="life", category_zh="test",
+                ),
+            ])
+            db.flush()
+            db.add(Word(id=11, content_id=2, word="word11", meaning="meaning"))
+            db.add(UserProgress(openid=OPENID, word_id=11, mastery=4))
+            db.commit()
+        self.seed_lesson_progress()
+
+        # Nov 4 00:30 Shanghai still belongs to Nov 3 business day.
+        FixedDateTime.current = datetime(2026, 11, 3, 16, 30, tzinfo=timezone.utc)
+        feedback = self.post("/learn/report", REPORT)
+        self.assertEqual(feedback["active_streak_days"], 3)
+        self.assertIn("streak_3", [a["id"] for a in feedback["newly_unlocked"]])
+
+        with self.sessions() as db:
+            owner = db.get(User, OPENID)
+            self.assertEqual(owner.last_study_date, date(2026, 11, 3))
+            self.assertEqual(owner.study_streak, 3)
+            self.assertEqual(owner.total_study_days, 3)
+
+        summary_late = self.client.get("/review/progress/summary").json()
+        self.assertEqual(summary_late["active_streak_days"], 3)
+        self.assertEqual(summary_late["last_active_date"], "2026-11-03")
+        self.assertEqual(summary_late["total_study_days"], 3)
+
+        # Nov 4 09:30 Shanghai: streak continues, today has no activity yet.
+        FixedDateTime.current = datetime(2026, 11, 4, 1, 30, tzinfo=timezone.utc)
+        summary_morning = self.client.get("/review/progress/summary").json()
+        self.assertEqual(summary_morning["active_streak_days"], 3)
+        self.assertEqual(summary_morning["last_active_date"], "2026-11-03")
+        self.assertEqual(summary_morning["today_activity"]["learn_sessions"], 0)
+        self.assertEqual(summary_morning["total_study_days"], 3)
+
+        # Nov 4 10:00 Shanghai: completing Nov 4 advances streak and total days to 4.
+        FixedDateTime.current = datetime(2026, 11, 4, 2, 0, tzinfo=timezone.utc)
+        day4_feedback = self.post("/learn/report", dict(REPORT, content_id=2, total_items=1))
+        self.assertEqual(day4_feedback["active_streak_days"], 4)
+        summary_day4 = self.client.get("/review/progress/summary").json()
+        self.assertEqual(summary_day4["active_streak_days"], 4)
+        self.assertEqual(summary_day4["last_active_date"], "2026-11-04")
+        self.assertEqual(summary_day4["total_study_days"], 4)
+
+    def test_four_am_cutoff_distinguishes_0359_from_0400_for_streak(self):
+        check_now = datetime(2026, 11, 4, 4, 0, tzinfo=timezone.utc)  # Nov 4 12:00 Shanghai
+        with self.sessions() as db:
+            db.add_all([
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=1,
+                    created_at=datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc),  # Nov 1 20:00 Shanghai
+                ),
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=1,
+                    created_at=datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc),  # Nov 2 20:00 Shanghai
+                ),
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=1,
+                    created_at=datetime(2026, 11, 3, 19, 59, tzinfo=timezone.utc),  # Nov 4 03:59 Shanghai -> Nov 3
+                ),
+            ])
+            db.commit()
+            self.assertEqual(activity_snapshot(OPENID, db, check_now).current_streak, 3)
+
+            latest = db.query(LearnSession).order_by(LearnSession.id.desc()).first()
+            latest.created_at = datetime(2026, 11, 3, 20, 0, tzinfo=timezone.utc)  # Nov 4 04:00 Shanghai -> Nov 4
+            db.commit()
+            self.assertEqual(activity_snapshot(OPENID, db, check_now).current_streak, 1)
+
+    def test_late_night_quiz_accuracy_window_matches_activity_snapshot(self):
+        FixedDateTime.current = datetime(2026, 11, 3, 16, 30, tzinfo=timezone.utc)  # Nov 4 00:30 Shanghai
+        with self.sessions() as db:
+            db.add_all([
+                QuizRecord(
+                    openid=OPENID, quiz_type="word_meaning_choice", question_id=1,
+                    correct=i < 15, answered_at=datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc),
+                )
+                for i in range(19)
+            ])
+            db.commit()
+        feedback = self.post("/quiz/submit", {"answers": [ANSWER]})
+        self.assertEqual([a["id"] for a in feedback["newly_unlocked"]], ["quiz_20", "quiz_accuracy"])
+
+    def test_update_legacy_study_day_monotonic_and_summary_auto_heals_total_days(self):
+        with self.sessions() as db:
+            owner = db.get(User, OPENID)
+            owner.study_streak = 1
+            owner.total_study_days = 1
+            owner.last_study_date = date(2026, 11, 4)
+            db.add_all([
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=1,
+                    created_at=datetime(2026, 11, 1, 13, 0, tzinfo=timezone.utc),
+                ),
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=1,
+                    created_at=datetime(2026, 11, 2, 14, 0, tzinfo=timezone.utc),
+                ),
+                LearnSession(
+                    openid=OPENID, content_id=1, learn_type="word", total_items=1,
+                    created_at=datetime(2026, 11, 3, 16, 30, tzinfo=timezone.utc),  # Nov 4 00:30 Shanghai -> Nov 3
+                ),
+            ])
+            update_legacy_study_day(owner, datetime(2026, 11, 3, 17, 0, tzinfo=timezone.utc))
+            self.assertEqual(owner.last_study_date, date(2026, 11, 4))
+            self.assertEqual(owner.study_streak, 1)
+            self.assertEqual(owner.total_study_days, 1)
+            db.commit()
+
+        FixedDateTime.current = datetime(2026, 11, 4, 2, 0, tzinfo=timezone.utc)  # Nov 4 10:00 Shanghai
+        summary = self.client.get("/review/progress/summary").json()
+        self.assertEqual(summary["active_streak_days"], 3)
+        self.assertEqual(summary["total_study_days"], 3)
 
 
 if __name__ == "__main__":

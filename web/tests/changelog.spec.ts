@@ -2,11 +2,27 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.19 Bark admin notification rollout', () => {
+test('current release notes describe v0.28.20 04:00 late-night streak cutoff alignment', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.19')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-14 14:06:50')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.20')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-15 09:22:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '04:00',
+    'active_streak_days',
+    '00:00–03:59',
+    'last_study_date',
+    'PostgreSQL',
+    '复习月历',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.19 release notes describe Bark admin notification rollout', () => {
+  const v02819 = APP_CHANGELOG.find((entry) => entry.version === '0.28.19')
+  expect(v02819?.date).toBe('2026-12-14 14:06:50')
+  expect(v02819?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     'Bark',
     '注册',
@@ -16,7 +32,7 @@ test('current release notes describe v0.28.19 Bark admin notification rollout', 
     '系统配置 → Bark 通知',
     '一键测试推送',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02819?.summary).toContain(change)
   }
 })
 

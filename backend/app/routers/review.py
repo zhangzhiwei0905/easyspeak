@@ -55,13 +55,13 @@ from app.utils.memory_activity import (
     issue_activity, legacy_outcomes, policy_mode, public_typed_item, grade_answer,
 )
 from app.utils.activity import (
+    LATE_NIGHT_CUTOFF_HOUR,
     SHANGHAI_TZ,
-    _activity_summary,
     _as_utc_datetime,
     _calculate_active_streak_days,
     _latest_activity_sources,
-    _shanghai_date,
-    _shanghai_day_range,
+    activity_snapshot,
+    study_business_date,
     update_legacy_study_day,
 )
 
@@ -77,6 +77,14 @@ def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
     start = datetime.combine(start_date, time.min, tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
     end = datetime.combine(end_date, time.min, tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
     return start, end
+
+
+def _business_month_range(year: int, month: int) -> tuple[date, date, datetime, datetime]:
+    start_date = date(year, month, 1)
+    end_date = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    start = datetime.combine(start_date, time(LATE_NIGHT_CUTOFF_HOUR), tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+    end = datetime.combine(end_date, time(LATE_NIGHT_CUTOFF_HOUR), tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+    return start_date, end_date, start, end
 
 
 def _quiz_to_dict(quiz):
@@ -527,9 +535,7 @@ def get_review_overview(
 ):
     """Get review overview data for the requested month."""
     now = datetime.now(timezone.utc)
-    start, end = _month_range(year, month)
-    start_date = _shanghai_date(start)
-    end_date = _shanghai_date(end)
+    start_date, end_date, start, end = _business_month_range(year, month)
 
     today_start, today_end = today_review_range(now)
     use_memory = memory_enabled(db)
@@ -646,7 +652,7 @@ def get_review_overview(
             stats["solid_count"] += 1
 
     for log in review_logs:
-        ds = _shanghai_date(log.reviewed_at).isoformat()
+        ds = study_business_date(log.reviewed_at).isoformat()
         logged_item_keys.add((log.item_type, log.item_id))
         add_review_stat(ds, log.item_type, log.item_id, log.mastery or 0)
 
@@ -667,7 +673,7 @@ def get_review_overview(
         item_id = rec.phrase_id or rec.word_id
         if not item_id or (item_type, item_id) in logged_item_keys:
             continue
-        add_review_stat(_shanghai_date(rec.last_review).isoformat(), item_type, item_id, rec.mastery or 0)
+        add_review_stat(study_business_date(rec.last_review).isoformat(), item_type, item_id, rec.mastery or 0)
 
     # 3. UserProgress.created_at in this month (for learned flag)
     learned_records = (
@@ -680,7 +686,7 @@ def get_review_overview(
         )
         .all()
     )
-    learned_dates = {_shanghai_date(rec[0]).isoformat() for rec in learned_records}
+    learned_dates = {study_business_date(rec[0]).isoformat() for rec in learned_records}
 
     # 4. LearnSession records for first_pass_rate
     learn_sessions = (
@@ -694,7 +700,7 @@ def get_review_overview(
     )
     sessions_by_date = {}
     for ls in learn_sessions:
-        ds = _shanghai_date(ls[0]).isoformat()
+        ds = study_business_date(ls[0]).isoformat()
         sessions_by_date.setdefault(ds, []).append((ls[1], ls[2]))
 
     # Build day list
@@ -1034,16 +1040,13 @@ def get_progress_summary(
         or 0
     )
     avg_accuracy = round((correct_count / total_quiz) * 100, 1) if total_quiz > 0 else 0.0
-    active_streak_days, last_active_date, today_activity, streak_sources = _activity_summary(
-        user.openid,
-        db,
-        datetime.now(timezone.utc),
-    )
+    snapshot = activity_snapshot(user.openid, db, datetime.now(timezone.utc))
+    active_streak_days, last_active_date, today_activity, streak_sources = snapshot.summary()
 
     return ProgressSummary(
         memory=MemoryCounts(**counts) if counts is not None else None,
         study_streak=user.study_streak or 0,
-        total_study_days=user.total_study_days or 0,
+        total_study_days=max(user.total_study_days or 0, len(snapshot.active_dates)),
         total_phrases=total_phrases,
         total_words=total_words,
         mastered_phrases=mastered_phrases,

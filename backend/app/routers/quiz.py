@@ -21,6 +21,7 @@ from app.models.memory import MemoryPolicy
 from app.models.phrase import Phrase
 from app.models.quiz import QuizRecord
 from app.models.user import User
+from app.utils.activity import LATE_NIGHT_CUTOFF_HOUR, _calculate_active_streak_days, study_business_date
 from app.utils.publication import public_item, public_filters
 from app.models.word import Word
 from app.routers.auth import get_current_user
@@ -107,13 +108,13 @@ def _record_answered_at(record: QuizRecord) -> datetime:
 
 
 def _quiz_record_shanghai_date(record: QuizRecord):
-    return _record_answered_at(record).astimezone(SHANGHAI_TZ).date()
+    return study_business_date(_record_answered_at(record))
 
 
 def _weekly_quiz_range(now: datetime) -> tuple[datetime, datetime]:
-    shanghai_now = now.astimezone(SHANGHAI_TZ)
-    week_start_date = shanghai_now.date() - timedelta(days=shanghai_now.weekday())
-    week_start = datetime.combine(week_start_date, time.min, tzinfo=SHANGHAI_TZ)
+    business_today = study_business_date(now)
+    week_start_date = business_today - timedelta(days=business_today.weekday())
+    week_start = datetime.combine(week_start_date, time(LATE_NIGHT_CUTOFF_HOUR), tzinfo=SHANGHAI_TZ)
     week_end = week_start + timedelta(days=7)
     return week_start.astimezone(timezone.utc), week_end.astimezone(timezone.utc)
 
@@ -122,16 +123,7 @@ def _calculate_quiz_streak_days(records: list[QuizRecord], now: datetime) -> int
     answered_dates = {_quiz_record_shanghai_date(record) for record in records}
     if not answered_dates:
         return 0
-
-    today = now.astimezone(SHANGHAI_TZ).date()
-    cursor = today if today in answered_dates else today - timedelta(days=1)
-    streak_days = 0
-
-    while cursor in answered_dates:
-        streak_days += 1
-        cursor -= timedelta(days=1)
-
-    return streak_days
+    return _calculate_active_streak_days(answered_dates, now)
 
 
 def _normalize_answer(text: Optional[str]) -> str:

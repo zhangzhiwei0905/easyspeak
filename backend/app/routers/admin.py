@@ -14,7 +14,7 @@ from fastapi import Response, APIRouter, Depends, File, HTTPException, Header, Q
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, case, cast, func, or_, select, String
+from sqlalchemy import and_, case, cast, func, or_, select, String, text
 from app.database import get_db
 from app.models.daily import DailyContent
 from app.models.distractor_cache import DistractorCache
@@ -2517,14 +2517,23 @@ def _admin_users_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
-    """Load per-user learn/quiz/review summaries + Shanghai active dates in 3 queries."""
+def _pg_study_business_day_col(ts_col):
+    from app.utils.activity import LATE_NIGHT_CUTOFF_HOUR
+
+    return func.date(
+        func.timezone("Asia/Shanghai", func.timezone("UTC", ts_col))
+        - text(f"INTERVAL '{LATE_NIGHT_CUTOFF_HOUR} hours'")
+    )
+
+
+def _load_activity_aggregates(db: Session, study_today: date, study_today_end: datetime):
+    """Load per-user learn/quiz/review summaries + 04:00-cutoff study business dates in 3 queries."""
     from collections import defaultdict
 
     from app.models.learn_session import LearnSession
     from app.models.quiz import QuizRecord
     from app.models.review_log import ReviewLog
-    from app.utils.activity import _as_utc_datetime, _shanghai_date
+    from app.utils.activity import _as_utc_datetime, study_business_date
 
     learns: dict[str, tuple[int, int, Optional[datetime]]] = {}
     quizzes: dict[str, tuple[int, Optional[datetime]]] = {}
@@ -2533,10 +2542,7 @@ def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
 
     is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
     if is_pg:
-        def _shanghai_day_col(ts_col):
-            return func.date(func.timezone("Asia/Shanghai", func.timezone("UTC", ts_col)))
-
-        learn_day_col = _shanghai_day_col(LearnSession.created_at)
+        learn_day_col = _pg_study_business_day_col(LearnSession.created_at)
         for openid, day, cnt, secs, max_ts in (
             db.query(
                 LearnSession.openid,
@@ -2555,10 +2561,10 @@ def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
             ):
                 best_ts = max_ts
             learns[openid] = (prev_cnt + int(cnt), prev_secs + int(secs or 0), best_ts)
-            if day is not None and day <= today:
+            if day is not None and day <= study_today:
                 active_dates_by_user[openid].add(day)
 
-        quiz_day_col = _shanghai_day_col(QuizRecord.answered_at)
+        quiz_day_col = _pg_study_business_day_col(QuizRecord.answered_at)
         for openid, day, cnt, max_ts in (
             db.query(
                 QuizRecord.openid,
@@ -2576,17 +2582,17 @@ def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
             ):
                 best_ts = max_ts
             quizzes[openid] = (prev_cnt + int(cnt), best_ts)
-            if day is not None and day <= today:
+            if day is not None and day <= study_today:
                 active_dates_by_user[openid].add(day)
 
-        review_day_col = _shanghai_day_col(ReviewLog.reviewed_at)
+        review_day_col = _pg_study_business_day_col(ReviewLog.reviewed_at)
         for openid, day, cnt in (
             db.query(ReviewLog.openid, review_day_col, func.count(ReviewLog.id))
             .group_by(ReviewLog.openid, review_day_col)
             .all()
         ):
             reviews[openid] = reviews.get(openid, 0) + int(cnt)
-            if day is not None and day <= today:
+            if day is not None and day <= study_today:
                 active_dates_by_user[openid].add(day)
         return learns, quizzes, reviews, active_dates_by_user
 
@@ -2601,8 +2607,8 @@ def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
             utc_dt = _as_utc_datetime(created_at)
             if entry[2] is None or utc_dt > _as_utc_datetime(entry[2]):
                 entry[2] = created_at
-            if utc_dt < today_end:
-                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+            if utc_dt < study_today_end:
+                active_dates_by_user[openid].add(study_business_date(utc_dt))
     learns = {openid: (v[0], v[1], v[2]) for openid, v in learn_agg.items()}
 
     quiz_agg: dict[str, list] = {}
@@ -2613,16 +2619,16 @@ def _load_activity_aggregates(db: Session, today: date, today_end: datetime):
             utc_dt = _as_utc_datetime(answered_at)
             if entry[1] is None or utc_dt > _as_utc_datetime(entry[1]):
                 entry[1] = answered_at
-            if utc_dt < today_end:
-                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+            if utc_dt < study_today_end:
+                active_dates_by_user[openid].add(study_business_date(utc_dt))
     quizzes = {openid: (v[0], v[1]) for openid, v in quiz_agg.items()}
 
     for openid, reviewed_at in db.query(ReviewLog.openid, ReviewLog.reviewed_at).all():
         reviews[openid] = reviews.get(openid, 0) + 1
         if reviewed_at is not None:
             utc_dt = _as_utc_datetime(reviewed_at)
-            if utc_dt < today_end:
-                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+            if utc_dt < study_today_end:
+                active_dates_by_user[openid].add(study_business_date(utc_dt))
 
     return learns, quizzes, reviews, active_dates_by_user
 
@@ -2904,7 +2910,12 @@ def _build_admin_users_snapshot(
     )
     from app.schemas.admin import AdminUserClientVersion
     from app.utils.activity import (
-        _as_utc_datetime, _calculate_active_streak_days, _shanghai_date, _shanghai_day_range,
+        _as_utc_datetime,
+        _calculate_active_streak_days,
+        _shanghai_date,
+        _shanghai_day_range,
+        _study_business_day_range,
+        study_business_date,
     )
     from app.utils.client_platform import normalize_platform, parse_study_platforms
     from app.utils.memory_projection import memory_enabled, public_memory_summaries
@@ -2962,6 +2973,11 @@ def _build_admin_users_snapshot(
     day_30_start = today - timedelta(days=29)
     trend_start = today - timedelta(days=trend_days - 1)
     _, today_end = _shanghai_day_range(today)
+
+    study_today = study_business_date(now)
+    study_yesterday = study_today - timedelta(days=1)
+    study_7_start = study_today - timedelta(days=6)
+    _, study_today_end = _study_business_day_range(study_today)
 
     checkin_today = visible_before(now)
     checkin_yesterday = checkin_today - timedelta(days=1)
@@ -3021,7 +3037,7 @@ def _build_admin_users_snapshot(
             ).group_by(UserProgress.openid).all()
         }
 
-    learns, quizzes, reviews, active_dates_by_user = _load_activity_aggregates(db, today, today_end)
+    learns, quizzes, reviews, active_dates_by_user = _load_activity_aggregates(db, study_today, study_today_end)
     achievements = dict(
         db.query(UserAchievement.openid, func.count(UserAchievement.id))
         .group_by(UserAchievement.openid)
@@ -3057,8 +3073,8 @@ def _build_admin_users_snapshot(
             checkins_by_date[local_date] += 1
         if checkin_created_at is not None:
             utc_dt = _as_utc_datetime(checkin_created_at)
-            if utc_dt < today_end:
-                active_dates_by_user[openid].add(_shanghai_date(utc_dt))
+            if utc_dt < study_today_end:
+                active_dates_by_user[openid].add(study_business_date(utc_dt))
 
     def _iso(value):
         return utc_iso(value)
@@ -3138,11 +3154,11 @@ def _build_admin_users_snapshot(
 
         user_active_dates = active_dates_by_user.get(user.openid, set())
         user_active_streak = _calculate_active_streak_days(user_active_dates, now)
-        user_active_today = today in user_active_dates
-        user_active_7d = any(day_7_start <= day <= today for day in user_active_dates)
+        user_active_today = study_today in user_active_dates
+        user_active_7d = any(study_7_start <= day <= study_today for day in user_active_dates)
         if user_active_today:
             active_today += 1
-        if yesterday in user_active_dates:
+        if study_yesterday in user_active_dates:
             active_yesterday += 1
         if user_active_7d:
             active_7d += 1
@@ -3251,7 +3267,7 @@ def _build_admin_users_snapshot(
             nickname=user.nickname or "",
             created_at=_iso(user.created_at),
             study_streak=user.study_streak or 0,
-            total_study_days=user.total_study_days or 0,
+            total_study_days=max(user.total_study_days or 0, len(user_active_dates)),
             last_study_date=str(user.last_study_date) if user.last_study_date else None,
             learned_items=progress.get(user.openid, (0, None))[0],
             avg_mastery=(

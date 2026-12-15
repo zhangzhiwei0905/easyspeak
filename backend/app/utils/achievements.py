@@ -7,7 +7,7 @@ from app.models.user import User, UserProgress, UserAchievement
 from app.models.quiz import QuizRecord
 from app.schemas.achievement import Achievement, AchievementFeedback
 from app.utils.activity import (
-    ActivitySnapshot, activity_snapshot, _as_utc_datetime, _shanghai_day_range,
+    ActivitySnapshot, activity_snapshot, _as_utc_datetime, _study_business_day_range,
 )
 
 ULTIMATE_ACHIEVEMENT_ID = "ultimate_all"
@@ -66,7 +66,7 @@ def _achievement_metrics(user: User, db: Session, activity: ActivitySnapshot) ->
         ).scalar() or 0
 
     total_quiz = len(activity.source_days["quiz"])
-    _, end = _shanghai_day_range(activity.today)
+    _, end = _study_business_day_range(activity.today)
     correct_quiz = db.query(func.count(QuizRecord.id)).filter(
         QuizRecord.openid == user.openid,
         QuizRecord.correct == True,

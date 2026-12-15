@@ -23,7 +23,13 @@ from app.models.review_log import ReviewLog
 from app.models.user import UserProgress
 from app.models.word import Word
 from app.schemas.daily import ContentImport, DailyContentOut
-from app.utils.activity import SHANGHAI_TZ, _as_utc_datetime, utc_iso
+from app.utils.activity import (
+    LATE_NIGHT_CUTOFF_HOUR,
+    SHANGHAI_TZ,
+    _as_utc_datetime,
+    study_business_date as _activity_study_business_date,
+    utc_iso,
+)
 from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
 
 PUBLIC_STATUSES = ("published", "scheduled")  # scheduled is pre-migration legacy content
@@ -44,9 +50,6 @@ def invalidate_publication_cache(bind=None) -> None:
                 _no_due_cache.pop(key, None)
 
 
-LATE_NIGHT_CUTOFF_HOUR = 4
-
-
 def release_time(day):
     return datetime.combine(day, time(9), tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
 
@@ -56,8 +59,7 @@ def checkin_deadline(day):
 
 
 def study_business_date(now=None):
-    local = _as_utc_datetime(now or datetime.now(timezone.utc)).astimezone(SHANGHAI_TZ)
-    return local.date() if local.hour >= LATE_NIGHT_CUTOFF_HOUR else local.date() - timedelta(days=1)
+    return _activity_study_business_date(now or datetime.now(timezone.utc))
 
 
 def visible_before(now=None):

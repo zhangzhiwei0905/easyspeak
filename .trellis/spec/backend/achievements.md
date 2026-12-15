@@ -29,7 +29,9 @@ seventeen standard awards. Artwork and stage names are not qualification rules.
 
 ## 3. Contracts
 
-- All activity dates use Asia/Shanghai. Naive stored timestamps represent UTC.
+- All activity dates use the 04:00 Asia/Shanghai study business day cutoff
+  (`study_business_date`), matching learning check-ins (`00:00-03:59` belongs to
+  the previous business day). Naive stored timestamps represent UTC.
   LearnSession, ReviewLog and QuizRecord supply genuine activity; same-day
   repetition does not add another learning day.
 - Current streak anchors to today, or yesterday until today's activity occurs.
@@ -102,7 +104,7 @@ isolated file-backed test database before application imports. Bare `-s` from
 the repository root skips that setup and is not a valid full-suite invocation.
 
 `test_achievement_feedback.py` covers transactional rollback, mixed sources,
-Shanghai midnight, permanent awards, quiet backfill, accuracy thresholds,
+Shanghai 04:00 late-night cutoff / midnight continuity, permanent awards, quiet backfill, accuracy thresholds,
 duplicate mastery IDs, invalid reports and timezone-aware unlock dates. Ultimate
 regressions cover 0/17 and 16/17, duplicate/unknown IDs and user isolation,
 regressed metrics, quiet history, all four activity endpoints, multiple final

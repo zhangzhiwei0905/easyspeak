@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ChevronRight, Clock, History, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Sparkles } from 'lucide-react'
+import { AlertCircle, ChevronRight, Clock, Hand, History, Languages, Lightbulb, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Sparkles } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import ConversationHintSheet from '../components/ConversationHintSheet'
+import ConversationRecapEntry from '../components/ConversationRecapEntry'
 import Navbar from '../components/Navbar'
 import ScenarioBriefingCard from '../components/ScenarioBriefingCard'
 import ScenarioPhraseBar from '../components/ScenarioPhraseBar'
@@ -9,7 +11,19 @@ import { ApiError, API_BASE, api, storage, getAuthSessionRevision } from '../lib
 import { isIOSAudioEnv } from '../lib/nativeAudio'
 import { acquireIOSCaptureAudioSession } from '../lib/audio'
 import { onGateChange } from '../lib/auth'
+import { isWrapControlText } from '../lib/conversationAudio'
+import {
+  ConversationHintController,
+  type HintAnchorState,
+  type HintRecentMessage,
+} from '../lib/conversationHints'
+import {
+  DEFAULT_CONVERSATION_PREFERENCES,
+  getConversationPreferences,
+  updateConversationPreferences,
+} from '../lib/conversationPreferences'
 import { readConversationProviders } from '../lib/conversationProviders'
+import { fetchSessionTranslations, type TranslationEntry } from '../lib/conversationTranslations'
 import { difficultyMeta } from '../lib/difficulty'
 import { syncReminderSchedule } from '../lib/reminders'
 import { matchHitPhrases } from '../lib/scenarioMatch'
@@ -19,9 +33,13 @@ import {
 } from '../lib/quota'
 import type {
   ConversationMode,
+  ConversationPreferences,
   ConversationProviderChoices,
   ConversationScenarioPreview,
   ConversationScenariosResponse,
+  ConversationWrapConnectedResponse,
+  ConversationWrapCueResponse,
+  CorrectionMode,
   QuotaExhaustedDetail,
   QuotaMe,
   SessionBootstrap,
@@ -35,6 +53,7 @@ type TranscriptLine = {
   id: string | number
   role: 'user' | 'agent'
   text: string
+  final?: boolean
   interrupted?: boolean
 }
 
@@ -79,7 +98,6 @@ function ConversationSession() {
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [startedAt, setStartedAt] = useState<number | null>(null)
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [ended, setEnded] = useState(false)
   const [showNextSetup, setShowNextSetup] = useState(false)
   const [quota, setQuota] = useState<QuotaMe | null>(null)
@@ -94,6 +112,18 @@ function ConversationSession() {
   const [manualMode, setManualMode] = useState<ConversationMode | null>(null)
   const [manualScenario, setManualScenario] = useState<ConversationScenarioPreview | null>(null)
   const [activeScenario, setActiveScenario] = useState<ConversationScenarioPreview | null>(null)
+  const [preferences, setPreferences] = useState<ConversationPreferences>(DEFAULT_CONVERSATION_PREFERENCES)
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  const [endedSessionId, setEndedSessionId] = useState<string | null>(null)
+  const [hintOpen, setHintOpen] = useState(false)
+  const [hintState, setHintState] = useState<HintAnchorState | null>(null)
+  const [translations, setTranslations] = useState<Record<string, TranslationEntry>>({})
+  const translationsRef = useRef<Record<string, TranslationEntry>>({})
+  const translationInflightRef = useRef<Set<string>>(new Set())
+  const hintControllerRef = useRef<ConversationHintController | null>(null)
+  const wrapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sessionLimitRef = useRef(MAX_SESSION_SECONDS)
+  const diagnosticsSentRef = useRef<string | null>(null)
   const choicesRequest = useRef(0)
   const startAttempt = useRef(0)
   const mounted = useRef(true)
@@ -142,8 +172,24 @@ function ConversationSession() {
     settlementDeadline.current = null
   }, [])
 
-  /** 进入页面拉额度（懒初始化在后端）；失败静默降级为占位卡片，
-   * 不阻塞开始按钮——开始对话时 token 端点仍会硬校验。 */
+  const clearWrapTimer = useCallback(() => {
+    if (wrapTimerRef.current) {
+      clearTimeout(wrapTimerRef.current)
+      wrapTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new ConversationHintController((next) => {
+      if (mounted.current) setHintState(next)
+    })
+    hintControllerRef.current = controller
+    return () => {
+      controller.dispose()
+      hintControllerRef.current = null
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     api.get<QuotaMe>('/quota/me')
@@ -155,6 +201,11 @@ function ConversationSession() {
       .catch(() => {
         if (!cancelled) setQuotaFailed(true)
       })
+    getConversationPreferences()
+      .then((prefs) => {
+        if (!cancelled) setPreferences(prefs)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -275,25 +326,36 @@ function ConversationSession() {
   }, [cancelSettlement, isAccountCurrent])
 
   const conversation = useConversation({
-    onMessage: ({ message, source, event_id }) => {
-      if (!isAccountCurrent() || !message.trim()) return
+    onMessage: ({ message, source, event_id, final }) => {
+      if (!isAccountCurrent() || !message.trim() || isWrapControlText(message)) return
+      const isFinal = final ?? true
       setTranscript((current) => {
-        const line = { id: event_id, role: source === 'user' ? 'user' as const : 'agent' as const, text: message }
+        const line: TranscriptLine = {
+          id: event_id,
+          role: source === 'user' ? 'user' : 'agent',
+          text: message,
+          final: isFinal,
+        }
         const existing = current.findIndex((item) => item.id === event_id && item.role === line.role)
         if (existing < 0) return [...current, line]
-        return current.map((item, index) => index === existing ? line : item)
+        const prev = current[existing]
+        return current.map((item, index) => (index === existing ? { ...prev, ...line, final: prev.final || isFinal } : item))
       })
     },
     onInterrupted: () => {
       if (!isAccountCurrent()) return
       setTranscript((current) => {
         const lastAgent = current.map((line) => line.role).lastIndexOf('agent')
-        return current.map((line, index) => index === lastAgent ? { ...line, interrupted: true } : line)
+        return current.map((line, index) => index === lastAgent ? { ...line, interrupted: true, final: true } : line)
       })
     },
     onTranscriptSnapshot: (lines) => {
       if (!isAccountCurrent()) return
-      setTranscript(lines.map((line) => ({ id: line.id, role: line.role, text: line.text })))
+      setTranscript(
+        lines
+          .filter((line) => line.text.trim() && !isWrapControlText(line.text))
+          .map((line) => ({ id: line.id, role: line.role, text: line.text, final: true })),
+      )
     },
     onConnect: () => {
       if (!isAccountCurrent() || !targetRef.current) return
@@ -303,27 +365,80 @@ function ConversationSession() {
       setError(null)
       setStarting(false)
       setStartedAt(Date.now())
+      const sid = conversationIdRef.current
+      if (!sid) return
+      clearWrapTimer()
+      void api.post<ConversationWrapConnectedResponse>(`/conversation/sessions/${encodeURIComponent(sid)}/connected`)
+        .then((res) => {
+          if (!isAccountCurrent() || !connectedRef.current || sid !== conversationIdRef.current) return
+          if (res.server_managed || sessionLimitRef.current < 120 || res.wrap_after_seconds <= 0) return
+          wrapTimerRef.current = window.setTimeout(() => {
+            wrapTimerRef.current = null
+            if (!isAccountCurrent() || !connectedRef.current || sid !== conversationIdRef.current) return
+            void api.post<ConversationWrapCueResponse>(`/conversation/sessions/${encodeURIComponent(sid)}/wrap-cue`)
+              .then((cue) => {
+                if (!isAccountCurrent() || !connectedRef.current || sid !== conversationIdRef.current) return
+                if (cue.source === 'client' && cue.instruction && !cue.already_sent) {
+                  void injectWrapCueRef.current(cue.instruction)
+                }
+              })
+              .catch(() => {})
+          }, res.wrap_after_seconds * 1000)
+        })
+        .catch(() => {})
     },
     onDisconnect: (details) => {
       if (!isAccountCurrent()) return
+      clearWrapTimer()
       pendingStart.current = false
       setStarting(false)
       setStartedAt(null)
       setEnded(true)
+      setEndedSessionId((cur) => cur ?? conversationIdRef.current)
+      setHintOpen(false)
       if (details.reason === 'error') setError('实时对话连接中断，请重试')
       stopRef.current()
     },
     onError: (message, context: unknown) => {
       if (!isAccountCurrent()) return
+      clearWrapTimer()
       pendingStart.current = false
       setStarting(false)
       setStartedAt(null)
+      setEndedSessionId((cur) => cur ?? conversationIdRef.current)
+      setHintOpen(false)
       setError(sessionError(message, context))
       stopRef.current()
     },
   })
 
-  const { endSession } = conversation
+  const { endSession, consumeAudioDiagnostics, injectWrapCue } = conversation
+  const injectWrapCueRef = useRef(injectWrapCue)
+  useEffect(() => {
+    injectWrapCueRef.current = injectWrapCue
+  }, [injectWrapCue])
+
+  const flushDiagnostics = useCallback((keepalive: boolean) => {
+    const sid = conversationIdRef.current
+    if (!sid || diagnosticsSentRef.current === sid) return
+    const diagnostics = consumeAudioDiagnostics(elapsedRef.current)
+    if (!diagnostics) return
+    diagnosticsSentRef.current = sid
+    if (keepalive) {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      const jwt = accountRevision.current === getAuthSessionRevision() ? storage.getToken() : accountToken.current
+      if (jwt) headers.Authorization = `Bearer ${jwt}`
+      void fetch(`${API_BASE}/conversation/sessions/${encodeURIComponent(sid)}/audio-diagnostics`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(diagnostics),
+        keepalive: true,
+      }).catch(() => {})
+      return
+    }
+    void api.post(`/conversation/sessions/${encodeURIComponent(sid)}/audio-diagnostics`, diagnostics).catch(() => {})
+  }, [consumeAudioDiagnostics])
+
   const closingLocal = useRef(false)
   const endConversation = useCallback(async () => {
     if (closingLocal.current) return
@@ -331,6 +446,9 @@ function ConversationSession() {
     const epoch = ++stopEpoch.current
     startAttempt.current++
     pendingStart.current = false
+    clearWrapTimer()
+    setHintOpen(false)
+    flushDiagnostics(false)
     closingLocal.current = true
     endSession()
     closingLocal.current = false
@@ -338,6 +456,7 @@ function ConversationSession() {
     setStarting(false)
     setStartedAt(null)
     setEnded(true)
+    setEndedSessionId((cur) => cur ?? conversationIdRef.current)
     if (!target) return
     setStopping(true)
     setControlNotice('本机媒体已停止，正在请求账户结束…')
@@ -369,7 +488,7 @@ function ConversationSession() {
         if (isAccountCurrent()) setStopping(false)
       }
     }
-  }, [endSession, isAccountCurrent, releaseCaptureSession, reportSessionEnd, setTarget])
+  }, [clearWrapTimer, endSession, flushDiagnostics, isAccountCurrent, releaseCaptureSession, reportSessionEnd, setTarget])
   useEffect(() => { stopRef.current = () => { void endConversation() } }, [endConversation])
   const isActive = conversation.status === 'connecting' || conversation.status === 'connected'
   useEffect(() => {
@@ -448,7 +567,6 @@ function ConversationSession() {
     const update = () => {
       const elapsed = Math.floor((Date.now() - startedAt) / 1000)
       elapsedRef.current = elapsed
-      setElapsedSeconds(elapsed)
       if (elapsed >= sessionLimit) {
         stopRef.current()
         setError(sessionLimit >= MAX_SESSION_SECONDS
@@ -467,6 +585,8 @@ function ConversationSession() {
       // A token fetch can finish after the SDK provider has already unmounted.
       startAttempt.current++
       pendingStart.current = false
+      clearWrapTimer()
+      flushDiagnostics(true)
       const epoch = ++stopEpoch.current
       if (stopDeadline.current) clearTimeout(stopDeadline.current)
       stopDeadline.current = null
@@ -504,7 +624,7 @@ function ConversationSession() {
       window.removeEventListener('pagehide', onPageHide)
       leave()
     }
-  }, [endSession, reportSessionEnd, releaseCaptureSession, isAccountCurrent, setTarget])
+  }, [clearWrapTimer, endSession, flushDiagnostics, reportSessionEnd, releaseCaptureSession, isAccountCurrent, setTarget])
 
   const recentScenarios = useMemo(() => scenariosData?.recent ?? [], [scenariosData])
   const defaultScenario = useMemo(() => {
@@ -529,6 +649,145 @@ function ConversationSession() {
     if (!activeScenario || !activeScenario.target_phrases.length) return 0
     return matchHitPhrases(transcript, activeScenario.target_phrases.slice(0, 5)).size
   }, [activeScenario, transcript])
+
+  const finalizedTranscript = useMemo(
+    () => transcript.filter((line) => line.final !== false && !isWrapControlText(line.text) && line.text.trim()),
+    [transcript],
+  )
+  const latestFinalAgent = useMemo(
+    () => [...finalizedTranscript].reverse().find((line) => line.role === 'agent') ?? null,
+    [finalizedTranscript],
+  )
+  const recentHintMessages = useMemo<HintRecentMessage[]>(() => {
+    if (!latestFinalAgent) return []
+    const idx = finalizedTranscript.findIndex(
+      (line) => line.id === latestFinalAgent.id && line.role === 'agent',
+    )
+    const slice = idx >= 0
+      ? finalizedTranscript.slice(Math.max(0, idx - 5), idx + 1)
+      : finalizedTranscript.slice(-6)
+    let total = 0
+    const picked: HintRecentMessage[] = []
+    for (let i = slice.length - 1; i >= 0; i--) {
+      const item = slice[i]
+      if (total + item.text.length > 2400 && picked.length > 0) break
+      total += item.text.length
+      picked.unshift({
+        id: String(item.id),
+        role: item.role,
+        text: item.text,
+        final: true,
+      })
+    }
+    return picked
+  }, [finalizedTranscript, latestFinalAgent])
+
+  useEffect(() => {
+    if (!showCallActions || !activeSessionId || !latestFinalAgent || !recentHintMessages.length) return
+    hintControllerRef.current?.schedulePrefetch(
+      activeSessionId,
+      String(latestFinalAgent.id),
+      recentHintMessages,
+    )
+  }, [showCallActions, activeSessionId, latestFinalAgent, recentHintMessages])
+
+  useEffect(() => {
+    const sid = activeSessionId ?? conversationIdRef.current
+    if (!preferences.translation_enabled || !sid) return
+    const pending = transcript
+      .map((line, idx) => ({ line, idx }))
+      .filter(({ line }) =>
+        line.role === 'agent'
+        && line.final !== false
+        && !isWrapControlText(line.text)
+        && Boolean(line.text.trim())
+        && !translationsRef.current[String(line.id)]
+        && !translationInflightRef.current.has(String(line.id)),
+      )
+    if (!pending.length) return
+    let cancelled = false
+    const inflight = translationInflightRef.current
+    pending.forEach(({ line }) => inflight.add(String(line.id)))
+    const requestItems = pending.map(({ line, idx }) => ({
+      message_id: String(line.id),
+      sequence: idx,
+      text: line.text,
+    }))
+    void fetchSessionTranslations(sid, requestItems).then((results) => {
+      pending.forEach(({ line }) => inflight.delete(String(line.id)))
+      if (cancelled || !isAccountCurrent()) return
+      setTranslations((current) => {
+        const next = { ...current }
+        for (const item of results) {
+          next[item.message_id] = { status: item.status, translation: item.translation }
+        }
+        translationsRef.current = next
+        return next
+      })
+    })
+    return () => {
+      cancelled = true
+      pending.forEach(({ line }) => inflight.delete(String(line.id)))
+    }
+  }, [preferences.translation_enabled, activeSessionId, transcript, isAccountCurrent])
+
+  const changeCorrectionMode = (nextMode: CorrectionMode) => {
+    if (selectionLocked || preferences.correction_mode === nextMode) return
+    setPreferences((cur) => ({ ...cur, correction_mode: nextMode }))
+    void updateConversationPreferences({ correction_mode: nextMode })
+      .then((saved) => { if (isAccountCurrent()) setPreferences(saved) })
+      .catch(() => {})
+  }
+
+  const toggleTranslation = () => {
+    const next = !preferences.translation_enabled
+    setPreferences((cur) => ({ ...cur, translation_enabled: next }))
+    void updateConversationPreferences({ translation_enabled: next })
+      .then((saved) => { if (isAccountCurrent()) setPreferences(saved) })
+      .catch(() => {})
+  }
+
+  const retryLineTranslation = (line: TranscriptLine, sequence: number) => {
+    const sid = activeSessionId ?? conversationIdRef.current
+    if (!sid) return
+    const key = String(line.id)
+    setTranslations((current) => {
+      const next: Record<string, TranslationEntry> = { ...current, [key]: { status: 'loading' } }
+      translationsRef.current = next
+      return next
+    })
+    void fetchSessionTranslations(sid, [{ message_id: key, sequence, text: line.text }]).then((results) => {
+      if (!isAccountCurrent()) return
+      setTranslations((current) => {
+        const next = { ...current }
+        for (const item of results) {
+          next[item.message_id] = { status: item.status, translation: item.translation }
+        }
+        translationsRef.current = next
+        return next
+      })
+    })
+  }
+
+  const openHints = () => {
+    const sid = activeSessionId ?? conversationIdRef.current
+    const anchorId = latestFinalAgent ? String(latestFinalAgent.id) : '__opening__'
+    const state = hintControllerRef.current?.openForAnchor(sid, anchorId, recentHintMessages) ?? null
+    setHintState(state)
+    setHintOpen(true)
+  }
+
+  const cycleHints = () => {
+    const sid = activeSessionId ?? conversationIdRef.current
+    const anchorId = hintState?.anchorId ?? (latestFinalAgent ? String(latestFinalAgent.id) : '__opening__')
+    const state = hintControllerRef.current?.cycleNext(sid, anchorId, recentHintMessages) ?? null
+    setHintState(state)
+  }
+
+  const closeHints = () => {
+    setHintOpen(false)
+    hintControllerRef.current?.dismiss()
+  }
 
   const startConversation = async () => {
     if (!canStart || insufficient || targetRef.current || pendingStart.current) return
@@ -561,6 +820,16 @@ function ConversationSession() {
     setControlNotice(null)
     cancelSettlement()
     conversationIdRef.current = null
+    diagnosticsSentRef.current = null
+    setActiveSessionId(null)
+    setEndedSessionId(null)
+    translationsRef.current = {}
+    setTranslations({})
+    translationInflightRef.current.clear()
+    setHintOpen(false)
+    setHintState(null)
+    hintControllerRef.current?.reset()
+    clearWrapTimer()
     endStateRef.current = 'active'
     pendingStart.current = true
     setStarting(true)
@@ -570,7 +839,6 @@ function ConversationSession() {
     setSummary(null)
     setSettlementNotice(null)
     setTranscript([])
-    setElapsedSeconds(0)
     elapsedRef.current = 0
     const nextScenario = mode === 'topic' ? selectedScenario : null
     setActiveScenario(nextScenario)
@@ -589,11 +857,22 @@ function ConversationSession() {
       }
       setTarget({ session_id: response.session_id })
       conversationIdRef.current = response.session_id
+      setActiveSessionId(response.session_id)
       connectedRef.current = false
       endStateRef.current = 'active'
       if (response.scenario) setActiveScenario(response.scenario)
       else if (response.mode === 'free') setActiveScenario(null)
-      setSessionLimit(resolveSessionLimit(response.session_limit_seconds, response.balance_seconds))
+      if (response.session_features) {
+        setPreferences((cur) => ({ ...cur, ...response.session_features }))
+      }
+      hintControllerRef.current?.configureSession(
+        response.session_id,
+        response.hint_fallback,
+        response.scenario ?? nextScenario,
+      )
+      const resolvedLimit = resolveSessionLimit(response.session_limit_seconds, response.balance_seconds)
+      sessionLimitRef.current = resolvedLimit
+      setSessionLimit(resolvedLimit)
       conversation.startSession(response, { audioContext: prewarmedContext })
       prewarmedContext = null
     } catch (caught) {
@@ -653,11 +932,16 @@ function ConversationSession() {
       {showTranscript ? (
         <section className="conversation-status" aria-label="实时对话">
           <span className={`conversation-status__badge${showCallActions ? ' is-live' : ''}`} aria-hidden>{statusLabel}</span>
-          {(showCallActions || (showReview && elapsedSeconds > 0)) && (
-            <span className="conversation-status__timer" aria-label={`已对话 ${formatQuotaClock(elapsedSeconds)}`}>
-              <Clock size={14} aria-hidden />
-              {formatQuotaClock(elapsedSeconds)} / {formatQuotaClock(sessionLimit)}
-            </span>
+          {preferences.show_translation_toggle && (
+            <button
+              type="button"
+              className={`conversation-translation-toggle${preferences.translation_enabled ? ' is-active' : ''}`}
+              aria-pressed={preferences.translation_enabled}
+              onClick={toggleTranslation}
+            >
+              <Languages size={14} aria-hidden />
+              AI 译文
+            </button>
           )}
         </section>
       ) : statusLabel && <p className="conversation-notice" aria-hidden>{statusLabel}</p>}
@@ -688,6 +972,13 @@ function ConversationSession() {
           {activeScenario && activePhraseTargetCount > 0 && `，用出 ${activeHitCount}/${activePhraseTargetCount} 个今日表达`}
         </p>
       )}
+      {!showCall && ended && !showNextSetup && endedSessionId && (
+        <ConversationRecapEntry
+          sessionId={endedSessionId}
+          variant="post_call"
+          autoOpenOnReady
+        />
+      )}
 
       {showTranscript ? (
         <>
@@ -700,16 +991,66 @@ function ConversationSession() {
               <div className="conversation-transcript__lines" aria-live="polite">
                 {transcript.length === 0 ? (
                   <p className="conversation-notice">{starting || isActive ? '对话文字会显示在这里。' : '没有可供复盘的对话原文。'}</p>
-                ) : transcript.map((line) => (
-                  <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
-                    <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
-                    <p>{line.text}{line.interrupted && <small>（已打断）</small>}</p>
-                  </div>
-                ))}
+                ) : transcript.map((line, index) => {
+                  const key = String(line.id)
+                  const tr = translations[key]
+                  const showLineTr = preferences.translation_enabled && line.role === 'agent' && line.final !== false
+                  return (
+                    <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
+                      <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
+                      <div className="conversation-line__body">
+                        <p>{line.text}{line.interrupted && <small>（已打断）</small>}</p>
+                        {showLineTr && (
+                          <div className="conversation-line__translation">
+                            {tr?.status === 'ready' && tr.translation ? (
+                              <span>{tr.translation}</span>
+                            ) : tr?.status === 'too_long' ? (
+                              <span className="is-muted">内容较长，暂不翻译</span>
+                            ) : tr?.status === 'failed' ? (
+                              <span className="is-error">
+                                翻译失败
+                                <button type="button" onClick={() => retryLineTranslation(line, index)}>重试</button>
+                              </span>
+                            ) : (
+                              <span className="is-muted">翻译中…</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           </section>
+          <ConversationHintSheet
+            open={hintOpen && showCallActions}
+            state={hintState}
+            onNext={cycleHints}
+            onClose={closeHints}
+          />
           <div className="conversation-actions">
+            {showCallActions && (
+              <button
+                className={`btn btn-outline conversation-action conversation-action--hint${hintOpen ? ' is-active' : ''}`}
+                type="button"
+                aria-expanded={hintOpen}
+                onClick={() => (hintOpen ? closeHints() : openHints())}
+              >
+                <Lightbulb size={17} aria-hidden />
+                提示
+              </button>
+            )}
+            {showCallActions && conversation.isSpeaking && conversation.supportsInterrupt && (
+              <button
+                className="btn btn-outline conversation-action conversation-action--interrupt"
+                type="button"
+                onClick={() => void conversation.interrupt()}
+              >
+                <Hand size={17} aria-hidden />
+                打断
+              </button>
+            )}
             {showCallActions && (
               <button className="btn btn-outline conversation-action" type="button" onClick={() => conversation.setMuted(!conversation.isMuted)}>
                 {conversation.isMuted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
@@ -723,7 +1064,10 @@ function ConversationSession() {
                 if (stopping) return
                 phaseFocus.current = 'setup'
                 if (showCall) void endConversation()
-                else setShowNextSetup(true)
+                else {
+                  setEndedSessionId(null)
+                  setShowNextSetup(true)
+                }
               }}
             >
               {showCall ? <>
@@ -786,6 +1130,39 @@ function ConversationSession() {
               </section>
             )
           )}
+
+          <section className="conversation-correction-card" aria-label="纠错方式">
+            <div className="conversation-correction-card__head">
+              <strong>纠错方式</strong>
+              <div className="conversation-correction-tabs" role="radiogroup" aria-label="纠错方式">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={preferences.correction_mode === 'immersive'}
+                  disabled={selectionLocked}
+                  className={`conversation-correction-tab${preferences.correction_mode === 'immersive' ? ' is-active' : ''}`}
+                  onClick={() => changeCorrectionMode('immersive')}
+                >
+                  沉浸畅聊
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={preferences.correction_mode === 'coach'}
+                  disabled={selectionLocked}
+                  className={`conversation-correction-tab${preferences.correction_mode === 'coach' ? ' is-active' : ''}`}
+                  onClick={() => changeCorrectionMode('coach')}
+                >
+                  实时教练
+                </button>
+              </div>
+            </div>
+            <p className="conversation-correction-card__hint">
+              {preferences.correction_mode === 'coach'
+                ? '先回应你的意思，再顺带点出 1 个关键表达问题。'
+                : '优先顺畅交流，通话中不打断纠错；重要收获留在结束后复盘。'}
+            </p>
+          </section>
 
           <section className={`conversation-quota${lowQuota ? ' is-low' : ''}`} aria-labelledby="conversation-quota-label">
             <h2 className="conversation-quota__label" id="conversation-quota-label"><Clock size={16} aria-hidden />剩余对话额度</h2>

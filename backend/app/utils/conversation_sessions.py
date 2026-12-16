@@ -1,5 +1,6 @@
 """Database-owned admission, trusted Qwen accounting and orphan recovery."""
 import hashlib
+import json
 import math
 import secrets
 import time
@@ -74,6 +75,15 @@ def finalize_relay(db, session_id, seconds, source="relay_clock", usage=None, co
     session.usage_complete = complete
     release_lease(db, session)
     db.commit()
+    try:
+        from app.utils.conversation_recap import ensure_recap_row
+
+        ensure_recap_row(db, session)
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
 
 def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, complete=False):
@@ -139,6 +149,7 @@ def admit_session(
     mode="free",
     content_id=None,
     scenario_snapshot_json=None,
+    policy_snapshot=None,
 ):
     settings = get_settings()
     ensure_quota(db, openid)
@@ -174,6 +185,12 @@ def admit_session(
                 session_id=sid, openid=openid, provider=provider, provider_model=model,
                 provider_region=region, mode=mode, content_id=content_id,
                 scenario_snapshot_json=scenario_snapshot_json,
+                policy_snapshot_json=(
+                    json.dumps(policy_snapshot, ensure_ascii=False, separators=(",", ":"))
+                    if policy_snapshot is not None else None
+                ),
+                prompt_version=(policy_snapshot or {}).get("version"),
+                prompt_hash=(policy_snapshot or {}).get("prompt_hash"),
                 session_limit_seconds=limit,
                 ticket_hash=hashlib.sha256(ticket.encode()).hexdigest() if ticket else None,
                 ticket_expires_at=stamp + timedelta(seconds=30) if ticket else None,

@@ -20,6 +20,7 @@ from app.models.user import User
 from app.routers import admin, conversation
 from app.routers.auth import get_current_user
 from app.utils import (
+    conversation_policy,
     conversation_provider as providers,
     conversation_sessions as sessions,
     gemini_relay,
@@ -327,7 +328,10 @@ class GeminiLiveTest(unittest.TestCase):
             self.upstream.received[0]["setup"]["realtimeInputConfig"]["automaticActivityDetection"],
             gemini_relay.GEMINI_AUTOMATIC_ACTIVITY_DETECTION,
         )
-        self.assertEqual(self.upstream.received[1]["clientContent"]["turns"][0]["parts"][0]["text"], gemini_relay.GEMINI_OPENING_PROMPT)
+        self.assertEqual(
+            self.upstream.received[1]["clientContent"]["turns"][0]["parts"][0]["text"],
+            conversation_policy.OPENING_BY_TIER["intermediate"],
+        )
         self.assertEqual(self.upstream.received[2]["realtimeInput"]["audio"]["mimeType"], "audio/pcm;rate=16000")
 
         # Verify split PCM audio chunks, transcripts (no thought leakage), interruption, and usage.

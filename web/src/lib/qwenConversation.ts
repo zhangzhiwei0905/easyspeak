@@ -1,7 +1,8 @@
 import { API_BASE } from './api'
 import { acquireIOSCaptureAudioSession, refreshIOSCaptureAudioSession } from './audio'
+import { ConversationAudioCoordinator, isWrapControlText } from './conversationAudio'
 import { isIOSAudioEnv, subscribeIOSAudioSessionRefresh } from './nativeAudio'
-import type { SessionBootstrap } from '../types/api'
+import type { AudioDiagnosticsPayload, SessionBootstrap } from '../types/api'
 import {
   reportBrowserException,
   type BrowserExceptionCode,
@@ -12,7 +13,7 @@ export type VoiceCallbacks = {
   onConnect: () => void
   onDisconnect: (details: { reason: string }) => void
   onError: (message: string, context: unknown) => void
-  onMessage: (event: { message: string; source: string; event_id: string | number }) => void
+  onMessage: (event: { message: string; source: string; event_id: string | number; final?: boolean }) => void
   onState: (state: { status?: 'connecting' | 'connected' | 'disconnected' | 'error'; isSpeaking?: boolean; isMuted?: boolean }) => void
   onInterrupted?: () => void
   onTranscriptSnapshot?: (lines: { id: string; role: 'user' | 'agent'; text: string }[]) => void
@@ -25,21 +26,6 @@ const MAX_OUTPUT_FRAME_BYTES = 96000
 const MAX_SCHEDULED_OUTPUT_SECONDS = 30
 const MAX_PLAYBACK_SOURCES = 1024
 const GEMINI_MAX_SOCKET_BUFFERED_BYTES = 192000
-const IOS_ECHO_INITIAL_MUTE_MS = 650
-const IOS_ECHO_TAIL_MS = 240
-const IOS_BARGE_IN_RMS = 0.16
-const IOS_BARGE_IN_CONFIRM_FRAMES = 3
-
-function pcm16Rms(buffer: ArrayBuffer): number {
-  if (buffer.byteLength < 2) return 0
-  const samples = new Int16Array(buffer)
-  let sumSq = 0
-  for (let i = 0; i < samples.length; i++) {
-    const norm = samples[i] / 32768
-    sumSq += norm * norm
-  }
-  return Math.sqrt(sumSq / samples.length)
-}
 
 function needsContextResume(context: AudioContext): boolean {
   const state = (context as AudioContext & { state?: string }).state
@@ -94,10 +80,8 @@ export class QwenConversation {
   private muted = false
   private releaseCaptureSession: (() => void) | null = null
   private contextCleanup: (() => void) | null = null
-  private aiSpeechStartedAt = 0
-  private aiSpeechTailUntil = 0
-  private bargeInActive = false
-  private bargeInFrames = 0
+  private coordinator: ConversationAudioCoordinator | null = null
+  private savedDiagnostics: AudioDiagnosticsPayload | null = null
   private iosClockChecked = false
   private iosClockTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -112,6 +96,8 @@ export class QwenConversation {
     this.end(false)
     this.releaseCaptureSession = acquireIOSCaptureAudioSession()
     this.provider = bootstrap.provider
+    this.savedDiagnostics = null
+    this.coordinator = new ConversationAudioCoordinator(bootstrap.provider)
     const generation = ++this.generation
     this.active = true
     this.callbacks().onState({ status: 'connecting', isSpeaking: false })
@@ -219,11 +205,18 @@ export class QwenConversation {
             this.callbacks().onConnect()
           } else if (event.type === 'transcript') {
             if (typeof event.item_id !== 'string' || typeof event.text !== 'string') throw new Error('Invalid transcript')
-            this.callbacks().onMessage({ message: event.text, source: event.role, event_id: event.item_id })
+            if (isWrapControlText(event.text)) return
+            const isFinal = Boolean(event.final)
+            if (isFinal) {
+              if (event.role === 'agent') this.coordinator?.observeAgentText(event.text)
+              else this.coordinator?.observeUserText(event.text)
+            }
+            this.callbacks().onMessage({ message: event.text, source: event.role, event_id: event.item_id, final: isFinal })
           } else if (event.type === 'interrupted') {
             if (!Number.isInteger(event.epoch) || event.epoch < this.epoch) return
             this.epoch = event.epoch
-            this.clearPlayback()
+            this.coordinator?.noteResponseCancelledDuringAi()
+            this.clearPlayback(false)
             this.callbacks().onInterrupted?.()
           } else if (event.type === 'audio') {
             if (!this.ready || !Number.isInteger(event.epoch) || event.epoch < this.epoch) return
@@ -277,32 +270,37 @@ export class QwenConversation {
 
   setMuted(muted: boolean) {
     this.muted = muted
+    this.coordinator?.onUserMuteChanged(muted)
     this.capture?.port.postMessage({ muted })
   }
 
-  private filterCaptureFrame(data: ArrayBuffer): ArrayBuffer {
-    if (this.muted || !isIOSAudioEnv()) return data
-    const now = performance.now()
-    const aiSpeaking = this.playback.size > 0 || now < this.aiSpeechTailUntil
-    if (!aiSpeaking) {
-      this.bargeInActive = false
-      this.bargeInFrames = 0
-      return data
+  interrupt(): boolean {
+    if (!this.active || !this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      this.coordinator?.noteInterruptFallback('socket_not_open')
+      return false
     }
-    if (this.bargeInActive) return data
-    if (now - this.aiSpeechStartedAt < IOS_ECHO_INITIAL_MUTE_MS) {
+    this.clearPlayback(true)
+    this.coordinator?.onUserTapInterrupt()
+    this.socket.send(JSON.stringify({ type: 'interrupt' }))
+    return true
+  }
+
+  consumeAudioDiagnostics(durationSeconds: number): AudioDiagnosticsPayload | null {
+    if (this.coordinator) {
+      this.savedDiagnostics = this.coordinator.buildDiagnostics(durationSeconds)
+    }
+    const result = this.savedDiagnostics
+    this.savedDiagnostics = null
+    return result
+  }
+
+  private filterCaptureFrame(data: ArrayBuffer): ArrayBuffer {
+    if (this.muted) return new ArrayBuffer(data.byteLength)
+    if (this.coordinator?.isEchoGated()) {
+      this.coordinator.recordBlockedFrameBytes(data.byteLength, 16000)
       return new ArrayBuffer(data.byteLength)
     }
-    if (pcm16Rms(data) >= IOS_BARGE_IN_RMS) {
-      this.bargeInFrames += 1
-      if (this.bargeInFrames >= IOS_BARGE_IN_CONFIRM_FRAMES) {
-        this.bargeInActive = true
-        return data
-      }
-    } else {
-      this.bargeInFrames = 0
-    }
-    return new ArrayBuffer(data.byteLength)
+    return data
   }
 
   private playAudio(encoded: string, responseId: string, rate: number) {
@@ -310,12 +308,9 @@ export class QwenConversation {
     if (!context || rate !== OUTPUT_SAMPLE_RATE || typeof responseId !== 'string' || typeof encoded !== 'string') throw new Error('Invalid audio')
     const startingUtterance = this.playback.size === 0
     if (startingUtterance) {
-      if (isIOSAudioEnv()) refreshIOSCaptureAudioSession()
-      if (performance.now() >= this.aiSpeechTailUntil) {
-        this.aiSpeechStartedAt = performance.now()
-        this.bargeInActive = false
-        this.bargeInFrames = 0
-      }
+      this.coordinator?.onAiSpeechStarted()
+    } else if (context.currentTime > this.nextTime + 0.04) {
+      this.coordinator?.notePlaybackGap()
     }
     if (needsContextResume(context)) {
       void context.resume?.().catch(() => {})
@@ -340,15 +335,12 @@ export class QwenConversation {
     source.connect(context.destination)
     const playback = { source, start, samples, responseId }
     this.playback.add(playback)
-    this.aiSpeechTailUntil = performance.now() + IOS_ECHO_TAIL_MS
     source.onended = () => {
       if (!this.playback.delete(playback)) return
       this.acknowledge(playback, samples)
       source.disconnect()
       if (!this.playback.size) {
-        this.aiSpeechTailUntil = performance.now() + IOS_ECHO_TAIL_MS
-        this.bargeInActive = false
-        this.bargeInFrames = 0
+        this.coordinator?.onAiSpeechEnded()
         this.callbacks().onState({ isSpeaking: false })
       }
     }
@@ -398,7 +390,7 @@ export class QwenConversation {
     }, 100)
   }
 
-  private clearPlayback() {
+  private clearPlayback(preserveGate = false) {
     for (const playback of this.playback) {
       const samples = Math.max(0, Math.min(playback.samples,
         Math.floor(((this.context?.currentTime || 0) - playback.start) * OUTPUT_SAMPLE_RATE)))
@@ -409,10 +401,9 @@ export class QwenConversation {
     }
     this.playback.clear()
     this.nextTime = 0
-    this.aiSpeechStartedAt = 0
-    this.aiSpeechTailUntil = 0
-    this.bargeInActive = false
-    this.bargeInFrames = 0
+    if (!preserveGate) {
+      this.coordinator?.onAiSpeechEnded()
+    }
     this.callbacks().onState({ isSpeaking: false })
   }
 
@@ -435,7 +426,12 @@ export class QwenConversation {
     this.active = false
     this.generation++
     this.ready = false
-    this.clearPlayback()
+    this.clearPlayback(true)
+    if (this.coordinator) {
+      this.savedDiagnostics = this.coordinator.buildDiagnostics(0)
+      this.coordinator.dispose()
+      this.coordinator = null
+    }
     if (this.iosClockTimer) clearTimeout(this.iosClockTimer)
     this.iosClockTimer = null
     this.iosClockChecked = false

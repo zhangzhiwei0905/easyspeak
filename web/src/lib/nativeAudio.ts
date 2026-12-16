@@ -1,14 +1,27 @@
 import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import type { AudioRouteKind } from '../types/api'
 
 interface MuteStateResult {
   muted: boolean
   ringerMode?: number
 }
 
+interface RouteStateResult {
+  route?: AudioRouteKind | string
+  voiceSessionConfigCount?: number
+}
+
+interface AudioSessionEventResult {
+  reason?: string
+  route?: AudioRouteKind | string
+  count?: number
+}
+
 interface NativeAudioPlugin {
   setAmbientSession(): Promise<void>
-  setVoiceSession(): Promise<void>
+  setVoiceSession(): Promise<{ configured?: boolean; count?: number; route?: AudioRouteKind | string } | void>
+  getAudioRoute?: () => Promise<RouteStateResult>
   getMuteState(): Promise<MuteStateResult>
   openNotificationSettings(): Promise<{ opened?: boolean }>
   getApnsEnvironment?: () => Promise<{ environment?: 'sandbox' | 'production' }>
@@ -16,13 +29,38 @@ interface NativeAudioPlugin {
     eventName: 'muteStateChanged',
     listenerFunc: (state: MuteStateResult) => void,
   ): Promise<PluginListenerHandle>
+  addListener(
+    eventName: 'audioRouteChanged',
+    listenerFunc: (state: RouteStateResult) => void,
+  ): Promise<PluginListenerHandle>
+  addListener(
+    eventName: 'audioSessionEvent',
+    listenerFunc: (state: AudioSessionEventResult) => void,
+  ): Promise<PluginListenerHandle>
 }
 
 const NativeAudio = registerPlugin<NativeAudioPlugin>('NativeAudio')
 
+const VALID_ROUTES = new Set<AudioRouteKind>([
+  'speaker',
+  'receiver',
+  'wired_headset',
+  'bluetooth_hfp',
+  'bluetooth_a2dp',
+  'unknown',
+])
+
+function normalizeAudioRoute(value?: string | null): AudioRouteKind {
+  return value && VALID_ROUTES.has(value as AudioRouteKind) ? (value as AudioRouteKind) : 'unknown'
+}
+
 let deviceRingerMuted = false
+let currentAudioRoute: AudioRouteKind = 'unknown'
+let voiceSessionConfigCount = 0
+let refreshReasons: string[] = []
 const muteListeners = new Set<(muted: boolean) => void>()
-const iosAudioSessionRefreshListeners = new Set<() => void>()
+const routeListeners = new Set<(route: AudioRouteKind) => void>()
+const iosAudioSessionRefreshListeners = new Set<(reason?: string) => void>()
 
 function setDeviceRingerMuted(muted: boolean) {
   if (deviceRingerMuted === muted) return
@@ -30,14 +68,38 @@ function setDeviceRingerMuted(muted: boolean) {
   muteListeners.forEach((listener) => listener(muted))
 }
 
-function notifyIOSAudioSessionRefresh() {
+function setAudioRoute(route: AudioRouteKind) {
+  if (currentAudioRoute === route) return
+  currentAudioRoute = route
+  routeListeners.forEach((listener) => listener(route))
+}
+
+function recordRefreshReason(reason: string) {
+  const cleaned = reason.toLowerCase().replace(/[^a-z0-9_.-]/g, '_').slice(0, 32)
+  if (!cleaned || refreshReasons.includes(cleaned)) return
+  refreshReasons = [...refreshReasons, cleaned].slice(-16)
+}
+
+function notifyIOSAudioSessionRefresh(reason = 'app_resume') {
   iosAudioSessionRefreshListeners.forEach((listener) => {
     try {
-      listener()
+      listener(reason)
     } catch {
       /* ignore */
     }
   })
+}
+
+function syncAudioRoute() {
+  if (!Capacitor.isNativePlatform()) return
+  void NativeAudio.getAudioRoute?.()
+    .then((res) => {
+      if (typeof res?.route === 'string') setAudioRoute(normalizeAudioRoute(res.route))
+      if (typeof res?.voiceSessionConfigCount === 'number') {
+        voiceSessionConfigCount = Math.max(voiceSessionConfigCount, res.voiceSessionConfigCount)
+      }
+    })
+    .catch(() => {})
 }
 
 function syncAndroidMuteState() {
@@ -51,24 +113,70 @@ function syncAndroidMuteState() {
 
 if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
   syncAndroidMuteState()
+  syncAudioRoute()
   void NativeAudio.addListener('muteStateChanged', (state) => {
     if (typeof state?.muted === 'boolean') setDeviceRingerMuted(state.muted)
   }).catch(() => {})
+  void NativeAudio.addListener('audioRouteChanged', (state) => {
+    setAudioRoute(normalizeAudioRoute(state?.route))
+  }).catch(() => {})
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') syncAndroidMuteState()
+      if (document.visibilityState === 'visible') {
+        syncAndroidMuteState()
+        syncAudioRoute()
+      }
     })
   }
 }
 
 if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
+  syncAudioRoute()
+  void NativeAudio.addListener('audioRouteChanged', (state) => {
+    setAudioRoute(normalizeAudioRoute(state?.route))
+  }).catch(() => {})
+  void NativeAudio.addListener('audioSessionEvent', (state) => {
+    if (state?.reason) recordRefreshReason(state.reason)
+    if (typeof state?.route === 'string') setAudioRoute(normalizeAudioRoute(state.route))
+    if (typeof state?.count === 'number') {
+      voiceSessionConfigCount = Math.max(voiceSessionConfigCount, state.count)
+    }
+    if (state?.reason === 'interruption_ended' || state?.reason === 'media_services_reset') {
+      notifyIOSAudioSessionRefresh(state.reason)
+    }
+  }).catch(() => {})
   void App.addListener('appStateChange', ({ isActive }) => {
-    if (isActive) notifyIOSAudioSessionRefresh()
+    if (isActive) {
+      syncAudioRoute()
+      notifyIOSAudioSessionRefresh('app_resume')
+    }
   }).catch(() => {})
 }
 
 export function isDeviceMuted(): boolean {
   return deviceRingerMuted
+}
+
+export function getNativeAudioRoute(): AudioRouteKind {
+  return currentAudioRoute
+}
+
+export function subscribeAudioRoute(listener: (route: AudioRouteKind) => void): () => void {
+  routeListeners.add(listener)
+  return () => {
+    routeListeners.delete(listener)
+  }
+}
+
+export function getVoiceSessionStats(): { voiceSessionConfigCount: number; refreshReasons: string[] } {
+  return {
+    voiceSessionConfigCount,
+    refreshReasons: [...refreshReasons],
+  }
+}
+
+export function resetVoiceSessionStats(): void {
+  refreshReasons = []
 }
 
 export function subscribeDeviceMute(listener: (muted: boolean) => void): () => void {
@@ -78,7 +186,7 @@ export function subscribeDeviceMute(listener: (muted: boolean) => void): () => v
   }
 }
 
-export function subscribeIOSAudioSessionRefresh(listener: () => void): () => void {
+export function subscribeIOSAudioSessionRefresh(listener: (reason?: string) => void): () => void {
   iosAudioSessionRefreshListeners.add(listener)
   return () => {
     iosAudioSessionRefreshListeners.delete(listener)
@@ -90,13 +198,23 @@ export function restoreAmbientAudioSession(): void {
   void NativeAudio.setAmbientSession()
     .catch(() => {})
     .finally(() => {
-      notifyIOSAudioSessionRefresh()
+      notifyIOSAudioSessionRefresh('restore_ambient')
     })
 }
 
-export function activateVoiceAudioSession(): void {
+export function activateVoiceAudioSession(reason = 'call_start'): void {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
-  void NativeAudio.setVoiceSession().catch(() => {})
+  recordRefreshReason(reason)
+  void NativeAudio.setVoiceSession()
+    .then((res) => {
+      if (res && typeof res === 'object') {
+        if (typeof res.route === 'string') setAudioRoute(normalizeAudioRoute(res.route))
+        if (typeof res.count === 'number') {
+          voiceSessionConfigCount = Math.max(voiceSessionConfigCount, res.count)
+        }
+      }
+    })
+    .catch(() => {})
 }
 
 export async function openNativeNotificationSettings(): Promise<boolean> {

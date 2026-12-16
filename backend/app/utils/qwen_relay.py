@@ -14,9 +14,11 @@ from app.config import get_settings
 from app.database import SessionLocal
 from app.models.quota import ConversationSession
 from app.utils.admin_voice_test import consume_admin_ticket
+from app.utils.conversation_policy import parse_policy_snapshot
 from app.utils.conversation_provider import qwen_url
 from app.utils.conversation_sessions import consume_ticket, finalize_qwen, now, recover_orphans
 from app.utils.conversation_transcripts import QwenTranscript, queue_qwen_snapshot
+from app.utils.conversation_wrap import is_wrap_control_text, wrap_instruction, wrap_lead_seconds
 from app.utils.user_exception_events import (
     QWEN_EVENTS,
     ExceptionDefinition,
@@ -40,8 +42,8 @@ TUTOR_INSTRUCTIONS = (
     "acknowledge them and ask one next question instead of stopping. If the learner is unsure, "
     "suggest one concrete topic or a simple choice. Ask only one question at a time. Allow thinking "
     "pauses while the learner speaks and do not talk over them. When interrupted, follow the "
-    "learner's latest intent; do not assume they heard your unfinished reply. Correct only important "
-    "mistakes after the learner finishes, and do not turn every turn into a lesson."
+    "learner's latest intent; do not assume they heard your unfinished reply. Never score or "
+    "judge pronunciation, accent, or speaking speed."
 )
 
 TUTOR_SESSION = {
@@ -263,8 +265,18 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                 provider_model = session.provider_model
                 provider_region = session.provider_region
                 url = qwen_url(settings, session.provider_model, session.provider_region)
+                policy = parse_policy_snapshot(getattr(session, "policy_snapshot_json", None))
                 scenario = parse_session_scenario(getattr(session, "scenario_snapshot_json", None))
-                if scenario and isinstance(scenario.get("system_prompt"), str) and scenario["system_prompt"].strip():
+                if policy and isinstance(policy.get("system_prompt"), str) and policy["system_prompt"].strip():
+                    session_config = {**TUTOR_SESSION, "instructions": policy["system_prompt"].strip()}
+                    opening_prompt = (
+                        policy["opening_prompt"].strip()
+                        if getattr(session, "mode", "free") == "topic"
+                        and isinstance(policy.get("opening_prompt"), str)
+                        and policy["opening_prompt"].strip()
+                        else None
+                    )
+                elif scenario and isinstance(scenario.get("system_prompt"), str) and scenario["system_prompt"].strip():
                     session_config = {**TUTOR_SESSION, "instructions": scenario["system_prompt"].strip()}
                     opening_prompt = (
                         scenario["opening_prompt"].strip()
@@ -305,7 +317,7 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                         queued_samples -= samples
 
             async def read_client():
-                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed
+                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed, epoch, active_response
                 while True:
                     message = await websocket.receive()
                     if message["type"] == "websocket.disconnect":
@@ -350,6 +362,13 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                                     or not 0 <= position <= 24_000 * 600):
                                 raise RelayProtocolError("Invalid playback position")
                             # Playback evidence is advisory, never quota evidence. History truncation is unsupported.
+                        elif kind == "interrupt":
+                            epoch += 1
+                            if active_response:
+                                suppressed.add(active_response)
+                                await send_upstream({"type": "response.cancel"})
+                                active_response = None
+                            await emit({"type": "interrupted", "epoch": epoch})
                         else:
                             raise RelayProtocolError("Unsupported control")
 
@@ -385,6 +404,7 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                         limit = min(limit, quota.balance_seconds, 600)
                         session.session_limit_seconds = limit
                         session.started_at = session.last_activity_at = now()
+                        session.voice_connected_at = session.voice_connected_at or session.started_at
                         session.deadline_at = now() + timedelta(seconds=limit)
                         quota.active_session_expires_at = now() + timedelta(seconds=15)
                         session.transport_expires_at = now() + timedelta(seconds=15)
@@ -421,9 +441,18 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                                 item_responses[item_id] = rid
                             if kind == "input_audio_buffer.committed":
                                 user_speech_pending = False
+                            content = item_data.get("content") if isinstance(item_data, dict) else None
+                            text_only_user = (
+                                kind == "conversation.item.created"
+                                and isinstance(item_data, dict)
+                                and item_data.get("role") == "user"
+                                and isinstance(content, list)
+                                and bool(content)
+                                and all(isinstance(part, dict) and part.get("type") == "input_text" for part in content)
+                            )
                             if (kind == "input_audio_buffer.committed"
                                     or (kind == "conversation.item.created" and isinstance(item_data, dict)
-                                        and item_data.get("role") == "user")):
+                                        and item_data.get("role") == "user" and not text_only_user)):
                                 if ("user", item_id) not in transcript.messages:
                                     if len(pending_user_items) < 512:
                                         pending_user_items.add(item_id)
@@ -489,6 +518,8 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                         key = (role, item)
                         final = kind.endswith((".completed", ".done"))
                         text = event.get("transcript", "") if final else texts.get(key, "") + event.get("delta", "")
+                        if role == "user" and is_wrap_control_text(text):
+                            continue
                         if not isinstance(text, str) or len(text) > 16000 or (key not in texts and len(texts) >= 512):
                             raise RelayProtocolError("Transcript overload")
                         texts[key] = text
@@ -560,9 +591,42 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
             setup_deadline.cancel()
             tasks.remove(setup_deadline)
             await asyncio.gather(setup_deadline, return_exceptions=True)
+            async def wrap_watcher():
+                lead = wrap_lead_seconds(limit)
+                await asyncio.sleep(max(0.0, float(limit - lead)))
+                with SessionLocal() as db:
+                    claimed = (
+                        db.query(ConversationSession)
+                        .filter(
+                            ConversationSession.session_id == sid,
+                            ConversationSession.ended_at.is_(None),
+                            ConversationSession.stop_requested_at.is_(None),
+                            ConversationSession.wrap_cue_sent_at.is_(None),
+                        )
+                        .update({ConversationSession.wrap_cue_sent_at: now()}, synchronize_session=False)
+                    )
+                    db.commit()
+                if claimed and not stop.is_set():
+                    try:
+                        await send_upstream({
+                            "type": "conversation.item.create",
+                            "item": {
+                                "type": "message",
+                                "role": "user",
+                                "content": [{"type": "input_text", "text": wrap_instruction(lead)}],
+                            },
+                        })
+                        if active_response is None:
+                            await send_upstream({"type": "response.create"})
+                    except Exception:
+                        logger.warning("Qwen wrap cue failed sid=%s", sid)
+                await stop.wait()
+
             read = asyncio.create_task(read_upstream())
             tasks.extend([read, asyncio.create_task(monitor()), asyncio.create_task(checkpoint()),
                           asyncio.create_task(asyncio.sleep(limit)), asyncio.create_task(stop.wait())])
+            if admin_test is None and wrap_lead_seconds(limit) > 0:
+                tasks.append(asyncio.create_task(wrap_watcher()))
             finished, _ = await asyncio.wait([task for task in tasks if task is not init], return_when=asyncio.FIRST_COMPLETED)
             for task in finished:
                 task.result()

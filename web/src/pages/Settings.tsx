@@ -39,7 +39,12 @@ import {
   type NotificationPermissionState,
 } from '../lib/reminders'
 import { LATEST_CHANGELOG } from '../lib/changelog'
-import type { AppReleaseNotesResponse, ReminderSettings } from '../types/api'
+import {
+  DEFAULT_CONVERSATION_PREFERENCES,
+  getConversationPreferences,
+  updateConversationPreferences,
+} from '../lib/conversationPreferences'
+import type { AppReleaseNotesResponse, ConversationPreferences, CorrectionMode, ReminderSettings } from '../types/api'
 
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: '跟随系统' },
@@ -73,6 +78,8 @@ export default function Settings() {
   const [theme, setTheme] = useState<ThemePreference>(() => getThemePreference())
   const [profile, setProfile] = useState<AuthProfile | null>(null)
   const [savingTier, setSavingTier] = useState(false)
+  const [convPrefs, setConvPrefs] = useState<ConversationPreferences>(DEFAULT_CONVERSATION_PREFERENCES)
+  const [savingConvPrefs, setSavingConvPrefs] = useState(false)
 
   const [manualFeedbackOpen, setManualFeedbackOpen] = useState(false)
   const [dismissedQueryOpen, setDismissedQueryOpen] = useState(false)
@@ -106,6 +113,11 @@ export default function Settings() {
       })
     }
     refreshPerm()
+    void getConversationPreferences()
+      .then((prefs) => {
+        if (active) setConvPrefs(prefs)
+      })
+      .catch(() => {})
     void syncReminderSchedule().then((plan) => {
       if (active && plan?.settings) setReminder(normalizeReminderSettings(plan.settings))
     })
@@ -158,6 +170,28 @@ export default function Settings() {
       toast(err instanceof Error ? err.message : '难度保存失败，请重试')
     } finally {
       setSavingTier(false)
+    }
+  }
+
+  const updateConvPref = async (patch: Partial<ConversationPreferences>) => {
+    if (savingConvPrefs) return
+    const previous = convPrefs
+    const optimistic = { ...convPrefs, ...patch }
+    setConvPrefs(optimistic)
+    setSavingConvPrefs(true)
+    try {
+      const saved = await updateConversationPreferences(patch)
+      setConvPrefs(saved)
+      if (patch.correction_mode) {
+        toast(saved.correction_mode === 'coach' ? '已切换为实时教练模式' : '已切换为沉浸畅聊模式')
+      } else if (typeof patch.show_translation_toggle === 'boolean') {
+        toast(saved.show_translation_toggle ? '已在对话页显示「AI 译文」开关' : '已在对话页隐藏「AI 译文」开关')
+      }
+    } catch (err) {
+      setConvPrefs(previous)
+      toast(err instanceof Error ? err.message : '对话偏好保存失败，请重试')
+    } finally {
+      setSavingConvPrefs(false)
     }
   }
 
@@ -289,6 +323,69 @@ export default function Settings() {
           ))}
         </div>
       </div>
+
+      <section className="setting-row setting-row--stack" aria-label="AI 对话体验">
+        <div className="grow">
+          <div>AI 对话纠错方式</div>
+          <div className="setting-row__hint">
+            {convPrefs.correction_mode === 'coach'
+              ? '先自然回应内容，再顺带纠正 1 个关键表达问题'
+              : '优先自然顺畅交流，对话过程中不主动打断纠错'}
+          </div>
+        </div>
+        <div className="appearance-options" role="radiogroup" aria-label="AI 对话纠错方式">
+          {([
+            { value: 'immersive' as CorrectionMode, label: '沉浸畅聊' },
+            { value: 'coach' as CorrectionMode, label: '实时教练' },
+          ]).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={convPrefs.correction_mode === opt.value}
+              disabled={savingConvPrefs}
+              className={`appearance-option${convPrefs.correction_mode === opt.value ? ' is-active' : ''}`}
+              onClick={() => {
+                if (convPrefs.correction_mode !== opt.value) {
+                  void updateConvPref({ correction_mode: opt.value })
+                }
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="grow" style={{ marginTop: 10 }}>
+          <div>对话页显示「AI 译文」开关</div>
+          <div className="setting-row__hint">控制实时对话与历史详情右上角是否展示快捷译文开关</div>
+        </div>
+        <div className="appearance-options" role="radiogroup" aria-label="对话页显示 AI 译文开关">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={convPrefs.show_translation_toggle}
+            disabled={savingConvPrefs}
+            className={`appearance-option${convPrefs.show_translation_toggle ? ' is-active' : ''}`}
+            onClick={() => {
+              if (!convPrefs.show_translation_toggle) void updateConvPref({ show_translation_toggle: true })
+            }}
+          >
+            显示
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!convPrefs.show_translation_toggle}
+            disabled={savingConvPrefs}
+            className={`appearance-option${!convPrefs.show_translation_toggle ? ' is-active' : ''}`}
+            onClick={() => {
+              if (convPrefs.show_translation_toggle) void updateConvPref({ show_translation_toggle: false })
+            }}
+          >
+            隐藏
+          </button>
+        </div>
+      </section>
 
       <div className="setting-row setting-row--stack">
         <span className="grow">外观</span>

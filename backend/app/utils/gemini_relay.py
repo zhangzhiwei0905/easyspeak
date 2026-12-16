@@ -22,8 +22,10 @@ from app.utils.conversation_provider import (
     gemini_url,
     get_gemini_system_prompt,
 )
+from app.utils.conversation_policy import parse_policy_snapshot
 from app.utils.conversation_sessions import finalize_relay, lock_quota, now
 from app.utils.conversation_transcripts import RelayTranscript, queue_relay_snapshot
+from app.utils.conversation_wrap import wrap_instruction, wrap_lead_seconds
 from app.utils.user_exception_events import (
     GEMINI_EVENTS,
     ExceptionDefinition,
@@ -239,8 +241,17 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                 proxy = gemini_proxy(settings)
                 thinking_level = gemini_thinking_level(settings)
                 voice = (getattr(settings, "GEMINI_LIVE_VOICE", "Aoede") or "Aoede").strip()
+                policy = parse_policy_snapshot(getattr(session, "policy_snapshot_json", None))
                 scenario = parse_session_scenario(getattr(session, "scenario_snapshot_json", None))
-                if scenario and isinstance(scenario.get("system_prompt"), str) and scenario["system_prompt"].strip():
+                if policy and isinstance(policy.get("system_prompt"), str) and policy["system_prompt"].strip():
+                    instructions = policy["system_prompt"].strip()
+                    opening = policy.get("opening_prompt")
+                    opening_prompt = (
+                        opening.strip()
+                        if isinstance(opening, str) and opening.strip()
+                        else GEMINI_OPENING_PROMPT
+                    )
+                elif scenario and isinstance(scenario.get("system_prompt"), str) and scenario["system_prompt"].strip():
                     instructions = scenario["system_prompt"].strip()
                     if getattr(session, "mode", "free") == "topic" and isinstance(scenario.get("opening_prompt"), str) and scenario["opening_prompt"].strip():
                         opening_prompt = scenario["opening_prompt"].strip()
@@ -322,7 +333,7 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                         queued_samples -= samples
 
             async def read_client() -> None:
-                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed, queued_input_bytes
+                nonlocal last_client, budget, last_input, control_count, control_window, capture_failed, queued_input_bytes, epoch, active_response
                 while True:
                     message = await websocket.receive()
                     if message["type"] == "websocket.disconnect":
@@ -378,6 +389,13 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                                 or not 0 <= position <= 24_000 * 600
                             ):
                                 raise RelayProtocolError("Invalid playback position")
+                        elif kind == "interrupt":
+                            epoch += 1
+                            if active_response:
+                                suppressed.add(active_response)
+                            await finalize_agent_turn(active_response)
+                            active_response = None
+                            await emit({"type": "interrupted", "epoch": epoch})
                         else:
                             raise RelayProtocolError("Unsupported control")
 
@@ -430,6 +448,7 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                         limit = min(limit, quota.balance_seconds, 600)
                         session.session_limit_seconds = limit
                         session.started_at = session.last_activity_at = now()
+                        session.voice_connected_at = session.voice_connected_at or session.started_at
                         session.deadline_at = now() + timedelta(seconds=limit)
                         quota.active_session_expires_at = now() + timedelta(seconds=15)
                         session.transport_expires_at = now() + timedelta(seconds=15)
@@ -682,6 +701,33 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
             tasks.remove(setup_deadline)
             await asyncio.gather(setup_deadline, return_exceptions=True)
 
+            async def wrap_watcher() -> None:
+                lead = wrap_lead_seconds(limit)
+                await asyncio.sleep(max(0.0, float(limit - lead)))
+                with SessionLocal() as db:
+                    claimed = (
+                        db.query(ConversationSession)
+                        .filter(
+                            ConversationSession.session_id == sid,
+                            ConversationSession.ended_at.is_(None),
+                            ConversationSession.stop_requested_at.is_(None),
+                            ConversationSession.wrap_cue_sent_at.is_(None),
+                        )
+                        .update({ConversationSession.wrap_cue_sent_at: now()}, synchronize_session=False)
+                    )
+                    db.commit()
+                if claimed and not stop.is_set():
+                    try:
+                        await send_upstream({
+                            "clientContent": {
+                                "turns": [{"role": "user", "parts": [{"text": wrap_instruction(lead)}]}],
+                                "turnComplete": True,
+                            }
+                        })
+                    except Exception:
+                        logger.warning("Gemini wrap cue failed sid=%s", sid)
+                await stop.wait()
+
             read = asyncio.create_task(read_upstream())
             tasks.extend([
                 read,
@@ -690,6 +736,8 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                 asyncio.create_task(asyncio.sleep(limit)),
                 asyncio.create_task(stop.wait()),
             ])
+            if admin_test is None and wrap_lead_seconds(limit) > 0:
+                tasks.append(asyncio.create_task(wrap_watcher()))
             finished, _ = await asyncio.wait(
                 [task for task in tasks if task is not init],
                 return_when=asyncio.FIRST_COMPLETED,

@@ -31,9 +31,7 @@ TUTOR_INSTRUCTIONS = (
     "short and natural. Respond to the learner's actual meaning and normally end with one "
     "specific, easy follow-up question. Treat short answers as meaningful. Allow thinking "
     "pauses, do not talk over the learner, and follow their latest intent when interrupted. "
-    "Correct only important mistakes after the learner finishes; do not turn every turn "
-    "into a lesson. Do not provide Chinese explanations, pronunciation scores, or claims "
-    "about learning mastery."
+    "Do not provide Chinese explanations, pronunciation scores, or claims about learning mastery."
 )
 
 
@@ -193,16 +191,22 @@ def normalized_transcript(detail):
             continue
         if len(text) > 20_000:
             raise FishUpstreamError("invalid")
+        from app.utils.conversation_wrap import is_wrap_control_text
+        if role == "user" and is_wrap_control_text(text):
+            continue
         if role == "user":
             turn_id += 1
         messages.append({
+            "id": f"fish-{len(messages)}",
             "sequence": len(messages),
             "turn_id": max(1, turn_id),
             "role": "user" if role == "user" else "agent",
             "text": text,
+            "interrupted": False,
+            "final": True,
             "created_at": item.get("created_at") if isinstance(item.get("created_at"), str) else None,
         })
-    return {"version": 1, "messages": messages}
+    return {"version": 2, "messages": messages}
 
 
 def sync_transcript(db, session, detail):
@@ -231,9 +235,19 @@ def sync_transcript(db, session, detail):
             session.transcript_status = "pending"
             session.transcript_synced_at = None
         return
-    session.transcript_json = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+    serialized = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+    changed = serialized != session.transcript_json
+    if changed:
+        session.transcript_revision = int(getattr(session, "transcript_revision", 0) or 0) + 1
+    session.transcript_json = serialized
     session.transcript_status = "ready"
     session.transcript_synced_at = now()
+    if changed:
+        try:
+            from app.utils.conversation_recap import notify_transcript_updated
+            notify_transcript_updated(db, session)
+        except Exception:
+            pass
 
 
 def apply_fish_detail(db, session_id, detail):
@@ -302,6 +316,11 @@ def apply_fish_detail(db, session_id, detail):
     session.transport_closed_at = session.transport_closed_at or session.ended_at
     release_lease(db, session)
     db.commit()
+    try:
+        from app.utils.conversation_recap import ensure_recap_row
+        ensure_recap_row(db, session)
+    except Exception:
+        pass
     return session_result(db, session), False
 
 

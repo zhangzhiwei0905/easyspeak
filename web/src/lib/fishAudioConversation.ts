@@ -1,7 +1,8 @@
 import { AgentSession } from '@fishaudio/agent-client'
-import type { SessionBootstrap } from '../types/api'
+import type { AudioDiagnosticsPayload, SessionBootstrap } from '../types/api'
 import type { VoiceCallbacks } from './qwenConversation'
 import { acquireIOSCaptureAudioSession } from './audio'
+import { ConversationAudioCoordinator, isWrapControlText } from './conversationAudio'
 import { exceptionFrames, reportBrowserException } from './userExceptionReporter'
 
 /** Official Fish WebRTC boundary. No participant credential is persisted or logged. */
@@ -12,10 +13,38 @@ export class FishAudioConversation {
   private connected = false
   private reconnecting = false
   private muted = false
+  private appliedMute = false
+  private coordinator: ConversationAudioCoordinator | null = null
+  private savedDiagnostics: AudioDiagnosticsPayload | null = null
   private releaseCaptureSession: (() => void) | null = null
   private callbacks: () => VoiceCallbacks
 
   constructor(callbacks: () => VoiceCallbacks) { this.callbacks = callbacks }
+
+  private applyUpstreamMute(effectiveMuted: boolean) {
+    if (!this.session || effectiveMuted === this.appliedMute) return
+    this.appliedMute = effectiveMuted
+    const room = this.session.getRoom?.() as {
+      localParticipant?: {
+        audioTrackPublications?: Map<string, { track?: { mute?: () => Promise<void> | void; unmute?: () => Promise<void> | void } }>
+      }
+    } | null
+    let handledTrack = false
+    if (room?.localParticipant?.audioTrackPublications) {
+      for (const pub of room.localParticipant.audioTrackPublications.values()) {
+        if (pub.track?.mute && pub.track?.unmute) {
+          handledTrack = true
+          void Promise.resolve(effectiveMuted ? pub.track.mute() : pub.track.unmute()).catch(() => {})
+        }
+      }
+    }
+    if (!handledTrack) {
+      const generation = this.generation
+      void this.session.setMicMuted(effectiveMuted).catch((error: unknown) => {
+        if (this.active && generation === this.generation) this.fail(error)
+      })
+    }
+  }
 
   async start(bootstrap: Extract<SessionBootstrap, { provider: 'fish_audio' }>) {
     this.end(false)
@@ -25,16 +54,27 @@ export class FishAudioConversation {
     this.connected = false
     this.reconnecting = false
     this.muted = false
+    this.appliedMute = false
+    this.savedDiagnostics = null
+    this.coordinator = new ConversationAudioCoordinator('fish_audio', (closed) => {
+      if (this.active && generation === this.generation) {
+        this.applyUpstreamMute(this.muted || closed)
+      }
+    })
     this.callbacks().onState({ status: 'connecting', isSpeaking: false, isMuted: false })
     const current = () => this.active && generation === this.generation
     const connect = () => {
       if (!current()) return
       if (this.reconnecting && this.session) {
-        this.callbacks().onTranscriptSnapshot?.(this.session.getTranscript().map((line) => ({
-          id: line.segmentId,
-          role: line.role,
-          text: line.text,
-        })))
+        this.callbacks().onTranscriptSnapshot?.(
+          this.session.getTranscript()
+            .filter((line) => !isWrapControlText(line.text))
+            .map((line) => ({
+              id: line.segmentId,
+              role: line.role,
+              text: line.text,
+            })),
+        )
       }
       this.reconnecting = false
       this.callbacks().onState({ status: 'connected', isMuted: this.muted })
@@ -59,16 +99,24 @@ export class FishAudioConversation {
             }
           },
           onModeChange: (mode) => {
-            if (current()) this.callbacks().onState({ isSpeaking: mode === 'speaking' })
+            if (!current()) return
+            const speaking = mode === 'speaking'
+            this.coordinator?.setAiSpeaking(speaking)
+            this.callbacks().onState({ isSpeaking: speaking })
           },
-          onUserTranscript: ({ segmentId, text }) => {
-            if (current()) this.callbacks().onMessage({ message: text, source: 'user', event_id: segmentId })
+          onUserTranscript: ({ segmentId, text, final }) => {
+            if (!current() || isWrapControlText(text)) return
+            if (final) this.coordinator?.observeUserText(text)
+            this.callbacks().onMessage({ message: text, source: 'user', event_id: segmentId, final: Boolean(final) })
           },
           onAgentResponseDelta: ({ segmentId, text }) => {
-            if (current()) this.callbacks().onMessage({ message: text, source: 'agent', event_id: segmentId })
+            if (!current() || isWrapControlText(text)) return
+            this.callbacks().onMessage({ message: text, source: 'agent', event_id: segmentId, final: false })
           },
           onAgentResponse: ({ segmentId, text }) => {
-            if (current()) this.callbacks().onMessage({ message: text, source: 'agent', event_id: segmentId })
+            if (!current() || isWrapControlText(text)) return
+            this.coordinator?.observeAgentText(text)
+            this.callbacks().onMessage({ message: text, source: 'agent', event_id: segmentId, final: true })
           },
           onDisconnect: ({ reason }) => {
             if (!current()) return
@@ -102,10 +150,45 @@ export class FishAudioConversation {
   setMuted(muted: boolean) {
     this.muted = muted
     this.callbacks().onState({ isMuted: muted })
-    const generation = this.generation
-    void this.session?.setMicMuted(muted).catch((error: unknown) => {
-      if (this.active && generation === this.generation) this.fail(error)
-    })
+    this.coordinator?.onUserMuteChanged(muted)
+    this.applyUpstreamMute(muted || (this.coordinator?.isEchoGated() ?? false))
+  }
+
+  async interrupt(): Promise<boolean> {
+    if (!this.active || !this.session) {
+      this.coordinator?.noteInterruptFallback('session_not_ready')
+      return false
+    }
+    try {
+      await this.session.interrupt()
+      this.coordinator?.onUserTapInterrupt()
+      this.applyUpstreamMute(this.muted)
+      this.callbacks().onState({ isSpeaking: false })
+      this.callbacks().onInterrupted?.()
+      return true
+    } catch {
+      this.coordinator?.noteInterruptFallback('fish_interrupt_failed')
+      return false
+    }
+  }
+
+  async injectWrapCue(instruction: string): Promise<boolean> {
+    if (!this.active || !this.session || !instruction.trim()) return false
+    try {
+      await this.session.sendUserMessage(instruction, { audio: true })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  consumeAudioDiagnostics(durationSeconds: number): AudioDiagnosticsPayload | null {
+    if (this.coordinator) {
+      this.savedDiagnostics = this.coordinator.buildDiagnostics(durationSeconds)
+    }
+    const result = this.savedDiagnostics
+    this.savedDiagnostics = null
+    return result
   }
 
   private fail(error: unknown, code: 'browser.fish_audio.sdk_error' | 'browser.audio.playback_blocked' = 'browser.fish_audio.sdk_error') {
@@ -137,6 +220,11 @@ export class FishAudioConversation {
     this.reconnecting = false
     this.generation++
     this.session = null
+    if (this.coordinator) {
+      this.savedDiagnostics = this.coordinator.buildDiagnostics(0)
+      this.coordinator.dispose()
+      this.coordinator = null
+    }
     if (session) void session.end().catch(() => {})
     const releaseCapture = this.releaseCaptureSession
     this.releaseCaptureSession = null

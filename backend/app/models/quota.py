@@ -55,6 +55,9 @@ class ConversationSession(Base):
     mode = Column(String(16), nullable=False, default="free", server_default="free")
     content_id = Column(Integer, nullable=True, index=True)
     scenario_snapshot_json = Column(Text, nullable=True)
+    policy_snapshot_json = Column(Text, nullable=True)
+    prompt_version = Column(String(64), nullable=True)
+    prompt_hash = Column(String(64), nullable=True)
     session_limit_seconds = Column(Integer, nullable=False, default=600)
     started_at = Column(DateTime, nullable=True)
     ended_at = Column(DateTime, nullable=True)
@@ -80,7 +83,11 @@ class ConversationSession(Base):
     transcript_models_json = Column(Text, nullable=True)
     transcript_attempts = Column(Integer, nullable=False, default=0)
     transcript_next_attempt_at = Column(DateTime, nullable=True)
+    transcript_revision = Column(Integer, nullable=False, default=0)
     history_duration_seconds = Column(Integer, nullable=True)
+    voice_connected_at = Column(DateTime, nullable=True)
+    wrap_cue_sent_at = Column(DateTime, nullable=True)
+    audio_diagnostics_json = Column(Text, nullable=True)
     token_issued_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     client_duration_seconds = Column(Integer, nullable=True)  # 前端上报（暂扣依据）
     server_duration_seconds = Column(Integer, nullable=True)  # ElevenLabs 核实（权威）

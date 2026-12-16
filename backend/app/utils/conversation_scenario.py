@@ -15,20 +15,18 @@ DIFFICULTY_CONVERSATION_GUIDANCE = {
         "Learner level: Beginner (CEFR A1-A2). Speak slightly slower and clearer with short, "
         "everyday sentences (around 6-12 words each). Use high-frequency basic vocabulary and "
         "simple grammar. Ask one easy, concrete question at a time, and offer simple choices "
-        "when helpful. If the learner struggles or makes a mistake, respond warmly, model the "
-        "correct phrasing naturally, and keep explanations ultra-short."
+        "when helpful. Keep explanations ultra-short and adapt the pace to the learner."
     ),
     "intermediate": (
         "Learner level: Intermediate (CEFR B1-B2). Use natural everyday spoken English "
         "(1-3 concise sentences per turn) with common idioms and phrasal verbs. Keep the "
-        "conversation flowing with one clear follow-up question per turn, and gently recast "
-        "important grammar or word-choice mistakes without interrupting the flow."
+        "conversation flowing with one clear follow-up question per turn and vocabulary that "
+        "stretches the learner without becoming formal or academic."
     ),
     "advanced": (
         "Learner level: Advanced (CEFR C1-C2). Speak at a natural native pace with rich, "
         "authentic colloquial expressions, nuanced tone, and varied sentence structures. "
-        "Ask engaging follow-up questions that invite elaboration, opinion, or subtle negotiation, "
-        "and offer concise, near-native phrasing upgrades only when genuinely worthwhile."
+        "Ask engaging follow-up questions that invite elaboration, opinion, or subtle negotiation."
     ),
 }
 
@@ -148,7 +146,7 @@ def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[
     word_lines = ", ".join(item["word"] for item in preview["target_words"]) or "everyday words"
     intro_text = preview["introduction"] or f"Practice a realistic conversation about {preview['theme_en']}."
 
-    system_prompt = (
+    scenario_section = (
         "You are EasySpeak, playing a realistic, warm conversational partner in a focused role-play "
         "scenario based on the learner's daily lesson.\n\n"
         f"[Scenario]\n"
@@ -156,7 +154,6 @@ def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[
         f"Context: {intro_text}\n"
         f"Goal: Help the Chinese-speaking English learner handle this exact real-life situation "
         "confidently and practice using today's target phrases and words naturally in context.\n\n"
-        f"[Learner English Level Adaptation]\n{guidance}\n\n"
         f"[Today's Target Phrases to Encourage]\n{phrase_lines}\n"
         f"Key words: {word_lines}\n\n"
         "[Role-Play Rules]\n"
@@ -169,9 +166,10 @@ def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[
         "without dumping all phrases at once.\n"
         "5. Treat short answers as meaningful and keep the scene moving smoothly. Allow brief "
         "thinking pauses without talking over the learner; if interrupted, follow their latest intent.\n"
-        "6. Correct only important mistakes gently after responding to meaning. If the learner "
-        "explicitly asks for Chinese help, give one brief Chinese hint and return immediately to the scene."
+        "6. If the learner explicitly asks for Chinese help, give one brief Chinese hint and return "
+        "immediately to the scene."
     )
+    system_prompt = f"{scenario_section}\n\n[Learner English Level Adaptation]\n{guidance}"
 
     opening_prompt = (
         f"Begin the '{preview['theme_en']}' scenario right now, speaking strictly in character "
@@ -183,6 +181,7 @@ def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[
         "version": 1,
         "mode": "topic",
         **preview,
+        "scenario_section": scenario_section,
         "system_prompt": system_prompt,
         "opening_prompt": opening_prompt,
     }

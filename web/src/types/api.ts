@@ -605,6 +605,120 @@ export interface QuotaExhaustedDetail {
 
 export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio' | 'gemini'
 export type ConversationMode = 'topic' | 'free'
+export type CorrectionMode = 'immersive' | 'coach'
+export type RecapVariant = 'full' | 'coach' | 'light' | 'open_mic'
+export type RecapStatus = 'pending' | 'ready' | 'failed' | 'insufficient'
+export type AudioRouteKind = 'speaker' | 'receiver' | 'wired_headset' | 'bluetooth_hfp' | 'bluetooth_a2dp' | 'unknown'
+export type AudioPlatformKind = 'ios_native' | 'android_native' | 'mobile_pwa' | 'desktop_web'
+export type AudioGateMode = 'echo_safe' | 'full_duplex'
+
+export interface ConversationPreferences {
+  correction_mode: CorrectionMode
+  show_translation_toggle: boolean
+  translation_enabled: boolean
+}
+
+export interface ConversationSessionFeatures {
+  correction_mode: CorrectionMode
+  translation_enabled: boolean
+  show_translation_toggle: boolean
+  supports_hints: boolean
+  supports_interrupt: boolean
+  supports_wrap: boolean
+  server_managed_wrap: boolean
+}
+
+export interface ConversationHintItem {
+  main: string
+  zh: string
+  chunks: string[]
+  starter: string
+}
+
+export interface ConversationHintsResponse {
+  anchor_message_id: string
+  hints: ConversationHintItem[]
+  source: 'model' | 'fallback'
+  fallback_used: boolean
+  expires_in_seconds: number
+}
+
+export interface ConversationTranslationItem {
+  message_id: string
+  status: 'ready' | 'failed' | 'too_long'
+  translation?: string
+}
+
+export interface ConversationTranslationsResponse {
+  session_id: string
+  target_lang: 'zh-CN'
+  items: ConversationTranslationItem[]
+  error_code?: string | null
+}
+
+export interface ConversationWrapConnectedResponse {
+  session_id: string
+  connected_at: string
+  session_limit_seconds: number
+  wrap_after_seconds: number
+  wrap_at: string
+  server_managed: boolean
+}
+
+export interface ConversationWrapCueResponse {
+  session_id: string
+  cue_id: string
+  source: 'server' | 'client'
+  instruction: string | null
+  already_sent: boolean
+  wrap_policy_version: string
+}
+
+export interface ConversationRecapPayload {
+  version: number
+  variant: RecapVariant
+  tier: 'full' | 'light' | 'open_mic'
+  date: string
+  mode: ConversationMode
+  duration_seconds: number
+  correction_mode: CorrectionMode
+  theme: string | null
+  headline: { en: string; zh: string; highlights: string[] }
+  expressions: { en: string; zh: string; source_type: 'scene' | 'transcript' | 'upgrade'; based_on: string | null }[]
+  next_try: { en: string; zh: string } | null
+  starters: { en: string; zh: string }[]
+  coach: { you_said: string; better: string; note: string } | null
+  light: { based_on: string } | null
+  note: string | null
+}
+
+export interface ConversationRecapResponse {
+  status: RecapStatus
+  payload: ConversationRecapPayload | null
+  retryable: boolean
+  error_code: string | null
+}
+
+export interface AudioDiagnosticsPayload {
+  audio_trace_id?: string
+  platform?: AudioPlatformKind
+  provider?: ConversationProviderId
+  gate_mode?: AudioGateMode
+  route_before?: AudioRouteKind
+  route_after?: AudioRouteKind
+  voice_session_config_count?: number
+  audio_session_refresh_reasons?: string[]
+  ai_playback_segments?: number
+  gate_close_count?: number
+  gate_blocked_audio_ms?: number
+  server_vad_speech_started_during_ai?: boolean
+  response_cancelled_during_ai?: boolean
+  user_tap_interrupt_count?: number
+  interrupt_fallback_reason?: string
+  transcript_overlap_suspected?: boolean
+  call_duration_bucket?: number
+  playback_gap_count?: number
+}
 
 export interface ConversationPhraseTarget {
   id?: number
@@ -655,11 +769,25 @@ export type SessionBootstrap = {
   session_id: string
   mode?: ConversationMode
   scenario?: ConversationScenarioPreview | null
+  correction_mode?: CorrectionMode
+  policy_version?: string
+  session_features?: ConversationSessionFeatures
+  hint_fallback?: ConversationHintItem[]
   balance_seconds: number
   session_limit_seconds: number
 } & ({
   provider: 'elevenlabs'
-  connection: { type: 'elevenlabs_webrtc'; token: string; conversation_id: string | null }
+  connection: {
+    type: 'elevenlabs_webrtc'
+    token: string
+    conversation_id: string | null
+    overrides?: {
+      agent?: {
+        prompt?: { prompt?: string }
+        firstMessage?: string
+      }
+    }
+  }
 } | {
   provider: 'qwen'
   connection: { type: 'qwen_relay'; path: string; ticket: string; expires_at: string }
@@ -726,6 +854,9 @@ export interface ConversationHistorySummary {
   message_count: number
   model_ids?: string[]
   model_attribution_complete?: boolean
+  correction_mode?: CorrectionMode
+  recap_status?: RecapStatus | null
+  recap_variant?: RecapVariant | null
   preview?: string
 }
 

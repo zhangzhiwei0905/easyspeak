@@ -1,23 +1,26 @@
 """Authenticated provider-pinned voice sessions and legacy ElevenLabs token proxy."""
 import hashlib
+import inspect
 import json
 import logging
+import re
 from datetime import timedelta
-from typing import Any, Callable, Coroutine, Literal, Optional
+from typing import Annotated, Any, Callable, Coroutine, Literal, Optional
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
 from app.database import get_db
+from app.models.conversation_experience import ConversationRecap, ConversationTranslation
 from app.models.quota import ConversationSession
 from app.models.user import User
 from app.routers.auth import get_current_user
@@ -66,6 +69,204 @@ class SessionEndResponse(BaseModel):
     balance_seconds: int
 
 
+class ConversationPreferenceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    correction_mode: Optional[Literal["immersive", "coach"]] = None
+    show_translation_toggle: Optional[bool] = None
+    translation_enabled: Optional[bool] = None
+
+
+class HintMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: str = Field(min_length=1, max_length=128)
+    role: Literal["user", "agent"]
+    text: str = Field(max_length=1800)
+    final: Literal[True] = True
+
+
+class HintRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    anchor_message_id: str = Field(min_length=1, max_length=128)
+    recent_messages: list[HintMessage] = Field(min_length=1, max_length=6)
+    exclude_main: list[Annotated[str, Field(max_length=180)]] = Field(default_factory=list, max_length=2)
+    want: Literal[1, 2] = 2
+
+
+class TranslationItemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    message_id: str = Field(min_length=1, max_length=128)
+    sequence: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class TranslationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    target_lang: Literal["zh-CN"] = "zh-CN"
+    items: list[TranslationItemRequest] = Field(min_length=1, max_length=8)
+
+
+ROUTE_VALUES = {"speaker", "receiver", "wired_headset", "bluetooth_hfp", "bluetooth_a2dp", "unknown"}
+PLATFORM_VALUES = {"ios_native", "android_native", "mobile_pwa", "desktop_web"}
+DIAGNOSTIC_BOOL_KEYS = {
+    "server_vad_speech_started_during_ai",
+    "response_cancelled_during_ai",
+    "transcript_overlap_suspected",
+}
+DIAGNOSTIC_INT_KEYS = {
+    "voice_session_config_count",
+    "ai_playback_segments",
+    "gate_close_count",
+    "gate_blocked_audio_ms",
+    "user_tap_interrupt_count",
+    "call_duration_bucket",
+    "playback_gap_count",
+}
+DIAGNOSTIC_ENUM_KEYS = {
+    "platform": PLATFORM_VALUES,
+    "provider": {"qwen", "gemini", "fish_audio", "elevenlabs"},
+    "gate_mode": {"echo_safe", "full_duplex"},
+    "route_before": ROUTE_VALUES,
+    "route_after": ROUTE_VALUES,
+}
+DIAGNOSTIC_REASON_RE = re.compile(r"^[a-z0-9_.-]{1,32}$")
+
+
+def _sanitize_audio_diagnostics(payload: Any) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "音频诊断格式无效")
+    allowed_keys = (
+        {"audio_trace_id", "audio_session_refresh_reasons", "interrupt_fallback_reason"}
+        | DIAGNOSTIC_BOOL_KEYS | DIAGNOSTIC_INT_KEYS | set(DIAGNOSTIC_ENUM_KEYS)
+    )
+    if set(payload) - allowed_keys:
+        raise HTTPException(422, "音频诊断包含不允许的字段")
+    cleaned: dict[str, Any] = {}
+    for key, value in payload.items():
+        if key == "audio_trace_id":
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", value):
+                raise HTTPException(422, "音频诊断标识无效")
+            cleaned[key] = value
+        elif key == "audio_session_refresh_reasons":
+            if (not isinstance(value, list) or len(value) > 16
+                    or any(not isinstance(item, str) or not DIAGNOSTIC_REASON_RE.fullmatch(item) for item in value)):
+                raise HTTPException(422, "音频诊断刷新原因无效")
+            cleaned[key] = list(dict.fromkeys(value))
+        elif key == "interrupt_fallback_reason":
+            if value is None:
+                continue
+            if not isinstance(value, str) or not DIAGNOSTIC_REASON_RE.fullmatch(value):
+                raise HTTPException(422, "打断降级原因无效")
+            cleaned[key] = value
+        elif key in DIAGNOSTIC_BOOL_KEYS:
+            if not isinstance(value, bool):
+                raise HTTPException(422, "音频诊断布尔值无效")
+            cleaned[key] = value
+        elif key in DIAGNOSTIC_INT_KEYS:
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 1_000_000_000:
+                raise HTTPException(422, "音频诊断计数值无效")
+            cleaned[key] = value
+        elif key in DIAGNOSTIC_ENUM_KEYS:
+            if not isinstance(value, str) or value not in DIAGNOSTIC_ENUM_KEYS[key]:
+                raise HTTPException(422, "音频诊断枚举值无效")
+            cleaned[key] = value
+    encoded = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 4096:
+        raise HTTPException(413, "音频诊断超过大小上限")
+    return cleaned
+
+
+def _policy_base_prompt(db: Session, provider: str) -> str:
+    from app.utils.conversation_provider import DEFAULT_GEMINI_SYSTEM_PROMPT, get_gemini_system_prompt
+    from app.utils.fish_audio import TUTOR_INSTRUCTIONS as FISH_TUTOR_INSTRUCTIONS
+    from app.utils.qwen_relay import TUTOR_INSTRUCTIONS as QWEN_TUTOR_INSTRUCTIONS
+
+    if provider == "gemini":
+        return get_gemini_system_prompt(db)[0]
+    if provider == "qwen":
+        return QWEN_TUTOR_INSTRUCTIONS
+    if provider == "fish_audio":
+        return FISH_TUTOR_INSTRUCTIONS
+    return DEFAULT_GEMINI_SYSTEM_PROMPT
+
+
+def _build_pair_policy(
+    db: Session,
+    user: User,
+    provider: str,
+    *,
+    mode: str,
+    learner_diff: str,
+    scenario: Optional[dict],
+    correction_mode: Optional[str] = None,
+) -> dict:
+    from app.utils.conversation_policy import build_policy_snapshot, get_or_create_preference
+
+    preference = get_or_create_preference(db, user.openid)
+    resolved_mode = correction_mode or preference.correction_mode
+    return build_policy_snapshot(
+        base_prompt=_policy_base_prompt(db, provider),
+        learner_difficulty=learner_diff,
+        mode=mode,
+        correction_mode=resolved_mode,
+        scenario=scenario if mode == "topic" else None,
+    )
+
+
+def _owned_session(db: Session, session_id: str, openid: str) -> Optional[ConversationSession]:
+    return db.query(ConversationSession).filter_by(session_id=session_id, openid=openid).first()
+
+
+def _ensure_ended_recap(db: Session, session: Optional[ConversationSession]) -> None:
+    if session is None or session.ended_at is None:
+        return
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        return
+    try:
+        from app.utils.conversation_recap import ensure_recap_row
+
+        ensure_recap_row(db, session)
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
+def _recap_lookup(db: Session, session_ids: list[str]) -> dict[str, dict]:
+    if not session_ids:
+        return {}
+    rows = (
+        db.query(ConversationRecap.session_id, ConversationRecap.status, ConversationRecap.variant)
+        .filter(ConversationRecap.session_id.in_(session_ids))
+        .all()
+    )
+    return {sid: {"recap_status": status, "recap_variant": variant, "correction_mode": None}
+            for sid, status, variant in rows}
+
+
+def _session_features(session: ConversationSession, policy: Optional[dict], preferences: dict) -> dict:
+    provider = session.provider
+    return {
+        "correction_mode": (policy or {}).get("correction_mode") or preferences.get("correction_mode", "immersive"),
+        "translation_enabled": bool(preferences.get("translation_enabled", False)),
+        "show_translation_toggle": bool(preferences.get("show_translation_toggle", True)),
+        "supports_hints": True,
+        "supports_interrupt": provider in ("qwen", "gemini", "fish_audio"),
+        "supports_wrap": True,
+        "server_managed_wrap": provider in ("qwen", "gemini"),
+    }
+
+
+def _hint_fallback(session: ConversationSession) -> list[dict]:
+    from app.utils.conversation_hints import fallback_hints
+    return fallback_hints(session, 2)
+
+
 async def _request_conversation_token(
     api_base: str,
     api_key: str,
@@ -107,11 +308,15 @@ async def get_conversation_token(
     config = provider_config(db)
     if config["explicit_policy"] and "elevenlabs" not in config["enabled_providers"]:
         raise HTTPException(503, "实时对话尚未配置", headers={"Cache-Control": "no-store"})
-    token, _ = await _issue_elevenlabs_token(response, user, db)
+    learner_diff, _ = _learner_difficulty(user)
+    policy = _build_pair_policy(
+        db, user, "elevenlabs", mode="free", learner_diff=learner_diff, scenario=None,
+    )
+    token, _ = await _issue_elevenlabs_token(response, user, db, policy_snapshot=policy)
     return token
 
 
-async def _issue_elevenlabs_token(response, user, db, start_attempt_id=None):
+async def _issue_elevenlabs_token(response, user, db, start_attempt_id=None, policy_snapshot=None):
     settings = get_settings()
     headers = {"Cache-Control": "no-store"}
     response.headers.update(headers)
@@ -124,7 +329,7 @@ async def _issue_elevenlabs_token(response, user, db, start_attempt_id=None):
 
     from app.utils.conversation_sessions import admit_session, fail_setup
     session, _, balance = admit_session(db, user.openid, "elevenlabs", settings.ELEVENLABS_AGENT_ID, None,
-                                        start_attempt_id)
+                                        start_attempt_id, policy_snapshot=policy_snapshot)
 
     try:
         data = await _request_conversation_token(
@@ -237,6 +442,45 @@ def _learner_difficulty(user: User) -> tuple[str, bool]:
         return effective_difficulty_for_date(user, visible_before()), True
     except ValueError:
         return DEFAULT_DIFFICULTY, False
+
+
+@router.get("/preferences")
+def get_conversation_preferences(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_policy import get_or_create_preference, preference_view
+    from app.utils.conversation_sessions import NO_STORE
+
+    response.headers.update(NO_STORE)
+    return preference_view(get_or_create_preference(db, user.openid))
+
+
+@router.put("/preferences")
+def update_conversation_preferences(
+    payload: ConversationPreferenceUpdate,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_policy import get_or_create_preference, preference_view
+    from app.utils.conversation_sessions import NO_STORE
+
+    response.headers.update(NO_STORE)
+    values = payload.model_dump(exclude_unset=True)
+    if not values:
+        raise HTTPException(422, "至少需要修改一项偏好设置", headers=NO_STORE)
+    if any(value is None for value in values.values()):
+        raise HTTPException(422, "偏好设置不能为空", headers=NO_STORE)
+    if rate_limited(f"conversation-preferences:{user.openid}", 60, 60_000):
+        raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
+    row = get_or_create_preference(db, user.openid)
+    for key, value in values.items():
+        setattr(row, key, value)
+    db.commit()
+    db.refresh(row)
+    return preference_view(row)
 
 
 @router.get("/scenarios")
@@ -354,7 +598,7 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
     from sqlalchemy.orm import joinedload
     from app.models.daily import DailyContent
     from app.routers.daily import _fetch_date_content, _preferred_with_fallback_filter, _visible_content_filter
-    from app.utils.conversation_provider import get_gemini_system_prompt
+    from app.utils.conversation_policy import get_or_create_preference, preference_view
     from app.utils.conversation_scenario import (
         build_free_session_context,
         build_topic_scenario,
@@ -373,6 +617,9 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
 
     learner_diff, has_explicit_diff = _learner_difficulty(user)
+    preference_row = get_or_create_preference(db, user.openid)
+    preferences = preference_view(preference_row)
+    base_prompt = _policy_base_prompt(db, provider)
     snapshot: Optional[dict] = None
     bound_content_id: Optional[int] = None
     if mode == "topic":
@@ -403,26 +650,37 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         bound_content_id = content.id
         snapshot = build_topic_scenario(content, learner_difficulty=learner_diff)
     elif has_explicit_diff and provider in TOPIC_MODE_PROVIDERS:
-        if provider == "gemini":
-            base_prompt, _ = get_gemini_system_prompt(db)
-        elif provider == "qwen":
-            from app.utils.qwen_relay import TUTOR_INSTRUCTIONS
-            base_prompt = TUTOR_INSTRUCTIONS
-        else:
-            from app.utils.fish_audio import TUTOR_INSTRUCTIONS
-            base_prompt = TUTOR_INSTRUCTIONS
         snapshot = build_free_session_context(base_prompt, learner_difficulty=learner_diff)
 
     snapshot_json = json.dumps(snapshot, ensure_ascii=False) if snapshot is not None else None
     public_scenario = public_scenario_view(snapshot)
+    policy = _build_pair_policy(
+        db,
+        user,
+        provider,
+        mode=mode,
+        learner_diff=learner_diff,
+        scenario=snapshot,
+        correction_mode=preferences["correction_mode"],
+    )
 
     if provider == "elevenlabs":
-        token, session = await _issue_elevenlabs_token(response, user, db, start_attempt_id)
+        token, session = await _issue_elevenlabs_token(
+            response, user, db, start_attempt_id, policy_snapshot=policy,
+        )
         return {"version": 1, "session_id": session.session_id, "provider": provider,
                 "mode": mode, "scenario": None,
+                "correction_mode": policy["correction_mode"],
+                "policy_version": policy["version"],
+                "session_features": _session_features(session, policy, preferences),
+                "hint_fallback": _hint_fallback(session),
                 "balance_seconds": token.balance_seconds, "session_limit_seconds": token.session_limit_seconds,
                 "connection": {"type": "elevenlabs_webrtc", "token": token.token,
-                               "conversation_id": session.conversation_id}}
+                               "conversation_id": session.conversation_id,
+                               "overrides": {"agent": {
+                                   "prompt": {"prompt": policy["system_prompt"]},
+                                   "firstMessage": policy["opening_prompt"],
+                               }}}}
     if provider == "fish_audio":
         from app.utils.conversation_sessions import fail_setup, live_claim, lock_quota
         from app.utils.fish_audio import (
@@ -438,18 +696,22 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         await prepare_fish_admission(db, user.openid)
         session, _, balance = admit_session(
             db, user.openid, provider, snapshot_cfg["model"], None, start_attempt_id,
-            mode=mode, content_id=bound_content_id, scenario_snapshot_json=snapshot_json)
+            mode=mode, content_id=bound_content_id, scenario_snapshot_json=snapshot_json,
+            policy_snapshot=policy)
         try:
-            if snapshot is not None:
-                token = await create_agent_session(
-                    get_settings(),
-                    user.openid,
-                    session.session_id,
-                    system_prompt=snapshot.get("system_prompt"),
-                    first_message_prompt=snapshot.get("opening_prompt"),
-                )
-            else:
-                token = await create_agent_session(get_settings(), user.openid, session.session_id)
+            sig = inspect.signature(create_agent_session)
+            create_kwargs = {}
+            if "system_prompt" in sig.parameters or any(
+                param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()
+            ):
+                create_kwargs["system_prompt"] = policy["system_prompt"]
+                create_kwargs["first_message_prompt"] = policy["opening_prompt"]
+            token = await create_agent_session(
+                get_settings(),
+                user.openid,
+                session.session_id,
+                **create_kwargs,
+            )
         except FishUpstreamError as exc:
             fail_setup(db, session)
             logger.warning("Fish session creation failed: kind=%s status=%s", exc.kind, exc.status)
@@ -467,6 +729,10 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         db.commit()
         return {"version": 1, "session_id": session.session_id, "provider": provider,
                 "mode": mode, "scenario": public_scenario,
+                "correction_mode": policy["correction_mode"],
+                "policy_version": policy["version"],
+                "session_features": _session_features(session, policy, preferences),
+                "hint_fallback": _hint_fallback(session),
                 "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
                 "connection": {"type": "fish_audio_webrtc", "session_token": token}}
     if provider not in ("qwen", "gemini"):
@@ -477,13 +743,268 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
     session, ticket, balance = admit_session(
         db, user.openid, provider, snapshot_cfg["model"], snapshot_cfg["region"], start_attempt_id,
         mode=mode, content_id=bound_content_id, scenario_snapshot_json=snapshot_json,
+        policy_snapshot=policy,
     )
     connection_type = "gemini_relay" if provider == "gemini" else "qwen_relay"
     return {"version": 1, "session_id": session.session_id, "provider": provider,
             "mode": mode, "scenario": public_scenario,
+            "correction_mode": policy["correction_mode"],
+            "policy_version": policy["version"],
+            "session_features": _session_features(session, policy, preferences),
+            "hint_fallback": _hint_fallback(session),
             "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
             "connection": {"type": connection_type, "path": "/api/v1/conversation/relay",
                            "ticket": ticket, "expires_at": session.ticket_expires_at.isoformat() + "Z"}}
+
+
+@router.post("/sessions/{session_id}/connected")
+def mark_provider_session_connected(
+    session_id: str,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_sessions import NO_STORE, now
+    from app.utils.conversation_wrap import wrap_after_seconds, wrap_lead_seconds
+
+    response.headers.update(NO_STORE)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    if session.ended_at is not None or session.stop_requested_at is not None:
+        raise HTTPException(409, "本次对话已结束", headers=NO_STORE)
+    if session.voice_connected_at is None:
+        session.voice_connected_at = now()
+        db.commit()
+        db.refresh(session)
+    limit = min(600, max(0, int(session.session_limit_seconds or 0)))
+    lead = wrap_lead_seconds(limit)
+    wrap_at = session.voice_connected_at + timedelta(seconds=max(0, limit - lead))
+    return {
+        "session_id": session.session_id,
+        "connected_at": _iso(session.voice_connected_at),
+        "session_limit_seconds": limit,
+        "wrap_after_seconds": wrap_after_seconds(session.voice_connected_at, limit),
+        "wrap_at": _iso(wrap_at),
+        "server_managed": session.provider in ("qwen", "gemini"),
+    }
+
+
+@router.post("/sessions/{session_id}/wrap-cue")
+def get_session_wrap_cue(
+    session_id: str,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_sessions import NO_STORE, now
+    from app.utils.conversation_wrap import WRAP_POLICY_VERSION, wrap_instruction, wrap_lead_seconds
+
+    response.headers.update(NO_STORE)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    if session.ended_at is not None or session.stop_requested_at is not None:
+        raise HTTPException(409, "本次对话已结束", headers=NO_STORE)
+    if session.voice_connected_at is None:
+        raise HTTPException(409, "对话尚未连接", headers=NO_STORE)
+    cue_id = f"{session.session_id}:wrap:v1"
+    if session.provider in ("qwen", "gemini"):
+        return {
+            "session_id": session.session_id,
+            "cue_id": cue_id,
+            "source": "server",
+            "instruction": None,
+            "already_sent": session.wrap_cue_sent_at is not None,
+            "wrap_policy_version": WRAP_POLICY_VERSION,
+        }
+    limit = min(600, max(0, int(session.session_limit_seconds or 0)))
+    lead = wrap_lead_seconds(limit)
+    wrap_at = session.voice_connected_at + timedelta(seconds=max(0, limit - lead))
+    if now() < wrap_at - timedelta(seconds=10):
+        raise HTTPException(409, "还未到收尾阶段", headers=NO_STORE)
+    already_sent = session.wrap_cue_sent_at is not None
+    if not already_sent:
+        session.wrap_cue_sent_at = now()
+        db.commit()
+    return {
+        "session_id": session.session_id,
+        "cue_id": cue_id,
+        "source": "client",
+        "instruction": wrap_instruction(max(1, lead)),
+        "already_sent": already_sent,
+        "wrap_policy_version": WRAP_POLICY_VERSION,
+    }
+
+
+@router.post("/sessions/{session_id}/hints")
+async def create_session_hints(
+    session_id: str,
+    payload: HintRequest,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_hints import generate_hints
+    from app.utils.conversation_sessions import NO_STORE, now
+
+    response.headers.update(NO_STORE)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    if session.ended_at is not None and session.ended_at < now() - timedelta(seconds=120):
+        raise HTTPException(409, "对话已结束，无法继续获取提示", headers=NO_STORE)
+    if sum(len(message.text) for message in payload.recent_messages) > 2500:
+        raise HTTPException(422, "最近对话内容超过长度上限", headers=NO_STORE)
+    last = payload.recent_messages[-1]
+    if last.role != "agent" or last.id != payload.anchor_message_id:
+        raise HTTPException(422, "提示锚点必须是最后一条 AI 消息", headers=NO_STORE)
+    recent = [message.model_dump() for message in payload.recent_messages]
+    result = await generate_hints(
+        db,
+        session,
+        anchor_message_id=payload.anchor_message_id,
+        recent_messages=recent,
+        exclude_main=payload.exclude_main,
+        want=payload.want,
+    )
+    return {
+        "anchor_message_id": payload.anchor_message_id,
+        **result,
+        "expires_in_seconds": 120,
+    }
+
+
+@router.post("/sessions/{session_id}/translations")
+async def translate_session_messages(
+    session_id: str,
+    payload: TranslationRequest,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_sessions import NO_STORE
+    from app.utils.conversation_translations import translate_items
+
+    response.headers.update(NO_STORE)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    message_ids = [item.message_id for item in payload.items]
+    if len(set(message_ids)) != len(message_ids):
+        raise HTTPException(422, "翻译请求包含重复消息", headers=NO_STORE)
+    results, error_code = await translate_items(
+        db,
+        session,
+        payload.target_lang,
+        [item.model_dump() for item in payload.items],
+    )
+    ready_count = sum(1 for item in results if item.get("status") == "ready")
+    if ready_count == 0 and error_code == "provider_unavailable":
+        raise HTTPException(
+            503,
+            {"message": "翻译服务暂时不可用", "code": "translation_unavailable"},
+            headers=NO_STORE,
+        )
+    if ready_count == 0 and error_code == "rate_limited":
+        raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
+    return {
+        "session_id": session.session_id,
+        "target_lang": payload.target_lang,
+        "items": results,
+        "error_code": error_code,
+    }
+
+
+@router.post("/sessions/{session_id}/audio-diagnostics")
+async def store_session_audio_diagnostics(
+    session_id: str,
+    request: Request,
+    response: Response,
+    payload: Any = Body(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_sessions import NO_STORE
+
+    response.headers.update(NO_STORE)
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > 16_384:
+        raise HTTPException(413, "音频诊断超过大小上限", headers=NO_STORE)
+    raw_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    if raw_size > 4096:
+        raise HTTPException(413, "音频诊断超过大小上限", headers=NO_STORE)
+    cleaned = _sanitize_audio_diagnostics(payload)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    session.audio_diagnostics_json = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+    db.commit()
+    return {"accepted": True}
+
+
+@router.get("/sessions/{session_id}/recap")
+async def get_session_recap(
+    session_id: str,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_recap import ensure_recap_row, recap_state, schedule_recap_row
+    from app.utils.conversation_sessions import NO_STORE
+
+    response.headers.update(NO_STORE)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    if session.ended_at is None:
+        raise HTTPException(409, "对话尚未结束", headers=NO_STORE)
+    row = ensure_recap_row(db, session)
+    if row is None:
+        return {"status": "insufficient", "payload": None, "retryable": False, "error_code": None}
+    if row.status == "pending":
+        schedule_recap_row(db, session.session_id)
+    return recap_state(row)
+
+
+@router.post("/sessions/{session_id}/recap/retry")
+async def retry_session_recap(
+    session_id: str,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.utils.conversation_recap import recap_state, reset_recap_for_retry, schedule_recap_row
+    from app.utils.conversation_sessions import NO_STORE
+
+    response.headers.update(NO_STORE)
+    session = _owned_session(db, session_id, user.openid)
+    if session is None:
+        raise HTTPException(404, "对话会话不存在", headers=NO_STORE)
+    if session.transcript_status == "deleted" or session.transcript_deleted_at is not None:
+        raise HTTPException(410, "对话记录已删除", headers=NO_STORE)
+    if session.ended_at is None:
+        raise HTTPException(409, "对话尚未结束", headers=NO_STORE)
+    if rate_limited(f"recap-retry:{session.session_id}", 3, 60_000):
+        raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
+    row = reset_recap_for_retry(db, session)
+    if row is None:
+        raise HTTPException(409, "本次对话没有可整理的复盘内容", headers=NO_STORE)
+    if row.status == "pending":
+        schedule_recap_row(db, session.session_id)
+    return recap_state(row)
 
 
 @router.post("/sessions/{session_id}/end")
@@ -498,11 +1019,13 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
     if session.provider == "fish_audio":
         from app.utils.fish_audio import FishUpstreamError, get_agent_session, apply_fish_detail
         if not session.provider_session_id:
+            _ensure_ended_recap(db, session)
             return session_result(db, session)
         try:
             detail = await get_agent_session(get_settings(), session.provider_session_id)
         except FishUpstreamError as exc:
             logger.warning("Fish session detail failed: kind=%s status=%s", exc.kind, exc.status)
+            _ensure_ended_recap(db, session)
             return session_result(db, session)
         result, _ = apply_fish_detail(db, session.session_id, detail)
         return result
@@ -519,12 +1042,18 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
                 finalize_relay(db, session_id, 0, provider=session.provider)
             recover_orphans(db, user.openid)
             db.refresh(session)
+        _ensure_ended_recap(db, session)
         return session_result(db, session)
     if not session.conversation_id:
-        return settle_unidentified_elevenlabs(db, session_id, user.openid, payload.client_duration_seconds)
+        result = settle_unidentified_elevenlabs(db, session_id, user.openid, payload.client_duration_seconds)
+        db.refresh(session)
+        _ensure_ended_recap(db, session)
+        return result
     settings = get_settings()
     result = await settle_session(db, user.openid, session.conversation_id, payload.client_duration_seconds,
                                   api_base=settings.ELEVENLABS_API_BASE, api_key=settings.ELEVENLABS_API_KEY)
+    db.refresh(session)
+    _ensure_ended_recap(db, session)
     return {**result, "session_id": session.session_id, "provider": session.provider,
             "duration_source": session.duration_source, "status": session.status}
 
@@ -584,7 +1113,25 @@ def _history_query(db, openid, view):
                                 or_(row.transcript_status.is_(None), row.transcript_status != "deleted"))
 
 
-def _unified_history_summary(session):
+def _unified_messages(session):
+    projected = []
+    for item in _transcript(session)["messages"]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = item.get("text")
+        if role not in ("user", "agent") or not isinstance(text, str):
+            continue
+        projected.append({
+            "role": role,
+            "text": text,
+            "interrupted": bool(item.get("interrupted") is True),
+        })
+    return projected
+
+
+def _unified_history_summary(session, recap_meta: Optional[dict] = None):
+    from app.utils.conversation_policy import parse_policy_snapshot
     from app.utils.conversation_scenario import history_scenario_summary
     from app.utils.conversation_sessions import now
     status = session.transcript_status or "unavailable"
@@ -608,12 +1155,17 @@ def _unified_history_summary(session):
     message_count = session.transcript_message_count
     if message_count is None and session.provider == "fish_audio":
         message_count = len(_transcript(session)["messages"])
+    policy = parse_policy_snapshot(getattr(session, "policy_snapshot_json", None))
+    correction_mode = (policy or {}).get("correction_mode") or "immersive"
     return {"session_id": session.session_id, "provider": session.provider,
             "mode": getattr(session, "mode", None) or "free",
             "scenario": history_scenario_summary(session),
             "started_at": _iso(session.started_at), "ended_at": _iso(session.ended_at),
             "duration_seconds": duration, "transcript_status": status, "message_count": message_count or 0,
-            "model_ids": models, "model_attribution_complete": models_complete}
+            "model_ids": models, "model_attribution_complete": models_complete,
+            "correction_mode": correction_mode,
+            "recap_status": (recap_meta or {}).get("recap_status"),
+            "recap_variant": (recap_meta or {}).get("recap_variant")}
 
 
 @router.get("/history")
@@ -628,8 +1180,12 @@ def conversation_history(response: Response, page: int = 1, size: int = 20,
     total = query.count()
     rows = query.order_by(ConversationSession.started_at.desc().nulls_last(), ConversationSession.id.desc()
                           ).offset((page - 1) * size).limit(size).all()
-    summarize = _unified_history_summary if view == "unified" else _history_summary
-    return {"items": [summarize(row) for row in rows], "total": total,
+    if view == "unified":
+        recap_map = _recap_lookup(db, [row.session_id for row in rows])
+        items = [_unified_history_summary(row, recap_map.get(row.session_id)) for row in rows]
+    else:
+        items = [_history_summary(row) for row in rows]
+    return {"items": items, "total": total,
             "page": page, "size": size, "pages": (total + size - 1) // size}
 
 
@@ -641,8 +1197,11 @@ def conversation_history_detail(session_id: str, response: Response, view: Optio
     session = _history_query(db, user.openid, view).filter_by(session_id=session_id).first()
     if session is None:
         raise HTTPException(404, "对话记录不存在", headers=NO_STORE)
-    summarize = _unified_history_summary if view == "unified" else _history_summary
-    return {**summarize(session), "messages": _transcript(session)["messages"]}
+    if view == "unified":
+        recap_map = _recap_lookup(db, [session.session_id])
+        return {**_unified_history_summary(session, recap_map.get(session.session_id)),
+                "messages": _unified_messages(session)}
+    return {**_history_summary(session), "messages": _transcript(session)["messages"]}
 
 
 @router.delete("/history/{session_id}")
@@ -672,8 +1231,15 @@ def delete_conversation_history(session_id: str, response: Response, view: Optio
     session.transcript_message_count = None
     session.transcript_models_json = None
     session.transcript_next_attempt_at = None
+    session.audio_diagnostics_json = None
     session.transcript_status = "deleted"
     session.transcript_deleted_at = now()
+    db.query(ConversationRecap).filter(ConversationRecap.session_id == session.session_id).delete(
+        synchronize_session=False
+    )
+    db.query(ConversationTranslation).filter(ConversationTranslation.session_id == session.session_id).delete(
+        synchronize_session=False
+    )
     db.commit()
     return {"deleted": True}
 

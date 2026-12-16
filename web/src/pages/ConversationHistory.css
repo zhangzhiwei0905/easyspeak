@@ -115,6 +115,74 @@
   text-align: center;
 }
 
+.conversation-history-row__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-history-recap-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.conversation-history-translation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: auto;
+  padding: 5px 10px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.conversation-history-translation-toggle.is-active {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+
+.conversation-history-message__body {
+  display: grid;
+  gap: 6px;
+}
+
+.conversation-history-message__translation {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.conversation-history-message__translation .is-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-error);
+}
+
+.conversation-history-message__translation button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 @media (min-width: 768px) {
   .conversation-history-row {
     padding: 18px 20px;

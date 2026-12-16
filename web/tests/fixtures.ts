@@ -90,6 +90,11 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
   const savedDictWords = new Set<string>()
   let sessionSettled = false
   let activeCall: { session_id: string; provider: string } | null = null
+  let conversationPreferences = {
+    correction_mode: 'immersive',
+    show_translation_toggle: true,
+    translation_enabled: false,
+  }
   // Bootstrap is overridden by individual provider tests; observe that external API fixture too.
   page.on('response', async (response) => {
     if (!response.url().endsWith('/api/v1/conversation/sessions') || response.status() !== 200) return
@@ -305,6 +310,81 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       today: null,
       recent: [],
     })
+    if (path === '/conversation/preferences') {
+      if (request.method() === 'PUT') {
+        conversationPreferences = { ...conversationPreferences, ...(body ?? {}) }
+      }
+      return json(conversationPreferences)
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/connected$/.test(path)) {
+      const sid = path.split('/')[3]
+      return json({
+        session_id: sid,
+        connected_at: '2026-12-16T00:00:00Z',
+        session_limit_seconds: 600,
+        wrap_after_seconds: 540,
+        wrap_at: '2026-12-16T00:09:00Z',
+        server_managed: activeCall?.provider === 'qwen' || activeCall?.provider === 'gemini',
+      })
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/wrap-cue$/.test(path)) {
+      const sid = path.split('/')[3]
+      return json({
+        session_id: sid,
+        cue_id: `${sid}:wrap:v1`,
+        source: activeCall?.provider === 'qwen' || activeCall?.provider === 'gemini' ? 'server' : 'client',
+        instruction: activeCall?.provider === 'qwen' || activeCall?.provider === 'gemini'
+          ? null
+          : '[[EASYESPEAK_WRAP_CUE]] Wrap up naturally and say goodbye.',
+        already_sent: false,
+        wrap_policy_version: 'conv-wrap-2026-12-v1',
+      })
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/hints$/.test(path)) {
+      return json({
+        anchor_message_id: body?.anchor_message_id ?? 'a-1',
+        hints: [
+          {
+            main: 'I usually walk around the park after dinner.',
+            zh: '晚饭后我通常会去公园走一走',
+            chunks: ['walk around the park', 'after dinner'],
+            starter: 'I usually...',
+          },
+          {
+            main: 'Sometimes I listen to a short podcast to relax.',
+            zh: '有时我会听一小段播客放松一下',
+            chunks: ['listen to a short podcast', 'to relax'],
+            starter: 'Sometimes I...',
+          },
+        ],
+        source: 'model',
+        fallback_used: false,
+        expires_in_seconds: 120,
+      })
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/translations$/.test(path)) {
+      const sid = path.split('/')[3]
+      const items = Array.isArray(body?.items) ? body.items : []
+      return json({
+        session_id: sid,
+        target_lang: 'zh-CN',
+        items: items.map((item: { message_id: string; text: string }) => ({
+          message_id: item.message_id,
+          status: 'ready',
+          translation: `译文：${item.text}`,
+        })),
+        error_code: null,
+      })
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/audio-diagnostics$/.test(path)) {
+      return json({ accepted: true })
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/recap$/.test(path)) {
+      return json({ status: 'insufficient', payload: null, retryable: false, error_code: null })
+    }
+    if (/^\/conversation\/sessions\/[^/]+\/recap\/retry$/.test(path)) {
+      return json({ status: 'pending', payload: null, retryable: false, error_code: null })
+    }
     if (path === '/quiz/stats') return json({ total_answered: 128, total_correct: 105, accuracy: 82, streak_days: 7, weekly_answered: 30, weekly_goal: 50, weekly_percent: 60, wrong_count: 4, by_type: [] })
     if (path === '/quiz/generate') return json(options.emptyQuiz ? [] : [choice, reorder])
     if (path === '/quiz/submit') return json({ total: body.answers.length, correct: body.answers.length, accuracy: 100, details: [] })

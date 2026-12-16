@@ -237,7 +237,14 @@ class QwenRealtimeTest(unittest.TestCase):
                 ws.send_json({"type": "stop"})
                 self.assertEqual(ws.receive_json()["type"], "ended")
         self.assertTrue(self.upstream.closed)
-        self.assertEqual(self.upstream.received[0]["session"], relay.TUTOR_SESSION)
+        upstream_session = self.upstream.received[0]["session"]
+        for key, value in relay.TUTOR_SESSION.items():
+            if key == "instructions":
+                self.assertTrue(upstream_session["instructions"].startswith(relay.TUTOR_INSTRUCTIONS))
+                self.assertIn("[Learner English Level Adaptation]", upstream_session["instructions"])
+                self.assertIn("[Correction Mode: Immersive]", upstream_session["instructions"])
+            else:
+                self.assertEqual(upstream_session[key], value)
 
     def test_admin_selection_auth_readiness_and_independent_storage(self):
         response = self.client.get("/api/v1/admin/conversation/config")
@@ -395,8 +402,8 @@ class QwenRealtimeTest(unittest.TestCase):
             "acknowledge them and ask one next question instead of stopping. If the learner is unsure, "
             "suggest one concrete topic or a simple choice. Ask only one question at a time. Allow thinking "
             "pauses while the learner speaks and do not talk over them. When interrupted, follow the "
-            "learner's latest intent; do not assume they heard your unfinished reply. Correct only important "
-            "mistakes after the learner finishes, and do not turn every turn into a lesson."
+            "learner's latest intent; do not assume they heard your unfinished reply. Never score or "
+            "judge pronunciation, accent, or speaking speed."
         )
         self.assertEqual(relay.TUTOR_INSTRUCTIONS, expected)
         self.assertEqual(relay.TUTOR_SESSION["instructions"], expected)
@@ -404,6 +411,7 @@ class QwenRealtimeTest(unittest.TestCase):
         self.assertIn("exactly one specific, easy follow-up question", expected)
         self.assertIn("Treat short answers", expected)
         self.assertIn("explicitly asks to stop or says goodbye", expected)
+        self.assertNotIn("Correct only important mistakes", expected)
 
     def test_relay_fixture_transcripts_usage_and_no_history_truncation(self):
         events = json.loads((Path(__file__).parent / "fixtures/qwen_realtime_events.json").read_text())
@@ -422,7 +430,14 @@ class QwenRealtimeTest(unittest.TestCase):
                 ws.send_json({"type": "stop"})
                 self.assertEqual(ws.receive_json()["type"], "ended")
         self.assertTrue(self.upstream.closed)
-        self.assertEqual(self.upstream.received[0]["session"], relay.TUTOR_SESSION)
+        upstream_session = self.upstream.received[0]["session"]
+        for key, value in relay.TUTOR_SESSION.items():
+            if key == "instructions":
+                self.assertTrue(upstream_session["instructions"].startswith(relay.TUTOR_INSTRUCTIONS))
+                self.assertIn("[Learner English Level Adaptation]", upstream_session["instructions"])
+                self.assertIn("[Correction Mode: Immersive]", upstream_session["instructions"])
+            else:
+                self.assertEqual(upstream_session[key], value)
         self.assertNotIn("conversation.item.truncate", str(self.upstream.received))
         self.assertTrue(any(event["type"] == "response.cancel" for event in self.upstream.received))
         with self.Session() as db:

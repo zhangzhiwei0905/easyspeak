@@ -15,6 +15,11 @@ from app.models.app_setting import AppSetting
 from app.models.ai_provider import AIProvider
 from app.models.content_revision import ContentRevision, ContentRevisionAudit, GenerationJob
 from app.models.quota import UserQuota, QuotaTransaction, ConversationSession, RedeemCode
+from app.models.conversation_experience import (
+    UserConversationPreference,
+    ConversationTranslation,
+    ConversationRecap,
+)
 from app.models.checkin import LearningCheckIn
 from app.models.feedback import UserFeedback, UserFeedbackMessage
 from app.models.user_exception import UserExceptionLog

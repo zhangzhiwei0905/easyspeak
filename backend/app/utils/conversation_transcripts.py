@@ -28,6 +28,9 @@ class SpeechMessage(TypedDict):
     role: Literal["user", "agent"]
     text: str
     interrupted: bool
+    id: str
+    sequence: int
+    final: bool
 
 
 @dataclass
@@ -54,17 +57,31 @@ def _is_deleted(session):
     return session.transcript_status == "deleted" or session.transcript_deleted_at is not None
 
 
-def _write_snapshot(session, snapshot):
-    session.transcript_json = json.dumps({"version": 1, "messages": snapshot.messages}, ensure_ascii=False)
+def _write_snapshot(session, snapshot, db=None):
+    messages = normalize_transcript_messages(snapshot.messages)
+    serialized = json.dumps({"version": 2, "messages": messages}, ensure_ascii=False)
+    changed = serialized != session.transcript_json
+    if changed:
+        session.transcript_revision = int(getattr(session, "transcript_revision", 0) or 0) + 1
+    session.transcript_json = serialized
     session.transcript_message_count = len(snapshot.messages)
     session.transcript_synced_at = now()
     session.transcript_status = "partial" if snapshot.partial else "ready"
     if session.provider == "elevenlabs":
         session.transcript_models_json = json.dumps({"ids": snapshot.models, "complete": snapshot.models_complete})
+    if changed and db is not None:
+        try:
+            from app.utils.conversation_recap import notify_transcript_updated
+            notify_transcript_updated(db, session)
+        except Exception:
+            pass
 
 
 def bounded_speech(role, text, interrupted, remaining):
     if not isinstance(text, str) or not text:
+        return None, False
+    from app.utils.conversation_wrap import is_wrap_control_text
+    if role == "user" and is_wrap_control_text(text):
         return None, False
     limit = min(MAX_TURN_CHARS, remaining)
     # JSON can decode lone surrogates; remove them before storing UTF-8 text.
@@ -97,6 +114,7 @@ class QwenTranscript:
         self.truncated |= truncated
         if not message:
             return False
+        message = {**message, "id": item, "sequence": len(self.messages), "final": True}
         self.messages[key] = message
         if response_id:
             self.responses[key] = response_id
@@ -110,6 +128,40 @@ class QwenTranscript:
                                   or {m["role"] for m in messages} != {"user", "agent"})
 
 
+def normalize_transcript_messages(messages) -> list[dict]:
+    """Upgrade v1 rows in place at read time without rewriting old history."""
+    if not isinstance(messages, list):
+        return []
+    normalized = []
+    for index, item in enumerate(messages):
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = item.get("text")
+        if role not in ("user", "agent") or not isinstance(text, str):
+            continue
+        normalized.append({
+            "id": item.get("id") if isinstance(item.get("id"), str) and item["id"] else f"msg-{index}",
+            "sequence": index,
+            "role": role,
+            "text": text,
+            "interrupted": item.get("interrupted") is True,
+            "final": item.get("final") is not False,
+        })
+    return normalized
+
+
+def parse_transcript(raw: Optional[str]) -> list[dict]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    messages = data.get("messages") if isinstance(data, dict) else None
+    return normalize_transcript_messages(messages)
+
+
 RelayTranscript = QwenTranscript
 
 
@@ -119,7 +171,7 @@ def _save_relay_snapshot(session_factory, session_id, openid, provider, snapshot
         if not session or _is_deleted(session) or not session.started_at or session.transcript_status is None:
             return
         if snapshot.messages:
-            _write_snapshot(session, snapshot)
+            _write_snapshot(session, snapshot, db=db)
         elif final and not session.transcript_json:
             session.transcript_status = "unavailable"
         db.commit()
@@ -248,7 +300,7 @@ def apply_elevenlabs_snapshot(session_factory, session_id, openid, provider_id, 
         ):
             session.history_duration_seconds = snapshot.duration_seconds
         if snapshot and snapshot.messages:
-            _write_snapshot(session, snapshot)
+            _write_snapshot(session, snapshot, db=db)
             session.transcript_next_attempt_at = None
         elif access_denied or (attempt is not None and attempt >= len(RETRY_DELAYS)):
             if not session.transcript_json:

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConversation as useElevenLabs } from './elevenLabsConversation'
 import { QwenConversation, type VoiceCallbacks } from './qwenConversation'
 import type { FishAudioConversation } from './fishAudioConversation'
-import type { ConversationProviderId, SessionBootstrap } from '../types/api'
+import type { AudioDiagnosticsPayload, ConversationProviderId, SessionBootstrap } from '../types/api'
 
 export { ConversationProvider } from './elevenLabsConversation'
 export type ConversationCallbacks = Omit<VoiceCallbacks, 'onState'>
@@ -43,6 +43,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
           onConnect: () => { if (epoch === generation.current) callbacksRef.current.onConnect() },
           onDisconnect: (details) => { if (epoch === generation.current) callbacksRef.current.onDisconnect(details) },
           onError: (message, context) => { if (epoch === generation.current) callbacksRef.current.onError(message, context) },
+          onInterrupted: () => { if (epoch === generation.current) callbacksRef.current.onInterrupted?.() },
           onTranscriptSnapshot: (lines) => { if (epoch === generation.current) callbacksRef.current.onTranscriptSnapshot?.(lines) },
           onState: (state) => { if (epoch === generation.current) setQwenState((current) => ({ ...current, ...state })) },
         }))
@@ -67,7 +68,15 @@ export function useConversation(callbacks: ConversationCallbacks) {
       void qwen.current.start(bootstrap, options?.audioContext)
     } else {
       void options?.audioContext?.close?.().catch(() => {})
-      elevenRef.current.startSession({ conversationToken: bootstrap.connection.token, connectionType: 'webrtc' })
+      elevenRef.current.startSession(
+        bootstrap.connection.overrides
+          ? {
+              conversationToken: bootstrap.connection.token,
+              connectionType: 'webrtc',
+              overrides: bootstrap.connection.overrides,
+            }
+          : { conversationToken: bootstrap.connection.token, connectionType: 'webrtc' },
+      )
     }
   }, [setProvider, setQwenState])
   const endSession = useCallback(() => {
@@ -85,12 +94,40 @@ export function useConversation(callbacks: ConversationCallbacks) {
     } else if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
       qwen.current?.setMuted(muted)
       setQwenState((current) => ({ ...current, isMuted: muted }))
-    } else elevenRef.current.setMuted(muted)
+    } else elevenRef.current.setMuted?.(muted)
   }, [setQwenState])
+  const interrupt = useCallback(async (): Promise<boolean> => {
+    if (providerRef.current === 'fish_audio') {
+      return (await fish.current?.interrupt()) ?? false
+    }
+    if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
+      return qwen.current?.interrupt() ?? false
+    }
+    return false
+  }, [])
+  const injectWrapCue = useCallback(async (instruction: string): Promise<boolean> => {
+    if (providerRef.current === 'fish_audio') {
+      return (await fish.current?.injectWrapCue(instruction)) ?? false
+    }
+    if (providerRef.current === 'elevenlabs') {
+      return elevenRef.current.injectWrapCue?.(instruction) ?? false
+    }
+    return false
+  }, [])
+  const consumeAudioDiagnostics = useCallback((durationSeconds: number): AudioDiagnosticsPayload | null => {
+    if (providerRef.current === 'fish_audio') {
+      return fish.current?.consumeAudioDiagnostics(durationSeconds) ?? null
+    }
+    if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
+      return qwen.current?.consumeAudioDiagnostics(durationSeconds) ?? null
+    }
+    return elevenRef.current.consumeAudioDiagnostics?.(durationSeconds) ?? null
+  }, [])
   return {
     status: provider === 'elevenlabs' ? eleven.status : qwenState.status,
     isSpeaking: provider === 'elevenlabs' ? eleven.isSpeaking : qwenState.isSpeaking,
     isMuted: provider === 'elevenlabs' ? eleven.isMuted : qwenState.isMuted,
-    startSession, endSession, setMuted,
+    supportsInterrupt: provider !== 'elevenlabs',
+    startSession, endSession, setMuted, interrupt, injectWrapCue, consumeAudioDiagnostics,
   }
 }

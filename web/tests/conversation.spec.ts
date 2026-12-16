@@ -447,7 +447,7 @@ test('session limit follows the balance and ends with the quota message', async 
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
   await expect(page.getByRole('status')).toHaveText('请说话')
-  await expect(page.locator('.conversation-status__timer')).toHaveText('0:00 / 5:00')
+  await expect(page.locator('.conversation-status__timer')).toHaveCount(0)
   const before = (await voiceState(page)).ends
   await page.clock.fastForward(300_000)
   await expect(page.getByRole('alert')).toContainText('本次对话已达到额度时长上限')

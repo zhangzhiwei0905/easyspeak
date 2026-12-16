@@ -205,12 +205,10 @@ function closeIOSAmbientContextForCapture() {
 /**
  * Re-assert iOS voice capture session after getUserMedia or returning from Control Center / background.
  */
-export function refreshIOSCaptureAudioSession(): void {
+export function refreshIOSCaptureAudioSession(reason = 'session_refresh'): void {
   if (iosCaptureSessionCount > 0 && isIOSAudioEnv()) {
-    stopIOSTts(false)
-    closeIOSAmbientContextForCapture()
     setIOSNavigatorCapture()
-    activateVoiceAudioSession()
+    activateVoiceAudioSession(reason)
   }
 }
 
@@ -220,8 +218,9 @@ export function refreshIOSCaptureAudioSession(): void {
  * before opening any voice session or recorder, and restore `'ambient'` on release.
  */
 export function acquireIOSCaptureAudioSession(): () => void {
+  const wasZero = iosCaptureSessionCount === 0
   iosCaptureSessionCount += 1
-  if (isIOSAudioEnv()) {
+  if (wasZero && isIOSAudioEnv()) {
     stopIOSTts(false)
     closeIOSAmbientContextForCapture()
     setIOSNavigatorCapture()
@@ -863,9 +862,9 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
   document.addEventListener('pointerdown', onIOSGesture, { capture: true, passive: true })
   document.addEventListener('click', onIOSGesture, { capture: true, passive: true })
 
-  const onIOSResumeSurface = () => {
+  const onIOSResumeSurface = (reason?: string) => {
     if (iosCaptureSessionCount > 0) {
-      refreshIOSCaptureAudioSession()
+      refreshIOSCaptureAudioSession(typeof reason === 'string' ? reason : 'app_resume')
       return
     }
     setIOSNavigatorAmbient()
@@ -874,10 +873,10 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
     }
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') onIOSResumeSurface()
+    if (document.visibilityState === 'visible') onIOSResumeSurface('visibility_resume')
   })
   if (typeof window !== 'undefined') {
-    window.addEventListener('pageshow', onIOSResumeSurface)
+    window.addEventListener('pageshow', () => onIOSResumeSurface('pageshow'))
   }
   subscribeIOSAudioSessionRefresh(onIOSResumeSurface)
 }

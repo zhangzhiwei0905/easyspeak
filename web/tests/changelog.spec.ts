@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.21 review interleaving, random quiz upgrade, check-in debrief, and topic picker', () => {
+test('current release notes describe v0.28.22 conversation audio stability, preferences, hints, translation, wrap-up, and recap cards', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.21')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-16 11:15:52')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.22')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-16 18:49:13')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '防回声',
+    '沉浸畅聊',
+    '实时教练',
+    '提示',
+    'AI 译文',
+    '复盘卡',
+    '1080×1350',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.21 release notes describe review interleaving, random quiz upgrade, check-in debrief, and topic picker', () => {
+  const v02821 = APP_CHANGELOG.find((entry) => entry.version === '0.28.21')
+  expect(v02821?.date).toBe('2026-12-16 11:15:52')
+  expect(v02821?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '跨词条',
     '随机出题',
@@ -16,7 +33,7 @@ test('current release notes describe v0.28.21 review interleaving, random quiz u
     '趁热微巩固',
     '切换主题',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02821?.summary).toContain(change)
   }
 })
 

@@ -1,0 +1,32 @@
+{
+  "id": "conversation-experience-upgrade",
+  "name": "conversation-experience-upgrade",
+  "title": "对话体验升级：音频稳定、提示翻译、偏好收尾与复盘卡",
+  "description": "",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "zhang",
+  "assignee": "zhang",
+  "createdAt": "2026-12-16",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-16-conversation-audio-stability",
+    "12-16-conversation-preferences-prompt",
+    "12-16-conversation-hints-translation",
+    "12-16-conversation-wrapup-recap",
+    "12-16-conversation-recap-card-album"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "3 software child tasks (preferences-prompt, hints-translation, wrapup-recap) completed; 2 hardware/native-gated child tasks (audio-stability, recap-card-album) kept in_progress. Verified: 122 backend tests, oxlint/tsc/vite build, 86 Playwright conversation tests, iOS iphonesimulator xcodebuild. Pending: local Android JDK build & physical iOS/Android hardware verification.",
+  "meta": {}
+}

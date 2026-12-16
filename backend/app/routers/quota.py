@@ -45,6 +45,7 @@ async def get_my_quota(
         "gifted_seconds": quota.gifted_seconds,
         "consumed_seconds": quota.consumed_seconds,
         "gift_minutes": get_gift_minutes(db),
+        "active_session_id": quota.active_session_id,
         "transactions": [
             {
                 "id": t.id,

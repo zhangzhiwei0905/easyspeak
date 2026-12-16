@@ -1,14 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Clock3, MessageCircle, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock3, Languages, MessageCircle, Trash2 } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import ConversationRecapEntry from '../components/ConversationRecapEntry'
 import Navbar from '../components/Navbar'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import { api, getAuthSessionRevision } from '../lib/api'
 import { onGateChange } from '../lib/auth'
+import {
+  DEFAULT_CONVERSATION_PREFERENCES,
+  getConversationPreferences,
+  updateConversationPreferences,
+} from '../lib/conversationPreferences'
 import { conversationHistoryView } from '../lib/conversationProviders'
+import { fetchSessionTranslations, type TranslationEntry } from '../lib/conversationTranslations'
 import { backTo } from '../lib/navigation'
 import { formatQuotaClock } from '../lib/quota'
-import type { ConversationHistoryDetail as HistoryDetail, ConversationHistoryPage, ConversationHistorySummary } from '../types/api'
+import type {
+  ConversationHistoryDetail as HistoryDetail,
+  ConversationHistoryPage,
+  ConversationHistorySummary,
+  ConversationPreferences,
+} from '../types/api'
 import './ConversationHistory.css'
 
 function sessionTime(value: string | null) {
@@ -89,7 +101,12 @@ function HistoryList() {
             </div>
             <div className="conversation-history-row__footer">
               <span>{item.message_count} 条对话</span>
-              <span>{transcriptStatus[item.transcript_status]}<ChevronRight size={15} aria-hidden /></span>
+              <span className="conversation-history-row__badges">
+                {item.recap_status === 'ready' && (
+                  <span className="conversation-history-recap-badge">复盘卡已就绪</span>
+                )}
+                <span>{transcriptStatus[item.transcript_status]}<ChevronRight size={15} aria-hidden /></span>
+              </span>
             </div>
           </Link>)}
         </div>
@@ -116,6 +133,10 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [deleting, setDeleting] = useState(false)
+  const [preferences, setPreferences] = useState<ConversationPreferences>(DEFAULT_CONVERSATION_PREFERENCES)
+  const [translations, setTranslations] = useState<Record<string, TranslationEntry>>({})
+  const translationsRef = useRef<Record<string, TranslationEntry>>({})
+  const inflightRef = useRef<Set<string>>(new Set())
   const request = useRef(0)
   const load = useCallback(async () => {
     const id = ++request.current
@@ -124,8 +145,12 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
     setLoading(true)
     setError(null)
     try {
-      const view = await conversationHistoryView()
+      const [view, prefs] = await Promise.all([
+        conversationHistoryView(),
+        getConversationPreferences().catch(() => DEFAULT_CONVERSATION_PREFERENCES),
+      ])
       if (!current()) return
+      setPreferences(prefs)
       const path = `/conversation/history/${encodeURIComponent(sessionId)}${view ? `?${view}` : ''}`
       const result = await api.get<HistoryDetail>(path)
       if (current()) { historyPath.current = path; setData(result) }
@@ -143,6 +168,62 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
     void load()
     return () => { requests.current++ }
   }, [load])
+  useEffect(() => {
+    if (!preferences.translation_enabled || !data?.messages.length) return
+    const pending = data.messages
+      .map((message, index) => ({ message, seq: message.sequence ?? index, id: `msg-${message.sequence ?? index}` }))
+      .filter(({ message, id }) =>
+        message.role === 'agent'
+        && Boolean(message.text.trim())
+        && !translationsRef.current[id]
+        && !inflightRef.current.has(id),
+      )
+    if (!pending.length) return
+    let cancelled = false
+    const inflight = inflightRef.current
+    pending.forEach(({ id }) => inflight.add(id))
+    void fetchSessionTranslations(
+      sessionId,
+      pending.map(({ id, seq, message }) => ({ message_id: id, sequence: seq, text: message.text })),
+    ).then((results) => {
+      pending.forEach(({ id }) => inflight.delete(id))
+      if (cancelled) return
+      setTranslations((current) => {
+        const next = { ...current }
+        for (const item of results) {
+          next[item.message_id] = { status: item.status, translation: item.translation }
+        }
+        translationsRef.current = next
+        return next
+      })
+    })
+    return () => {
+      cancelled = true
+      pending.forEach(({ id }) => inflight.delete(id))
+    }
+  }, [preferences.translation_enabled, data, sessionId])
+  const toggleTranslation = () => {
+    const next = !preferences.translation_enabled
+    setPreferences((cur) => ({ ...cur, translation_enabled: next }))
+    void updateConversationPreferences({ translation_enabled: next }).catch(() => {})
+  }
+  const retryMessageTranslation = (id: string, seq: number, text: string) => {
+    setTranslations((current) => {
+      const next: Record<string, TranslationEntry> = { ...current, [id]: { status: 'loading' } }
+      translationsRef.current = next
+      return next
+    })
+    void fetchSessionTranslations(sessionId, [{ message_id: id, sequence: seq, text }]).then((results) => {
+      setTranslations((current) => {
+        const next = { ...current }
+        for (const item of results) {
+          next[item.message_id] = { status: item.status, translation: item.translation }
+        }
+        translationsRef.current = next
+        return next
+      })
+    })
+  }
   const remove = async () => {
     if (!window.confirm('仅删除 EasySpeak 中的复盘文字，不影响额度记录。确定删除吗？')) return
     const revision = getAuthSessionRevision()
@@ -177,13 +258,51 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
               : '自由对话'}
         </span>
         <span>{data.message_count} 条原文</span>
+        {preferences.show_translation_toggle && (
+          <button
+            type="button"
+            className={`conversation-history-translation-toggle${preferences.translation_enabled ? ' is-active' : ''}`}
+            aria-pressed={preferences.translation_enabled}
+            onClick={toggleTranslation}
+          >
+            <Languages size={14} aria-hidden />
+            AI 译文
+          </button>
+        )}
       </div>
       {data.messages.length > 0 && data.transcript_status !== 'ready' && <p role="status">{transcriptStatus[data.transcript_status]}</p>}
+      <ConversationRecapEntry sessionId={sessionId} variant="history" />
       <section className="conversation-history-messages" aria-label="对话原文">
-        {data.messages.length ? data.messages.map((message, index) => <div key={message.sequence ?? index} className={`conversation-history-message conversation-history-message--${message.role}`}>
-          <span>{message.role === 'user' ? '你' : 'AI'}</span>
-          <p>{message.text}{message.interrupted && <small>（已打断）</small>}</p>
-        </div>) : <EmptyState title={data.transcript_status === 'ready' ? '本次没有对话文字' : transcriptStatus[data.transcript_status]} desc="历史对话只能复盘，不能恢复或继续。" />}
+        {data.messages.length ? data.messages.map((message, index) => {
+          const seq = message.sequence ?? index
+          const msgId = `msg-${seq}`
+          const tr = translations[msgId]
+          const showTr = preferences.translation_enabled && message.role === 'agent'
+          return (
+            <div key={seq} className={`conversation-history-message conversation-history-message--${message.role}`}>
+              <span>{message.role === 'user' ? '你' : 'AI'}</span>
+              <div className="conversation-history-message__body">
+                <p>{message.text}{message.interrupted && <small>（已打断）</small>}</p>
+                {showTr && (
+                  <div className="conversation-history-message__translation">
+                    {tr?.status === 'ready' && tr.translation ? (
+                      <span>{tr.translation}</span>
+                    ) : tr?.status === 'too_long' ? (
+                      <span>内容较长，暂不翻译</span>
+                    ) : tr?.status === 'failed' ? (
+                      <span className="is-error">
+                        翻译失败
+                        <button type="button" onClick={() => retryMessageTranslation(msgId, seq, message.text)}>重试</button>
+                      </span>
+                    ) : (
+                      <span>翻译中…</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        }) : <EmptyState title={data.transcript_status === 'ready' ? '本次没有对话文字' : transcriptStatus[data.transcript_status]} desc="历史对话只能复盘，不能恢复或继续。" />}
       </section>
       {error && <p className="conversation-history-delete-error" role="alert">{error}</p>}
       <button className="btn btn-outline conversation-history-delete" type="button" disabled={deleting} onClick={() => void remove()}>

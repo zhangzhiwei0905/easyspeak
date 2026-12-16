@@ -193,6 +193,33 @@ test('QuizResult renders 2-col desktop & 1-col mobile breakdown, filters, audio,
   await expect(detailsCard.locator('.quiz-detail-item')).toHaveCount(1)
   await expect(detailsCard).toContainText('For here or to go?')
 
+  // Verify outer section wrappers are borderless while left summary hero stays elevated
+  const sectionBoxes = await page.evaluate(() =>
+    ['.quiz-ach-progress-card', '.quiz-summary-card', '.quiz-details-card'].map((selector) => {
+      const el = document.querySelector(selector)
+      const cs = el ? getComputedStyle(el) : null
+      return {
+        selector,
+        backgroundColor: cs?.backgroundColor,
+        borderLeftWidth: cs?.borderLeftWidth,
+        borderRightWidth: cs?.borderRightWidth,
+        borderBottomWidth: cs?.borderBottomWidth,
+        borderRadius: cs?.borderRadius,
+        boxShadow: cs?.boxShadow,
+      }
+    }),
+  )
+  for (const box of sectionBoxes) {
+    expect(box.backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    expect(box.borderLeftWidth).toBe('0px')
+    expect(box.borderRightWidth).toBe('0px')
+    expect(box.borderBottomWidth).toBe('0px')
+    expect(box.borderRadius).toBe('0px')
+    expect(box.boxShadow).toBe('none')
+  }
+  const heroBorder = await page.locator('.quiz-result-hero').evaluate((el) => getComputedStyle(el).borderTopWidth)
+  expect(heroBorder).toBe('2px')
+
   // Verify 2-column layout on Web and 1-column no-overflow on Mobile light/dark
   const webColumns = await page.locator('.quiz-result-layout').evaluate((el) =>
     getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length,

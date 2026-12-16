@@ -220,7 +220,7 @@ function QuizResultView() {
           <AchievementCelebration feedback={achievementFeedback} />
 
           {unlockedCount === 0 && nextAchievements.length > 0 && (
-            <section className="card quiz-ach-progress-card" aria-label="成就进度推进">
+            <section className="quiz-ach-progress-card" aria-label="成就进度推进">
               <div className="quiz-section-head">
                 <h3 className="quiz-section-title">
                   <Sparkles size={16} aria-hidden />
@@ -249,7 +249,7 @@ function QuizResultView() {
 
           {result.details.length > 0 && (
             <>
-              <section className="card quiz-summary-card" aria-label="本次答题详细总结">
+              <section className="quiz-summary-card" aria-label="本次答题详细总结">
                 <div className="quiz-section-head">
                   <h3 className="quiz-section-title">本次答题详细总结</h3>
                   <span className="quiz-tag quiz-tag--primary">覆盖 {summary.byType.length} 种题型</span>
@@ -309,7 +309,7 @@ function QuizResultView() {
                 )}
               </section>
 
-              <section className="card quiz-details-card" aria-label="答题明细">
+              <section className="quiz-details-card" aria-label="答题明细">
                 <div className="quiz-section-head">
                   <h3 className="quiz-section-title">答题明细</h3>
                   <div className="quiz-tabs" role="tablist" aria-label="答题明细筛选">

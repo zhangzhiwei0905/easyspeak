@@ -157,6 +157,20 @@ class PerformanceGuardsTest(unittest.TestCase):
         self.assertEqual(ov_small.count, ov_large.count)
         self.assertLessEqual(ov_large.count, 20)
 
+    def test_quiz_generate_queries_are_o1_bounded(self):
+        self._seed_lessons(15)
+        with QueryCounter(self.engine) as qc_10:
+            r10 = self.client.post("/api/v1/quiz/generate", json={"mode": "random", "question_count": 10})
+            self.assertEqual(r10.status_code, 200, r10.text)
+            self.assertEqual(len(r10.json()), 10)
+        with QueryCounter(self.engine) as qc_50:
+            r50 = self.client.post("/api/v1/quiz/generate", json={"mode": "random", "question_count": 50})
+            self.assertEqual(r50.status_code, 200, r50.text)
+            self.assertEqual(len(r50.json()), 50)
+
+        self.assertLessEqual(abs(qc_50.count - qc_10.count), 1)
+        self.assertLessEqual(qc_50.count, 12)
+
     def test_speaking_categories_and_admin_feedback_queries_are_o1_bounded(self):
         with self.SessionLocal() as db:
             for idx, slug in enumerate(("life", "travel", "work", "social", "shopping")):

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Check, CheckCircle2, Clock, Flame } from 'lucide-react'
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Flame } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
 import type { LearnItem, LearnSessionResponse } from '../types/api'
 import { speak, stopAudio, prefetchTts, getAudioState, cleanTtsText } from '../lib/audio'
@@ -17,11 +17,14 @@ import { Confirm } from '../components/Toast'
 import FavoriteStar from '../components/FavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import AchievementCelebration from '../components/AchievementCelebration'
+import LearnWeakDrillModal from '../components/LearnWeakDrillModal'
 import { ReminderPrePromptCard } from '../components/CheckInReminderCard'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { cancelTodayEveningReminder } from '../lib/reminders'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
+import { buildLearnWeakItems } from '../lib/learnDebrief'
+import { toast } from '../lib/toast'
 import {
   activityRequest, archiveActivity, beginMemoryActivity, hydrateMemoryActivity, markMemoryAssisted,
   markMemoryKnown, unmarkMemoryKnown, recordMemoryAnswer, flushMemoryCheckpoints,
@@ -116,6 +119,9 @@ function LearnSessionInner() {
   const [historical, setHistorical] = useState(false)
   // 服务器端该类型已学完（换设备/旧缓存导致入口误判时的兜底提示）
   const [alreadyDone, setAlreadyDone] = useState(false)
+  const [weakExpanded, setWeakExpanded] = useState<Record<number, boolean>>({})
+  const [drillOpen, setDrillOpen] = useState(false)
+  const [drillDone, setDrillDone] = useState(false)
   const startTime = useRef<number>(Date.now())
   const pendingSave = useRef<SavedLearningResult | null>(null)
   const saving = useRef(false)
@@ -182,6 +188,24 @@ function LearnSessionInner() {
   const activeStreakDays = completionFeedback?.active_streak_days
   const hasActiveStreak = typeof activeStreakDays === 'number'
     && Number.isSafeInteger(activeStreakDays) && activeStreakDays > 0
+  const weakItems = useMemo(
+    () => buildLearnWeakItems(items, attemptState, masteryResults),
+    [items, attemptState, masteryResults],
+  )
+  const drillableWeakItems = useMemo(
+    () => weakItems.filter((item) => item.drillQuiz && item.drillQuiz.options.length > 0),
+    [weakItems],
+  )
+  const knownCount = countDist(masteryResults, 5)
+  const rememberedCount = countDist(masteryResults, 4) + countDist(masteryResults, 3)
+  const reviewCount = countDist(masteryResults, 0) + countDist(masteryResults, 1)
+  const canPracticeScene = __CONVERSATION_ENABLED__ && saved && checkInCompleted
+  const summaryCells = [
+    ...(knownCount > 0 ? [{ label: '已掌握', n: knownCount }] : []),
+    { label: '记住了', n: rememberedCount },
+    { label: '待复习', n: reviewCount },
+    ...(weakItems.length > 0 ? [{ label: '卡壳', n: weakItems.length }] : []),
+  ]
 
   /* ===== 加载 / 恢复 ===== */
   useEffect(() => {
@@ -1455,9 +1479,11 @@ function LearnSessionInner() {
 
       {/* ===== 报告 ===== */}
       {phase === 'report' && (
-        <div className="anim-in" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="result-hero">
-            <div className="result-hero__completion-mark result-hero__completion-mark--ceremony"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
+        <div className="learn-report-focus anim-in">
+          <section className="result-hero learn-report-hero" aria-label="今日学习结果">
+            <div className="result-hero__completion-mark result-hero__completion-mark--ceremony">
+              <Check size={28} strokeWidth={2.5} aria-hidden />
+            </div>
             <div className="result-hero__title" role="status" aria-live="polite">
               {checkInCompleted
                 ? '今日打卡完成'
@@ -1465,44 +1491,46 @@ function LearnSessionInner() {
                   ? `${currentTypeLabel}学习完成`
                   : '学习完成！'}
             </div>
-            <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
-              本次学习用时 {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
+            <div className="muted learn-report-hero__sub">
+              {session.theme_zh} · {currentTypeLabel} {items.length} 项 · 本次学习用时{' '}
+              {durationText(pendingSave.current?.report.duration_seconds ?? 0)}
             </div>
             {checkInCompleted && !dailyCompleted && canContinueOptionalWords && (
-              <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+              <div className="muted learn-report-hero__hint">
                 已完成短语课并打卡，可继续学单词巩固（可选）
               </div>
             )}
             {needsPhraseForCheckIn && (
-              <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+              <div className="muted learn-report-hero__hint">
                 完成短语课即可打卡
               </div>
             )}
             {!checkInCompleted && singleTypeCompleted && learnType === 'phrase' && !session?.other_type_completed && (
-              <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
+              <div className="muted learn-report-hero__hint">
                 完成短语课即可打卡，可继续学单词巩固（可选）
               </div>
             )}
             {checkInCompleted && hasActiveStreak && (
-              <p className="result-hero__streak"><Flame size={16} aria-hidden />已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天</p>
+              <p className="result-hero__streak">
+                <Flame size={16} aria-hidden />
+                已连续打卡 {activeStreakDays.toLocaleString('zh-CN')} 天
+              </p>
             )}
-          </div>
+          </section>
+
           <div
-            className={`learn-result-summary${countDist(masteryResults, 5) > 0 ? ' learn-result-summary--three' : ''}`}
+            className={`learn-result-summary learn-result-summary--compact${knownCount > 0 ? ' learn-result-summary--three' : ''}`}
+            style={{ gridTemplateColumns: `repeat(${summaryCells.length}, minmax(0, 1fr))` }}
             aria-label="本次学习结果"
           >
-            {[
-              ...(countDist(masteryResults, 5) > 0 ? [{ label: '已掌握', n: countDist(masteryResults, 5) }] : []),
-              { label: '记住了', n: countDist(masteryResults, 4) + countDist(masteryResults, 3) },
-              { label: '待复习', n: countDist(masteryResults, 0) + countDist(masteryResults, 1) },
-            ].map((r) => (
-              <div key={r.label} className="learn-result-summary__cell">
-                <span>{r.label}</span>
-                <strong>{r.n}<small>项</small></strong>
+            {summaryCells.map((cell) => (
+              <div key={cell.label} className="learn-result-summary__cell">
+                <span>{cell.label}</span>
+                <strong>{cell.n}<small>项</small></strong>
               </div>
             ))}
           </div>
-          {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
+
           {saved && checkInCompleted && completionCheckIn?.checked_in && (
             <>
               <section className="learning-checkin-receipt" aria-label="学习签到奖励">
@@ -1511,35 +1539,226 @@ function LearnSessionInner() {
                   <strong>签到奖励 +{minutesText(completionCheckIn.reward_seconds)} 分钟</strong>
                   <span>本周连续第 {completionCheckIn.streak_day}/{completionCheckIn.reward_days} 天，明天 +{minutesText(completionCheckIn.next_reward_seconds)} 分钟</span>
                 </div>
-                {__CONVERSATION_ENABLED__ && (
-                  <button
-                    className="learning-checkin-receipt__action"
-                    type="button"
-                    onClick={() => navigate(`/conversation?mode=topic&contentId=${contentId}`, { replace: true })}
-                  >
-                    练今日场景实战<ArrowRight size={14} aria-hidden />
-                  </button>
-                )}
               </section>
               <ReminderPrePromptCard variant="post-checkin" previewTheme={session.theme_zh} />
             </>
           )}
-          {needsPhraseForCheckIn ? (
-            <button className="btn btn-primary btn-block btn-lg" onClick={() => navigate(`/learn/${contentId}/phrase`, { replace: true })}>
-              继续短语打卡 <span aria-hidden>→</span>
-            </button>
+
+          {saved && <AchievementCelebration variant="ceremony" showCheckin={false} awardsOnly feedback={completionFeedback} />}
+
+          {weakItems.length > 0 ? (
+            <section className="card learn-weak-card" aria-label="本课卡壳表达">
+              <div className="learn-weak-card__head">
+                <h3 className="learn-weak-card__title">本课卡壳（{weakItems.length}）</h3>
+                <span className={`learn-weak-tag${drillDone ? ' is-done' : ''}`}>
+                  {drillDone ? '✓ 已趁热巩固' : '点击展开辨析'}
+                </span>
+              </div>
+              <div className="learn-weak-list">
+                {weakItems.map((w) => {
+                  const isExpanded = !!weakExpanded[w.item.id]
+                  return (
+                    <div key={w.item.id} className="learn-weak-row">
+                      <div className="learn-weak-row__head">
+                        <button
+                          type="button"
+                          className="learn-weak-row__toggle"
+                          aria-expanded={isExpanded}
+                          onClick={() => setWeakExpanded((prev) => ({ ...prev, [w.item.id]: !isExpanded }))}
+                        >
+                          <span className="learn-weak-row__main">
+                            <span className="learn-weak-row__en serif">{w.text}</span>
+                            <span className="learn-weak-row__cn">{w.meaning}</span>
+                          </span>
+                          <span className="learn-weak-row__right">
+                            <span className="learn-weak-tag is-warn">{w.issueTag}</span>
+                            <span className="learn-weak-row__chev" aria-hidden="true">
+                              {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                            </span>
+                          </span>
+                        </button>
+                        <SpeakButton text={w.text} size={15} />
+                      </div>
+                      {isExpanded && (
+                        <div className="learn-weak-row__detail">
+                          {w.tip && (
+                            <div>
+                              <strong>辨析：</strong>
+                              {w.tip}
+                            </div>
+                          )}
+                          {w.exampleEn && (
+                            <div className="learn-weak-row__example">
+                              <div className="serif">
+                                <strong>例句：</strong>
+                                {w.exampleEn}
+                              </div>
+                              <SpeakButton text={w.exampleEn} source="fish" size={13} />
+                            </div>
+                          )}
+                          {w.exampleCn && <div className="muted">{w.exampleCn}</div>}
+                          {!w.tip && !w.exampleEn && !w.exampleCn && (
+                            <div className="muted">核心释义：{w.meaning || '暂无补充说明'}</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
           ) : (
-            <button className="btn btn-primary btn-block btn-lg" disabled={!saved} onClick={() => navigate('/practice/review', { replace: true })}>
-              去复习 <span aria-hidden>→</span>
-            </button>
+            items.length > knownCount && (
+              <div className="learn-zero-weak" aria-label="本课掌握情况">
+                本课全部一次稳稳拿下，没有卡壳表达！
+              </div>
+            )
           )}
-          {canContinueOptionalWords && (
-            <button className="btn btn-outline btn-block" onClick={() => navigate(`/learn/${contentId}/word`, { replace: true })}>
-              继续学单词（可选）
+
+          <div className="learn-report-actions">
+            {needsPhraseForCheckIn ? (
+              <>
+                {drillableWeakItems.length > 0 && !drillDone ? (
+                  <div className="learn-report-actions__pair">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-lg"
+                      onClick={() => navigate(`/learn/${contentId}/phrase`, { replace: true })}
+                    >
+                      继续短语打卡
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-lg"
+                      onClick={() => setDrillOpen(true)}
+                    >
+                      趁热巩固 {drillableWeakItems.length} 词（30秒）
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-block btn-lg"
+                    onClick={() => navigate(`/learn/${contentId}/phrase`, { replace: true })}
+                  >
+                    继续短语打卡
+                  </button>
+                )}
+              </>
+            ) : drillableWeakItems.length > 0 && !drillDone ? (
+              <>
+                <div className="learn-report-actions__pair">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-lg"
+                    onClick={() => setDrillOpen(true)}
+                  >
+                    趁热巩固这 {drillableWeakItems.length} 个词（30秒）
+                  </button>
+                  {canPracticeScene ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-lg"
+                      onClick={() => navigate(`/conversation?mode=topic&contentId=${contentId}`, { replace: true })}
+                    >
+                      练今日场景实战
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-lg"
+                      disabled={!saved}
+                      onClick={() => navigate('/practice/review', { replace: true })}
+                    >
+                      去复习
+                    </button>
+                  )}
+                </div>
+                {canPracticeScene && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-block"
+                    disabled={!saved}
+                    onClick={() => navigate('/practice/review', { replace: true })}
+                  >
+                    去复习
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {canPracticeScene ? (
+                  <div className="learn-report-actions__pair">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-lg"
+                      onClick={() => navigate(`/conversation?mode=topic&contentId=${contentId}`, { replace: true })}
+                    >
+                      练今日场景实战
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-lg"
+                      disabled={!saved}
+                      onClick={() => navigate('/practice/review', { replace: true })}
+                    >
+                      去复习
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-block btn-lg"
+                    disabled={!saved}
+                    onClick={() => navigate('/practice/review', { replace: true })}
+                  >
+                    去复习
+                  </button>
+                )}
+                {drillableWeakItems.length > 0 && drillDone && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-block"
+                    onClick={() => setDrillOpen(true)}
+                  >
+                    再巩固一遍
+                  </button>
+                )}
+              </>
+            )}
+
+            {canContinueOptionalWords && (
+              <button
+                type="button"
+                className="btn btn-outline btn-block"
+                onClick={() => navigate(`/learn/${contentId}/word`, { replace: true })}
+              >
+                继续学单词（可选）
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-block"
+              disabled={!saved}
+              onClick={() => backTo(navigate, routerLocation, '/')}
+            >
+              返回今日
             </button>
-          )}
-          <button className="btn btn-outline btn-block" disabled={!saved} onClick={() => backTo(navigate, routerLocation, '/')}>返回今日</button>
+          </div>
         </div>
+      )}
+
+      {drillOpen && drillableWeakItems.length > 0 && (
+        <LearnWeakDrillModal
+          items={drillableWeakItems}
+          onClose={() => setDrillOpen(false)}
+          onComplete={(correctCount, totalCount) => {
+            setDrillDone(true)
+            setDrillOpen(false)
+            toast(`已完成 ${totalCount} 个卡壳表达巩固（答对 ${correctCount}/${totalCount}）`)
+          }}
+        />
       )}
 
       {undoKnown && phase !== 'report' && (

@@ -106,8 +106,20 @@ test('dual-mode conversation switches topic/free, highlights matched phrases, an
   await expect(page.getByText('按中级 B1-B2 适配')).toBeVisible()
   await expect(page.getByText(/ElevenLabs|Qwen|Fish Audio|Gemini|供应商/)).toHaveCount(0)
 
-  // Switch topic from recent list
-  await page.getByRole('button', { name: /切换主题/ }).click()
+  // Switch topic from recent list and verify anchored dropdown sits directly below trigger
+  const switchBtn = page.getByRole('button', { name: /切换主题/ })
+  await switchBtn.click()
+  const picker = page.locator('.scenario-picker')
+  await expect(picker).toBeVisible()
+  const triggerBox = await switchBtn.boundingBox()
+  const pickerBox = await picker.boundingBox()
+  expect(triggerBox).not.toBeNull()
+  expect(pickerBox).not.toBeNull()
+  expect(pickerBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height)
+  expect(pickerBox!.y - (triggerBox!.y + triggerBox!.height)).toBeLessThanOrEqual(24)
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await switchBtn.click()
   await page.getByRole('button', { name: /机场值机/ }).click()
   await expect(page.getByRole('heading', { name: '机场值机' })).toBeVisible()
 

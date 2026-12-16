@@ -897,6 +897,36 @@ class ReviewQuizApiTest(unittest.TestCase):
         self.assertFalse(june_days["2026-06-01"]["learned"])
         self.assertIsNone(june_days["2026-06-01"]["first_pass_rate"])
 
+    def test_quiz_submit_includes_review_metadata(self):
+        response = self.client.post("/api/v1/quiz/submit", json={
+            "answers": [
+                {
+                    "question_id": 1,
+                    "question_type": "phrase_meaning_choice",
+                    "answer": "错误答案",
+                },
+                {
+                    "question_id": 1,
+                    "question_type": "word_meaning_choice",
+                    "answer": "浓缩咖啡",
+                },
+            ]
+        })
+        self.assertEqual(response.status_code, 200)
+        details = response.json()["details"]
+        self.assertEqual(len(details), 2)
+
+        phrase_item, word_item = details
+        self.assertFalse(phrase_item["correct"])
+        self.assertEqual(phrase_item["tts_text"], "on me")
+        self.assertEqual(phrase_item["meaning"], "我请客")
+        self.assertEqual(phrase_item["explanation"], "表示由我来买单。")
+
+        self.assertTrue(word_item["correct"])
+        self.assertEqual(word_item["tts_text"], "espresso")
+        self.assertEqual(word_item["meaning"], "浓缩咖啡")
+        self.assertEqual(word_item["explanation"], "I ordered a double espresso.")
+
 
 if __name__ == "__main__":
     unittest.main()

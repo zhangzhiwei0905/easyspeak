@@ -351,6 +351,7 @@
 }
 
 .scenario-briefing__top {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -390,6 +391,13 @@
   color: var(--color-text-primary);
   font-size: 12px;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.scenario-briefing__switch.is-open {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+  color: var(--color-primary);
 }
 
 .scenario-briefing__switch svg.is-rotated,
@@ -493,12 +501,26 @@
 }
 
 .scenario-picker {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: min(360px, 100%);
   display: grid;
   gap: 8px;
   padding: 10px;
-  border: 1.5px solid var(--color-outline);
+  border: 2px solid var(--color-outline);
   border-radius: var(--r-md);
-  background: var(--color-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-float);
+}
+
+@media (max-width: 479px) {
+  .scenario-picker {
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
 }
 
 .scenario-picker__head {
@@ -521,7 +543,7 @@
 .scenario-picker__list {
   display: grid;
   gap: 6px;
-  max-height: 180px;
+  max-height: min(260px, 45dvh);
   overflow-y: auto;
 }
 
@@ -536,6 +558,11 @@
   background: var(--color-surface);
   color: var(--color-text-primary);
   text-align: left;
+  cursor: pointer;
+}
+
+.scenario-picker__item:hover {
+  border-color: var(--color-primary);
 }
 
 .scenario-picker__item.is-active {
@@ -558,6 +585,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.scenario-picker__item-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.scenario-picker__check {
+  color: var(--color-primary);
 }
 
 .scenario-picker__item-date {

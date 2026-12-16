@@ -287,6 +287,69 @@ class DistractorUpgradeTest(unittest.TestCase):
             self.assertFalse(previous.question_type == current.question_type == questions[0].question_type)
         db.close()
 
+    def test_quiz_generate_does_not_block_on_ai_and_uses_cache(self):
+        db = self.SessionLocal()
+        db.add(DistractorCache(
+            cache_key=cache_key("quiz", 1, "word_meaning_choice"),
+            distractors_json=json.dumps(["缓存干扰1", "缓存干扰2", "缓存干扰3"], ensure_ascii=False),
+        ))
+        db.commit()
+        db.close()
+
+        with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(return_value=["不应调用"])) as distractor_mock:
+            response = self.client.post(
+                "/api/v1/quiz/generate",
+                json={"mode": "random", "question_count": 10},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        questions = response.json()
+        self.assertEqual(len(questions), 10)
+        distractor_mock.assert_not_awaited()
+
+        cached_q = next(
+            (q for q in questions if q["question_type"] == "word_meaning_choice" and q["question_id"] == 1),
+            None,
+        )
+        if cached_q is not None:
+            option_texts = {opt["text"] for opt in cached_q["options"]}
+            self.assertTrue({"缓存干扰1", "缓存干扰2", "缓存干扰3"}.issubset(option_texts))
+
+    def test_quiz_generate_supports_count_up_to_50(self):
+        db = self.SessionLocal()
+        for idx in range(5, 25):
+            db.add(Phrase(
+                id=idx,
+                content_id=1,
+                phrase=f"extra phrase {idx}",
+                meaning=f"额外短语 {idx}",
+                explanation=f"说明 {idx}",
+                example_1=f"We use extra phrase {idx} in daily life.",
+                example_1_cn=f"我们在日常中使用额外短语 {idx}。",
+            ))
+            db.add(Word(
+                id=idx,
+                content_id=1,
+                word=f"extraword{idx}",
+                phonetic="/ˈekstrə/",
+                part_of_speech="n.",
+                meaning=f"额外单词 {idx}",
+                example=f"Sample extraword{idx}.",
+            ))
+        db.commit()
+        db.close()
+
+        with patch("app.utils.distractors.generate_hard_distractors", new=AsyncMock(return_value=["不应调用"])):
+            r20 = self.client.post("/api/v1/quiz/generate", json={"mode": "random", "question_count": 20})
+            r50 = self.client.post("/api/v1/quiz/generate", json={"mode": "random", "question_count": 50})
+            r51 = self.client.post("/api/v1/quiz/generate", json={"mode": "random", "question_count": 51})
+
+        self.assertEqual(r20.status_code, 200, r20.text)
+        self.assertEqual(len(r20.json()), 20)
+        self.assertEqual(r50.status_code, 200, r50.text)
+        self.assertEqual(len(r50.json()), 50)
+        self.assertEqual(r51.status_code, 422, r51.text)
+
 
 if __name__ == "__main__":
     unittest.main()

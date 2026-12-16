@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, X, Timer, Volume2, Flame, Clock3, LoaderCircle } from 'lucide-react'
+import { Check, X, Volume2, Flame, Clock3, LoaderCircle } from 'lucide-react'
 import { api } from '../lib/api'
 import { backTo } from '../lib/navigation'
 import type { QuizQuestion, QuizResult } from '../types/api'
@@ -11,11 +11,11 @@ import { shuffle, quizTypeMeta } from '../lib/format'
 import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
-import { toast } from '../lib/toast'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 import { activityRequest, archiveActivity, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryActivity, readActivityValue, persistActivityValue, type MemoryActivityDraft } from '../lib/memoryActivity'
+import { clearQuizDraft, parseQuizCount } from '../lib/quizStorage'
 
 interface QuizDraft {
   questions: QuizQuestion[]
@@ -26,7 +26,7 @@ interface QuizDraft {
   reorderWords: string[]
   tilePool: { text: string; used: boolean }[]
   answers: { question_id: number; question_type: string; answer: string }[]
-  remaining: number
+  startedAt?: number
   finalBody?: unknown
   result?: QuizResult
 }
@@ -39,14 +39,14 @@ function recoverQuizAnswers(questions: QuizQuestion[], memory: MemoryActivityDra
       ? [{ question_id: q.question_id, question_type: q.question_type, answer: first.answer }] : []
   })
 }
-const LIGHTNING_SECONDS = 180
 
 export default function QuizPlay() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
-  const modeParam = params.get('mode') || 'lightning'
+  const modeParam = params.get('mode') || 'random'
   const categoryParam = params.get('category')
+  const countParam = parseQuizCount(params.get('count'))
 
   const [questions, setQuestions] = useState<QuizQuestion[] | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
@@ -60,32 +60,37 @@ export default function QuizPlay() {
   const [reorderWords, setReorderWords] = useState<string[]>([])
   const [tilePool, setTilePool] = useState<{ text: string; used: boolean }[]>([])
   const [answers, setAnswers] = useState<{ question_id: number; question_type: string; answer: string }[]>([])
-  const [remaining, setRemaining] = useState(LIGHTNING_SECONDS)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmExit, setConfirmExit] = useState(false)
   const finished = useRef(false)
   const archived = useRef(false)
+  const startedAtRef = useRef<number>(Date.now())
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const finalBody = useRef<unknown>(undefined)
   const completedResult = useRef<QuizResult | undefined>(undefined)
-  const remainingRef = useRef(LIGHTNING_SECONDS)
-  const draftName = `quiz:${modeParam}:${categoryParam ?? ''}`
+
+  const isRandom = modeParam === 'random' || modeParam === 'lightning'
+  const isWrong = modeParam === 'wrong_review'
+  const requestedCount = isRandom ? countParam : 10
+  const draftName = `quiz:${modeParam}:${categoryParam ?? ''}${isRandom && countParam !== 10 ? `:${countParam}` : ''}`
   const persistQuiz = (extra: Partial<QuizDraft> = {}) => {
     if (!questions || archived.current) return
     persistActivityValue(draftName, { questions, idx, selectedKey, submitted, streak,
-      reorderWords, tilePool, answers, remaining: remainingRef.current, finalBody: finalBody.current, result: completedResult.current, ...extra })
+      reorderWords, tilePool, answers, startedAt: startedAtRef.current, finalBody: finalBody.current, result: completedResult.current, ...extra })
   }
-  const persistQuizRef = useRef(persistQuiz)
-  persistQuizRef.current = persistQuiz
   const from = (location.state as { from?: string } | null)?.from
   const exitToQuiz = () => backTo(navigate, location, '/practice/quiz')
+  const confirmExitQuiz = () => {
+    answerAudio.cancel()
+    stopAudio()
+    clearQuizDraft(draftName, memory.current?.context.activity_id)
+    exitToQuiz()
+  }
   const loadRequestId = useRef(0)
-  const playCompletion = useCompletionAudio(`${modeParam}:${categoryParam}:${loadAttempt}`)
+  const playCompletion = useCompletionAudio(`${modeParam}:${categoryParam}:${requestedCount}:${loadAttempt}`)
 
-  const isLightning = modeParam === 'lightning'
-  const isWrong = modeParam === 'wrong_review'
-  const title = isWrong ? '测验错题' : isLightning ? '闪电测验' : '主题测验'
+  const title = isWrong ? '测验错题' : isRandom ? '随机出题' : '主题测验'
 
   useEffect(() => {
     const requestCounter = loadRequestId
@@ -95,10 +100,10 @@ export default function QuizPlay() {
     setLoadCancelled(false)
     setWaitSeconds(0)
     const body: Record<string, unknown> = {
-      mode: isLightning ? 'random' : isWrong ? 'wrong_review' : 'theme',
-      question_count: 10,
+      mode: isRandom ? 'random' : isWrong ? 'wrong_review' : 'theme',
+      question_count: requestedCount,
     }
-    if (!isLightning && !isWrong && categoryParam) {
+    if (!isRandom && !isWrong && categoryParam) {
       body.category = categoryParam.split(',')
     }
     let request: Record<string, unknown>
@@ -106,12 +111,26 @@ export default function QuizPlay() {
     try { request = activityRequest(draftName, body) }
     catch { setLoadErr('无法保留本地活动，请检查设备存储后重试'); return }
     if (saved?.result) {
+      const recoveredDuration = typeof saved.startedAt === 'number' && Number.isFinite(saved.startedAt)
+        ? Math.max(1, Math.round((Date.now() - saved.startedAt) / 1000))
+        : undefined
       try {
         archiveActivity(draftName)
         archiveActivity(`request:${draftName}`)
         archived.current = true
       } catch { /* Retain the acknowledged result if storage is full. */ }
-      navigate('/quiz-result', { state: { result: saved.result, mode: modeParam, category: categoryParam, from }, replace: true })
+      navigate('/quiz-result', {
+        state: {
+          result: saved.result,
+          mode: isRandom ? 'random' : modeParam,
+          category: categoryParam,
+          count: isRandom ? countParam : undefined,
+          from,
+          durationSeconds: recoveredDuration,
+          questions: saved.questions,
+        },
+        replace: true,
+      })
       return
     }
     const load = saved?.questions ? Promise.resolve(saved.questions) : api.post<QuizQuestion[]>('/quiz/generate', request)
@@ -127,20 +146,24 @@ export default function QuizPlay() {
         })
         memory.current = beginMemoryActivity(qs[0]?.memory_activity ?? undefined, [...grouped.values()])
         if (saved) {
+          startedAtRef.current = typeof saved.startedAt === 'number' && Number.isFinite(saved.startedAt)
+            ? saved.startedAt
+            : Date.now()
           const current = qs[saved.idx]
           const first = current?.check_id ? memory.current?.firstAnswers[current.check_id] : undefined
           setIdx(saved.idx)
           setSelectedKey(first ? current.options.find((option) => option.text === first.answer)?.key ?? saved.selectedKey : saved.selectedKey)
           setSubmitted(!!first || saved.submitted)
           setStreak(saved.streak); setReorderWords(first && typeof first.answer === 'string' ? first.answer.split(' ') : saved.reorderWords); setTilePool(saved.tilePool)
-          setAnswers(recoverQuizAnswers(qs, memory.current, saved.answers)); setRemaining(saved.remaining)
+          setAnswers(recoverQuizAnswers(qs, memory.current, saved.answers))
           finalBody.current = saved.finalBody
           if (saved.finalBody) setSaveError('上次交卷尚未确认，结果已保留，请重试')
           const q = qs[saved.idx]
           if (q) setReadyId(`${saved.idx}:${q.question_type}:${q.question_id}`)
         } else {
+          startedAtRef.current = Date.now()
           persistActivityValue(draftName, { questions: qs, idx: 0, selectedKey: null, submitted: false,
-            streak: 0, reorderWords: [], tilePool: [], answers: [], remaining: LIGHTNING_SECONDS })
+            streak: 0, reorderWords: [], tilePool: [], answers: [], startedAt: startedAtRef.current })
         }
         setQuestions(qs)
       })
@@ -150,35 +173,14 @@ export default function QuizPlay() {
     return () => {
       if (requestCounter.current === requestId) requestCounter.current++
     }
-  }, [isLightning, isWrong, categoryParam, loadAttempt, draftName, modeParam, navigate, from])
-
-  useEffect(() => {
-    remainingRef.current = remaining
-  }, [remaining])
+  }, [isRandom, isWrong, categoryParam, countParam, requestedCount, loadAttempt, draftName, modeParam, navigate, from])
 
   useEffect(() => {
     if (!questions) return
     try { persistQuiz() } catch { setSaveError('本地草稿保存失败，请检查设备存储后重试') }
-    // Persist the visible activity when answers/progress change; timer ticks flush at 5s intervals & hide.
+    // Persist the visible activity when answers/progress change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questions, idx, selectedKey, submitted, streak, reorderWords, tilePool, answers])
-
-  useEffect(() => {
-    if (!isLightning || !questions) return
-    const flushTimer = () => {
-      try { persistQuizRef.current() } catch { /* ignore */ }
-    }
-    const onVis = () => {
-      if (document.visibilityState === 'hidden') flushTimer()
-    }
-    window.addEventListener('pagehide', flushTimer)
-    document.addEventListener('visibilitychange', onVis)
-    return () => {
-      flushTimer()
-      window.removeEventListener('pagehide', flushTimer)
-      document.removeEventListener('visibilitychange', onVis)
-    }
-  }, [isLightning, questions])
 
   const waitingForQuestions = !questions && !loadErr && !loadCancelled
   useEffect(() => {
@@ -218,33 +220,6 @@ export default function QuizPlay() {
   if (q && !isReorder && readyId !== qid) {
     setReadyId(qid)
   }
-
-  /* 闪电测验计时 */
-  useEffect(() => {
-    if (!isLightning || !questions || finished.current) return
-    const t = window.setInterval(() => {
-      setRemaining((r) => {
-        if (r <= 1) {
-          window.clearInterval(t)
-          return 0
-        }
-        const next = r - 1
-        if (next % 5 === 0) {
-          try { persistQuizRef.current({ remaining: next }) } catch { /* ignore */ }
-        }
-        return next
-      })
-    }, 1000)
-    return () => window.clearInterval(t)
-  }, [isLightning, questions])
-
-  useEffect(() => {
-    if (isLightning && remaining === 0 && questions && !finished.current) {
-      toast('时间到！自动交卷')
-      finish()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remaining])
 
   const currentAnswer = (): string => {
     if (!q) return ''
@@ -315,7 +290,15 @@ export default function QuizPlay() {
         archived.current = true
       } catch { /* Keep acknowledged result for quiet recovery. */ }
       navigate('/quiz-result', {
-        state: { result, mode: modeParam, category: categoryParam, from },
+        state: {
+          result,
+          mode: isRandom ? 'random' : modeParam,
+          category: categoryParam,
+          count: isRandom ? countParam : undefined,
+          from,
+          durationSeconds: Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)),
+          questions,
+        },
         replace: true,
       })
     } catch (e) {
@@ -342,12 +325,12 @@ export default function QuizPlay() {
     }
   }
 
-  /* Web 端回车 = 主按钮：未作答→确认答案，已提交→下一题，交卷失败/时间到→重试交卷 */
+  /* Web 端回车 = 主按钮：未作答→确认答案，已提交→下一题，交卷失败→重试交卷 */
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {})
   keyHandlerRef.current = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || ignoreExerciseKey(e)) return
     if (confirmExit) return
-    if (saveError || remaining === 0) {
+    if (saveError) {
       e.preventDefault()
       void finish()
       return
@@ -413,10 +396,6 @@ export default function QuizPlay() {
       </div>
     )
 
-  const timerWarn = remaining <= 30
-  const mm = String(Math.floor(remaining / 60)).padStart(2, '0')
-  const ss = String(remaining % 60).padStart(2, '0')
-
   return (
     <div className="page page-full focus-page">
       <Navbar title={title} onBack={() => setConfirmExit(true)} />
@@ -442,12 +421,6 @@ export default function QuizPlay() {
             />
           </div>
         </div>
-        {isLightning && (
-          <span className={`timer-chip${timerWarn ? ' blink' : ''}`}>
-            <Timer size={13} />
-            {mm}:{ss}
-          </span>
-        )}
       </div>
 
       <div
@@ -487,7 +460,7 @@ export default function QuizPlay() {
                 <button
                   key={opt.key}
                   className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
-                  disabled={submitted || saving || remaining === 0}
+                  disabled={submitted || saving}
                   onClick={() => setSelectedKey(opt.key)}
                 >
                   <span className="opt__key">{opt.key}</span>
@@ -528,7 +501,7 @@ export default function QuizPlay() {
                 <button
                   key={i}
                   className="tile"
-                  disabled={t.used || submitted || reorderDone || saving || remaining === 0}
+                  disabled={t.used || submitted || reorderDone || saving}
                   onClick={() => {
                     const nextWords = [...reorderWords, t.text]
                     setReorderWords(nextWords)
@@ -565,7 +538,7 @@ export default function QuizPlay() {
 
         {saveError && <div className="save-status save-status--error" role="alert">交卷失败，答案已保留。{saveError}</div>}
         <div className="focus-actions">
-        {saveError || remaining === 0 ? <button className="btn btn-primary" disabled={saving} onClick={() => void finish()}>{saving ? '保存中…' : '重试交卷'}</button> : !submitted ? (
+        {saveError ? <button className="btn btn-primary" disabled={saving} onClick={() => void finish()}>{saving ? '保存中…' : '重试交卷'}</button> : !submitted ? (
           <button
             className="btn btn-primary btn-block btn-lg"
             disabled={isReorder ? !reorderDone : !selectedKey}
@@ -584,8 +557,8 @@ export default function QuizPlay() {
         )}
         </div>
       </div>
-      {confirmExit && <Confirm title="退出本轮测验？" desc="本机已保留的回答可在返回后继续；首次失败检查可能已同步服务器。本轮尚未确认交卷，未同步内容仍需重试保存。" confirmText="退出"
-        onCancel={() => setConfirmExit(false)} onConfirm={exitToQuiz} />}
+      {confirmExit && <Confirm title="退出本轮测验？" desc="退出后当前进度不会保留，下次开始将重新随机出题。" confirmText="退出"
+        onCancel={() => setConfirmExit(false)} onConfirm={confirmExitQuiz} />}
     </div>
   )
 }

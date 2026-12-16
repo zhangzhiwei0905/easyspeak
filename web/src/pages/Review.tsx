@@ -5,9 +5,10 @@ import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type {
   AchievementFeedback, CalendarDayDetail, ExcludedReviewItem,
-  ExcludedReviewListResponse, QuizQuestion, ReviewItem, ReviewOverview,
+  ExcludedReviewListResponse, ReviewItem, ReviewOverview,
 } from '../types/api'
 import { shuffle, todayStr, parseDate } from '../lib/format'
+import { buildInterleavedReviewQueue, type ReviewQueueEntry } from '../lib/reviewQueue'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
@@ -25,15 +26,6 @@ import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 import { activityStorageKey, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryItem, type MemoryActivityDraft } from '../lib/memoryActivity'
 
 type Mode = 'overview' | 'session' | 'summary'
-
-interface QueueEntry {
-  item: ReviewItem
-  quiz: QuizQuestion
-  itemOrder: number
-  totalItems: number
-  stageIndex: number
-  stageTotal: number
-}
 
 interface ItemStat {
   done: number
@@ -140,7 +132,7 @@ export default function Review() {
   }
 
   /* ===== 会话 ===== */
-  const [entries, setEntries] = useState<QueueEntry[]>([])
+  const [entries, setEntries] = useState<ReviewQueueEntry[]>([])
   const [entryIdx, setEntryIdx] = useState(0)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
@@ -192,17 +184,8 @@ export default function Review() {
           check_ids: item.review_quizzes.flatMap((q) => q.check_id ? [q.check_id] : []),
         })),
       )
-      // 按词条逐个连续完成全部环节，不跨词条打乱
-      const queue: QueueEntry[] = withQuiz.flatMap((item, itemOrder) =>
-        item.review_quizzes.map((quiz, stageIndex) => ({
-          item,
-          quiz,
-          itemOrder,
-          totalItems: withQuiz.length,
-          stageIndex,
-          stageTotal: item.review_quizzes.length,
-        })),
-      )
+      // 跨词条打乱并交错编排，保证同一词条不连续出现，且所有题型答完才进入下一区间
+      const queue = buildInterleavedReviewQueue(withQuiz)
       const stats: Record<string, ItemStat> = {}
       withQuiz.forEach((it) => {
         stats[`${it.item_type}:${it.id}`] = { done: 0, correct: 0, total: it.review_quizzes.length }
@@ -605,8 +588,8 @@ export default function Review() {
         <div>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
             <span className="hint mono" style={{ fontSize: 13 }}>
-              第 {current.itemOrder + 1} / {current.totalItems} 项
-              {current.stageTotal > 1 ? ` · 第 ${current.stageIndex + 1}/${current.stageTotal} 环节` : ''}
+              第 {entryIdx + 1} / {entries.length} 题
+              {current.stageTotal > 1 ? ` · 本词 ${current.stageIndex + 1}/${current.stageTotal}` : ''}
             </span>
             <span className="tag">
               {current.item.item_type === 'phrase' ? '短语' : '单词'}
@@ -729,7 +712,7 @@ export default function Review() {
           )}
           </div>
         </div>
-        {confirmExit && <Confirm title="退出复习？" desc="已完成全部环节的词汇已自动进入下一复习队列，下次进入将接着复习剩余内容。" confirmText="退出"
+        {confirmExit && <Confirm title="退出复习？" desc="已完成全部题型的词汇已自动进入下一复习区间；未做完的词汇本次不会晋级，下次进入将继续复习。" confirmText="退出"
           onCancel={() => setConfirmExit(false)} onConfirm={() => {
             answerAudio.cancel()
             clearStoredReviewKeys(memory.current?.context.activity_id)

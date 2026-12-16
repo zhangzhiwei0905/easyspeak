@@ -7,7 +7,7 @@ const routes = [
   ['quiz-hub', '/practice/quiz'], ['vocab', '/vocab?type=word'], ['profile', '/profile'],
   ['wall', '/achievement-wall'], ['detail', '/detail/1'], ['words', '/words/1'],
   ['settings', '/settings'], ['search', '/search'], ['conversation', '/conversation'],
-  ['learning', '/learn/1/phrase'], ['quiz', '/quiz-play?mode=lightning'],
+  ['learning', '/learn/1/phrase'], ['quiz', '/quiz-play?mode=random&count=10'],
 ] as const
 
 for (const width of widths) {
@@ -63,7 +63,7 @@ for (const width of widths) {
           await expect(quiz).not.toContainText('本周目标')
           await expect(quiz).not.toContainText('巩固学过的内容')
           await expect(quiz.getByRole('button', { name: '去复习', exact: true })).toHaveCount(0)
-          await expect(quiz.getByRole('button', { name: /闪电测验/ })).toBeVisible()
+          await expect(quiz.getByRole('button', { name: /随机出题/ })).toBeVisible()
           await expect(quiz.getByRole('button', { name: /主题测验/ })).toBeVisible()
           await expect(quiz.getByRole('button', { name: /测验错题/ })).toBeVisible()
           await expect(quiz.getByText('测验统计', { exact: true })).toBeVisible()

@@ -32,7 +32,7 @@ class QuizGenerateRequest(BaseModel):
     activity_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     memory_version: Optional[int] = None
     mode: Optional[str] = "random"  # 'random' | 'theme' | 'wrong_review'
-    question_count: int = 10
+    question_count: int = Field(default=10, ge=1, le=50)
     content_ids: Optional[list[int]] = None
     question_types: Optional[list[str]] = None
     category: Optional[list[str]] = None  # filter by content category keys
@@ -57,6 +57,9 @@ class QuizResultItem(BaseModel):
     correct_answer: str
     correct: bool
     hint: Optional[str] = None  # explanation or hint for review
+    tts_text: Optional[str] = None
+    meaning: Optional[str] = None
+    explanation: Optional[str] = None
 
 
 class QuizResult(BaseModel):

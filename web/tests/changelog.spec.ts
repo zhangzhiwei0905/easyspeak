@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.20 04:00 late-night streak cutoff alignment', () => {
+test('current release notes describe v0.28.21 review interleaving, random quiz upgrade, check-in debrief, and topic picker', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.20')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-15 09:22:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.21')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-16 11:15:52')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '跨词条',
+    '随机出题',
+    '10 / 20 / 50',
+    '测验结算',
+    '打卡完成',
+    '趁热微巩固',
+    '切换主题',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.20 release notes describe 04:00 late-night streak cutoff alignment', () => {
+  const v02820 = APP_CHANGELOG.find((entry) => entry.version === '0.28.20')
+  expect(v02820?.date).toBe('2026-12-15 09:22:00')
+  expect(v02820?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '04:00',
     'active_streak_days',
@@ -15,7 +32,7 @@ test('current release notes describe v0.28.20 04:00 late-night streak cutoff ali
     'PostgreSQL',
     '复习月历',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02820?.summary).toContain(change)
   }
 })
 

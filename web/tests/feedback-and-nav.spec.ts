@@ -246,8 +246,9 @@ test('learn completion conversation transition replaces learn route and returns 
 test('quiz cancel, replay rounds, and result exit pop back cleanly to quiz center', async ({ page }) => {
   await mockApp(page)
   await page.goto('/practice/quiz')
-  await page.getByRole('button', { name: /闪电测验/ }).click()
-  await expect(page).toHaveURL(/\/quiz-play\?mode=lightning/)
+  await page.getByRole('button', { name: /随机出题/ }).click()
+  await expect(page).toHaveURL(/\/quiz-play\?mode=random&count=10/)
+  await expect(page.locator('.timer-chip')).toHaveCount(0)
 
   await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
   await page.getByRole('button', { name: '确认答案' }).click()
@@ -261,12 +262,98 @@ test('quiz cancel, replay rounds, and result exit pop back cleanly to quiz cente
 
   // Replay round preserves 'from' so cancelling or returning from round 2 still pops cleanly
   await page.getByRole('button', { name: '再来一轮' }).click()
-  await expect(page).toHaveURL(/\/quiz-play\?mode=lightning/)
+  await expect(page).toHaveURL(/\/quiz-play\?mode=random&count=10/)
   await expect(page.locator('.qplay-meta')).toBeVisible()
+  await expect(page.locator('.timer-chip')).toHaveCount(0)
   await page.getByRole('button', { name: '返回', exact: true }).click()
+  await expect(page.getByText('退出后当前进度不会保留，下次开始将重新随机出题。')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: '退出', exact: true }).click()
   await expect(page).toHaveURL(/\/practice\/quiz$/)
   expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+})
+
+test('random quiz supports 10/20/50 count selection and starts a fresh set after exiting mid-quiz', async ({ page }) => {
+  await mockApp(page)
+  const generatedPayloads: Array<{ mode?: string; question_count?: number; activity_id?: string }> = []
+  const byActivity = new Map<string, number>()
+  let round = 0
+  await page.route('**/api/v1/quiz/generate', (route) => {
+    const body = route.request().postDataJSON() as { mode?: string; question_count?: number; activity_id?: string }
+    generatedPayloads.push(body)
+    const activityKey = body.activity_id ?? `anon-${generatedPayloads.length}`
+    let currentRound = byActivity.get(activityKey)
+    if (!currentRound) {
+      round += 1
+      currentRound = round
+      byActivity.set(activityKey, currentRound)
+    }
+    return route.fulfill({
+      json: [
+        {
+          question_id: currentRound * 100 + 1,
+          question_type: 'word_meaning_choice',
+          interaction_type: 'choice',
+          prompt: `round-${currentRound}-prompt-1`,
+          options: [
+            { key: 'A', text: '咖啡师', is_answer: true },
+            { key: 'B', text: '服务员', is_answer: false },
+          ],
+          accepted_answers: ['咖啡师'],
+          item_type: 'word',
+          tts_text: 'barista',
+          check_id: `quiz:0`,
+          memory_activity: { version: 2, source: 'quiz', activity_id: body.activity_id },
+        },
+        {
+          question_id: currentRound * 100 + 2,
+          question_type: 'word_meaning_choice',
+          interaction_type: 'choice',
+          prompt: `round-${currentRound}-prompt-2`,
+          options: [
+            { key: 'A', text: '堂食', is_answer: true },
+            { key: 'B', text: '打包', is_answer: false },
+          ],
+          accepted_answers: ['堂食'],
+          item_type: 'word',
+          tts_text: 'for here',
+          check_id: `quiz:1`,
+          memory_activity: { version: 2, source: 'quiz', activity_id: body.activity_id },
+        },
+      ],
+    })
+  })
+
+  await page.goto('/practice/quiz')
+  await expect(page.getByRole('radio', { name: '10 题' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: '20 题' }).click()
+  await expect(page.getByRole('radio', { name: '20 题' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.locator('.quiz-card--random')).toContainText('20 道混合题')
+
+  await page.getByRole('button', { name: /随机出题/ }).click()
+  await expect(page).toHaveURL(/\/quiz-play\?mode=random&count=20/)
+  await expect(page.locator('.quiz-card-main .prompt')).toHaveText('round-1-prompt-1')
+  await expect(page.locator('.timer-chip')).toHaveCount(0)
+
+  // Answer Q1 and exit mid-quiz
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '确认答案' }).click()
+  await page.getByRole('button', { name: '返回', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '退出', exact: true }).click()
+  await expect(page).toHaveURL(/\/practice\/quiz$/)
+
+  // Start again with 50 题 -> must fetch a brand-new activity_id & question set
+  await page.getByRole('radio', { name: '50 题' }).click()
+  await page.getByRole('button', { name: /随机出题/ }).click()
+  await expect(page).toHaveURL(/\/quiz-play\?mode=random&count=50/)
+  await expect(page.locator('.quiz-card-main .prompt')).toHaveText('round-2-prompt-1')
+
+  expect(round).toBe(2)
+  expect(byActivity.size).toBe(2)
+  const firstPayload = generatedPayloads.find((p) => p.question_count === 20)
+  const secondPayload = generatedPayloads.find((p) => p.question_count === 50)
+  expect(firstPayload).toBeDefined()
+  expect(secondPayload).toBeDefined()
+  expect(firstPayload!.activity_id).not.toBe(secondPayload!.activity_id)
 })
 
 test('deleting conversation history detail pops back so one click returns to conversation', async ({ page }) => {

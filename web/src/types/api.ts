@@ -221,6 +221,9 @@ export interface QuizResultItem {
   correct_answer: string
   correct: boolean
   hint: string | null
+  tts_text?: string | null
+  meaning?: string | null
+  explanation?: string | null
 }
 
 export interface QuizResult {

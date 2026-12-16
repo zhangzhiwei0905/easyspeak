@@ -256,7 +256,7 @@ for (const flow of ['quiz', 'learn', 'review'] as const) {
     await expect.poll(() => requested).toBe(true)
     // A real SPA route change unmounts the owner without resetting the marks.
     await page.evaluate(() => { history.pushState({}, '', '/practice/quiz'); dispatchEvent(new PopStateEvent('popstate')) })
-    await expect(page.getByRole('button', { name: /闪电测验/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /随机出题/ })).toBeVisible()
     release()
     await page.waitForTimeout(350)
     expect(await completionPlays(page)).toHaveLength(0)

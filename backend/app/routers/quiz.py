@@ -2,6 +2,7 @@
 from app.schemas.memory_activity import MemoryActivityContext
 
 import asyncio
+import json
 import logging
 import random
 import re
@@ -42,7 +43,13 @@ from app.utils.phrase_meaning import (
 )
 from app.utils.word_enrichment import parse_context_meanings
 from app.models.distractor_cache import DistractorCache
-from app.utils.distractors import cache_key as _distractor_cache_key, get_challenging_distractors, text_similarity
+from app.utils.distractors import (
+    cache_key as _distractor_cache_key,
+    clean_distractors,
+    fallback_distractors,
+    get_challenging_distractors,
+    text_similarity,
+)
 from app.utils.achievements import AchievementEvent, lock_achievement_user
 from app.utils.memory_activity import (
     activity_transaction, apply_submission, claim_final, existing_activity, grade_answer,
@@ -480,39 +487,50 @@ def _question_from_item(
     phrase_pool: list[Phrase],
     word_pool: list[Word],
     require_public: bool = True,
+    phrase_by_id: Optional[dict[int, Phrase]] = None,
+    word_by_id: Optional[dict[int, Word]] = None,
 ) -> Optional[QuizQuestion]:
     item_type, _ = _quiz_type_to_item_info(question_type)
     model = Phrase if item_type == "phrase" else Word
-    if require_public and \
-            db.query(model.id).filter(model.id == question_id, public_item(model)).first() is None:
+    if item_type == "phrase":
+        if phrase_by_id is not None:
+            phrase = phrase_by_id.get(question_id)
+        else:
+            if require_public and \
+                    db.query(model.id).filter(model.id == question_id, public_item(model)).first() is None:
+                return None
+            phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
+        if not phrase:
+            return None
+        if question_type == "phrase_meaning_choice":
+            return _build_phrase_meaning_question(phrase, phrase_pool)
+        if question_type == "phrase_fill_input":
+            return _build_phrase_fill_input_question(phrase, phrase_pool)
+        if question_type == "phrase_listening_choice":
+            return _build_phrase_listening_question(phrase, phrase_pool)
+        if question_type == "meaning_to_phrase_choice":
+            return _build_meaning_to_phrase_question(phrase, phrase_pool)
+        if question_type == "phrase_reorder":
+            return _build_phrase_reorder_question(phrase)
         return None
-    if question_type == "phrase_meaning_choice":
-        phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
-        return _build_phrase_meaning_question(phrase, phrase_pool) if phrase else None
-    if question_type == "word_meaning_choice":
-        word = db.query(Word).filter(Word.id == question_id).first()
-        return _build_word_meaning_question(word, word_pool) if word else None
-    if question_type == "word_phonetic_choice":
-        word = db.query(Word).filter(Word.id == question_id).first()
-        return _build_word_phonetic_question(word, word_pool) if word and word.phonetic else None
-    if question_type == "meaning_to_word_choice":
-        word = db.query(Word).filter(Word.id == question_id).first()
-        return _build_meaning_to_word_question(word, word_pool) if word else None
-    if question_type == "word_context_choice":
-        word = db.query(Word).filter(Word.id == question_id).first()
-        return _build_word_context_question(word, word_pool) if word else None
-    if question_type == "phrase_fill_input":
-        phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
-        return _build_phrase_fill_input_question(phrase, phrase_pool) if phrase else None
-    if question_type == "phrase_listening_choice":
-        phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
-        return _build_phrase_listening_question(phrase, phrase_pool) if phrase else None
-    if question_type == "meaning_to_phrase_choice":
-        phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
-        return _build_meaning_to_phrase_question(phrase, phrase_pool) if phrase else None
-    if question_type == "phrase_reorder":
-        phrase = db.query(Phrase).filter(Phrase.id == question_id).first()
-        return _build_phrase_reorder_question(phrase) if phrase else None
+    if item_type == "word":
+        if word_by_id is not None:
+            word = word_by_id.get(question_id)
+        else:
+            if require_public and \
+                    db.query(model.id).filter(model.id == question_id, public_item(model)).first() is None:
+                return None
+            word = db.query(Word).filter(Word.id == question_id).first()
+        if not word:
+            return None
+        if question_type == "word_meaning_choice":
+            return _build_word_meaning_question(word, word_pool)
+        if question_type == "word_phonetic_choice":
+            return _build_word_phonetic_question(word, word_pool) if word.phonetic else None
+        if question_type == "meaning_to_word_choice":
+            return _build_meaning_to_word_question(word, word_pool)
+        if question_type == "word_context_choice":
+            return _build_word_context_question(word, word_pool)
     return None
 
 
@@ -523,35 +541,43 @@ def _get_question_meta(question_id: int, question_type: str, db: Session) -> dic
     ).first() if item_type == "phrase" else None
     if phrase:
         meaning = get_phrase_short_meaning(phrase) or phrase.phrase
+        explanation = get_phrase_learning_explanation(phrase)
         if question_type == "phrase_fill_input":
             question = _build_phrase_fill_input_question(phrase)
-            return {
+            meta = {
                 "prompt": question.prompt if question else "补全短语",
                 "correct_answer": phrase.phrase,
-                "hint": get_phrase_learning_explanation(phrase),
+                "hint": explanation,
             }
-        if question_type == "phrase_listening_choice":
-            return {
+        elif question_type == "phrase_listening_choice":
+            meta = {
                 "prompt": "听发音，选择这个短语的含义",
                 "correct_answer": meaning,
-                "hint": get_phrase_learning_explanation(phrase),
+                "hint": explanation,
             }
-        if question_type == "meaning_to_phrase_choice":
-            return {
+        elif question_type == "meaning_to_phrase_choice":
+            meta = {
                 "prompt": f'哪个短语表示「{meaning}」？',
                 "correct_answer": phrase.phrase,
-                "hint": get_phrase_learning_explanation(phrase),
+                "hint": explanation,
             }
-        if question_type == "phrase_reorder":
-            return {
+        elif question_type == "phrase_reorder":
+            meta = {
                 "prompt": f'请根据中文意思「{meaning}」，选择下面乱序的英文单词并按正确顺序排列。',
                 "correct_answer": phrase.phrase,
                 "hint": None,
             }
+        else:
+            meta = {
+                "prompt": f'"{phrase.phrase}" 是什么意思？',
+                "correct_answer": meaning,
+                "hint": explanation,
+            }
         return {
-            "prompt": f'"{phrase.phrase}" 是什么意思？',
-            "correct_answer": meaning,
-            "hint": get_phrase_learning_explanation(phrase),
+            **meta,
+            "tts_text": phrase.phrase,
+            "meaning": meaning,
+            "explanation": explanation,
         }
 
     word = db.query(Word).filter(
@@ -559,35 +585,45 @@ def _get_question_meta(question_id: int, question_type: str, db: Session) -> dic
     ).first() if item_type == "word" else None
     if word:
         if question_type == "word_meaning_choice":
-            return {
+            meta = {
                 "prompt": f'{word.word} 是什么意思？',
                 "correct_answer": word.meaning or "",
                 "hint": word.example or word.usage_note,
             }
-        if question_type == "meaning_to_word_choice":
-            return {
+        elif question_type == "meaning_to_word_choice":
+            meta = {
                 "prompt": f'哪个英文单词表示「{word.meaning or ""}」？',
                 "correct_answer": word.word,
                 "hint": None,
             }
-        if question_type == "word_context_choice":
+        elif question_type == "word_context_choice":
             contexts = parse_context_meanings(word.context_meanings)
             context = contexts[0] if contexts else None
-            return {
+            meta = {
                 "prompt": f'在「{_get_word_context_label(context.get("context")) if context else "常见语境"}」这个语境中，{word.word} 更接近哪个意思？',
                 "correct_answer": (context or {}).get("meaning") or word.meaning or "",
                 "hint": (context or {}).get("example") or word.example or word.usage_note,
             }
+        else:
+            meta = {
+                "prompt": f'{word.phonetic or ""} 对应哪个单词？',
+                "correct_answer": word.word,
+                "hint": word.meaning,
+            }
         return {
-            "prompt": f'{word.phonetic or ""} 对应哪个单词？',
-            "correct_answer": word.word,
-            "hint": word.meaning,
+            **meta,
+            "tts_text": word.word,
+            "meaning": word.meaning or "",
+            "explanation": word.usage_note or word.example,
         }
 
     return {
         "prompt": "",
         "correct_answer": "",
         "hint": None,
+        "tts_text": None,
+        "meaning": None,
+        "explanation": None,
     }
 
 
@@ -641,9 +677,19 @@ def _quiz_prompt_context(question: QuizQuestion, db: Session) -> dict:
     }
 
 
-def _rebuild_with_distractors(question: QuizQuestion, distractors: list[str], db: Session, phrase_pool: list[Phrase], word_pool: list[Word]) -> Optional[QuizQuestion]:
+def _rebuild_with_distractors(
+    question: QuizQuestion,
+    distractors: list[str],
+    db: Session,
+    phrase_pool: list[Phrase],
+    word_pool: list[Word],
+    phrase_by_id: Optional[dict[int, Phrase]] = None,
+    word_by_id: Optional[dict[int, Word]] = None,
+) -> Optional[QuizQuestion]:
     if question.item_type == "phrase":
-        phrase = db.query(Phrase).filter(Phrase.id == question.question_id).first()
+        phrase = phrase_by_id.get(question.question_id) if phrase_by_id is not None else None
+        if phrase is None and phrase_by_id is None:
+            phrase = db.query(Phrase).filter(Phrase.id == question.question_id).first()
         if not phrase:
             return None
         if question.question_type == "phrase_meaning_choice":
@@ -656,7 +702,9 @@ def _rebuild_with_distractors(question: QuizQuestion, distractors: list[str], db
             return _build_phrase_fill_input_question(phrase, phrase_pool)
         return None
 
-    word = db.query(Word).filter(Word.id == question.question_id).first()
+    word = word_by_id.get(question.question_id) if word_by_id is not None else None
+    if word is None and word_by_id is None:
+        word = db.query(Word).filter(Word.id == question.question_id).first()
     if not word:
         return None
     if question.question_type == "word_meaning_choice":
@@ -722,50 +770,123 @@ def _future_item_texts(db: Session, allow_content_id: Optional[int] = None) -> l
 
 
 async def _enhance_with_ai(questions: list[QuizQuestion], phrase_pool: list[Phrase], word_pool: list[Word], db: Session) -> list[QuizQuestion]:
-    """Enhance selected choice questions with versioned DeepSeek distractor cache."""
+    """Enhance selected choice questions from batched DistractorCache + local fallback (no blocking AI calls)."""
+    if not questions:
+        return questions
+
     forbidden = _future_item_texts(db)
+    phrase_by_id = {p.id: p for p in phrase_pool}
+    word_by_id = {w.id: w for w in word_pool}
+    phrases_by_content: dict[int, list[Phrase]] = defaultdict(list)
+    for phrase in phrase_pool:
+        if phrase.content_id is not None:
+            phrases_by_content[phrase.content_id].append(phrase)
+    words_by_content: dict[int, list[Word]] = defaultdict(list)
+    for word in word_pool:
+        if word.content_id is not None:
+            words_by_content[word.content_id].append(word)
 
-    async def enhance_one(index: int, question: QuizQuestion):
+    content_ids = set(phrases_by_content) | set(words_by_content)
+    content_categories: dict[int, str] = {}
+    phrases_by_category: dict[str, list[Phrase]] = defaultdict(list)
+    words_by_category: dict[str, list[Word]] = defaultdict(list)
+    if content_ids:
+        for cid, category in db.query(DailyContent.id, DailyContent.category).filter(DailyContent.id.in_(content_ids)).all():
+            if category:
+                content_categories[cid] = category
+                phrases_by_category[category].extend(phrases_by_content.get(cid, ()))
+                words_by_category[category].extend(words_by_content.get(cid, ()))
+
+    targets: list[tuple[int, QuizQuestion, str, str, str]] = []
+    for index, question in enumerate(questions):
         target_language = _question_target_language(question.question_type)
-        if not target_language:
-            return (index, None)
         correct = question.accepted_answers[0] if question.accepted_answers else ""
-        if not correct:
-            return (index, None)
-        scoped_p, scoped_w = _scoped_pools_for_item(question, phrase_pool, word_pool, db)
-        context = _quiz_prompt_context(question, db)
-        distractors = await get_challenging_distractors(
+        if target_language and correct:
+            cache_key = _distractor_cache_key("quiz", question.question_id, question.question_type)
+            targets.append((index, question, target_language, correct, cache_key))
+
+    if not targets:
+        return questions
+
+    cache_entries: dict[str, DistractorCache] = {}
+    for entry in (
+        db.query(DistractorCache)
+        .filter(DistractorCache.cache_key.in_({key for _, _, _, _, key in targets}))
+        .all()
+    ):
+        if not entry.is_expired():
+            cache_entries[entry.cache_key] = entry
+
+    def scoped_pools(item_cid: Optional[int]) -> tuple[list[Phrase], list[Word]]:
+        if not item_cid:
+            return phrase_pool, word_pool
+        p_same = phrases_by_content.get(item_cid, [])
+        w_same = words_by_content.get(item_cid, [])
+        if len(p_same) >= 5 and len(w_same) >= 6:
+            return p_same, w_same
+        category = content_categories.get(item_cid)
+        if category:
+            seen_p = {p.id for p in p_same}
+            seen_w = {w.id for w in w_same}
+            return (
+                p_same + [p for p in phrases_by_category.get(category, ()) if p.id not in seen_p],
+                w_same + [w for w in words_by_category.get(category, ()) if w.id not in seen_w],
+            )
+        return phrase_pool, word_pool
+
+    for index, question, target_language, correct, cache_key in targets:
+        item_obj = phrase_by_id.get(question.question_id) if question.item_type == "phrase" else word_by_id.get(question.question_id)
+        item_cid = getattr(item_obj, "content_id", None)
+        scoped_p, scoped_w = scoped_pools(item_cid)
+
+        distractors: Optional[list[str]] = None
+        entry = cache_entries.get(cache_key)
+        if entry:
+            try:
+                raw = json.loads(entry.distractors_json)
+            except (json.JSONDecodeError, TypeError):
+                raw = []
+            cleaned = clean_distractors(
+                correct,
+                raw,
+                target_language,
+                count=3,
+                question_type=question.question_type,
+                forbidden_pool=forbidden,
+            )
+            if len(cleaned) >= 3:
+                distractors = cleaned
+
+        if distractors is None:
+            raw_fallback = _fallback_pool_for_question(question.question_type, scoped_p, scoped_w)
+            safe_fallback = clean_distractors(
+                correct,
+                raw_fallback,
+                target_language,
+                max(len(raw_fallback), 3),
+                question_type=question.question_type,
+                forbidden_pool=forbidden,
+            )
+            distractors = fallback_distractors(
+                correct,
+                safe_fallback,
+                target_language,
+                count=3,
+                question_type=question.question_type,
+            )
+
+        rebuilt = _rebuild_with_distractors(
+            question,
+            distractors,
             db,
-            scope="quiz",
-            item_id=question.question_id,
-            question_type=question.question_type,
-            correct=correct,
-            target_language=target_language,
-            fallback_pool=_fallback_pool_for_question(question.question_type, scoped_p, scoped_w),
-            forbidden_pool=forbidden,
-            prompt=question.prompt,
-            **context,
+            scoped_p,
+            scoped_w,
+            phrase_by_id=phrase_by_id if question.item_type == "phrase" and item_obj is not None else None,
+            word_by_id=word_by_id if question.item_type == "word" and item_obj is not None else None,
         )
-        rebuilt = _rebuild_with_distractors(question, distractors, db, scoped_p, scoped_w)
-        return (index, rebuilt)
-
-    tasks = [enhance_one(index, question) for index, question in enumerate(questions)]
-    if not tasks:
-        return questions
-
-    try:
-        results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=8.0)
-    except asyncio.TimeoutError:
-        logger.info("AI distractor enhancement timed out")
-        return questions
-
-    for result in results:
-        if isinstance(result, Exception):
-            continue
-        index, rebuilt = result
-        if rebuilt and 0 <= index < len(questions):
+        if rebuilt:
             questions[index] = rebuilt
-    db.commit()
+
     return questions
 
 
@@ -1153,6 +1274,8 @@ def _build_questions_from_candidates(
     phrase_pool: list[Phrase],
     word_pool: list[Word],
     require_public: bool = True,
+    phrase_by_id: Optional[dict[int, Phrase]] = None,
+    word_by_id: Optional[dict[int, Word]] = None,
 ) -> list[QuizQuestion]:
     questions: list[QuizQuestion] = []
     seen = set()
@@ -1161,8 +1284,16 @@ def _build_questions_from_candidates(
         if key in seen:
             continue
         seen.add(key)
-        question = _question_from_item(question_type, item.id, db, phrase_pool, word_pool,
-                                       require_public=require_public)
+        question = _question_from_item(
+            question_type,
+            item.id,
+            db,
+            phrase_pool,
+            word_pool,
+            require_public=require_public,
+            phrase_by_id=phrase_by_id,
+            word_by_id=word_by_id,
+        )
         if question:
             questions.append(question)
         if len(questions) >= limit:
@@ -1227,7 +1358,7 @@ async def generate_quiz(
             db.rollback()
             return [QuizQuestion.model_validate(q) for q in previous.response]
     question_types = request.question_types or DEFAULT_QUESTION_TYPES
-    question_count = max(1, request.question_count)
+    question_count = max(1, min(50, request.question_count))
     mode = request.mode or "random"
 
     phrase_query = db.query(Phrase).filter(public_item(Phrase))
@@ -1252,6 +1383,8 @@ async def generate_quiz(
 
     phrase_pool = phrase_query.all()
     word_pool = word_query.all()
+    phrase_by_id = {p.id: p for p in phrase_pool}
+    word_by_id = {w.id: w for w in word_pool}
 
     questions: list[QuizQuestion] = []
 
@@ -1265,7 +1398,13 @@ async def generate_quiz(
             candidates.sort(key=lambda candidate: candidate != original_type)
             question = next((built for candidate in candidates
                              if (built := _question_from_item(
-                                 candidate, question_id, db, phrase_pool, word_pool,
+                                 candidate,
+                                 question_id,
+                                 db,
+                                 phrase_pool,
+                                 word_pool,
+                                 phrase_by_id=None if effective_content_ids else phrase_by_id,
+                                 word_by_id=None if effective_content_ids else word_by_id,
                              )) is not None), None)
             if question:
                 questions.append(question)
@@ -1300,17 +1439,29 @@ async def generate_quiz(
         db,
         phrase_pool,
         word_pool,
+        phrase_by_id=phrase_by_id,
+        word_by_id=word_by_id,
     ) + _build_questions_from_candidates(
         word_candidates,
         max(word_target * 3, word_target),
         db,
         phrase_pool,
         word_pool,
+        phrase_by_id=phrase_by_id,
+        word_by_id=word_by_id,
     )
 
     if len(questions) < question_count:
         seen = {(question.question_type, question.question_id) for question in questions}
-        for question in _build_questions_from_candidates(candidates, question_count * 4, db, phrase_pool, word_pool):
+        for question in _build_questions_from_candidates(
+            candidates,
+            question_count * 4,
+            db,
+            phrase_pool,
+            word_pool,
+            phrase_by_id=phrase_by_id,
+            word_by_id=word_by_id,
+        ):
             key = (question.question_type, question.question_id)
             if key not in seen:
                 seen.add(key)
@@ -1386,6 +1537,9 @@ def submit_quiz(
                 correct_answer=meta["correct_answer"],
                 correct=is_correct,
                 hint=meta["hint"],
+                tts_text=meta["tts_text"],
+                meaning=meta["meaning"],
+                explanation=meta["explanation"],
             )
         )
 
@@ -1517,7 +1671,9 @@ def _submit_memory_quiz(db, user, request, event, now):
         question = check["question"]
         details.append(QuizResultItem(question_id=answer.question_id, question_type=answer.question_type,
             prompt=question["prompt"], user_answer=answer.answer,
-            correct_answer=check["accepted_answers"][0], correct=bool(evidence.correct), hint=question.get("hint")))
+            correct_answer=check["accepted_answers"][0], correct=bool(evidence.correct), hint=question.get("hint"),
+            tts_text=question.get("tts_text"), meaning=question.get("meaning"),
+            explanation=question.get("explanation")))
     # Unanswered timeout questions may fail the assessment, but never fabricate answered history.
     for check_id, raw in supplied.items():
         if check_id not in seen and not raw.skipped:

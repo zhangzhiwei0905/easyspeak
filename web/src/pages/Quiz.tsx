@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Zap, LayoutGrid, Repeat, TrendingUp, Check, Flame } from 'lucide-react'
+import { Shuffle, LayoutGrid, Repeat, TrendingUp, Check, Flame } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type { QuizStats, QuizCategoryItem } from '../types/api'
 import { LoadingDots, ErrorState } from '../components/States'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
+import { clearAllQuizDrafts, RANDOM_QUIZ_COUNTS, type RandomQuizCount } from '../lib/quizStorage'
 
 export default function Quiz() {
   const navigate = useNavigate()
@@ -16,6 +17,11 @@ export default function Quiz() {
   const [categoriesError, setCategoriesError] = useState<string | null>(null)
   const [showPicker, setShowPicker] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
+  const [questionCount, setQuestionCount] = useState<RandomQuizCount>(10)
+
+  useEffect(() => {
+    clearAllQuizDrafts()
+  }, [])
 
   const loadCategories = () => {
     if (categoriesLoading) return
@@ -36,11 +42,12 @@ export default function Quiz() {
   const s = stats.data
   const accuracy = s ? Math.round(s.accuracy) : 0
 
-  const startLightning = () => {
+  const startRandom = () => {
+    clearAllQuizDrafts()
     navigate(
       {
         pathname: '/quiz-play',
-        search: '?mode=lightning',
+        search: `?mode=random&count=${questionCount}`,
       },
       { state: { from: '/practice/quiz' } },
     )
@@ -94,24 +101,43 @@ export default function Quiz() {
         </div>
       )}
 
-      <button className="quiz-card anim-in" onClick={startLightning}>
-        <span className="quiz-card__icon">
-          <Zap size={19} />
-        </span>
-        <div className="grow">
-          <div className="quiz-card__title-row">
-            <span className="quiz-card__title">闪电测验</span>
-            <span className="tag">限时挑战</span>
+      <div className="quiz-card quiz-card--random anim-in">
+        <button type="button" className="quiz-card__trigger" onClick={startRandom}>
+          <span className="quiz-card__icon">
+            <Shuffle size={19} />
+          </span>
+          <div className="grow">
+            <div className="quiz-card__title-row">
+              <span className="quiz-card__title">随机出题</span>
+              <span className="tag">不限时</span>
+            </div>
+            <div className="quiz-card__desc">{questionCount} 道混合题 · 自由作答不限时</div>
+            <div className="quiz-card__tags">
+              <span>9 种题型随机</span>
+              <span>听音选义</span>
+              <span>短语排序</span>
+            </div>
           </div>
-          <div className="quiz-card__desc">10 道混合题 · 3 分钟限时</div>
-          <div className="quiz-card__tags">
-            <span>9 种题型随机</span>
-            <span>听音选义</span>
-            <span>短语排序</span>
+          <span className="quiz-card__arrow">›</span>
+        </button>
+        <div className="quiz-count-bar" role="radiogroup" aria-label="选择题目数量">
+          <span className="quiz-count-bar__label">题量</span>
+          <div className="quiz-count-bar__options">
+            {RANDOM_QUIZ_COUNTS.map((count) => (
+              <button
+                key={count}
+                type="button"
+                role="radio"
+                aria-checked={questionCount === count}
+                className={`quiz-count-btn${questionCount === count ? ' is-active' : ''}`}
+                onClick={() => setQuestionCount(count)}
+              >
+                {count} 题
+              </button>
+            ))}
           </div>
         </div>
-        <span className="quiz-card__arrow">›</span>
-      </button>
+      </div>
 
       <button
         className="quiz-card anim-in"
@@ -134,7 +160,10 @@ export default function Quiz() {
         className="quiz-card anim-in"
         style={{ animationDelay: '0.12s' }}
         disabled={stats.loading || !!stats.error || !s?.wrong_count}
-        onClick={() => navigate('/quiz-play?mode=wrong_review', { state: { from: '/practice/quiz' } })}
+        onClick={() => {
+          clearAllQuizDrafts()
+          navigate('/quiz-play?mode=wrong_review', { state: { from: '/practice/quiz' } })
+        }}
       >
         <span className="quiz-card__icon">
           <Repeat size={19} />
@@ -226,12 +255,13 @@ export default function Quiz() {
               </button>
               <button
                 className="btn btn-primary grow"
-                onClick={() =>
+                onClick={() => {
+                  clearAllQuizDrafts()
                   navigate(
                     `/quiz-play?mode=theme${selected.length ? `&category=${selected.join(',')}` : ''}`,
                     { state: { from: '/practice/quiz' } },
                   )
-                }
+                }}
               >
                 开始测验{selected.length ? `（${selected.length}）` : ''}
               </button>

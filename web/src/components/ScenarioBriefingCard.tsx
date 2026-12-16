@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Calendar, ChevronDown, Sparkles, Volume2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Calendar, Check, ChevronDown, Sparkles, Volume2, X } from 'lucide-react'
 import { difficultyMeta } from '../lib/difficulty'
 import { speak } from '../lib/audio'
 import type { ConversationScenarioPreview } from '../types/api'
@@ -18,12 +18,32 @@ export default function ScenarioBriefingCard({
   disabled = false,
 }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false)
+  const pickerAnchorRef = useRef<HTMLDivElement>(null)
   const levelMeta = difficultyMeta(scenario.learner_difficulty, scenario.learner_cefr)
   const canSwitch = recentScenarios.length > 1 && !disabled
 
+  useEffect(() => {
+    if (!pickerOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPickerOpen(false)
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (pickerAnchorRef.current && target && !pickerAnchorRef.current.contains(target)) {
+        setPickerOpen(false)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [pickerOpen])
+
   return (
     <section className="scenario-briefing" aria-label="今日场景实战">
-      <div className="scenario-briefing__top">
+      <div className="scenario-briefing__top" ref={pickerAnchorRef}>
         <div className="scenario-briefing__badges">
           <span className="scenario-briefing__badge">
             <Sparkles size={13} aria-hidden />
@@ -36,7 +56,7 @@ export default function ScenarioBriefingCard({
         {canSwitch && (
           <button
             type="button"
-            className="scenario-briefing__switch"
+            className={`scenario-briefing__switch${pickerOpen ? ' is-open' : ''}`}
             aria-expanded={pickerOpen}
             onClick={() => setPickerOpen((open) => !open)}
           >
@@ -44,6 +64,47 @@ export default function ScenarioBriefingCard({
             <span>切换主题</span>
             <ChevronDown size={14} className={pickerOpen ? 'is-rotated' : ''} aria-hidden />
           </button>
+        )}
+
+        {pickerOpen && canSwitch && (
+          <div className="scenario-picker" role="region" aria-label="选择历史学习主题">
+            <div className="scenario-picker__head">
+              <span>选择最近主题</span>
+              <button
+                type="button"
+                className="scenario-picker__close"
+                aria-label="关闭主题列表"
+                onClick={() => setPickerOpen(false)}
+              >
+                <X size={15} aria-hidden />
+              </button>
+            </div>
+            <div className="scenario-picker__list">
+              {recentScenarios.map((item) => {
+                const active = item.content_id === scenario.content_id
+                return (
+                  <button
+                    key={item.content_id}
+                    type="button"
+                    className={`scenario-picker__item${active ? ' is-active' : ''}`}
+                    onClick={() => {
+                      onSelectScenario(item)
+                      setPickerOpen(false)
+                    }}
+                  >
+                    <div className="scenario-picker__item-main">
+                      <strong>{item.theme_zh}</strong>
+                      <span>{item.theme_en}</span>
+                    </div>
+                    <span className="scenario-picker__item-meta">
+                      {active && <Check size={14} className="scenario-picker__check" aria-hidden />}
+                      <span className="scenario-picker__item-date">{item.date}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         )}
       </div>
 
@@ -81,44 +142,6 @@ export default function ScenarioBriefingCard({
                 )}
               </button>
             ))}
-          </div>
-        </div>
-      )}
-
-      {pickerOpen && canSwitch && (
-        <div className="scenario-picker" role="region" aria-label="选择历史学习主题">
-          <div className="scenario-picker__head">
-            <span>选择最近主题</span>
-            <button
-              type="button"
-              className="scenario-picker__close"
-              aria-label="关闭主题列表"
-              onClick={() => setPickerOpen(false)}
-            >
-              <X size={15} aria-hidden />
-            </button>
-          </div>
-          <div className="scenario-picker__list">
-            {recentScenarios.map((item) => {
-              const active = item.content_id === scenario.content_id
-              return (
-                <button
-                  key={item.content_id}
-                  type="button"
-                  className={`scenario-picker__item${active ? ' is-active' : ''}`}
-                  onClick={() => {
-                    onSelectScenario(item)
-                    setPickerOpen(false)
-                  }}
-                >
-                  <div className="scenario-picker__item-main">
-                    <strong>{item.theme_zh}</strong>
-                    <span>{item.theme_en}</span>
-                  </div>
-                  <span className="scenario-picker__item-date">{item.date}</span>
-                </button>
-              )
-            })}
           </div>
         </div>
       )}

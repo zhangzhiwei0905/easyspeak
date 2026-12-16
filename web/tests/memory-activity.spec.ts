@@ -259,7 +259,7 @@ test('Learn persistence preserves global owner-bound and legacy-unassigned recor
   expect(result.legacy).not.toBeNull()
 })
 
-test('Review v2 clears legacy drafts, groups stages per item, exits without 继续复习, and resumes remaining due items', async ({ page }) => {
+test('Review v2 clears legacy drafts, interleaves across items without advancing incomplete ones, and resumes remaining due items', async ({ page }) => {
   await mockApp(page)
   await recoveryMedia(page)
   await page.addInitScript(() => {
@@ -268,12 +268,12 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
   })
   const issued: string[] = []
   const finals: Array<{ item_type: string; item_id: number; memory?: { items?: Array<{ answers?: unknown[] }> } }> = []
-  let completedWord = false
+  const completedKeys = new Set<string>()
   await page.route('**/api/v1/review/overview?*', (route) => route.fulfill({
     json: {
-      due_count: completedWord ? 1 : 2,
+      due_count: 2 - completedKeys.size,
       today_review_count: 2,
-      memory_summary: { forgetting_count: completedWord ? 1 : 2, consolidating_count: 0, mastered_count: 4, new_count: 0 },
+      memory_summary: { forgetting_count: 2 - completedKeys.size, consolidating_count: 0, mastered_count: 4, new_count: 0 },
       calendar_dates: [],
     },
   }))
@@ -289,6 +289,7 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
       review_quizzes: [0, 1].map((index) => ({
         ...choice,
         question_id: 1 + index,
+        prompt: `barista 第${index + 1}题`,
         check_id: `word:1:${index}`,
         memory_activity: context,
       })),
@@ -299,20 +300,24 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
       item_type: 'phrase',
       text: 'For here or to go?',
       meaning: '堂食还是带走？',
-      review_quizzes: [{
+      review_quizzes: [0, 1].map((index) => ({
         ...choice,
-        question_id: 2,
+        question_id: 2 + index,
         question_type: 'phrase_meaning_choice',
-        prompt: 'For here or to go? 是什么意思？',
-        check_id: 'phrase:2:0',
+        prompt: `For here or to go? 第${index + 1}题`,
+        check_id: `phrase:2:${index}`,
         memory_activity: context,
-      }],
+      })),
     }
+    const remainingItems = [
+      ...(completedKeys.has('word:1') ? [] : [wordItem]),
+      ...(completedKeys.has('phrase:2') ? [] : [phraseItem]),
+    ]
     return route.fulfill({
       json: {
         memory_activity: context,
-        items: completedWord ? [phraseItem] : [wordItem, phraseItem],
-        total: completedWord ? 1 : 2,
+        items: remainingItems,
+        total: remainingItems.length,
       },
     })
   })
@@ -322,9 +327,7 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
     if (finals.length === 1) {
       return route.fulfill({ status: 503, json: { detail: 'offline final' } })
     }
-    if (body.item_type === 'word' && body.item_id === 1) {
-      completedWord = true
-    }
+    completedKeys.add(`${body.item_type}:${body.item_id}`)
     return route.fulfill({ json: { updated: 1 } })
   })
 
@@ -337,12 +340,30 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
   }))).toEqual({ review: null, req: null })
 
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
-  await expect(page.getByText('第 1 / 2 项 · 第 1/2 环节')).toBeVisible()
+
+  // Question 1: item A (1/2) — completing 1st stage must NOT submit /review/complete
+  await expect(page.getByText('第 1 / 4 题 · 本词 1/2')).toBeVisible()
+  const q1Prompt = (await page.locator('.quiz-card-main .prompt').textContent()) ?? ''
+  const firstKey = q1Prompt.startsWith('barista') ? 'word:1' : 'phrase:2'
+  const secondKey = firstKey === 'word:1' ? 'phrase:2' : 'word:1'
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
+  expect(finals).toHaveLength(0)
 
-  await expect(page.getByText('第 1 / 2 项 · 第 2/2 环节')).toBeVisible()
+  // Question 2: must switch to item B (1/2), never consecutive same item
+  await expect(page.getByText('第 2 / 4 题 · 本词 1/2')).toBeVisible()
+  const q2Prompt = (await page.locator('.quiz-card-main .prompt').textContent()) ?? ''
+  expect(q2Prompt.startsWith(secondKey === 'word:1' ? 'barista' : 'For here or to go?')).toBe(true)
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '提交答案', exact: true }).click()
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  expect(finals).toHaveLength(0)
+
+  // Question 3: item A (2/2) — completing all stages submits /review/complete with 503 retry
+  await expect(page.getByText('第 3 / 4 题 · 本词 2/2')).toBeVisible()
+  const q3Prompt = (await page.locator('.quiz-card-main .prompt').textContent()) ?? ''
+  expect(q3Prompt.startsWith(firstKey === 'word:1' ? 'barista' : 'For here or to go?')).toBe(true)
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
@@ -352,10 +373,14 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
   expect(finals).toHaveLength(2)
   expect(finals[1]).toEqual(finals[0])
   expect(finals[0].memory?.items?.[0]?.answers).toHaveLength(2)
-  await expect(page.getByText('第 2 / 2 项')).toBeVisible()
-  await expect(page.getByText('For here or to go? 是什么意思？')).toBeVisible()
+  expect(`${finals[0].item_type}:${finals[0].item_id}`).toBe(firstKey)
 
-  // Exit halfway: no "继续复习", remaining queue loads on next "开始复习"
+  // Question 4: item B (2/2) is now shown — exit halfway before finishing item B
+  await expect(page.getByText('第 4 / 4 题 · 本词 2/2')).toBeVisible()
+  const q4Prompt = (await page.locator('.quiz-card-main .prompt').textContent()) ?? ''
+  expect(q4Prompt.startsWith(secondKey === 'word:1' ? 'barista' : 'For here or to go?')).toBe(true)
+
+  // Exit halfway: no "继续复习", remaining incomplete item loads on next "开始复习"
   await page.getByRole('button', { name: '退出复习', exact: true }).click()
   await expect(page.getByText('退出复习？')).toBeVisible()
   await page.getByRole('button', { name: '退出', exact: true }).click()
@@ -366,10 +391,79 @@ test('Review v2 clears legacy drafts, groups stages per item, exits without 继�
 
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
   expect(new Set(issued).size).toBe(2)
-  await expect(page.getByText('For here or to go? 是什么意思？')).toBeVisible()
+  await expect(page.getByText('第 1 / 2 题 · 本词 1/2')).toBeVisible()
   await page.locator('.opt').first().click()
   await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
+
+  await expect(page.getByText('第 2 / 2 题 · 本词 2/2')).toBeVisible()
+  await page.locator('.opt').first().click()
+  await page.getByRole('button', { name: '提交答案', exact: true }).click()
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
+})
+
+test('Review interleaves 3 multi-question items without back-to-back repeats and waits until full item completion', async ({ page }) => {
+  await mockApp(page)
+  await recoveryMedia(page)
+  const finals: Array<{ item_type: string; item_id: number }> = []
+  await page.route('**/api/v1/review/overview?*', (route) => route.fulfill({
+    json: {
+      due_count: 3,
+      today_review_count: 3,
+      memory_summary: { forgetting_count: 3, consolidating_count: 0, mastered_count: 0, new_count: 0 },
+      calendar_dates: [],
+    },
+  }))
+  await page.route('**/api/v1/review/due*', (route) => {
+    const id = new URL(route.request().url()).searchParams.get('activity_id')!
+    const context = { version: 2, source: 'review', activity_id: id }
+    const makeItem = (itemId: number, label: string) => ({
+      ...review,
+      id: itemId,
+      item_type: 'word',
+      text: label,
+      review_quizzes: [0, 1].map((index) => ({
+        ...choice,
+        question_id: itemId * 10 + index,
+        prompt: `${label}::${index}`,
+        check_id: `word:${itemId}:${index}`,
+        memory_activity: context,
+      })),
+    })
+    return route.fulfill({
+      json: {
+        memory_activity: context,
+        items: [makeItem(1, 'alpha'), makeItem(2, 'bravo'), makeItem(3, 'charlie')],
+        total: 3,
+      },
+    })
+  })
+  await page.route('**/api/v1/review/complete', (route) => {
+    finals.push(route.request().postDataJSON())
+    return route.fulfill({ json: { updated: 1 } })
+  })
+
+  await page.goto('/practice/review')
+  await page.getByRole('button', { name: '开始复习', exact: true }).click()
+
+  const seenOrder: string[] = []
+  for (let idx = 0; idx < 6; idx++) {
+    await expect(page.getByText(`第 ${idx + 1} / 6 题`)).toBeVisible()
+    const prompt = (await page.locator('.quiz-card-main .prompt').textContent()) ?? ''
+    seenOrder.push(prompt.split('::')[0])
+    await page.locator('.opt').first().click()
+    await page.getByRole('button', { name: '提交答案', exact: true }).click()
+    await page.getByRole('button', { name: '继续', exact: true }).click()
+    if (idx < 3) {
+      expect(finals).toHaveLength(0)
+    }
+  }
+
+  for (let i = 1; i < seenOrder.length; i++) {
+    expect(seenOrder[i]).not.toBe(seenOrder[i - 1])
+  }
+  expect(finals).toHaveLength(3)
   await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
 })
 

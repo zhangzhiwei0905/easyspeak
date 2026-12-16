@@ -140,18 +140,22 @@ const variantPayloads = [
   },
 ]
 
-test('settings and pre-call correction mode stay synchronized', async ({ page }) => {
+test('settings hides conversation preferences while pre-call correction mode persists', async ({ page }) => {
   const calls = await mockApp(page)
   await page.goto('/settings')
 
-  const group = page.getByRole('radiogroup', { name: 'AI 对话纠错方式' })
-  await expect(group.getByRole('radio', { name: '沉浸畅聊' })).toHaveAttribute('aria-checked', 'true')
-
-  await group.getByRole('radio', { name: '实时教练' }).click()
-  await expect.poll(() => calls.some((c) => c.path === '/conversation/preferences' && (c.body as { correction_mode?: string })?.correction_mode === 'coach')).toBe(true)
+  await expect(page.getByRole('radiogroup', { name: 'AI 对话纠错方式' })).toHaveCount(0)
+  await expect(page.getByRole('radiogroup', { name: '对话页显示 AI 译文开关' })).toHaveCount(0)
 
   await page.goto('/conversation')
   const preCallGroup = page.getByRole('radiogroup', { name: '纠错方式' })
+  await expect(preCallGroup.getByRole('radio', { name: '沉浸畅聊' })).toHaveAttribute('aria-checked', 'true')
+
+  await preCallGroup.getByRole('radio', { name: '实时教练' }).click()
+  await expect.poll(() => calls.some((c) => c.path === '/conversation/preferences' && (c.body as { correction_mode?: string })?.correction_mode === 'coach')).toBe(true)
+
+  await page.goto('/settings')
+  await page.goto('/conversation')
   await expect(preCallGroup.getByRole('radio', { name: '实时教练' })).toHaveAttribute('aria-checked', 'true')
 
   await preCallGroup.getByRole('radio', { name: '沉浸畅聊' }).click()

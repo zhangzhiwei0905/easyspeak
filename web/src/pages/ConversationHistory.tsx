@@ -258,17 +258,15 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
               : '自由对话'}
         </span>
         <span>{data.message_count} 条原文</span>
-        {preferences.show_translation_toggle && (
-          <button
-            type="button"
-            className={`conversation-history-translation-toggle${preferences.translation_enabled ? ' is-active' : ''}`}
-            aria-pressed={preferences.translation_enabled}
-            onClick={toggleTranslation}
-          >
-            <Languages size={14} aria-hidden />
-            AI 译文
-          </button>
-        )}
+        <button
+          type="button"
+          className={`conversation-history-translation-toggle${preferences.translation_enabled ? ' is-active' : ''}`}
+          aria-pressed={preferences.translation_enabled}
+          onClick={toggleTranslation}
+        >
+          <Languages size={14} aria-hidden />
+          AI 译文
+        </button>
       </div>
       {data.messages.length > 0 && data.transcript_status !== 'ready' && <p role="status">{transcriptStatus[data.transcript_status]}</p>}
       <ConversationRecapEntry sessionId={sessionId} variant="history" />

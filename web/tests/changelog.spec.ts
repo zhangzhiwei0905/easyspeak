@@ -2,11 +2,27 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.23 dual-layer conversation recap, spoken upgrades, and poster fixes', () => {
+test('current release notes describe v0.28.24 simplified settings page and reminder modal', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.23')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-16 19:37:59')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.24')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-16 20:31:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '设置页',
+    'AI 对话纠错方式',
+    'AI 译文',
+    '打卡提醒',
+    '对话框',
+    '退出登录',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.23 release notes describe dual-layer conversation recap, spoken upgrades, and poster fixes', () => {
+  const v02823 = APP_CHANGELOG.find((entry) => entry.version === '0.28.23')
+  expect(v02823?.date).toBe('2026-12-16 19:37:59')
+  expect(v02823?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '双层',
     '你的原话',
@@ -15,7 +31,7 @@ test('current release notes describe v0.28.23 dual-layer conversation recap, spo
     '1080×1350',
     'open_mic',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02823?.summary).toContain(change)
   }
 })
 

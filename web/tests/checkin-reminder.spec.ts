@@ -39,27 +39,50 @@ test('settings reminder controls persist 09:00 theme, personal check-in time, an
   }))
 
   await page.goto('/settings')
-  const section = page.getByRole('region', { name: '打卡提醒' })
-  await expect(section).toBeVisible()
+  await expect(page.getByRole('switch')).toHaveCount(0)
+
+  const trigger = page.getByRole('button', { name: /打卡提醒/ })
+  await expect(trigger).toBeVisible()
+  await expect(trigger).toContainText('已关闭')
   await expect(page.getByText(/邮件提醒|发送提醒邮件/)).toHaveCount(0)
 
-  const toggleGroup = section.getByRole('radiogroup', { name: '每日打卡提醒开关' })
+  const versionRow = page.getByRole('button', { name: /当前版本/ })
+  const logoutBtn = page.getByRole('button', { name: '退出登录' })
+  const versionBox = await versionRow.boundingBox()
+  const logoutBox = await logoutBtn.boundingBox()
+  expect(versionBox).not.toBeNull()
+  expect(logoutBox).not.toBeNull()
+  expect(logoutBox!.y).toBeGreaterThan(versionBox!.y)
+
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '打卡提醒' })
+  await expect(dialog).toBeVisible()
+
+  const toggleGroup = dialog.getByRole('radiogroup', { name: '每日打卡提醒开关' })
   await toggleGroup.getByRole('radio', { name: '开启' }).click()
   await expect.poll(() => savedSettings?.reminder_enabled).toBe(true)
 
-  await section.getByRole('button', { name: '18:30' }).click()
+  await dialog.getByRole('button', { name: '18:30' }).click()
   await expect.poll(() => savedSettings?.evening_nudge_time).toBe('18:30')
 
-  await section.getByRole('switch', { name: '打卡后 AI 场景实战提醒' }).click()
+  await dialog.getByRole('switch', { name: '打卡后 AI 场景实战提醒' }).click()
   await expect.poll(() => savedSettings?.ai_practice_reminder_enabled).toBe(false)
 
-  await section.getByRole('switch', { name: '09:00 每日新主题推送' }).click()
+  await dialog.getByRole('switch', { name: '09:00 每日新主题推送' }).click()
   await expect.poll(() => savedSettings?.morning_reminder_enabled).toBe(false)
 
-  await expect(section.getByRole('button', { name: '发送测试通知' })).toBeVisible()
-  const sectionText = await section.innerText()
-  expect(sectionText).not.toContain('—')
-  expect(sectionText).not.toContain('–')
+  await expect(dialog.getByRole('button', { name: '发送测试通知' })).toBeVisible()
+  const dialogText = await dialog.innerText()
+  expect(dialogText).not.toContain('—')
+  expect(dialogText).not.toContain('–')
+
+  await dialog.getByRole('button', { name: '完成' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toContainText('18:30')
+
+  const triggerText = await trigger.innerText()
+  expect(triggerText).not.toContain('—')
+  expect(triggerText).not.toContain('–')
 })
 
 test('before-release screen preprompt opens preference guide modal and supports dismissal', async ({ page }) => {
@@ -918,7 +941,10 @@ test('ios pure APNs shell uses PushNotifications exclusively without LocalNotifi
   await feedbackDialog.getByRole('button', { name: '关闭' }).click()
   await expect(feedbackDialog).toHaveCount(0)
 
-  await page.getByRole('button', { name: '发送测试通知' }).click()
+  await page.getByRole('button', { name: /打卡提醒/ }).click()
+  const reminderDialog = page.getByRole('dialog', { name: '打卡提醒' })
+  await expect(reminderDialog).toBeVisible()
+  await reminderDialog.getByRole('button', { name: '发送测试通知' }).click()
   await expect.poll(() => testPushCalls).toBe(1)
   await expect(page.getByText('已发送远程测试推送，请留意系统通知栏')).toBeVisible()
 
@@ -929,3 +955,73 @@ test('ios pure APNs shell uses PushNotifications exclusively without LocalNotifi
 
   await ctx.close()
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const width of [360, 390, 1440] as const) {
+    test(`settings page and reminder modal fit without clipping at ${width}px in ${theme}`, async ({ page }) => {
+      await mockApp(page)
+      await page.addInitScript((appearance) => localStorage.setItem('easyspeak_theme', appearance), theme)
+      await page.route('**/api/v1/checkin/reminder-plan', (route) => route.fulfill({
+        json: {
+          today: '2026-12-07',
+          checked_in_today: false,
+          streak_day: 1,
+          consecutive_checkin_days: 3,
+          days_since_last_checkin: 1,
+          practiced_ai_today: false,
+          reward_seconds: 300,
+          next_reward_seconds: 360,
+          settings: {
+            reminder_enabled: true,
+            morning_reminder_enabled: true,
+            reminder_time: '09:00',
+            evening_nudge_enabled: true,
+            evening_nudge_time: '20:30',
+            ai_practice_reminder_enabled: true,
+            guide_completed: true,
+          },
+          days: [],
+        },
+      }))
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/settings')
+
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const logoutBtn = page.getByRole('button', { name: '退出登录' })
+      await expect(logoutBtn).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+
+      const clippedPageButtons = await page.locator('button:visible').evaluateAll((elements) => (
+        elements
+          .filter((el) => !!el.textContent?.trim() && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2)
+          .map((el) => el.textContent?.trim())
+      ))
+      expect(clippedPageButtons).toEqual([])
+
+      const contrastRatio = await logoutBtn.evaluate((button) => {
+        const rgb = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+        const luminance = (color: string) => rgb(color).map((value) => {
+          const channel = value / 255
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+        }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+        const styles = getComputedStyle(button)
+        const l1 = luminance(styles.color)
+        const l2 = luminance(styles.backgroundColor)
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+      })
+      expect(contrastRatio).toBeGreaterThan(4.5)
+
+      await page.getByRole('button', { name: /打卡提醒/ }).click()
+      const dialog = page.getByRole('dialog', { name: '打卡提醒' })
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByRole('button', { name: '发送测试通知' })).toBeVisible()
+      const clippedDialogButtons = await dialog.locator('button:visible').evaluateAll((elements) => (
+        elements
+          .filter((el) => !!el.textContent?.trim() && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2)
+          .map((el) => el.textContent?.trim())
+      ))
+      expect(clippedDialogButtons).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+    })
+  }
+}

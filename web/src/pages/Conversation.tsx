@@ -932,17 +932,15 @@ function ConversationSession() {
       {showTranscript ? (
         <section className="conversation-status" aria-label="实时对话">
           <span className={`conversation-status__badge${showCallActions ? ' is-live' : ''}`} aria-hidden>{statusLabel}</span>
-          {preferences.show_translation_toggle && (
-            <button
-              type="button"
-              className={`conversation-translation-toggle${preferences.translation_enabled ? ' is-active' : ''}`}
-              aria-pressed={preferences.translation_enabled}
-              onClick={toggleTranslation}
-            >
-              <Languages size={14} aria-hidden />
-              AI 译文
-            </button>
-          )}
+          <button
+            type="button"
+            className={`conversation-translation-toggle${preferences.translation_enabled ? ' is-active' : ''}`}
+            aria-pressed={preferences.translation_enabled}
+            onClick={toggleTranslation}
+          >
+            <Languages size={14} aria-hidden />
+            AI 译文
+          </button>
         </section>
       ) : statusLabel && <p className="conversation-notice" aria-hidden>{statusLabel}</p>}
 

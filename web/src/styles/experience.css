@@ -2740,3 +2740,71 @@ html[data-theme='dark'] .learn-report-hero,
 html[data-theme='dark'] .learn-drill-dialog {
   box-shadow: none;
 }
+
+/* ===== 设置页精简布局与打卡提醒弹窗 ===== */
+.settings-page {
+  gap: var(--sp-sm);
+}
+.settings-list {
+  display: flex;
+  flex-direction: column;
+}
+.settings-list .setting-row {
+  padding: 15px 0;
+  min-height: 56px;
+}
+.settings-row__lead {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.settings-footer {
+  margin-top: auto;
+  padding-top: 20px;
+  display: grid;
+  gap: 14px;
+}
+.settings-logout-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--r-md);
+  background: var(--color-surface);
+  color: var(--color-error);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.settings-logout-btn:hover {
+  background: var(--tint-error);
+  border-color: var(--color-error);
+}
+.settings-logout-btn:active {
+  transform: scale(0.985);
+}
+.reminder-settings-modal {
+  width: min(440px, 100%);
+}
+.reminder-modal__master,
+.reminder-modal__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-md);
+  background: var(--color-card);
+}
+.reminder-modal__list {
+  display: grid;
+  gap: 10px;
+}

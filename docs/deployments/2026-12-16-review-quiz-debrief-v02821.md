@@ -85,3 +85,39 @@ python3 release_v02821.py rollback \
   --root "$HOME/apps/easyspeak"
 ln -sfn /home/zhangzhiwei/apps/easyspeak/downloads /home/zhangzhiwei/apps/easyspeak/web/downloads
 ```
+
+## Same-version Web polish redeploy (20261216-115257)
+
+Date: 2026-12-16 11:52:57 Asia/Shanghai
+
+- Code commit: `419899c` (`419899cb3504ed1a2585ad81e462803fac9b84fd`) removing outer rectangular borders/cards on `QuizResult` right-column sections (`web/src/pages/QuizResult.tsx`, `web/src/styles/experience.css`, `web/tests/result-debrief.spec.ts`).
+- Scope: Static-only Web redeploy via `deploy/release_web.py` and refreshed live `0.28.21` mobile OTA package while keeping `APP_VERSION = "0.28.21"` unchanged (backend container untouched; `GET /api/v1/health` -> `200 {"status":"ok","version":"0.28.21"}`).
+- Web release paths on `aliyun`:
+  - Upload: `/home/zhangzhiwei/apps/easyspeak/release-uploads/20261216-115257`
+  - Previous live Web: `/home/zhangzhiwei/apps/easyspeak/releases/web-20261216-111552`
+  - Active Web: `/home/zhangzhiwei/apps/easyspeak/releases/web-20261216-115257` (`umask 022`, `WEB_PERMS_OK`, `/home/zhangzhiwei/apps/easyspeak/web/downloads -> /home/zhangzhiwei/apps/easyspeak/downloads` symlink intact)
+  - Rollback Web: `/home/zhangzhiwei/apps/easyspeak/releases/web-rollback-20261216-115257`
+- Web artifact hashes:
+  - `web.tar.gz` (`4583162` bytes) SHA-256: `fc3953b1d340837ce05ca4419bf4d295a8dcead1a4f25cbd5daf2cee90a062f0`
+  - `manifest.json` (`21282` bytes) SHA-256: `d4581004c80115f4878cb86d74e3b398443dac53f49b21e80722c602644ce9d0`
+  - Public `index.html` (`3052` bytes) SHA-256: `3f32dfbb3fe8e86092691c768a1d086fde4130093a5491ad42db5a10f785cb16`
+  - Public `sw.js` (`15287` bytes) SHA-256: `4a666422e1d355f6599d8b7a69346da96ccf279b509960841aa2ca4ebb33a3b9`
+- Refreshed live `0.28.21` mobile OTA package:
+  - Package: `https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.28.21.zip` (`4607445` bytes, `chmod 644`)
+  - SHA-256: `5200e7accac54a7ed4e6efa7386015351081ac411351d7c029a824e8bd5600b8` (HTTPS download verified)
+  - Synced `ota.sha256` and `ota.size_bytes` on the already-live `0.28.21` OTA entry (`published_at = 2026-12-16T03:34:48.512943+00:00`, existing admin-authored `notes`, `min_native_version = "0.28.2"`, `min_native_build = 8`, `mandatory = false`, `pending_ota = null` preserved untouched)
+  - Verified `GET /api/v1/app/update-check?platform=ios&native_version=0.28.2&native_build=8&bundle_version=0.28.20` returns `action = "ota_update"` with the refreshed SHA-256 and preserved notes.
+  - Restored local `web/dist` to Web/PWA build via `cd web && npm run build`.
+- Verification before `419899c`: `cd web && npm run lint && npm run build` passed (`0` errors); Playwright suites `tests/result-debrief.spec.ts`, `tests/achievement-feedback.spec.ts`, `tests/completion-audio.spec.ts`, and `tests/feedback-and-nav.spec.ts` (**46/46 passed**).
+
+### Static Web Rollback (20261216-115257)
+
+```bash
+cd ~/apps/easyspeak/release-uploads/20261216-115257
+umask 022
+python3 release_web.py rollback \
+  --release 20261216-115257 \
+  --folder "$PWD" \
+  --root "$HOME/apps/easyspeak"
+ln -sfn /home/zhangzhiwei/apps/easyspeak/downloads /home/zhangzhiwei/apps/easyspeak/web/downloads
+```

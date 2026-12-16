@@ -17,6 +17,10 @@ import {
   buildRecapFilename,
   expressionTagLabel,
   formatRecapDuration,
+  formatRecapTheme,
+  resolveRecapHeadline,
+  resolveRecapUpgrades,
+  resolveRecapVocab,
   variantBadgeLabel,
   type RenderedRecapCard,
 } from './model'
@@ -84,6 +88,7 @@ function drawSimpleTextBlock(
   lineHeight: number,
   font: string,
   color: string,
+  strike = false,
 ): number {
   ctx.save()
   ctx.font = font
@@ -92,6 +97,15 @@ function drawSimpleTextBlock(
   let y = startY
   for (const line of lines) {
     ctx.fillText(line, x, y)
+    if (strike) {
+      const width = ctx.measureText(line).width
+      ctx.strokeStyle = '#ad3448'
+      ctx.lineWidth = 2.5
+      ctx.beginPath()
+      ctx.moveTo(x, y + lineHeight * 0.48)
+      ctx.lineTo(x + width, y + lineHeight * 0.48)
+      ctx.stroke()
+    }
     y += lineHeight
   }
   ctx.restore()
@@ -118,6 +132,53 @@ async function canvasToBlobAndUrl(canvas: HTMLCanvasElement): Promise<{ blob: Bl
   return { blob: new Blob([bytes], { type: 'image/png' }), dataUrl }
 }
 
+function drawVocabRibbon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  vocab: { term: string; zh: string }[],
+): number {
+  if (!vocab.length) return y
+  const pillFont = `700 19px ${CARD_FONT_FAMILY}`
+  const tagFont = `700 18px ${CARD_FONT_FAMILY}`
+  drawStickerCard(ctx, x, y, CARD_INNER_WIDTH, 74, {
+    fill: BUBBLE_PALETTE.violetSoft,
+    radius: 20,
+    shadowOffset: 4,
+  })
+  const tagW = drawPill(ctx, {
+    x: x + 20,
+    y: y + 20,
+    label: '本场实用词',
+    fill: BUBBLE_PALETTE.violet,
+    textColor: BUBBLE_PALETTE.paper,
+    borderColor: BUBBLE_PALETTE.outline,
+    font: tagFont,
+    height: 34,
+    padX: 14,
+  })
+  let px = x + 20 + tagW + 12
+  const maxX = CARD_WIDTH - CARD_PAD_X - 20
+  for (const item of vocab.slice(0, 4)) {
+    const label = item.term.length > 26 ? `${item.term.slice(0, 24)}…` : item.term
+    const w = measurePillWidth(ctx, label, pillFont, 14)
+    if (px + w > maxX) break
+    drawPill(ctx, {
+      x: px,
+      y: y + 20,
+      label,
+      fill: BUBBLE_PALETTE.paper,
+      textColor: BUBBLE_PALETTE.ink,
+      borderColor: BUBBLE_PALETTE.outline,
+      font: pillFont,
+      height: 34,
+      padX: 14,
+    })
+    px += w + 10
+  }
+  return y + 90
+}
+
 export async function renderRecapCard(payload: ConversationRecapPayload): Promise<RenderedRecapCard> {
   await waitForFonts()
   const canvas = document.createElement('canvas')
@@ -131,6 +192,12 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
   const x = CARD_PAD_X
   const footerTop = CARD_HEIGHT - CARD_PAD_BOTTOM - 56
   let cursorY = CARD_PAD_TOP
+
+  const headline = resolveRecapHeadline(payload)
+  const upgrades = resolveRecapUpgrades(payload)
+  const vocab = resolveRecapVocab(payload)
+  const starters = Array.isArray(payload.starters) ? payload.starters : []
+  const isOpenMic = payload.variant === 'open_mic' || (!upgrades.length && starters.length > 0 && !payload.expressions?.length)
 
   // Header badge row.
   const badgeFont = `700 22px ${CARD_FONT_FAMILY}`
@@ -171,101 +238,33 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
   }
   cursorY += 66
 
-  // Mode / scenario subtitle line.
-  const themeText = payload.mode === 'topic' && payload.theme
-    ? `场景实战 · ${payload.theme}`
-    : payload.correction_mode === 'coach'
-      ? '自由对话 · 实时教练模式'
-      : '自由对话 · 沉浸畅聊模式'
+  // Mode / scenario subtitle line (safely handles object or string theme).
+  const themeText = formatRecapTheme(payload)
   ctx.save()
   ctx.font = `700 24px ${CARD_FONT_FAMILY}`
   ctx.fillStyle = BUBBLE_PALETTE.muted
   ctx.textBaseline = 'top'
-  ctx.fillText(themeText, x + 2, cursorY)
+  const themeLines = wrapText(ctx, themeText, CARD_INNER_WIDTH - 4, 1)
+  ctx.fillText(themeLines.lines[0] || themeText, x + 2, cursorY)
   ctx.restore()
   cursorY += 44
 
   const padInner = 34
   const contentWidth = CARD_INNER_WIDTH - padInner * 2
 
-  if (payload.variant === 'coach' && payload.coach) {
-    // 1. Comparison bubble: You said -> Better
-    const labelFont = `700 21px ${CARD_FONT_FAMILY}`
-    const saidFont = `600 27px ${CARD_FONT_FAMILY}`
-    const betterFont = `800 34px ${CARD_FONT_FAMILY}`
-    const noteFont = `500 23px ${CARD_FONT_FAMILY}`
-
-    ctx.font = saidFont
-    const saidWrap = wrapText(ctx, payload.coach.you_said, contentWidth, 3)
-    ctx.font = betterFont
-    const betterWrap = wrapText(ctx, payload.coach.better, contentWidth, 3)
-    ctx.font = noteFont
-    const noteWrap = wrapText(ctx, payload.coach.note, contentWidth, 3)
-
-    const cardH =
-      padInner * 2
-      + 42 + saidWrap.lines.length * 38 + 18
-      + 42 + betterWrap.lines.length * 46 + 14
-      + noteWrap.lines.length * 32
-
-    drawStickerCard(ctx, x, cursorY, CARD_INNER_WIDTH, cardH, {
-      fill: BUBBLE_PALETTE.paper,
-      tail: true,
-    })
-
-    let innerY = cursorY + padInner
-    drawPill(ctx, {
-      x: x + padInner,
-      y: innerY,
-      label: '你刚才说',
-      fill: BUBBLE_PALETTE.pinkSoft,
-      borderColor: BUBBLE_PALETTE.outline,
-      font: labelFont,
-      height: 36,
-      padX: 16,
-    })
-    innerY += 46
-    innerY = drawSimpleTextBlock(ctx, saidWrap.lines, x + padInner, innerY, 38, saidFont, BUBBLE_PALETTE.muted)
-    innerY += 16
-
-    drawPill(ctx, {
-      x: x + padInner,
-      y: innerY,
-      label: '更自然表达',
-      fill: BUBBLE_PALETTE.mint,
-      borderColor: BUBBLE_PALETTE.outline,
-      font: labelFont,
-      height: 36,
-      padX: 16,
-    })
-    innerY += 46
-    innerY = drawHighlightedTextBlock(
-      ctx,
-      betterWrap.lines,
-      x + padInner,
-      innerY,
-      46,
-      betterFont,
-      BUBBLE_PALETTE.ink,
-      payload.headline.highlights || [],
-      BUBBLE_PALETTE.mint,
-    )
-    innerY += 10
-    drawSimpleTextBlock(ctx, noteWrap.lines, x + padInner, innerY, 32, noteFont, BUBBLE_PALETTE.muted)
-    cursorY += cardH + 34
-  } else if (payload.variant === 'light') {
+  if (payload.variant === 'light') {
     const tagFont = `700 21px ${CARD_FONT_FAMILY}`
     const quoteFont = `600 26px ${CARD_FONT_FAMILY}`
     const enFont = `800 35px ${CARD_FONT_FAMILY}`
     const zhFont = `500 24px ${CARD_FONT_FAMILY}`
 
-    const baseQuote = payload.light?.based_on || ''
+    const baseQuote = payload.light?.based_on || upgrades[0]?.you_said || ''
     ctx.font = quoteFont
     const quoteWrap = baseQuote ? wrapText(ctx, `“${baseQuote}”`, contentWidth, 2) : { lines: [], truncated: false }
     ctx.font = enFont
-    const enWrap = wrapText(ctx, payload.headline.en, contentWidth, 3)
+    const enWrap = wrapText(ctx, headline.en, contentWidth, 3)
     ctx.font = zhFont
-    const zhWrap = wrapText(ctx, payload.headline.zh, contentWidth, 2)
+    const zhWrap = wrapText(ctx, headline.zh, contentWidth, 2)
 
     const cardH =
       padInner * 2
@@ -303,26 +302,26 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
       46,
       enFont,
       BUBBLE_PALETTE.ink,
-      payload.headline.highlights || [],
+      headline.highlights || [],
       BUBBLE_PALETTE.mint,
     )
     innerY += 10
     drawSimpleTextBlock(ctx, zhWrap.lines, x + padInner, innerY, 34, zhFont, BUBBLE_PALETTE.muted)
     cursorY += cardH + 34
   } else {
-    // 'full' & 'open_mic' hero speech bubble
+    // 'full', 'coach', and 'open_mic' hero speech bubble
     const tagFont = `700 21px ${CARD_FONT_FAMILY}`
-    const enFont = `800 38px ${CARD_FONT_FAMILY}`
+    const enFont = `800 36px ${CARD_FONT_FAMILY}`
     const zhFont = `500 24px ${CARD_FONT_FAMILY}`
 
     ctx.font = enFont
-    const enWrap = wrapText(ctx, payload.headline.en, contentWidth, 3)
+    const enWrap = wrapText(ctx, headline.en, contentWidth, 3)
     ctx.font = zhFont
-    const zhWrap = wrapText(ctx, payload.headline.zh, contentWidth, 2)
+    const zhWrap = wrapText(ctx, headline.zh, contentWidth, 2)
 
-    const cardH = padInner * 2 + 48 + enWrap.lines.length * 48 + 12 + zhWrap.lines.length * 34
+    const cardH = padInner * 2 + 48 + enWrap.lines.length * 46 + 12 + zhWrap.lines.length * 34
     drawStickerCard(ctx, x, cursorY, CARD_INNER_WIDTH, cardH, {
-      fill: payload.variant === 'open_mic' ? BUBBLE_PALETTE.violetSoft : BUBBLE_PALETTE.paper,
+      fill: isOpenMic ? BUBBLE_PALETTE.violetSoft : BUBBLE_PALETTE.paper,
       tail: true,
     })
 
@@ -330,8 +329,8 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
     drawPill(ctx, {
       x: x + padInner,
       y: innerY,
-      label: payload.variant === 'open_mic' ? '热身顺口句' : '今日核心表达',
-      fill: payload.variant === 'open_mic' ? BUBBLE_PALETTE.mint : BUBBLE_PALETTE.amber,
+      label: isOpenMic ? '热身顺口句' : '今日最值得带走的一句',
+      fill: isOpenMic ? BUBBLE_PALETTE.mint : BUBBLE_PALETTE.amber,
       borderColor: BUBBLE_PALETTE.outline,
       font: tagFont,
       height: 38,
@@ -343,10 +342,10 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
       enWrap.lines,
       x + padInner,
       innerY,
-      48,
+      46,
       enFont,
       BUBBLE_PALETTE.ink,
-      payload.headline.highlights || [],
+      headline.highlights || [],
       BUBBLE_PALETTE.mint,
     )
     innerY += 10
@@ -354,14 +353,14 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
     cursorY += cardH + 34
   }
 
-  // Secondary cards bounded strictly above footerTop.
-  if (payload.variant === 'open_mic' && payload.starters.length) {
+  // Secondary cards strictly bounded above footerTop.
+  if (isOpenMic && starters.length) {
     const numFont = `800 20px ${CARD_FONT_FAMILY}`
     const stEnFont = `700 28px ${CARD_FONT_FAMILY}`
     const stZhFont = `500 22px ${CARD_FONT_FAMILY}`
 
-    for (let i = 0; i < Math.min(3, payload.starters.length); i++) {
-      const starter = payload.starters[i]
+    for (let i = 0; i < Math.min(3, starters.length); i++) {
+      const starter = starters[i]
       ctx.font = stEnFont
       const enWrap = wrapText(ctx, starter.en, contentWidth - 70, 2)
       ctx.font = stZhFont
@@ -390,13 +389,66 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
       drawSimpleTextBlock(ctx, zhWrap.lines, textX, iy, 30, stZhFont, BUBBLE_PALETTE.muted)
       cursorY += h + 18
     }
+  } else if (upgrades.length > 0 && payload.variant !== 'light') {
+    const tagFont = `700 18px ${CARD_FONT_FAMILY}`
+    const origFont = `600 21px ${CARD_FONT_FAMILY}`
+    const betterFont = `800 27px ${CARD_FONT_FAMILY}`
+    const noteFont = `500 21px ${CARD_FONT_FAMILY}`
+    const reserveVocab = vocab.length > 0 ? 90 : 0
+
+    for (let i = 0; i < Math.min(2, upgrades.length); i++) {
+      const item = upgrades[i]
+      ctx.font = origFont
+      const origWrap = wrapText(ctx, `原话：${item.you_said}`, contentWidth, 1)
+      ctx.font = betterFont
+      const betterWrap = wrapText(ctx, item.better, contentWidth, 2)
+      ctx.font = noteFont
+      const noteWrap = item.note ? wrapText(ctx, item.note, contentWidth, 2) : { lines: [], truncated: false }
+      const h =
+        22 * 2
+        + 36
+        + origWrap.lines.length * 29
+        + 4
+        + betterWrap.lines.length * 35
+        + (noteWrap.lines.length ? 6 + noteWrap.lines.length * 28 : 0)
+      if (cursorY + h > footerTop - reserveVocab - 12) break
+      drawStickerCard(ctx, x, cursorY, CARD_INNER_WIDTH, h, {
+        fill: i === 0 ? BUBBLE_PALETTE.mintSoft : BUBBLE_PALETTE.paper,
+        radius: 22,
+        shadowOffset: 5,
+      })
+      let iy = cursorY + 20
+      drawPill(ctx, {
+        x: x + 28,
+        y: iy,
+        label: `精选表达升格 #${i + 1}`,
+        fill: i === 0 ? BUBBLE_PALETTE.amber : BUBBLE_PALETTE.paper,
+        borderColor: BUBBLE_PALETTE.outline,
+        font: tagFont,
+        height: 30,
+        padX: 14,
+      })
+      iy += 38
+      iy = drawSimpleTextBlock(ctx, origWrap.lines, x + 28, iy, 29, origFont, BUBBLE_PALETTE.muted, true)
+      iy += 4
+      iy = drawSimpleTextBlock(ctx, betterWrap.lines, x + 28, iy, 35, betterFont, BUBBLE_PALETTE.ink)
+      if (noteWrap.lines.length) {
+        drawSimpleTextBlock(ctx, noteWrap.lines, x + 28, iy + 4, 28, noteFont, BUBBLE_PALETTE.muted)
+      }
+      cursorY += h + 16
+    }
+
+    if (vocab.length > 0 && cursorY + 74 <= footerTop - 10) {
+      cursorY = drawVocabRibbon(ctx, x, cursorY, vocab)
+    }
   } else {
     const exprTagFont = `700 19px ${CARD_FONT_FAMILY}`
     const exprEnFont = `700 29px ${CARD_FONT_FAMILY}`
     const exprZhFont = `500 22px ${CARD_FONT_FAMILY}`
+    const legacyExpressions = Array.isArray(payload.expressions) ? payload.expressions : []
 
-    for (let i = 0; i < Math.min(2, payload.expressions.length); i++) {
-      const expr = payload.expressions[i]
+    for (let i = 0; i < Math.min(2, legacyExpressions.length); i++) {
+      const expr = legacyExpressions[i]
       ctx.font = exprEnFont
       const enWrap = wrapText(ctx, expr.en, contentWidth, 2)
       ctx.font = exprZhFont
@@ -426,7 +478,9 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
       cursorY += h + 18
     }
 
-    if (payload.next_try) {
+    if (vocab.length > 0 && cursorY + 74 <= footerTop - 10) {
+      cursorY = drawVocabRibbon(ctx, x, cursorY, vocab)
+    } else if (payload.next_try) {
       const nextEnFont = `700 27px ${CARD_FONT_FAMILY}`
       const nextZhFont = `500 22px ${CARD_FONT_FAMILY}`
       ctx.font = nextEnFont
@@ -456,7 +510,6 @@ export async function renderRecapCard(payload: ConversationRecapPayload): Promis
         iy = drawSimpleTextBlock(ctx, enWrap.lines, x + 28, iy, 36, nextEnFont, BUBBLE_PALETTE.ink)
         iy += 6
         drawSimpleTextBlock(ctx, zhWrap.lines, x + 28, iy, 30, nextZhFont, BUBBLE_PALETTE.muted)
-        cursorY += h + 16
       }
     } else if (payload.note) {
       const noteFont = `600 23px ${CARD_FONT_FAMILY}`

@@ -43,19 +43,30 @@ const qwenBootstrap = {
 }
 
 const fullRecapPayload = {
-  version: 1,
+  version: 2,
   variant: 'full',
   tier: 'full',
   date: '2026-12-16',
-  mode: 'free',
-  duration_seconds: 125,
+  mode: 'topic',
+  duration_seconds: 600,
   correction_mode: 'immersive',
-  theme: null,
+  theme: { en: 'Warehouse Club Haul', zh: '会员店囤货' },
+  summary_zh: '聊了早高峰通勤、会员店囤货比价与下班听慢歌放松。',
   headline: {
     en: 'I usually go for a quick walk after lunch.',
     zh: '我通常午饭后会出去散一小会儿步。',
     highlights: ['go for a quick walk'],
   },
+  upgrades: [
+    { you_said: 'driving to the company', better: 'I am driving to work.', note: '表示开车上班习惯说 drive to work。' },
+    { you_said: 'traffic is busy', better: 'Traffic is really heavy this morning.', note: '形容堵车常用 heavy traffic。' },
+    { you_said: 'lie on the bed', better: 'I just want to lie down for a bit.', note: '日常口语里常说 lie down 休息一下。' },
+    { you_said: 'favorite songs of them', better: 'I love many of their songs.', note: '用 their songs 比 songs of them 更顺口。' },
+  ],
+  vocab: [
+    { term: 'go halves on', zh: '对半平摊费用' },
+    { term: 'unwind', zh: '忙完后放松解压' },
+  ],
   expressions: [
     { en: 'take a breather', zh: '喘口气休息一下', source_type: 'transcript', based_on: null },
     { en: 'grab an iced coffee', zh: '买一杯冰咖啡', source_type: 'upgrade', based_on: null },
@@ -65,19 +76,30 @@ const fullRecapPayload = {
   coach: null,
   light: null,
   note: null,
+  evidence: { user_turn_count: 14, substantive_user_turns: 10 },
 }
 
 const variantPayloads = [
   fullRecapPayload,
   {
     ...fullRecapPayload,
+    version: 2,
     variant: 'coach',
+    mode: 'free',
+    theme: null,
     correction_mode: 'coach',
     headline: {
       en: 'I grabbed an iced coffee with my colleague.',
       zh: '用 grab an iced coffee 更口语自然。',
       highlights: ['grabbed an iced coffee'],
     },
+    upgrades: [
+      {
+        you_said: 'I drank iced coffee with my friend yesterday noon.',
+        better: 'I grabbed an iced coffee with my colleague yesterday afternoon.',
+        note: '口语里点饮料常说 grab a coffee。',
+      },
+    ],
     coach: {
       you_said: 'I drank iced coffee with my friend yesterday noon.',
       better: 'I grabbed an iced coffee with my colleague yesterday afternoon.',
@@ -94,6 +116,7 @@ const variantPayloads = [
       zh: '今天出去透透气感觉真不错。',
       highlights: ['get some fresh air'],
     },
+    upgrades: [],
     light: { based_on: 'walk outside good' },
     expressions: [{ en: 'get some fresh air', zh: '出去透透气', source_type: 'upgrade', based_on: null }],
     next_try: null,
@@ -101,13 +124,12 @@ const variantPayloads = [
   },
   {
     ...fullRecapPayload,
+    version: 1,
     variant: 'open_mic',
     tier: 'open_mic',
-    headline: {
-      en: 'Ready to warm up with a friendly greeting.',
-      zh: '先从一句轻松自然的打招呼开始热身。',
-      highlights: ['warm up'],
-    },
+    headline: null,
+    upgrades: [],
+    vocab: [],
     expressions: [],
     next_try: null,
     starters: [
@@ -348,12 +370,23 @@ test('hidden wrap cue, non-blocking hangup, async recap auto-open, 1080x1350 car
   expect(await page.locator('.conversation-transcript__lines').innerText()).not.toContain('EASYESPEAK_WRAP_CUE')
 
   await page.clock.fastForward(2_000)
-  // Hang up before 300s hard cap -> preserves exact .conversation-summary text, polls pending->ready, opens 1080x1350 card dialog.
+  // Hang up before 300s hard cap -> preserves exact .conversation-summary text, renders inline Plan A recap, opens 1080x1350 card dialog on click.
   await page.getByRole('button', { name: '结束对话' }).click()
   await expect(page.locator('.conversation-summary')).toHaveText('本次消耗 1:05，剩余额度 11:25')
-  await expect(page.locator('.conversation-recap-entry')).toBeVisible()
+  const recapSection = page.locator('.conversation-recap-entry')
+  await expect(recapSection).toBeVisible()
 
   await page.clock.fastForward(1100)
+  await expect(recapSection).toContainText('本场对话深度复盘')
+  await expect(recapSection).toContainText('话题脉络总结')
+  await expect(recapSection).toContainText('你的原话 → 地道升级')
+  await expect(recapSection).toContainText('本场实用词汇 / 追问词')
+  expect(await recapSection.innerText()).not.toContain('[object Object]')
+  await expect(recapSection.getByRole('button', { name: '展开全部 4 组升级' })).toBeVisible()
+  await recapSection.getByRole('button', { name: '展开全部 4 组升级' }).click()
+  await expect(recapSection).toContainText('I love many of their songs.')
+
+  await recapSection.getByRole('button', { name: '查看今日复盘卡' }).click()
   const modal = page.getByRole('dialog', { name: '今日开口复盘卡' })
   await expect(modal).toBeVisible()
   const img = modal.locator('img')

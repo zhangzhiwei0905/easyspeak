@@ -674,6 +674,17 @@ export interface ConversationWrapCueResponse {
   wrap_policy_version: string
 }
 
+export interface ConversationRecapUpgradeItem {
+  you_said: string
+  better: string
+  note: string
+}
+
+export interface ConversationRecapVocabItem {
+  term: string
+  zh: string
+}
+
 export interface ConversationRecapPayload {
   version: number
   variant: RecapVariant
@@ -682,14 +693,23 @@ export interface ConversationRecapPayload {
   mode: ConversationMode
   duration_seconds: number
   correction_mode: CorrectionMode
-  theme: string | null
-  headline: { en: string; zh: string; highlights: string[] }
+  theme: { en: string; zh: string } | string | null
+  summary_zh?: string | null
+  headline: { en: string; zh: string; highlights: string[] } | null
+  upgrades?: ConversationRecapUpgradeItem[]
+  vocab?: ConversationRecapVocabItem[]
   expressions: { en: string; zh: string; source_type: 'scene' | 'transcript' | 'upgrade'; based_on: string | null }[]
   next_try: { en: string; zh: string } | null
   starters: { en: string; zh: string }[]
   coach: { you_said: string; better: string; note: string } | null
   light: { based_on: string } | null
   note: string | null
+  evidence?: {
+    user_turn_count?: number
+    substantive_user_turns?: number
+    message_sequences?: number[]
+    transcript_revision?: number
+  }
 }
 
 export interface ConversationRecapResponse {

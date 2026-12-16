@@ -1,4 +1,9 @@
-import type { ConversationRecapPayload, RecapVariant } from '../../types/api'
+import type {
+  ConversationRecapPayload,
+  ConversationRecapUpgradeItem,
+  ConversationRecapVocabItem,
+  RecapVariant,
+} from '../../types/api'
 
 export const CARD_WIDTH = 1080
 export const CARD_HEIGHT = 1350
@@ -67,4 +72,86 @@ export function expressionTagLabel(sourceType: 'scene' | 'transcript' | 'upgrade
 export function buildRecapFilename(payload: ConversationRecapPayload): string {
   const safeDate = (payload.date || 'today').replace(/[^0-9-]/g, '') || 'today'
   return `easyspeak-recap-${safeDate}-${payload.variant}.png`
+}
+
+export function formatRecapTheme(payload: ConversationRecapPayload): string {
+  let themeEn = ''
+  let themeZh = ''
+  if (typeof payload.theme === 'string') {
+    themeZh = payload.theme.trim()
+  } else if (payload.theme && typeof payload.theme === 'object') {
+    if (typeof payload.theme.en === 'string') themeEn = payload.theme.en.trim()
+    if (typeof payload.theme.zh === 'string') themeZh = payload.theme.zh.trim()
+  }
+  if (payload.mode === 'topic') {
+    if (themeEn && themeZh && themeEn !== themeZh) {
+      return `场景实战 · ${themeEn}（${themeZh}）`
+    }
+    const label = themeZh || themeEn
+    return label ? `场景实战 · ${label}` : '场景实战'
+  }
+  return payload.correction_mode === 'coach'
+    ? '自由对话 · 实时教练模式'
+    : '自由对话 · 沉浸畅聊模式'
+}
+
+export function resolveRecapHeadline(payload: ConversationRecapPayload): {
+  en: string
+  zh: string
+  highlights: string[]
+} {
+  if (payload.headline && typeof payload.headline.en === 'string' && payload.headline.en.trim()) {
+    return {
+      en: payload.headline.en.trim(),
+      zh: typeof payload.headline.zh === 'string' ? payload.headline.zh.trim() : '',
+      highlights: Array.isArray(payload.headline.highlights) ? payload.headline.highlights : [],
+    }
+  }
+  const starter = payload.starters?.find((item) => typeof item?.en === 'string' && item.en.trim())
+  if (starter) {
+    return {
+      en: starter.en.trim(),
+      zh: typeof starter.zh === 'string' ? starter.zh.trim() : '',
+      highlights: [],
+    }
+  }
+  return {
+    en: 'Today I practiced speaking English out loud.',
+    zh: '今天勇敢开口练了英语。',
+    highlights: [],
+  }
+}
+
+export function resolveRecapUpgrades(payload: ConversationRecapPayload): ConversationRecapUpgradeItem[] {
+  if (Array.isArray(payload.upgrades) && payload.upgrades.length > 0) {
+    return payload.upgrades.filter((item) => Boolean(item?.you_said?.trim() && item?.better?.trim()))
+  }
+  if (payload.coach?.you_said?.trim() && payload.coach?.better?.trim()) {
+    return [{
+      you_said: payload.coach.you_said,
+      better: payload.coach.better,
+      note: payload.coach.note || '',
+    }]
+  }
+  if (payload.light?.based_on?.trim()) {
+    const headline = resolveRecapHeadline(payload)
+    return [{
+      you_said: payload.light.based_on,
+      better: headline.en,
+      note: payload.note || headline.zh,
+    }]
+  }
+  return []
+}
+
+export function resolveRecapVocab(payload: ConversationRecapPayload): ConversationRecapVocabItem[] {
+  if (Array.isArray(payload.vocab) && payload.vocab.length > 0) {
+    return payload.vocab.filter((item) => Boolean(item?.term?.trim()))
+  }
+  if (Array.isArray(payload.expressions) && payload.expressions.length > 0) {
+    return payload.expressions
+      .filter((item) => Boolean(item?.en?.trim()))
+      .map((item) => ({ term: item.en, zh: item.zh || '' }))
+  }
+  return []
 }

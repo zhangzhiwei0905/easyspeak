@@ -646,6 +646,36 @@ class ConversationExperienceTest(unittest.TestCase):
         open_res = self.client.get(f"/api/v1/conversation/sessions/{sid_open}/recap").json()
         self.assertEqual(open_res["status"], "ready")
         self.assertEqual(open_res["payload"]["variant"], "open_mic")
+        self.assertEqual(open_res["payload"]["version"], 2)
+        self.assertIsInstance(open_res["payload"]["headline"], dict)
+        self.assertTrue(open_res["payload"]["headline"]["en"])
+
+        # Fuzzy single-turn _locate_user_span accepts minor punctuation/filler omissions while rejecting agent quotes/fabrication.
+        self.assertIsNotNone(
+            conversation_recap._locate_user_span(full_msgs, "walked by river and drank iced coffee")
+        )
+        self.assertIsNone(
+            conversation_recap._locate_user_span(full_msgs, "What did you do today?")
+        )
+
+        # Multi-upgrade v2 immersive/full payload with polished headline (no verbatim full-sentence lock).
+        v2_full, v2_err = conversation_recap.validate_model_payload(
+            {
+                "summary_zh": "聊了沿河散步、买冰咖啡与周末徒步计划。",
+                "headline": {"en": "Grabbing an iced coffee by the river is a great way to unwind.", "zh": "沿河喝杯冰咖啡是很好的放松方式。", "highlights": ["iced coffee"]},
+                "upgrades": [
+                    {"you_said": "I walked by the river and drank iced coffee with my friend.", "better": "I went for a walk by the river and grabbed an iced coffee with a friend.", "note": "用 grab a coffee 代替 drank 更口语。"},
+                    {"you_said": "We talked about weekend hiking plans.", "better": "We chatted about our hiking plans for the weekend.", "note": "用 chat about 形容轻松闲聊更自然。"},
+                ],
+                "vocab": [{"term": "grab an iced coffee", "zh": "顺手买杯冰咖啡"}, {"term": "go for a walk", "zh": "出去散步"}],
+                "next_try": {"en": "What trail are you planning to hike this weekend?", "zh": "这周末你打算去走哪条徒步路线？"},
+            },
+            session=session_obj, messages=full_msgs, classification=conversation_recap.classify_messages(full_msgs, "immersive"), evidence=[], corrections="immersive",
+        )
+        self.assertIsNone(v2_err)
+        self.assertEqual(v2_full["version"], 2)
+        self.assertEqual(len(v2_full["upgrades"]), 2)
+        self.assertEqual(len(v2_full["vocab"]), 2)
 
         # Pre-seed failed coach recap, retry via API with mock model output.
         with self.Session() as db:
@@ -681,6 +711,20 @@ class ConversationExperienceTest(unittest.TestCase):
         self.assertEqual(ready_res["status"], "ready")
         self.assertEqual(ready_res["payload"]["variant"], "coach")
         self.assertEqual(ready_res["payload"]["date"], "2026-12-17")
+
+        # Legacy payload_version=1 recaps are automatically reset to pending for v2 upgrade.
+        with self.Session() as db:
+            row_upgrade = db.query(ConversationRecap).filter_by(session_id=sid_full).one()
+            row_upgrade.payload_version = 1
+            row_upgrade.status = "ready"
+            db.commit()
+        conversation_recap.create_missing_recaps()
+        with self.Session() as db:
+            row_after = db.query(ConversationRecap).filter_by(session_id=sid_full).one()
+            self.assertEqual(row_after.status, "pending")
+            row_after.status = "ready"
+            row_after.payload_version = 2
+            db.commit()
 
         # Unified history exposes recap_status, recap_variant, and correction_mode.
         history = self.client.get("/api/v1/conversation/history?view=unified").json()["items"]

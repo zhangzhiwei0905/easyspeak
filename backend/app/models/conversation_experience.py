@@ -46,7 +46,7 @@ class ConversationRecap(Base):
     variant = Column(String(16), nullable=True)
     tier = Column(String(16), nullable=True)
     payload_json = Column(Text, nullable=True)
-    payload_version = Column(Integer, nullable=False, default=1)
+    payload_version = Column(Integer, nullable=False, default=2)
     prompt_version = Column(String(64), nullable=True)
     transcript_revision = Column(Integer, nullable=False, default=0)
     model = Column(String(128), nullable=True)

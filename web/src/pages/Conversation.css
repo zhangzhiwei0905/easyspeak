@@ -262,6 +262,10 @@
   scrollbar-gutter: stable;
   padding: 2px 2px 8px;
 }
+.page.conversation-page.conversation-page--transcript:has(.conversation-recap-entry.is-ready) .conversation-transcript {
+  flex: 1 0 auto;
+  min-height: 200px;
+}
 .conversation-transcript__content h2 {
   margin: 0 0 10px;
   font-size: var(--fs-caption);

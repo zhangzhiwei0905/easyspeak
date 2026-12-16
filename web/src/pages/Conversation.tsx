@@ -976,7 +976,6 @@ function ConversationSession() {
         <ConversationRecapEntry
           sessionId={endedSessionId}
           variant="post_call"
-          autoOpenOnReady
         />
       )}
 

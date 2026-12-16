@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { Award, RefreshCw } from 'lucide-react'
+import { Award, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react'
 import RecapCardDialog from './RecapCardDialog'
+import SpeakButton from './SpeakButton'
 import {
   RECAP_POLL_DELAYS_MS,
   getSessionRecap,
   retrySessionRecap,
 } from '../lib/conversationRecap'
+import {
+  formatRecapDuration,
+  formatRecapTheme,
+  resolveRecapHeadline,
+  resolveRecapUpgrades,
+  resolveRecapVocab,
+  variantBadgeLabel,
+} from '../lib/recapCard/model'
 import type { ConversationRecapResponse } from '../types/api'
 import './ConversationRecapEntry.css'
 
@@ -34,6 +43,7 @@ export default function ConversationRecapEntry({
   const [reloadTick, setReloadTick] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null)
   const autoOpenedSessionRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -125,28 +135,163 @@ export default function ConversationRecapEntry({
       .finally(() => setRetrying(false))
   }
 
+  const ready = status === 'ready' && payload !== null
+  const headline = ready ? resolveRecapHeadline(payload) : null
+  const upgrades = ready ? resolveRecapUpgrades(payload) : []
+  const vocab = ready ? resolveRecapVocab(payload) : []
+  const starters = ready && Array.isArray(payload.starters) ? payload.starters : []
+  const showAllUpgrades = variant === 'history' || expandedSessionId === sessionId
+  const visibleUpgrades = showAllUpgrades ? upgrades : upgrades.slice(0, 3)
+  const turnCount = Number(payload?.evidence?.user_turn_count || 0)
+  const summaryText = ready ? (payload.summary_zh || payload.note || '') : ''
+  const nextTryPair = ready ? (payload.next_try || headline) : null
+
   return (
     <>
       <section
-        className={`conversation-recap-entry conversation-recap-entry--${variant}`}
+        className={`conversation-recap-entry conversation-recap-entry--${variant}${ready ? ' is-ready' : ''}`}
         aria-label="今日开口复盘卡"
       >
-        {status === 'ready' && payload ? (
-          <div className="conversation-recap-entry__row">
-            <div className="conversation-recap-entry__copy">
-              <strong>
-                <Award size={15} aria-hidden />
-                今日开口复盘卡已生成
-              </strong>
-              <p>{payload.headline.en}</p>
+        {ready && payload ? (
+          <div className="conversation-recap-plan-a">
+            <div className="conversation-recap-plan-a__head">
+              <div className="conversation-recap-plan-a__title-group">
+                <h3>本场对话深度复盘</h3>
+                <p className="conversation-recap-plan-a__meta">
+                  <span>{formatRecapTheme(payload)}</span>
+                  <span>·</span>
+                  <span>{formatRecapDuration(payload.duration_seconds)}</span>
+                  {turnCount > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>开口 {turnCount} 轮</span>
+                    </>
+                  )}
+                </p>
+              </div>
+              <span className="conversation-recap-plan-a__badge">
+                {variantBadgeLabel(payload.variant)}
+              </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary conversation-recap-entry__cta"
-              onClick={() => setDialogOpen(true)}
-            >
-              查看今日复盘卡
-            </button>
+
+            {summaryText && (
+              <div className="conversation-recap-plan-a__summary">
+                <span className="conversation-recap-plan-a__label">话题脉络总结</span>
+                <p>{summaryText}</p>
+              </div>
+            )}
+
+            {upgrades.length > 0 ? (
+              <div className="conversation-recap-plan-a__section">
+                <div className="conversation-recap-plan-a__section-head">
+                  <strong>你的原话 → 地道升级</strong>
+                  <span>{upgrades.length} 组 · 真实原话对照</span>
+                </div>
+                <div className="conversation-recap-plan-a__upgrades">
+                  {visibleUpgrades.map((item, idx) => (
+                    <div key={`${item.you_said}-${idx}`} className="conversation-recap-upgrade-card">
+                      <div className="conversation-recap-upgrade-card__top">
+                        <span className="conversation-recap-upgrade-card__num">#{idx + 1}</span>
+                        <SpeakButton text={item.better} source="fish" size={14} />
+                      </div>
+                      <p className="conversation-recap-upgrade-card__orig">{item.you_said}</p>
+                      <p className="conversation-recap-upgrade-card__better">{item.better}</p>
+                      {item.note && (
+                        <p className="conversation-recap-upgrade-card__note">{item.note}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {variant === 'post_call' && upgrades.length > 3 && (
+                  <button
+                    type="button"
+                    className="btn btn-outline conversation-recap-plan-a__more"
+                    onClick={() => setExpandedSessionId(showAllUpgrades ? null : sessionId)}
+                  >
+                    {showAllUpgrades ? (
+                      <>
+                        <ChevronUp size={15} aria-hidden />
+                        收起其余 {upgrades.length - 3} 组升级
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown size={15} aria-hidden />
+                        展开全部 {upgrades.length} 组升级
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            ) : starters.length > 0 ? (
+              <div className="conversation-recap-plan-a__section">
+                <div className="conversation-recap-plan-a__section-head">
+                  <strong>本场开口热身顺口句</strong>
+                  <span>{starters.length} 句</span>
+                </div>
+                <div className="conversation-recap-plan-a__upgrades">
+                  {starters.map((st, idx) => (
+                    <div key={`${st.en}-${idx}`} className="conversation-recap-upgrade-card">
+                      <div className="conversation-recap-upgrade-card__top">
+                        <span className="conversation-recap-upgrade-card__num">0{idx + 1}</span>
+                        <SpeakButton text={st.en} source="fish" size={14} />
+                      </div>
+                      <p className="conversation-recap-upgrade-card__better">{st.en}</p>
+                      {st.zh && <p className="conversation-recap-upgrade-card__note">{st.zh}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {vocab.length > 0 && (
+              <div className="conversation-recap-plan-a__section">
+                <div className="conversation-recap-plan-a__section-head">
+                  <strong>本场实用词汇 / 追问词</strong>
+                  <span>{vocab.length} 项</span>
+                </div>
+                <div className="conversation-recap-vocab-grid">
+                  {vocab.map((item, idx) => (
+                    <div key={`${item.term}-${idx}`} className="conversation-recap-vocab-chip">
+                      <div className="conversation-recap-vocab-chip__head">
+                        <span className="conversation-recap-vocab-chip__term">{item.term}</span>
+                        <SpeakButton text={item.term} size={13} />
+                      </div>
+                      {item.zh && <p className="conversation-recap-vocab-chip__zh">{item.zh}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {nextTryPair && (
+              <div className="conversation-recap-next-card">
+                <div className="conversation-recap-upgrade-card__top">
+                  <span className="conversation-recap-plan-a__label is-accent">下次进阶复述</span>
+                  <SpeakButton text={nextTryPair.en} source="fish" size={14} />
+                </div>
+                <p className="conversation-recap-upgrade-card__better">{nextTryPair.en}</p>
+                {nextTryPair.zh && (
+                  <p className="conversation-recap-upgrade-card__note">{nextTryPair.zh}</p>
+                )}
+              </div>
+            )}
+
+            <div className="conversation-recap-poster-bar">
+              <div className="conversation-recap-poster-bar__copy">
+                <strong>
+                  <Award size={15} aria-hidden />
+                  已从本场提炼精华分享海报卡（1080×1350）
+                </strong>
+                <p>精选本场亮点生成品牌海报，支持保存相册或分享</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary conversation-recap-entry__cta"
+                onClick={() => setDialogOpen(true)}
+              >
+                查看今日复盘卡
+              </button>
+            </div>
           </div>
         ) : status === 'failed' ? (
           <div className="conversation-recap-entry__row">
@@ -186,7 +331,7 @@ export default function ConversationRecapEntry({
           <div className="conversation-recap-entry__row">
             <div className="conversation-recap-entry__copy">
               <strong>复盘仍在后台整理中</strong>
-              <p>可先离开页面，稍后在对话历史查看。 </p>
+              <p>可先离开页面，稍后在对话历史查看。</p>
             </div>
             <button
               type="button"

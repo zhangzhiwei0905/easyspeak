@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.30',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-17 16:26:09',
+    summary: '语音倍速播放与页面返回体验优化：修复慢速语音播放（覆盖网页端与 iOS 音频链路）、优化听力练习选项随机分布，并完善全屏页面的顶部返回导航与安全区适配。',
+  },
+  {
     version: '0.28.29',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-17 15:10:56',

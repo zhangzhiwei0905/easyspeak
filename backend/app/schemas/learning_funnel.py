@@ -22,6 +22,20 @@ class FunnelEventIn(BaseModel):
         "trial_started",
         "trial_skipped",
         "trial_completed",
+        "camp_ad_viewed",
+        "camp_ad_clicked",
+        "camp_ad_dismissed",
+        "camp_landing_viewed",
+        "camp_enroll_clicked",
+        "camp_redeem_submitted",
+        "camp_onboarding_step",
+        "camp_day_opened",
+        "camp_step_entered",
+        "camp_step_completed",
+        "camp_lesson_exited",
+        "camp_card_shared",
+        "camp_phrasebook_viewed",
+        "camp_report_viewed",
     ]
     occurred_at_ms: Optional[int] = None
     attempt_key: Optional[str] = Field(default=None, max_length=64)

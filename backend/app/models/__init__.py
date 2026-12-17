@@ -33,3 +33,7 @@ from app.models.speaking import (
     SpeakingAttempt, SpeakingGenerationJob, SpeakingPrompt, SpeakingScene,
     SpeakingSession,
 )
+from app.models.camp import (
+    CampAttempt, CampDayProgress, CampEnrollment, CampOrder,
+    CampRedeemCode, CampRoleplaySession,
+)

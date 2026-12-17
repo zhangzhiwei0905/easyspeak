@@ -452,7 +452,7 @@ def create_app() -> FastAPI:
     from app.routers import (
         daily, auth, review, quiz, admin, learn, user, tts, favorites,
         dictionary, sms_auth, email_auth, conversation, quota, checkin, feedback, user_exceptions,
-        speaking, admin_speaking, app_release,
+        speaking, admin_speaking, app_release, camp, admin_camp,
     )
     from app.utils.publication import prepare_public_content
     public_dependencies = [Depends(prepare_public_content)]
@@ -481,6 +481,8 @@ def create_app() -> FastAPI:
     app.include_router(speaking.router, prefix="/api/v1/speaking", tags=["speaking"])
     app.include_router(app_release.router, prefix="/api/v1/app", tags=["app"])
     app.include_router(app_release.admin_router, prefix="/api/v1/admin", tags=["admin-app-release"])
+    app.include_router(camp.router, prefix="/api/v1/camp", tags=["camp"], dependencies=public_dependencies)
+    app.include_router(admin_camp.router, prefix="/api/v1/admin", tags=["admin-camp"])
 
     @app.get("/api/v1/health")
     async def health_check():

@@ -1,0 +1,516 @@
+"""Comprehensive unit and API tests for the 7-day travel camp."""
+from datetime import date, timedelta
+import json
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import app.models  # noqa: F401
+from app.camp.travel_content import TRAVEL_CAMP, all_expressions, get_day
+from app.database import Base, get_db
+from app.models.camp import CampAttempt, CampEnrollment, CampOrder, CampRedeemCode, CampRoleplaySession
+from app.models.learning_funnel import LearningFunnelEvent
+from app.models.quota import QuotaTransaction, UserQuota
+from app.models.user import User
+from app.routers import admin_camp, camp, learn, quota as quota_router
+from app.routers.auth import get_current_user
+from app.utils import camp as camp_utils
+from app.utils import camp_ai, quota as quota_utils, ratelimit, speaking_audio, speaking_evaluator
+
+ADMIN_HEADERS = {"X-API-Key": "change-me-in-production"}
+OPENID_8678 = "sms:13800008678"
+OPENID_OTHER = "sms:13800001234"
+OPENID_EMAIL = "email:traveler@example.com"
+
+
+class CampTestBase(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.SessionLocal = sessionmaker(bind=self.engine, expire_on_commit=False, autoflush=False)
+        Base.metadata.create_all(self.engine)
+        ratelimit._buckets.clear()
+
+        self.db = self.SessionLocal()
+        self.db.add_all([
+            User(openid=OPENID_8678, nickname="Alice8678"),
+            User(openid=OPENID_OTHER, nickname="Bob1234"),
+            User(openid=OPENID_EMAIL, email="traveler@example.com", nickname="EmailUser"),
+        ])
+        self.db.commit()
+
+        app = FastAPI()
+        app.include_router(camp.router, prefix="/api/v1/camp")
+        app.include_router(admin_camp.router, prefix="/api/v1/admin")
+        app.include_router(quota_router.router, prefix="/api/v1/quota")
+        app.include_router(learn.router, prefix="/api/v1/learn")
+
+        self.current_openid = OPENID_8678
+
+        def override_get_db():
+            with self.SessionLocal() as session:
+                yield session
+
+        def override_user(db=Depends(get_db)):
+            return db.query(User).filter(User.openid == self.current_openid).one()
+
+        app.dependency_overrides[get_db] = override_get_db
+        app.dependency_overrides[get_current_user] = override_user
+        self.client = TestClient(app)
+
+        patch.object(
+            quota_utils,
+            "get_settings",
+            return_value=SimpleNamespace(CONVERSATION_GIFT_MINUTES=15),
+        ).start()
+        self.addCleanup(patch.stopall)
+
+    def tearDown(self):
+        self.client.close()
+        self.db.close()
+        self.engine.dispose()
+
+    def _complete_day0(self):
+        self.client.post(
+            "/api/v1/camp/travel/onboarding",
+            json={"destination": "Tokyo", "depart_window": "1m", "level": "basic"},
+        )
+        day0 = self.client.get("/api/v1/camp/travel/days/0").json()["content"]
+        with patch.object(
+            speaking_evaluator,
+            "evaluate_transcript",
+            AsyncMock(return_value=({"score": 82, "verdict": "good", "dimension_scores": {}}, {"model": "m", "is_deepseek": False})),
+        ):
+            for item in day0["baseline_speaking"]:
+                r = self.client.post(
+                    "/api/v1/camp/travel/speak",
+                    data={
+                        "day": 0,
+                        "step": "baseline_speak",
+                        "item_id": item["id"],
+                        "client_attempt_id": f"d0-{item['id']}",
+                        "hint_level": 0,
+                        "skipped": False,
+                        "text": item["reference"][0],
+                    },
+                )
+                self.assertEqual(r.status_code, 200, r.text)
+        self.client.post("/api/v1/camp/travel/days/0/steps/baseline_speak")
+        self.client.post(
+            "/api/v1/camp/travel/days/0/steps/baseline_listen",
+            json={"items": [{"item_id": item["id"], "correct": True} for item in day0["baseline_listening"]]},
+        )
+        self.client.post(
+            "/api/v1/camp/travel/days/0/steps/lifesavers",
+            json={"viewed": [x["id"] for x in day0["lifesavers"]]},
+        )
+        chk = self.client.post("/api/v1/camp/travel/days/0/checkin")
+        self.assertEqual(chk.status_code, 200, chk.text)
+        return chk.json()
+
+    def _complete_learning_day(self, day: int):
+        ratelimit._buckets.clear()
+        day_payload = self.client.get(f"/api/v1/camp/travel/days/{day}").json()
+        content = day_payload["content"]
+        r = self.client.post(
+            f"/api/v1/camp/travel/days/{day}/steps/review",
+            json={"items": [{"item_id": item["id"], "self_grade": "known"} for item in content["review_items"]]},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.post(
+            f"/api/v1/camp/travel/days/{day}/steps/learn",
+            json={"viewed": [e["id"] for e in content["expressions"]]},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.post(
+            f"/api/v1/camp/travel/days/{day}/steps/listen",
+            json={"items": [{"item_id": item["id"], "correct": True, "replays": 0} for item in content["listening"]]},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        with patch.object(
+            speaking_evaluator,
+            "evaluate_transcript",
+            AsyncMock(return_value=({"score": 90, "verdict": "excellent", "dimension_scores": {}}, {"model": "m", "is_deepseek": False})),
+        ):
+            for item in content["speaking"]:
+                rs = self.client.post(
+                    "/api/v1/camp/travel/speak",
+                    data={
+                        "day": day,
+                        "step": "speak",
+                        "item_id": item["id"],
+                        "client_attempt_id": f"d{day}-{item['id']}",
+                        "hint_level": 0,
+                        "skipped": False,
+                        "text": item["reference"][0],
+                    },
+                )
+                self.assertEqual(rs.status_code, 200, rs.text)
+        r = self.client.post(f"/api/v1/camp/travel/days/{day}/steps/speak")
+        self.assertEqual(r.status_code, 200, r.text)
+
+        rp = self.client.post("/api/v1/camp/travel/roleplay/start", json={"day": day}).json()
+        task_ids = [t["id"] for t in rp["tasks"]]
+        with patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(
+                side_effect=[
+                    json.dumps({
+                        "reply": "Sure, window seat confirmed.",
+                        "tasks_completed": task_ids,
+                        "complication_triggered": True,
+                        "lifesaver_used": False,
+                        "should_end": True,
+                    }),
+                    json.dumps({"score": 92, "corrections": [], "rescue_zh": "表现很棒"}),
+                ]
+            ),
+        ), patch.object(camp_ai, "resolve_provider", return_value=SimpleNamespace(api_key="k", model="m", protocol="openai_compatible", base_url="http://x")):
+            self.client.post(
+                f"/api/v1/camp/travel/roleplay/{rp['session_id']}/turn",
+                data={"text": "I'd like to check in for my flight and have a window seat please."},
+            )
+            fin = self.client.post(f"/api/v1/camp/travel/roleplay/{rp['session_id']}/finish")
+            self.assertEqual(fin.status_code, 200, fin.text)
+            self.assertTrue(fin.json()["passed"])
+
+        suggested = " ".join(content["checkin_task"]["suggested"])
+        self.client.post(
+            "/api/v1/camp/travel/speak",
+            data={
+                "day": day,
+                "step": "checkin",
+                "item_id": "checkin",
+                "client_attempt_id": f"d{day}-checkin",
+                "hint_level": 0,
+                "skipped": False,
+                "text": f"Hello, {suggested} thank you very much!",
+            },
+        )
+        res = self.client.post(f"/api/v1/camp/travel/days/{day}/checkin")
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+
+class CampTests(CampTestBase):
+    def test_content_integrity_48_expressions_and_slots(self):
+        exprs = all_expressions("Tokyo")
+        self.assertEqual(len(exprs), 48)
+        self.assertEqual(len(TRAVEL_CAMP["day0"]["lifesavers"]), 6)
+        self.assertEqual(len(TRAVEL_CAMP["emergency"]), 4)
+        for e in exprs:
+            self.assertGreaterEqual(len(e["replies"]), 2)
+            if e["slot"] is not None:
+                self.assertGreaterEqual(len(e["slot"]["options"]), 3)
+        d1 = get_day(1, "Tokyo")
+        self.assertIn("Tokyo", d1["expressions"][0]["en"])
+        self.assertIn("东京", d1["expressions"][0]["zh"])
+
+    def test_visibility_allowlist_and_404_gate(self):
+        # 8678 visible by default
+        self.current_openid = OPENID_8678
+        me = self.client.get("/api/v1/camp/me")
+        self.assertEqual(me.status_code, 200)
+        self.assertTrue(me.json()["visible"])
+
+        # 1234 hidden by default -> /me visible=false, /travel returns 404
+        self.current_openid = OPENID_OTHER
+        self.assertFalse(self.client.get("/api/v1/camp/me").json()["visible"])
+        self.assertEqual(self.client.get("/api/v1/camp/travel").status_code, 404)
+
+        # Add email + full openid to allowlist
+        r = self.client.put(
+            "/api/v1/admin/camp/settings",
+            json={"enabled": True, "public": False, "allowlist": f"8678\ntraveler@example.com\n{OPENID_OTHER}"},
+            headers=ADMIN_HEADERS,
+        )
+        self.assertEqual(r.status_code, 200)
+        self.current_openid = OPENID_EMAIL
+        self.assertTrue(self.client.get("/api/v1/camp/me").json()["visible"])
+        self.current_openid = OPENID_OTHER
+        self.assertTrue(self.client.get("/api/v1/camp/me").json()["visible"])
+
+        # enabled=false hides from everyone
+        self.client.put(
+            "/api/v1/admin/camp/settings",
+            json={"enabled": False, "public": True, "allowlist": "8678"},
+            headers=ADMIN_HEADERS,
+        )
+        self.current_openid = OPENID_8678
+        self.assertFalse(self.client.get("/api/v1/camp/me").json()["visible"])
+        self.assertEqual(self.client.get("/api/v1/camp/travel").status_code, 404)
+
+    def test_free_enroll_idempotent(self):
+        r1 = self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        r2 = self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r1.json()["enrollment"]["status"], "onboarding")
+        with self.SessionLocal() as s:
+            self.assertEqual(s.query(CampOrder).filter_by(openid=OPENID_8678).count(), 1)
+            self.assertEqual(s.query(CampEnrollment).filter_by(openid=OPENID_8678).count(), 1)
+
+    def test_camp_redeem_via_quota_unlocks_non_allowlisted_user(self):
+        gen = self.client.post(
+            "/api/v1/admin/camp/redeem-codes",
+            json={"count": 1, "batch": "pilot-1"},
+            headers=ADMIN_HEADERS,
+        )
+        self.assertEqual(gen.status_code, 200)
+        code = gen.json()["codes"][0]["code"]
+        self.assertTrue(code.startswith("CAMP-"))
+
+        self.current_openid = OPENID_OTHER
+        self.assertFalse(self.client.get("/api/v1/camp/me").json()["visible"])
+
+        redeem_resp = self.client.post("/api/v1/quota/redeem", json={"code": f" {code.lower()} "})
+        self.assertEqual(redeem_resp.status_code, 200, redeem_resp.text)
+        self.assertEqual(redeem_resp.json()["camp_slug"], "travel")
+        self.assertEqual(redeem_resp.json()["added_seconds"], 0)
+
+        # Now visible & enrolled
+        self.assertTrue(self.client.get("/api/v1/camp/me").json()["visible"])
+
+        # Re-using the same code fails with 400
+        self.current_openid = OPENID_EMAIL
+        dup = self.client.post("/api/v1/quota/redeem", json={"code": code})
+        self.assertEqual(dup.status_code, 400)
+
+    def test_day_unlock_window_unlock_all_expiry_and_makeup(self):
+        day1_date = date(2026, 12, 17)
+        with patch.object(camp_utils, "camp_today", return_value=day1_date):
+            self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+            self._complete_day0()
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/1").status_code, 200)
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/2").status_code, 403)
+
+        # Day 3 on calendar -> days 1..3 unlocked, day 4 locked
+        with patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)):
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/3").status_code, 200)
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/4").status_code, 403)
+
+        # Admin unlock_all opens day 7 immediately
+        self.client.post(
+            f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
+            json={"action": "unlock_all"},
+            headers=ADMIN_HEADERS,
+        )
+        with patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)):
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/7").status_code, 200)
+
+        # Lock normal and advance past 10-day window -> expired -> makeup extends 3 days
+        self.client.post(
+            f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
+            json={"action": "lock_normal"},
+            headers=ADMIN_HEADERS,
+        )
+        expired_day = day1_date + timedelta(days=10)
+        with patch.object(camp_utils, "camp_today", return_value=expired_day):
+            home = self.client.get("/api/v1/camp/travel/home").json()
+            self.assertEqual(home["enrollment"]["status"], "expired")
+            self.assertTrue(home["makeup_available"])
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/2").status_code, 403)
+
+            mk = self.client.post("/api/v1/camp/travel/makeup")
+            self.assertEqual(mk.status_code, 200, mk.text)
+            self.assertEqual(mk.json()["enrollment"]["status"], "active")
+            self.assertEqual(self.client.get("/api/v1/camp/travel/days/2").status_code, 200)
+            # Second makeup rejected
+            self.assertEqual(self.client.post("/api/v1/camp/travel/makeup").status_code, 409)
+
+    def test_step_guards_speak_409_and_roleplay_blocked(self):
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self._complete_day0()
+        r_speak = self.client.post("/api/v1/camp/travel/days/1/steps/speak")
+        self.assertEqual(r_speak.status_code, 409)
+        self.assertEqual(r_speak.json()["detail"]["code"], "step_incomplete")
+
+        r_rp = self.client.post("/api/v1/camp/travel/days/1/steps/roleplay", json={})
+        self.assertEqual(r_rp.status_code, 400)
+
+    def test_roleplay_turn_failure_502_no_mutation_and_finish_pass(self):
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self._complete_day0()
+        rp = self.client.post("/api/v1/camp/travel/roleplay/start", json={"day": 1}).json()
+        sid = rp["session_id"]
+
+        with patch.object(camp_ai, "chat_completion", AsyncMock(side_effect=camp_ai.ProviderError("down"))), \
+             patch.object(camp_ai, "resolve_provider", return_value=SimpleNamespace(api_key="k", model="m", protocol="openai_compatible", base_url="http://x")):
+            fail_resp = self.client.post(f"/api/v1/camp/travel/roleplay/{sid}/turn", data={"text": "Hello"})
+            self.assertEqual(fail_resp.status_code, 502)
+
+        with self.SessionLocal() as s:
+            row = s.query(CampRoleplaySession).filter_by(id=sid).one()
+            self.assertEqual(row.user_turns, 0)
+            self.assertEqual(len(json.loads(row.turns_json)), 1)  # only opening line
+
+        with patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(side_effect=[
+                json.dumps({
+                    "reply": "Got it, Gate 12 at 8:40.",
+                    "tasks_completed": ["t1", "t2", "t3"],
+                    "complication_triggered": True,
+                    "lifesaver_used": True,
+                    "should_end": True,
+                }),
+                json.dumps({
+                    "score": 88,
+                    "corrections": [{"said": "Window", "better": "Could I have a window seat?", "why_zh": "完整句更礼貌"}],
+                    "rescue_zh": "使用救命句非常稳",
+                }),
+            ]),
+        ), patch.object(camp_ai, "resolve_provider", return_value=SimpleNamespace(api_key="k", model="m", protocol="openai_compatible", base_url="http://x")):
+            ok_turn = self.client.post(f"/api/v1/camp/travel/roleplay/{sid}/turn", data={"text": "Could you say that again?"})
+            self.assertEqual(ok_turn.status_code, 200)
+            self.assertTrue(ok_turn.json()["ended"])
+            fin = self.client.post(f"/api/v1/camp/travel/roleplay/{sid}/finish")
+            self.assertEqual(fin.status_code, 200)
+            self.assertTrue(fin.json()["passed"])
+            self.assertEqual(fin.json()["score"], 88)
+
+    def test_full_7_day_completion_grants_reward_once(self):
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self._complete_day0()
+        self.client.post(
+            f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
+            json={"action": "unlock_all"},
+            headers=ADMIN_HEADERS,
+        )
+        for d in range(1, 7):
+            res = self._complete_learning_day(d)
+            self.assertFalse(res["finished"])
+
+        # Day 7 weak_review + final + checkin
+        d7 = self.client.get("/api/v1/camp/travel/days/7").json()["content"]
+        self.client.post(
+            "/api/v1/camp/travel/days/7/steps/weak_review",
+            json={"items": [{"item_id": x["id"], "self_grade": "known"} for x in d7["review_items"]]},
+        )
+        rp7 = self.client.post("/api/v1/camp/travel/roleplay/start", json={"day": 7}).json()
+        task_ids7 = [t["id"] for t in rp7["tasks"]]
+        with patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(side_effect=[
+                json.dumps({
+                    "reply": "Great job across all stations!",
+                    "tasks_completed": task_ids7,
+                    "complication_triggered": True,
+                    "lifesaver_used": True,
+                    "should_end": True,
+                }),
+                json.dumps({
+                    "score": 89,
+                    "corrections": [],
+                    "rescue_zh": "全程救场冷静清晰",
+                    "dims": {"task": 100, "intel": 85, "resp": 86, "fluency": 88},
+                }),
+            ]),
+        ), patch.object(camp_ai, "resolve_provider", return_value=SimpleNamespace(api_key="k", model="m", protocol="openai_compatible", base_url="http://x")):
+            self.client.post(f"/api/v1/camp/travel/roleplay/{rp7['session_id']}/turn", data={"text": "Completed all 6 stations."})
+            self.client.post(f"/api/v1/camp/travel/roleplay/{rp7['session_id']}/finish")
+
+        fin_chk = self.client.post("/api/v1/camp/travel/days/7/checkin")
+        self.assertEqual(fin_chk.status_code, 200, fin_chk.text)
+        body = fin_chk.json()
+        self.assertTrue(body["finished"])
+        self.assertEqual(body["reward_seconds"], 600)
+        self.assertEqual(body["final"]["level"], "excellent")
+
+        # Repeat checkin must not grant reward twice
+        fin_chk2 = self.client.post("/api/v1/camp/travel/days/7/checkin")
+        self.assertEqual(fin_chk2.status_code, 200)
+        self.assertEqual(fin_chk2.json()["reward_seconds"], 0)
+
+        with self.SessionLocal() as s:
+            grants = s.query(QuotaTransaction).filter_by(openid=OPENID_8678, note="camp:travel:complete").all()
+            self.assertEqual(len(grants), 1)
+            self.assertEqual(grants[0].amount_seconds, 600)
+
+        report = self.client.get("/api/v1/camp/travel/report")
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.json()["certificate"]["level"], "excellent")
+        phrasebook = self.client.get("/api/v1/camp/travel/phrasebook")
+        self.assertEqual(phrasebook.status_code, 200)
+        self.assertEqual(len(phrasebook.json()["days"]), 6)
+
+    def test_admin_overview_students_orders_and_reset_restores_code(self):
+        gen = self.client.post(
+            "/api/v1/admin/camp/redeem-codes",
+            json={"count": 1, "batch": "reset-test"},
+            headers=ADMIN_HEADERS,
+        ).json()
+        code = gen["codes"][0]["code"]
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "redeem", "code": code})
+        self._complete_day0()
+
+        students = self.client.get("/api/v1/admin/camp/students", headers=ADMIN_HEADERS).json()
+        self.assertEqual(students["total"], 1)
+        self.assertEqual(students["items"][0]["openid"], OPENID_8678)
+
+        orders = self.client.get("/api/v1/admin/camp/orders", headers=ADMIN_HEADERS).json()
+        self.assertEqual(orders["total"], 1)
+        self.assertEqual(orders["items"][0]["channel"], "redeem")
+
+        detail = self.client.get(f"/api/v1/admin/camp/students/{OPENID_8678}", headers=ADMIN_HEADERS).json()
+        self.assertEqual(detail["enrollment"]["destination"], "Tokyo")
+
+        overview = self.client.get("/api/v1/admin/camp/overview", headers=ADMIN_HEADERS).json()
+        self.assertEqual(overview["totals"]["enrolled"], 1)
+
+        reset = self.client.post(
+            f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
+            json={"action": "reset"},
+            headers=ADMIN_HEADERS,
+        )
+        self.assertEqual(reset.status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/admin/camp/students", headers=ADMIN_HEADERS).json()["total"], 0)
+        # Code restored to unused
+        with self.SessionLocal() as s:
+            row = s.query(CampRedeemCode).filter_by(code=code).one()
+            self.assertIsNone(row.used_by)
+
+    def test_camp_funnel_events_accepted(self):
+        resp = self.client.post(
+            "/api/v1/learn/funnel-events",
+            json={
+                "events": [
+                    {
+                        "event_id": "camp-ev-1",
+                        "event": "camp_ad_viewed",
+                        "metadata": {"camp": "travel", "day": 1, "camp_step": "ad", "source": "home"},
+                    },
+                    {
+                        "event_id": "camp-ev-2",
+                        "event": "camp_landing_viewed",
+                        "metadata": {"camp": "travel", "source": "home"},
+                    },
+                ]
+            },
+        )
+        self.assertEqual(resp.status_code, 202, resp.text)
+        self.assertEqual(resp.json()["accepted"], 2)
+        with self.SessionLocal() as s:
+            self.assertEqual(s.query(LearningFunnelEvent).count(), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

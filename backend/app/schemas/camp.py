@@ -1,0 +1,62 @@
+"""Pydantic schemas for training camp user and admin endpoints."""
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class CampEnrollRequest(BaseModel):
+    channel: Literal["free", "redeem"]
+    code: Optional[str] = Field(default=None, max_length=32)
+    client_platform: Optional[str] = Field(default=None, max_length=16)
+
+
+class CampOnboardingRequest(BaseModel):
+    destination: Literal["London", "Tokyo", "Paris", "New York", "Sydney"]
+    depart_window: Literal["2w", "1m", "3m", "unknown"]
+    level: Literal["basic", "advanced"] = "basic"
+
+
+class CampStepItemIn(BaseModel):
+    item_id: str = Field(min_length=1, max_length=32)
+    correct: Optional[bool] = None
+    self_grade: Optional[Literal["forgot", "fuzzy", "known"]] = None
+    replays: Optional[int] = Field(default=0, ge=0, le=50)
+
+
+class CampStepSubmitRequest(BaseModel):
+    items: list[CampStepItemIn] = Field(default_factory=list)
+    viewed: list[str] = Field(default_factory=list)
+    duration_sec: Optional[int] = Field(default=None, ge=0, le=7200)
+
+
+class CampRoleplayStartRequest(BaseModel):
+    day: int = Field(ge=1, le=7)
+
+
+class AdminCampSettingsUpdate(BaseModel):
+    enabled: bool
+    public: bool
+    allowlist: str = ""
+
+
+class AdminCampStudentActionRequest(BaseModel):
+    action: Literal["unlock_all", "lock_normal", "extend_window", "reset"]
+
+
+class AdminCampRedeemGenerateRequest(BaseModel):
+    count: int = Field(ge=1, le=200)
+    batch: Optional[str] = Field(default=None, max_length=64)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class CampUserBrief(BaseModel):
+    slug: str
+    title: str
+    subtitle: str
+    price_cents: int
+    original_price_cents: int
+    enrollment: Optional[dict[str, Any]] = None
+
+
+class CampMeResponse(BaseModel):
+    visible: bool
+    camps: list[CampUserBrief] = Field(default_factory=list)

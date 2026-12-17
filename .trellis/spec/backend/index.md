@@ -28,6 +28,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Category Translation Speaking](./speaking-practice.md) | Reviewed category banks, 20-question gates, ElevenLabs-only STT/TTS, transcript evaluation and deterministic summaries | Filled |
 | [Learning Check-In Rewards](./checkin.md) | Completion-gated 7-day quota ladder, Shanghai release day, transactional receipt and idempotent grant | Filled |
 | [Learning Funnel Analytics](./learning-funnel.md) | Client funnel batch ingestion, allowed events/metadata, idempotency, admin summary/journey and user deletion cascade | Filled |
+| [7-Day Travel Camp](./camp.md) | Feature gate/allowlist, 10-day window, 6-step flow, turn-based AI roleplay, CAMP redeem codes and admin controls | Filled |
 
 ---
 

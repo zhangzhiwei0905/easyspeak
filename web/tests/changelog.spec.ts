@@ -2,11 +2,20 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.28 mobile feedback safe-area and keyboard scroll fixes', () => {
+test('current release notes describe v0.28.29 staged rollout and analytics improvements', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.28')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 14:03:28')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.29')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 15:05:00')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['灰度功能开关', '运营埋点', '兑换码']) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.28 release notes describe v0.28.28 mobile feedback safe-area and keyboard scroll fixes', () => {
+  const v02828 = APP_CHANGELOG.find((entry) => entry.version === '0.28.28')
+  expect(v02828?.date).toBe('2026-12-17 14:03:28')
+  expect(v02828?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     'FeedbackReplyBanner',
     '安全区',
@@ -16,7 +25,7 @@ test('current release notes describe v0.28.28 mobile feedback safe-area and keyb
     'visualViewport',
     '滚动条',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02828?.summary).toContain(change)
   }
 })
 

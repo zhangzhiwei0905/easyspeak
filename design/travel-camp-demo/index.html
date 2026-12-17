@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EasySpeak · 出国旅行 7 天打卡营 交互原型</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  .ph { --p:#6434df; --ink:#252b3a; --bg:#fffdf5; --hero:#f1ebff; --card:#f7f5fc; --mint:#9bf1cd; --amber:#ffd05b; --pink:#ff78c5; --mut:#59657c; }
+  .ph { background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+  .ph .cd { background:#fff; border:2px solid var(--ink); border-radius:8px; box-shadow:3px 3px 0 var(--ink); }
+  .ph .cd-flat { background:#fff; border:1.5px solid #cdc9d6; border-radius:8px; }
+  .ph .bp { background:var(--p); color:#fff; border:2px solid var(--ink); border-radius:8px; box-shadow:3px 3px 0 var(--ink); font-weight:700; transition:transform .08s, box-shadow .08s; }
+  .ph .bp:active { transform:translate(2px,2px); box-shadow:1px 1px 0 var(--ink); }
+  .ph .bp:disabled { opacity:.45; }
+  .ph .bg2 { background:#fff; color:var(--ink); border:2px solid var(--ink); border-radius:8px; font-weight:600; }
+  .ph .chip { border:1.5px solid var(--ink); border-radius:999px; padding:4px 12px; font-size:13px; background:#fff; }
+  .ph .chip.on { background:var(--p); color:#fff; }
+  .ph .eb { font-size:11px; letter-spacing:.12em; font-weight:700; color:var(--p); }
+  .ph .mut { color:var(--mut); }
+  .ph .slot { background:var(--amber); border-bottom:2px solid var(--ink); padding:0 4px; border-radius:3px; }
+  .ph .seg { height:6px; border-radius:99px; background:#e3dff0; flex:1; overflow:hidden; }
+  .ph .seg > i { display:block; height:100%; background:var(--p); transition:width .3s; }
+  .ph .bub-ai { background:var(--card); border:1.5px solid #cdc9d6; border-radius:12px 12px 12px 3px; }
+  .ph .bub-me { background:var(--p); color:#fff; border-radius:12px 12px 3px 12px; }
+  .ph .scroll::-webkit-scrollbar { width:0; }
+  .pulse { animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { transform:scale(1.08); opacity:.7; } }
+  .pop { animation:pop .35s ease-out; }
+  @keyframes pop { from { transform:scale(.9); opacity:0; } to { transform:none; opacity:1; } }
+  .toast { animation:toast 2.6s forwards; }
+  @keyframes toast { 0%{opacity:0;transform:translate(-50%,10px)} 10%,85%{opacity:1;transform:translate(-50%,0)} 100%{opacity:0} }
+</style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+<div class="px-4 py-4 max-w-[1180px] mx-auto">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+    <div>
+      <div class="text-base font-semibold">出国旅行 7 天打卡营 · 交互原型</div>
+      <div class="text-xs text-[var(--muted-foreground)]">点击手机里的按钮体验完整流程；右侧说明每一屏如何接入现有功能</div>
+    </div>
+    <label class="text-xs flex items-center gap-2 text-[var(--muted-foreground)]">演示状态
+      <select id="status" class="bg-[var(--card)] border border-[var(--border)] rounded px-2 py-1 text-[var(--foreground)]">
+        <option value="none">未报名</option>
+        <option value="day1">已开营 · 今天 Day1</option>
+        <option value="day4">营中 · Day4（Day2 断卡）</option>
+        <option value="done">已结营</option>
+      </select>
+    </label>
+  </div>
+  <div id="jump" class="flex gap-2 overflow-x-auto whitespace-nowrap pb-2 mb-3 text-xs"></div>
+  <div class="flex flex-col md:flex-row gap-5 items-start">
+    <div class="mx-auto md:mx-0 shrink-0 relative" style="width:380px;max-width:100%">
+      <div class="ph relative overflow-hidden" style="height:760px;border:10px solid #1d1f26;border-radius:38px;">
+        <div class="flex justify-between items-center px-6 pt-2 pb-1 text-[12px] font-semibold"><span>9:41</span><span>●●● 5G ▮</span></div>
+        <div id="phone" class="scroll overflow-y-auto" style="height:calc(100% - 26px)"></div>
+        <div id="toast"></div>
+      </div>
+    </div>
+    <div id="panel" class="flex-1 min-w-0 w-full"></div>
+  </div>
+</div>
+
+<script>
+const DAYS = [
+  { d:0, t:'开营', s:'目标卡 + 6 句救命句', i:'🎒' },
+  { d:1, t:'机场', s:'值机 · 安检 · 登机', i:'✈️' },
+  { d:2, t:'入境与交通', s:'入境问答 · 买票 · 打车', i:'🛂' },
+  { d:3, t:'酒店', s:'入住 · 报修 · 退房', i:'🏨' },
+  { d:4, t:'餐厅', s:'点单 · 过敏 · 买单', i:'🍽️' },
+  { d:5, t:'购物退税', s:'试穿 · 付款 · 退税', i:'🛍️' },
+  { d:6, t:'问路与救场', s:'问路 · 景点 · 求助', i:'🧭' },
+  { d:7, t:'结营通关', s:'全程模拟 · 成绩单', i:'🏅' },
+];
+const STEPS = [
+  { k:'复习昨日', m:2, i:'🔁' }, { k:'学新表达', m:5, i:'📇' }, { k:'听力辨认', m:3, i:'🎧' },
+  { k:'开口翻译', m:3, i:'🎙️' }, { k:'AI 角色扮演', m:3, i:'🤖' }, { k:'打卡输出', m:1, i:'📮' },
+];
+const DEST = { London:'伦敦', Tokyo:'东京', Paris:'巴黎', 'New York':'纽约', Sydney:'悉尼' };
+const LIFE = [
+  ['Sorry, I don\'t understand. Could you say that again?','没听懂，能再说一遍吗？'],
+  ['Could you speak more slowly, please?','能说慢一点吗？'],
+  ['Could you write it down for me?','能帮我写下来吗？'],
+  ['How do you say this in English?','这个用英语怎么说？'],
+  ['Just a moment, please.','请稍等一下。'],
+  ['Excuse me, could you help me, please?','打扰一下，能帮我一下吗？'],
+];
+
+const S = {
+  screen:'home', status:'none', dest:'London', depart:'1 个月内', level:'基础版',
+  ob:0, testing:false, pay:false, step:1, done:new Set(), day1Done:false,
+  rv:{ i:0, shown:false }, ln:{ i:0, slot:{ 0:'window', 1:null } }, ls:{ i:0, pick:null, slow:0 },
+  sp:{ hint:0, rec:'idle' }, rp:{ turn:0, log:[], tasks:[0,0,0], ended:false, life:false, typing:false },
+  ck:{ rec:'idle' },
+};
+
+function say(t, slow) {
+  try { const u = new SpeechSynthesisUtterance(t); u.lang='en-US'; u.rate = slow ? .65 : .95; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch(e) {}
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.innerHTML = `<div class="toast absolute left-1/2 bottom-20 z-50 bg-[#252b3a] text-white text-[13px] px-4 py-2 rounded-lg shadow-lg whitespace-nowrap">${msg}</div>`;
+  setTimeout(()=>{ if(el.firstChild) el.innerHTML=''; }, 2700);
+}
+const destZh = () => DEST[S.dest];
+const ply = (t, slow) => `<button class="w-8 h-8 shrink-0 rounded-full border-2 border-[#252b3a] bg-white text-[13px]" data-act="say" data-arg="${t.replace(/"/g,'&quot;')}" data-slow="${slow?1:''}">🔊</button>`;
+
+/* ---------- 状态 → 天数进度 ---------- */
+function dayState(d) {
+  if (S.status === 'none') return 'locked';
+  if (S.status === 'done') return 'done';
+  if (S.status === 'day1') { if (d===0) return 'done'; if (d===1) return S.day1Done ? 'done' : 'today'; if (d===2 && S.day1Done) return 'tomorrow'; return 'locked'; }
+  if (S.status === 'day4') { if (d<=3) return d===2 ? 'missed' : 'done'; if (d===4) return 'today'; return 'locked'; }
+}
+const todayDay = () => S.status==='day4' ? 4 : 1;
+
+/* ---------- 通用组件 ---------- */
+function tabbar(active) {
+  const tabs = [['home','🏠','今日'],['library','📚','内容库'],['practice','🏋️','练习'],['vocab','📒','生词本'],['me','👤','我的']];
+  return `<div class="sticky bottom-0 bg-white border-t-2 border-[#252b3a] grid grid-cols-5 text-[11px] py-2 mt-4">${tabs.map(([k,i,l])=>`
+    <button data-act="${k==='home'||k==='practice'?'go':'noop'}" data-arg="${k}" class="flex flex-col items-center gap-0.5 ${active===k?'text-[#6434df] font-bold':'mut'}"><span class="text-[18px]">${i}</span>${l}</button>`).join('')}</div>`;
+}
+function topbar(title, back='camp', right='') {
+  return `<div class="sticky top-0 z-10 bg-[#fffdf5] flex items-center gap-2 px-4 py-2 border-b border-[#e3dff0]">
+    <button data-act="go" data-arg="${back}" class="text-[18px] w-7">‹</button>
+    <div class="flex-1 font-bold text-[15px] truncate">${title}</div>${right}</div>`;
+}
+function stepHeader() {
+  const pct = (S.done.size + 0) / 6;
+  return `<div class="sticky top-0 z-10 bg-[#fffdf5] px-4 pt-2 pb-3 border-b border-[#e3dff0]">
+    <div class="flex items-center gap-2 mb-2">
+      <button data-act="go" data-arg="camp" class="text-[18px] w-6">✕</button>
+      <div class="flex-1 text-[13px] font-bold">Day1 机场 · ${STEPS[S.step-1].i} ${STEPS[S.step-1].k}</div>
+      <div class="text-[12px] mut">${S.step}/6 · 约 ${STEPS[S.step-1].m} 分钟</div>
+    </div>
+    <div class="flex gap-1">${STEPS.map((s,i)=>`<div class="seg"><i style="width:${S.done.has(i+1)?100:(i+1===S.step?35:0)}%"></i></div>`).join('')}</div>
+  </div>`;
+}
+function nextBtn(label='继续', ok=true) {
+  return `<div class="sticky bottom-0 bg-gradient-to-t from-[#fffdf5] via-[#fffdf5] to-transparent pt-6 pb-4 px-4">
+    <button class="bp w-full py-3 text-[15px]" data-act="nextStep" ${ok?'':'disabled'}>${label}</button></div>`;
+}
+
+/* ---------- 屏幕 ---------- */
+const V = {};
+
+V.home = () => {
+  let camp = '';
+  if (S.status === 'none') camp = `
+    <div class="cd p-4 relative overflow-hidden" style="background:linear-gradient(135deg,#f1ebff,#fff 70%)">
+      <div class="absolute -right-3 -top-2 text-[64px] opacity-90">✈️</div>
+      <div class="eb">NEW · 7 天打卡营</div>
+      <div class="text-[19px] font-extrabold mt-1 leading-snug">出国旅行英语<br/>7 天搞定 7 个关键场景</div>
+      <div class="text-[12px] mut mt-1">每天 15 分钟 · AI 角色扮演 · 结营证书</div>
+      <div class="flex items-center gap-3 mt-3">
+        <button class="bp px-4 py-2 text-[13px]" data-act="go" data-arg="landing">¥9.9 了解详情 →</button>
+        <span class="text-[12px] mut line-through">¥69</span><span class="text-[12px] text-[#ad3448] font-semibold">首期体验价</span>
+      </div>
+    </div>`;
+  else if (S.status === 'done') camp = `
+    <div class="cd p-3 flex items-center gap-3">
+      <div class="text-[28px]">🏅</div>
+      <div class="flex-1"><div class="text-[14px] font-bold">已结营 · 出发倒计时 18 天</div><div class="text-[12px] mut">今天有 6 条营内表达到期复习（+7 天）</div></div>
+      <button class="bg2 px-3 py-1.5 text-[12px]" data-act="go" data-arg="report">成绩单</button>
+    </div>`;
+  else {
+    const d = todayDay(); const dd = DAYS[d]; const fin = S.status==='day1' && S.day1Done;
+    camp = `
+    <div class="cd p-4" style="background:#f1ebff">
+      <div class="flex items-center justify-between"><div class="eb">TRAVEL CAMP · DAY ${d}/7</div><span class="text-[12px] font-semibold">🛫 ${destZh()} · ${S.depart}</span></div>
+      <div class="flex items-center gap-3 mt-2">
+        <div class="text-[34px]">${fin?'✅':dd.i}</div>
+        <div class="flex-1"><div class="text-[18px] font-extrabold">${fin?'今日已打卡':dd.t}</div><div class="text-[12px] mut">${fin?'明天解锁 Day2 入境与交通':dd.s+' · 约 15 分钟'}</div></div>
+      </div>
+      <div class="flex gap-1 mt-3">${STEPS.map((s,i)=>`<div class="seg"><i style="width:${fin||S.done.has(i+1)?100:0}%"></i></div>`).join('')}</div>
+      <div class="flex gap-2 mt-3">
+        <button class="bp flex-1 py-2.5 text-[14px]" data-act="${fin?'go':'startDay'}" data-arg="camp">${fin?'查看营地':'开始今日任务 →'}</button>
+      </div>
+    </div>`;
+  }
+  const themeTag = S.status==='day1'||S.status==='day4' ? '<span class="chip text-[11px] !py-0.5">营期内可选</span>' : '';
+  return `<div class="px-4 pt-3">
+    <div class="flex items-center justify-between mb-3"><div class="text-[22px] font-extrabold">今日</div><div class="text-[12px] mut">12 月 17 日 · 周四</div></div>
+    ${camp}
+    <div class="cd mt-4 overflow-hidden">
+      <div class="h-24 bg-[#9bf1cd] flex items-center justify-center text-[40px]">☕</div>
+      <div class="p-4">
+        <div class="flex items-center justify-between"><div class="eb">DAILY THEME · 日常表达</div>${themeTag}</div>
+        <div class="text-[18px] font-extrabold mt-1">咖啡店点单</div><div class="text-[13px] mut">Ordering at a café</div>
+        <div class="text-[12px] mut mt-2">6 个短语 · 10 个单词</div>
+        <div class="flex gap-2 mt-3"><button class="bg2 flex-1 py-2 text-[13px]" data-act="noop">开始学习</button><button class="bg2 px-3 py-2 text-[13px]" data-act="noop">查看主题</button></div>
+      </div>
+    </div>
+    <div class="cd-flat p-3 mt-4 flex items-center gap-3"><span class="text-[20px]">📅</span><div class="flex-1 text-[13px]"><b>本周打卡 ${S.status==='none'?2:3}/7</b><div class="text-[12px] mut">营地打卡同步计入每日打卡与对话奖励</div></div></div>
+  </div>${tabbar('home')}`;
+};
+
+V.practice = () => `
+  <div class="px-4 pt-3">
+    <div class="text-[22px] font-extrabold mb-3">练习中心</div>
+    <div class="flex gap-2 overflow-x-auto whitespace-nowrap pb-1">${['复习','测验','口语','训练营'].map(t=>`<span class="chip ${t==='训练营'?'on':''}">${t==='训练营'?'⛺ ':''}${t}</span>`).join('')}</div>
+    <div class="eb mt-4 mb-2">我的训练营</div>
+    ${S.status==='none' ? `<div class="cd-flat p-4 text-center text-[13px] mut">还没有参加训练营</div>` : `
+    <button class="cd p-4 w-full text-left flex items-center gap-3" data-act="go" data-arg="camp">
+      <div class="text-[30px]">✈️</div><div class="flex-1"><div class="font-bold">出国旅行 7 天打卡营</div><div class="text-[12px] mut">${S.status==='done'?'已结营 · 30 天复习权限中':'进行中 · Day'+todayDay()+'/7'}</div></div><span>›</span></button>`}
+    <div class="eb mt-5 mb-2">可报名</div>
+    <button class="cd p-4 w-full text-left" data-act="go" data-arg="landing">
+      <div class="flex items-center gap-3"><div class="text-[30px]">🌍</div><div class="flex-1"><div class="font-bold">出国旅行 7 天打卡营</div><div class="text-[12px] mut">7 场景 · 48 条表达 · AI 陪练</div></div><div class="text-right"><div class="font-extrabold text-[#6434df]">¥9.9</div><div class="text-[11px] mut line-through">¥69</div></div></div>
+    </button>
+    <div class="cd-flat p-4 mt-3 opacity-60"><div class="font-bold text-[14px]">职场英语 7 天营</div><div class="text-[12px] mut">即将开放 · 同一套营地框架复用</div></div>
+  </div>${tabbar('practice')}`;
+
+V.landing = () => `
+  ${topbar('出国旅行 7 天打卡营','home')}
+  <div class="px-4 pb-28">
+    <div class="cd p-4 mt-3" style="background:linear-gradient(160deg,#f1ebff,#fff)">
+      <div class="eb">7 DAYS · 15 MIN / DAY</div>
+      <div class="text-[21px] font-extrabold leading-snug mt-1">7 天，独立搞定出国旅行的 7 个关键场景</div>
+      <div class="text-[12px] mut mt-2">结营测评：在没见过的新情境里把事办成，才算通关</div>
+      <div class="grid grid-cols-3 gap-2 mt-3 text-center">${[['48','核心表达'],['7','AI 角色扮演'],['1','结营证书']].map(([n,l])=>`<div class="bg-white rounded-lg border border-[#cdc9d6] py-2"><div class="text-[18px] font-extrabold text-[#6434df]">${n}</div><div class="text-[11px] mut">${l}</div></div>`).join('')}</div>
+    </div>
+    <div class="font-bold mt-5 mb-2">7 天课纲</div>
+    <div class="space-y-1.5">${DAYS.map(d=>`<div class="flex items-center gap-3 cd-flat px-3 py-2"><span class="text-[18px]">${d.i}</span><span class="text-[12px] font-bold w-10">Day${d.d}</span><span class="text-[13px] font-semibold">${d.t}</span><span class="text-[11px] mut ml-auto truncate">${d.s}</span></div>`).join('')}</div>
+    <div class="font-bold mt-5 mb-2">每天 15 分钟，固定 6 步</div>
+    <div class="grid grid-cols-3 gap-2">${STEPS.map(s=>`<div class="cd-flat p-2 text-center"><div class="text-[18px]">${s.i}</div><div class="text-[12px] font-semibold">${s.k}</div><div class="text-[11px] mut">${s.m} 分钟</div></div>`).join('')}</div>
+    <div class="font-bold mt-5 mb-2">适合 / 不适合</div>
+    <div class="cd-flat p-3 text-[12px] space-y-1">
+      <div>✅ 1–6 个月内出国，能读简单句但开口卡壳</div><div>✅ 每天能拿出 15 分钟，愿意开口录音</div>
+      <div class="mut">✖ 零基础（建议先学基础内容） · ✖ 已能自由对话 · ✖ 只想背单词</div>
+    </div>
+    <div class="font-bold mt-5 mb-2">规则</div>
+    <div class="cd-flat p-3 text-[12px] space-y-1"><div>📆 10 天内完成 7 课即可结营，赠 1 张补卡</div><div>🎁 完课得 10 分钟 AI 对话 + 20 元抵扣券</div><div>🔁 结营后 30 天复习推送（+3/+7/+14 天）</div><div class="mut">未通关 3 天内可免费重测 · 退款规则见协议</div></div>
+  </div>
+  <div class="absolute bottom-0 left-0 right-0 bg-white border-t-2 border-[#252b3a] px-4 py-3 flex items-center gap-3">
+    <div><div class="text-[20px] font-extrabold text-[#6434df]">¥9.9</div><div class="text-[11px] mut line-through">原价 ¥69</div></div>
+    <button class="bp flex-1 py-3" data-act="pay">立即报名</button>
+  </div>
+  ${S.pay ? `<div class="absolute inset-0 bg-black/40 z-40 flex items-end" data-act="closePay"><div class="bg-white w-full rounded-t-2xl p-4 pop" data-act="stay">
+    <div class="font-bold mb-3">选择报名方式</div>
+    <button class="bp w-full py-3 mb-2" data-act="paid">微信支付 ¥9.9</button>
+    <button class="bg2 w-full py-3" data-act="paid">使用兑换码（过渡期）</button>
+    <div class="text-[11px] mut mt-2 text-center">遇到问题联系客服 · 报名即同意《用户协议》《隐私政策》</div></div></div>` : ''}`;
+
+V.onboard = () => {
+  const head = `${topbar('Day0 · 开营','home', `<span class="text-[12px] mut">${S.ob+1}/4</span>`)}
+    <div class="px-4 pt-3"><div class="flex gap-1 mb-4">${[0,1,2,3].map(i=>`<div class="seg"><i style="width:${i<=S.ob?100:0}%"></i></div>`).join('')}</div>`;
+  if (S.ob === 0) return head + `
+    <div class="text-[20px] font-extrabold">你要去哪里？</div><div class="text-[12px] mut mb-3">例句会带入你的目的地，更有代入感</div>
+    <div class="flex flex-wrap gap-2">${Object.entries(DEST).map(([en,zh])=>`<button class="chip ${S.dest===en?'on':''}" data-act="set" data-k="dest" data-arg="${en}">${zh}</button>`).join('')}</div>
+    <div class="font-bold mt-5 mb-2 text-[14px]">什么时候出发？</div>
+    <div class="flex flex-wrap gap-2">${['2 周内','1 个月内','3 个月内','还没定'].map(x=>`<button class="chip ${S.depart===x?'on':''}" data-act="set" data-k="depart" data-arg="${x}">${x}</button>`).join('')}</div>
+    <div class="font-bold mt-5 mb-2 text-[14px]">难度</div>
+    <div class="grid grid-cols-2 gap-2">${[['基础版','中文选项 · 慢速音频'],['进阶版','无中文 · 正常语速 · 更多突发']].map(([k,d])=>`<button class="${S.level===k?'cd':'cd-flat'} p-3 text-left" data-act="set" data-k="level" data-arg="${k}"><div class="font-bold text-[14px]">${k}</div><div class="text-[11px] mut">${d}</div></button>`).join('')}</div>
+    <div class="text-[11px] mut mt-2">测评后会自动推荐，之后也能切换</div>
+    </div>${nextOb('下一步：5 分钟基线测评')}`;
+  if (S.ob === 1) return head + `
+    <div class="text-[20px] font-extrabold">基线测评</div><div class="text-[12px] mut mb-3">不判对错，只测起点 · 6 句口语 + 6 道听力</div>
+    <div class="cd p-4">
+      <div class="eb">口语 1/6 · 机场</div>
+      <div class="text-[16px] font-bold mt-1">“我想办理去${destZh()}的航班值机。”</div>
+      <div class="text-[12px] mut mt-1">用英语说出来</div>
+      <div class="flex justify-center mt-5"><button class="w-16 h-16 rounded-full bg-[#6434df] border-2 border-[#252b3a] text-white text-[26px] ${S.testing?'pulse':''}" data-act="baseline">🎙️</button></div>
+      <div class="text-center text-[12px] mut mt-2">${S.testing?'测评中…（演示自动完成 12 题）':'点击开始（演示会模拟完成）'}</div>
+    </div></div>`;
+  if (S.ob === 2) return head + `
+    <div class="text-[20px] font-extrabold">你的起点报告</div>
+    <div class="cd p-4 mt-3 text-center" style="background:#fff3cf">
+      <div class="text-[12px] mut">现在能独立完成的场景</div><div class="text-[44px] font-extrabold">1<span class="text-[20px] mut">/7</span></div>
+      <div class="text-[12px]">✅ 机场问路　⬜ 值机　⬜ 入境　⬜ 酒店　⬜ 餐厅　⬜ 购物　⬜ 救场</div>
+    </div>
+    <div class="cd-flat p-3 mt-3 text-[12px]"><b>最需要加强：</b>听懂对方的回复（数字、时间、登机口）。<br/>推荐难度：<b>${S.level}</b></div>
+    <div class="text-[12px] mut mt-3">7 天后再测一次，用同一把尺子对比进步。</div></div>${nextOb('下一步：学 6 句救命句')}`;
+  return head + `
+    <div class="text-[20px] font-extrabold">6 句救命句</div><div class="text-[12px] mut mb-3">全程反复出现，结营必考。卡住时先用它们</div>
+    <div class="space-y-2">${LIFE.map(([en,zh])=>`<div class="cd-flat p-3 flex items-center gap-3">${ply(en)}<div><div class="text-[13px] font-semibold">${en}</div><div class="text-[11px] mut">${zh}</div></div></div>`).join('')}</div>
+    <div class="cd p-4 mt-4" style="background:#9bf1cd">
+      <div class="eb !text-[#252b3a]">MY TRAVEL GOAL</div>
+      <div class="text-[17px] font-extrabold mt-1">🛫 ${destZh()} · ${S.depart}出发</div>
+      <div class="text-[12px] mt-1">目标：独立搞定 7 个场景 · ${S.level}</div>
+      <div class="text-[11px] mt-2 opacity-70">↑ 个人目标卡，可分享到社群自我介绍</div>
+    </div></div>${nextOb('开营！进入营地')}`;
+};
+const nextOb = (l) => `<div class="sticky bottom-0 bg-[#fffdf5] p-4 mt-4"><button class="bp w-full py-3" data-act="nextOb">${l}</button></div>`;
+
+V.camp = () => {
+  const d = todayDay();
+  const fin = S.status==='day1' && S.day1Done;
+  return `${topbar('出国旅行 7 天打卡营','home','<span class="text-[12px] mut">规则</span>')}
+  <div class="px-4 pt-3 pb-6">
+    <div class="cd p-4" style="background:#252b3a;color:#fff">
+      <div class="flex justify-between text-[12px] opacity-80"><span>🛫 ${destZh()} · ${S.depart}</span><span>营期剩余 ${S.status==='day4'?6:9} 天</span></div>
+      <div class="flex items-end gap-2 mt-2"><div class="text-[34px] font-extrabold leading-none">${S.status==='done'?7:(S.status==='day4'?2:(fin?1:0))}</div><div class="text-[14px] mb-1 opacity-80">/ 7 课完成</div>
+        <div class="ml-auto text-right text-[12px]"><div>🎟️ 补卡 ×1</div><div class="opacity-70">10 天内完成即可结营</div></div></div>
+      <div class="flex gap-1 mt-3">${DAYS.slice(1).map(x=>{const st=dayState(x.d);return `<div class="flex-1 h-2 rounded-full ${st==='done'?'bg-[#9bf1cd]':st==='today'?'bg-[#ffd05b]':st==='missed'?'bg-[#ff78c5]':'bg-white/20'}"></div>`}).join('')}</div>
+    </div>
+    <div class="font-bold mt-5 mb-2">旅程路线</div>
+    <div class="relative pl-6">
+      <div class="absolute left-[11px] top-3 bottom-3 border-l-2 border-dashed border-[#cdc9d6]"></div>
+      ${DAYS.map(x=>{const st=dayState(x.d);
+        const badge = {done:'<span class="text-[11px] font-bold text-[#226747]">✓ 已打卡</span>', today:'<span class="text-[11px] font-bold text-[#6434df]">今天</span>', missed:'<span class="text-[11px] font-bold text-[#ad3448]">未完成 · 可补学</span>', tomorrow:'<span class="text-[11px] mut">明天解锁</span>', locked:'<span class="text-[11px] mut">🔒</span>'}[st];
+        const act = st==='today'||st==='missed' ? 'startDay' : (x.d===7&&S.status==='done'?'go':(st==='done'?'review':'locked'));
+        return `<div class="relative mb-2">
+          <div class="absolute -left-6 top-3 w-[22px] h-[22px] rounded-full border-2 border-[#252b3a] flex items-center justify-center text-[11px] ${st==='done'?'bg-[#9bf1cd]':st==='today'?'bg-[#ffd05b]':st==='missed'?'bg-[#ff78c5]':'bg-white'}">${x.d}</div>
+          <button class="${st==='today'?'cd':'cd-flat'} w-full p-3 text-left flex items-center gap-3 ${st==='locked'||st==='tomorrow'?'opacity-55':''}" data-act="${act}" data-arg="report">
+            <span class="text-[22px]">${x.i}</span><div class="flex-1 min-w-0"><div class="text-[14px] font-bold">${x.t}</div><div class="text-[11px] mut truncate">${x.s}</div></div>${badge}
+          </button>
+          ${st==='today' ? `<div class="mt-2 ml-1 grid grid-cols-6 gap-1">${STEPS.map((s,i)=>`<div class="text-center"><div class="text-[16px] ${S.done.has(i+1)?'':'grayscale opacity-60'}">${s.i}</div><div class="text-[10px] mut leading-tight">${s.k}</div></div>`).join('')}</div>`:''}
+        </div>`}).join('')}
+    </div>
+    <div class="cd-flat p-3 mt-3 text-[12px]"><b>打卡判定：</b>6 步全部完成 + AI 任务清单全部达成。只看卡片不算打卡。</div>
+    <div class="grid grid-cols-2 gap-2 mt-3">
+      <button class="bg2 py-2 text-[12px]" data-act="noop">📄 随身句卡</button>
+      <button class="bg2 py-2 text-[12px]" data-act="noop">💬 学员社群</button>
+    </div>
+  </div>`;
+};
+
+/* --- 每日 6 步 --- */
+V.step = () => stepHeader() + (STEPV[S.step]()) ;
+const STEPV = {};
+
+STEPV[1] = () => {
+  const cards = [['没听懂对方时，请他再说一遍', LIFE[0][0]], ['数字、地址听不清，请对方写下来', LIFE[2][0]]];
+  const c = cards[S.rv.i];
+  return `<div class="px-4 pt-4">
+    <div class="text-[12px] mut mb-2">先在心里说出来，再翻看 · ${S.rv.i+1}/${cards.length}（实际 6 题）</div>
+    <div class="cd p-5 min-h-[220px] flex flex-col">
+      <div class="eb">主动回忆</div>
+      <div class="text-[18px] font-bold mt-2">${c[0]}</div>
+      ${S.rv.shown ? `<div class="mt-auto pt-4 border-t border-dashed border-[#cdc9d6] pop"><div class="flex items-center gap-2">${ply(c[1])}<div class="text-[15px] font-semibold">${c[1]}</div></div></div>` : `<button class="mt-auto bg2 py-2 text-[13px]" data-act="rvShow">想好了，翻看答案</button>`}
+    </div>
+    ${S.rv.shown ? `<div class="grid grid-cols-3 gap-2 mt-4">${[['忘了','#fff0f2'],['模糊','#fff3cf'],['记得','#e9fff5']].map(([l,bg])=>`<button class="bg2 py-2.5 text-[13px]" style="background:${bg}" data-act="rvGrade" data-arg="${l}">${l}</button>`).join('')}</div><div class="text-[11px] mut mt-2 text-center">“忘了/模糊”会进入营内错题，Day7 弱项复习再出现</div>` : ''}
+  </div>`;
+};
+
+STEPV[2] = () => {
+  const cards = [
+    { en:['I\'d like to check in for the flight to ', S.ln.slot[1]||S.dest, '.'], zh:`我想办理去${DEST[S.ln.slot[1]||S.dest]}的航班值机。`, opts:Object.keys(DEST).slice(0,3).concat(S.dest).filter((v,i,a)=>a.indexOf(v)===i), k:1, fn:'值机柜台开口第一句', err:'check in 是固定搭配；不要说 “I want to check”' },
+    { en:['Could I have a ', S.ln.slot[0], ' seat, please?'], zh: S.ln.slot[0]==='window'?'能给我一个靠窗座位吗？':'能给我一个靠过道的座位吗？', opts:['window','aisle'], k:0, fn:'选座时', err:'aisle 的 s 不发音，读作 /aɪl/' },
+    { en:['I have one bag to check and one ', 'carry-on', '.'], zh:'我有一件托运行李和一件随身行李。', opts:null, fn:'被问行李时', err:'“托运”不要说 send my bag，这里 check = 托运' },
+  ];
+  const c = cards[S.ln.i]; const full = c.en.join('');
+  return `<div class="px-4 pt-4 pb-2">
+    <div class="text-[12px] mut mb-2">表达卡 ${S.ln.i+1}/3（实际 8 条）· 点亮黄色槽位可替换</div>
+    <div class="cd p-5">
+      <div class="flex items-center justify-between"><span class="eb">${c.fn}</span><span class="flex gap-1">${ply(full)}${ply(full,1).replace('🔊','🐢')}</span></div>
+      <div class="text-[19px] font-bold mt-3 leading-relaxed">${c.en[0]}<span class="slot">${c.en[1]}</span>${c.en[2]}</div>
+      <div class="text-[13px] mut mt-1">${c.zh}</div>
+      ${c.opts ? `<div class="mt-4"><div class="text-[11px] mut mb-1">换一个试试：</div><div class="flex flex-wrap gap-2">${c.opts.map(o=>`<button class="chip ${(S.ln.slot[c.k]||S.dest)===o?'on':''}" data-act="slot" data-k="${c.k}" data-arg="${o}">${o}</button>`).join('')}</div></div>`:''}
+      <div class="mt-4 p-3 rounded-lg bg-[#fff0f2] text-[12px]">⚠️ 易错：${c.err}</div>
+      <div class="mt-3 p-3 rounded-lg bg-[#f7f5fc] text-[12px]"><b>对方可能回：</b>${['May I see your passport?','Window or aisle?','Please put your bag on the scale.'][S.ln.i]} ${ply(['May I see your passport?','Window or aisle?','Please put your bag on the scale.'][S.ln.i])}</div>
+      <div class="flex gap-3 mt-3 text-[12px] mut"><span>☆ 收藏</span><span>📖 点词查词典</span></div>
+    </div>
+  </div>${S.ln.i<2 ? `<div class="sticky bottom-0 bg-[#fffdf5] p-4"><button class="bp w-full py-3" data-act="lnNext">下一张</button></div>` : nextBtn('学完了，去听力')}`;
+};
+
+STEPV[3] = () => {
+  const qs = [
+    { a:'Your flight is delayed by two hours.', o:['航班取消了','航班延误两小时','两点开始登机'], r:1 },
+    { a:'Boarding starts at six forty, at gate twelve.', o:['6:14 · 20 号口','6:40 · 12 号口','4:16 · 12 号口'], r:1 },
+  ];
+  const q = qs[S.ls.i]; const p = S.ls.pick;
+  return `<div class="px-4 pt-4">
+    <div class="text-[12px] mut mb-2">听对方说了什么 · ${S.ls.i+1}/2（实际 6 题，重点练数字）</div>
+    <div class="cd p-5 text-center">
+      <div class="eb">值机员说：</div>
+      <div class="flex justify-center gap-4 mt-4">
+        <button class="w-16 h-16 rounded-full bg-[#6434df] border-2 border-[#252b3a] text-white text-[24px]" data-act="lsPlay">▶</button>
+        <button class="w-16 h-16 rounded-full bg-white border-2 border-[#252b3a] text-[22px]" data-act="lsSlow">🐢</button>
+      </div>
+      <div class="text-[11px] mut mt-2">${S.ls.slow?`已慢速重播 ${S.ls.slow} 次（每次 -2 分）`:'可慢速重播，少量扣分'}</div>
+      ${p!==null ? `<div class="mt-3 text-[13px] font-semibold pop">“${q.a}”</div>`:''}
+    </div>
+    <div class="space-y-2 mt-4">${q.o.map((o,i)=>{let cls='bg2'; if(p!==null){ if(i===q.r) cls+=' !bg-[#e9fff5] !border-[#226747]'; else if(i===p) cls+=' !bg-[#fff0f2] !border-[#ad3448]'; }
+      return `<button class="${cls} w-full py-3 text-[14px]" data-act="lsPick" data-arg="${i}" ${p!==null?'disabled':''}>${o}</button>`}).join('')}</div>
+  </div>${p!==null ? (S.ls.i<1 ? `<div class="sticky bottom-0 bg-[#fffdf5] p-4"><button class="bp w-full py-3" data-act="lsNext">下一题</button></div>` : nextBtn('去开口说')) : ''}`;
+};
+
+STEPV[4] = () => {
+  const h = S.sp.hint; const st = S.sp.rec;
+  const hints = ['🔑 关键词：aisle seat','🧩 句首：Could I have …','📖 参考：Could I have an aisle seat, please?'];
+  return `<div class="px-4 pt-4">
+    <div class="text-[12px] mut mb-2">中文情境 → 说英文 · 1/6（3 句当日 + 2 句变体 + 1 句昨日）</div>
+    <div class="cd p-5">
+      <div class="eb">变体题 · 换个槽位</div>
+      <div class="text-[17px] font-bold mt-2">你想坐得方便上厕所，跟值机员要一个<u>靠过道</u>的座位。</div>
+      <div class="mt-4 space-y-1.5">${hints.slice(0,h).map(x=>`<div class="text-[13px] bg-[#fff3cf] rounded-md px-3 py-1.5 pop">${x}</div>`).join('')}</div>
+      ${st!=='done' && h<3 ? `<button class="text-[12px] text-[#6434df] font-semibold mt-2" data-act="hint">卡住了？给我提示（${['-5','-10','-20'][h]} 分）</button>`:''}
+      ${st==='done' ? `<div class="mt-4 p-3 rounded-lg bg-[#e9fff5] pop">
+          <div class="flex justify-between items-center"><span class="text-[12px] mut">你说的</span><span class="text-[22px] font-extrabold text-[#226747]">${Math.max(60, 92-[0,5,10,20][h])}</span></div>
+          <div class="text-[14px] font-semibold">Could I have an <span class="bg-[#9bf1cd] px-1 rounded">aisle</span> seat please?</div>
+          <div class="text-[11px] mut mt-1">意思传达 ✓ · 发音 aisle ✓ · 可加 please 前停顿更自然</div></div>` : ''}
+    </div>
+    <div class="flex flex-col items-center mt-6">
+      ${st==='done' ? '' : `<button class="w-20 h-20 rounded-full bg-[#6434df] border-2 border-[#252b3a] text-white text-[30px] shadow-[3px_3px_0_#252b3a] ${st==='rec'?'pulse':''}" data-act="rec">🎙️</button>
+      <div class="text-[12px] mut mt-2">${st==='rec'?'录音中…（演示 2 秒后自动评分）':'点击开始录音'}</div>
+      <button class="text-[12px] mut mt-3 underline" data-act="skip">跳过此题</button>`}
+    </div>
+  </div>${st==='done' ? nextBtn('去 AI 角色扮演') : ''}`;
+};
+
+const RP = [
+  { ai:'Good morning! Where are you flying today?', opts:[[`I'd like to check in for the flight to ${'{D}'}.`,0],['London.',-1]] },
+  { ai:'Great. May I see your passport, please?', opts:[['Here\'s my passport and booking confirmation.',-1],['Yes.',-1]] },
+  { ai:'Thank you. Window or aisle?', opts:[['Could I have a window seat, please?',0],['Window.',0]] },
+  { ai:'⚠️ Oh, I\'m sorry. Your flight is delayed by two hours.', burst:true, opts:[['Sorry, I don\'t understand. Could you say that again?','life'],['What time is boarding now?',2]] },
+  { ai:'Boarding now starts at eight forty, at gate twelve.', opts:[['So boarding is at 8:40, gate 12. Has the gate changed?',1],['OK, thanks.',1]] },
+  { ai:'No, it\'s still gate 12. Have a nice flight!', end:true },
+];
+STEPV[5] = () => {
+  const r = S.rp; const tasks = ['完成值机并选到靠窗座位','确认登机时间和登机口','突发：航班延误，问清新的登机时间'];
+  const cur = RP[r.turn];
+  const log = r.log.map(m=>m.me ? `<div class="flex justify-end"><div class="bub-me px-3 py-2 text-[13px] max-w-[80%]">${m.t}</div></div>` : `<div class="flex gap-2 items-start"><div class="w-7 h-7 rounded-full bg-[#ffd05b] border-2 border-[#252b3a] flex items-center justify-center text-[13px] shrink-0">🧑‍✈️</div><div class="bub-ai px-3 py-2 text-[13px] max-w-[80%] ${m.burst?'!bg-[#fff0f2] !border-[#ad3448]':''}">${m.t}</div></div>`).join('');
+  return `<div class="px-4 pt-3">
+    <div class="cd-flat p-3 bg-white">
+      <div class="flex justify-between items-center mb-1"><span class="text-[12px] font-bold">🎯 任务清单</span><span class="text-[11px] mut">AI 值机员 · 实时教练（轻量）</span></div>
+      ${tasks.map((t,i)=>`<div class="text-[12px] flex gap-2 ${r.tasks[i]?'text-[#226747] font-semibold':''}"><span>${r.tasks[i]?'✅':'⬜'}</span>${t}</div>`).join('')}
+    </div>
+    <div class="space-y-2.5 mt-3 pb-2">${log}</div>
+    ${r.ended ? `<div class="cd p-4 mt-3 pop">
+        <div class="flex justify-between items-center"><div class="font-bold">对话结束 · 任务 3/3 达成</div><div class="text-[22px] font-extrabold text-[#6434df]">88</div></div>
+        <div class="text-[12px] mt-2 space-y-1">
+          <div>💡 <b>Window.</b> → <i>Could I have a window seat, please?</i>（完整句更礼貌）</div>
+          <div>💡 <b>Yes.</b> → <i>Here's my passport.</i>（递东西时用 Here's）</div>
+          <div>💡 听到延误时${r.life?'用了救命句，<b class="text-[#226747]">救场 +5</b>':'可以先确认：<i>Sorry, how long is the delay?</i>'}</div>
+        </div>
+        <div class="text-[11px] mut mt-2">消耗约 3 分钟营内 AI 额度（不占用个人对话余额）</div>
+      </div>` : `
+    <div class="mt-3 pb-4">
+      <div class="text-[11px] mut mb-1.5 flex justify-between"><span>${r.typing?'⌨️ 打字模式':'🎙️ 语音模式（演示中点选你要说的话）'}</span><button class="text-[#6434df]" data-act="typing">${r.typing?'切回语音':'网络不好？切换打字'}</button></div>
+      <div class="space-y-2">${(r.log.length && r.log[r.log.length-1].me) ? '<div class="text-[12px] mut">对方正在回复…</div>' : ''}${(r.log.length && r.log[r.log.length-1].me ? [] : (cur.opts||[])).map(([t],i)=>`<button class="bg2 w-full text-left px-3 py-2.5 text-[13px]" data-act="rpSay" data-arg="${i}">${t.replace('{D}', S.dest)}</button>`).join('')}</div>
+    </div>`}
+  </div>${r.ended ? nextBtn('最后一步：打卡输出') : ''}`;
+};
+
+STEPV[6] = () => {
+  const st = S.ck.rec;
+  return `<div class="px-4 pt-4">
+    ${st!=='done' ? `<div class="cd p-5">
+      <div class="eb">30–45 秒语音任务</div>
+      <div class="text-[16px] font-bold mt-2">假装你在${destZh()}机场值机：报目的地、要靠窗座位、问登机口。</div>
+      <div class="text-[12px] mut mt-2">可用：check in for · Could I have a … seat · Has the gate changed?</div>
+      <div class="flex flex-col items-center mt-6">
+        <button class="w-20 h-20 rounded-full bg-[#ff78c5] border-2 border-[#252b3a] text-[30px] shadow-[3px_3px_0_#252b3a] ${st==='rec'?'pulse':''}" data-act="ckRec">🎙️</button>
+        <div class="text-[12px] mut mt-2">${st==='rec'?'录音中 0:32 …':'点击录音'}</div>
+      </div></div>` : `
+    <div class="text-center text-[13px] font-bold text-[#226747] mb-2">🎉 Day1 打卡成功</div>
+    <div class="cd overflow-hidden pop">
+      <div class="p-4" style="background:linear-gradient(140deg,#6434df,#8f6bff);color:#fff">
+        <div class="text-[11px] tracking-widest opacity-80">EASYSPEAK · TRAVEL CAMP</div>
+        <div class="text-[22px] font-extrabold mt-1">Day 1 / 7 ✈️ 机场</div>
+        <div class="text-[12px] opacity-90">目的地 ${destZh()} · ${S.depart}出发</div>
+      </div>
+      <div class="p-4 text-[12px] space-y-1.5">
+        <div class="flex justify-between"><span class="mut">AI 任务</span><b>3/3 达成 · 88 分</b></div>
+        <div class="flex justify-between"><span class="mut">今日新表达</span><b>8 条</b></div>
+        <div class="flex justify-between"><span class="mut">打卡语音</span><b>0:32 ▶</b></div>
+        <div class="pt-2 border-t border-dashed border-[#cdc9d6] italic">“Could I have a window seat, please?”</div>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-2 mt-3"><button class="bg2 py-2 text-[13px]" data-act="noop">保存图片</button><button class="bg2 py-2 text-[13px]" data-act="noop">发到社群</button></div>
+    <div class="cd-flat p-3 mt-3 text-[12px]">📅 同步计入本周打卡 · 对话奖励 +5 分钟</div>`}
+  </div>${st==='done' ? `<div class="sticky bottom-0 bg-[#fffdf5] p-4"><button class="bp w-full py-3" data-act="finishDay">完成，回到营地</button></div>` : ''}`;
+};
+
+V.report = () => `
+  ${topbar('结营成绩单','camp')}
+  <div class="px-4 pt-3 pb-6">
+    <div class="cd p-5 text-center" style="background:linear-gradient(160deg,#fff3cf,#fff)">
+      <div class="text-[40px]">🏅</div>
+      <div class="eb">CERTIFICATE · 优秀</div>
+      <div class="text-[19px] font-extrabold mt-1">出国旅行 7 天打卡营 · 通关</div>
+      <div class="flex justify-center items-end gap-6 mt-3">
+        <div><div class="text-[12px] mut">Day0 起点</div><div class="text-[26px] font-extrabold mut">35</div></div>
+        <div class="text-[20px] mb-2">→</div>
+        <div><div class="text-[12px] mut">结营</div><div class="text-[40px] font-extrabold text-[#6434df] leading-none">86</div></div>
+      </div>
+      <div class="text-[12px] mt-2">能独立完成的场景 <b>1/7 → 7/7</b></div>
+    </div>
+    <div class="font-bold mt-5 mb-2">分项（全新情境 · 2 个随机突发）</div>
+    <div class="space-y-2">${[['任务完成',40,90],['可懂度',25,82],['听懂并回应',20,85],['流利与救场',15,80]].map(([k,w,v])=>`
+      <div><div class="flex justify-between text-[12px]"><span>${k} <span class="mut">${w}%</span></span><b>${v}</b></div><div class="seg !h-2"><i style="width:${v}%"></i></div></div>`).join('')}</div>
+    <div class="font-bold mt-5 mb-2">最值得继续练的 3 条</div>
+    <div class="space-y-1.5 text-[12px]">${['I\'m allergic to peanuts. Does this contain nuts?','Can I get a tax refund form?','I\'ve lost my wallet. What should I do?'].map(t=>`<div class="cd-flat p-2.5 flex gap-2 items-center">${ply(t)}${t}</div>`).join('')}</div>
+    <div class="grid grid-cols-2 gap-2 mt-4">
+      <button class="bg2 py-2.5 text-[13px]" data-act="noop">📄 导出随身句卡</button><button class="bg2 py-2.5 text-[13px]" data-act="noop">🖼️ 分享海报</button>
+    </div>
+    <div class="cd p-4 mt-3" style="background:#9bf1cd"><div class="font-bold">🎁 完课奖励已到账</div><div class="text-[12px] mt-1">10 分钟 AI 对话 · 20 元会员抵扣券</div><button class="bp w-full py-2.5 mt-3 text-[13px]" data-act="noop">用券开通会员 / 报名下一期</button></div>
+  </div>`;
+
+/* ---------- 右侧说明 ---------- */
+const NOTE = {
+  home: { t:'入口：今日页顶部', see:['未报名：一张营地推广卡（可关闭）','营中：营地任务卡顶替主位，日常主题降为“可选”','结营后：变成复习提醒 + 出发倒计时'], reuse:['Home 推送卡样式、进度条','WeeklyCheckIn 周打卡（营地打卡同步计入）'], add:['CampEntryCard 组件（3 种状态）','GET /camp/me 营地状态'] },
+  practice: { t:'入口：练习中心新增“训练营”标签', see:['和复习 / 测验 / 口语并列','我的训练营 + 可报名列表'], reuse:['PracticeTabs 标签结构'], add:['训练营列表页，后续可上“职场营”等，共用同一框架'] },
+  landing: { t:'落地页 + 报名', see:['卖点、课纲、每天时长、适合谁、规则、价格','底部固定报名按钮'], reuse:['兑换码 RedeemCode（过渡期支付）','Recharge 页的支付 UI'], add:['/camp/travel 落地页','CampEnrollment 报名记录 + 在线支付（P0）'] },
+  onboard: { t:'Day0 开营（约 8 分钟）', see:['填目的地 / 出发时间 / 难度','5 分钟基线测评 → 起点报告','6 句救命句 + 目标卡'], reuse:['useSpeakingRecorder 录音 + 口语评分','TTS 发音'], add:['基线测评题组 + 起点报告','目的地写入例句模板（槽位）'] },
+  camp: { t:'营地主页：旅程路线图', see:['7 站路线，按天解锁','营期 10 天窗口 + 1 张补卡','断卡显示“可补学”，不锁后续'], reuse:['成就体系（结营发营地徽章）'], add:['/camp 主页','后端判定：解锁、窗口、补卡、过期'] },
+  step1: { t:'第 1 步 · 复习昨日（2 分钟）', see:['先想后看的主动回忆，不给选项','忘了 / 模糊 → 进营内错题'], reuse:['MemoryQueue / SRS 复习算法','营内表达进入现有复习队列，结营后照常推送'], add:['营内错题集（供 Day7 弱项复习）'] },
+  step2: { t:'第 2 步 · 学新表达（5 分钟）', see:['8 张表达卡：功能、槽位、例句、易错点、对方回复','槽位可替换（目的地自动带入）'], reuse:['PhraseCard、TTS 正常 / 慢速','DictPopup 点词查词、收藏'], add:['槽位字段 + 替换词表','“对方可能回复”字段与音频'] },
+  step3: { t:'第 3 步 · 听力辨认（3 分钟）', see:['听对方回复 → 选意思 / 下一步','慢速重播扣少量分'], reuse:['TTS 音频、AnswerFeedback 对错反馈'], add:['新题型：回复听力辨认（数字 / 方向重点）'] },
+  step4: { t:'第 4 步 · 开口翻译（3 分钟）', see:['中文情境 → 录音说英文','提示阶梯：关键词 → 句首 → 参考答案（扣分不中断）','可跳过'], reuse:['口语翻译 Speaking 的录音、转写、评分'], add:['提示阶梯 + 跳过（文档 P0）','变体题生成（换槽位）'] },
+  step5: { t:'第 5 步 · AI 角色扮演（3 分钟）', see:['顶部任务清单，完成即打勾','中段触发突发状况','结束给 3 条纠错 + 救场加分','可切换打字模式'], reuse:['Conversation topic 模式 + coach 纠错','ConversationHintSheet 提示、Recap 复盘'], add:['任务清单 / 突发写入系统提示词','结构化评分返回','失败原因 + 重试 + 不扣额度（P0）','营内独立 AI 额度'] },
+  step6: { t:'第 6 步 · 打卡输出（1 分钟）', see:['30–45 秒语音小任务','生成打卡卡片，可存图 / 发群'], reuse:['RecapCardDialog 分享卡','LearningCheckIn 打卡 + 对话奖励'], add:['营地打卡判定：6 步 + 任务清单全达成'] },
+  report: { t:'Day7 结营成绩单', see:['与 Day0 同尺对比','4 维评分 + 3 条弱项','证书、随身句卡、完课奖励'], reuse:['成就墙 / 庆祝动效','对话额度发放'], add:['结营全程模拟（6 站串联 + 随机突发）','成绩单 / 证书 / PDF 句卡','未通关 3 天内免费重测'] },
+};
+function renderPanel() {
+  const key = S.screen==='step' ? 'step'+S.step : S.screen;
+  const n = NOTE[key];
+  const li = (arr, dot) => arr.map(x=>`<li class="flex gap-2"><span class="${dot}">●</span><span>${x}</span></li>`).join('');
+  document.getElementById('panel').innerHTML = `
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-4">
+      <div class="text-xs text-[var(--muted-foreground)]">当前屏</div>
+      <div class="text-base font-semibold mt-0.5">${n.t}</div>
+      <div class="mt-3 text-xs font-semibold text-[var(--muted-foreground)]">用户看到</div>
+      <ul class="mt-1 space-y-1 text-[13px]">${li(n.see,'text-[var(--primary)]')}</ul>
+      <div class="mt-3 text-xs font-semibold text-[var(--muted-foreground)]">复用现有</div>
+      <ul class="mt-1 space-y-1 text-[13px]">${li(n.reuse,'text-[var(--success)]')}</ul>
+      <div class="mt-3 text-xs font-semibold text-[var(--muted-foreground)]">需要新增</div>
+      <ul class="mt-1 space-y-1 text-[13px]">${li(n.add,'text-[var(--warning)]')}</ul>
+    </div>
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-4 mt-3 text-[13px]">
+      <div class="font-semibold mb-2">每日学习节奏（营中）</div>
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">${STEPS.map((s,i)=>`<button data-jstep="${i+1}" class="rounded border border-[var(--border)] p-2 text-center ${S.screen==='step'&&S.step===i+1?'bg-[var(--primary)] text-[var(--primary-foreground)]':''}"><div>${s.i}</div><div class="text-xs">${s.k}</div><div class="text-xs opacity-70">${s.m}′</div></button>`).join('')}</div>
+      <div class="text-xs text-[var(--muted-foreground)] mt-2">早上推送当日任务 → 用户自选时间学 15 分钟 → 21:00 未完成再提醒一次。营期内日常主题不强制，营地打卡即算当日打卡。</div>
+    </div>`;
+}
+
+const JUMPS = [['home','今日页入口'],['practice','练习中心'],['landing','落地页'],['onboard','Day0 开营'],['camp','营地主页'],['step','每日 6 步'],['report','结营成绩单']];
+function renderJump() {
+  document.getElementById('jump').innerHTML = JUMPS.map(([k,l])=>`<button data-jump="${k}" class="px-3 py-1.5 rounded-full border border-[var(--border)] ${S.screen===k?'bg-[var(--primary)] text-[var(--primary-foreground)]':'bg-[var(--card)]'}">${l}</button>`).join('');
+}
+function render(keepScroll) {
+  const ph = document.getElementById('phone'); const y = ph.scrollTop;
+  ph.innerHTML = V[S.screen]();
+  ph.scrollTop = keepScroll ? y : 0;
+  if (keepScroll === 'bottom') ph.scrollTop = ph.scrollHeight;
+  renderPanel(); renderJump();
+  document.getElementById('status').value = S.status;
+}
+function resetDay() {
+  S.done = new Set(); S.step = 1; S.rv={i:0,shown:false}; S.ln={i:0,slot:{0:'window',1:null}}; S.ls={i:0,pick:null,slow:0};
+  S.sp={hint:0,rec:'idle'}; S.rp={turn:0,log:[{t:RP[0].ai}],tasks:[0,0,0],ended:false,life:false,typing:false}; S.ck={rec:'idle'};
+}
+resetDay();
+
+const A = {
+  noop(){ toast('原型中未展开该入口'); },
+  stay(){},
+  go(a){ if(a==='library'||a==='vocab'||a==='me') return A.noop(); if(a==='camp' && S.status==='none'){ S.screen='landing'; return render(); } S.screen=a; render(); },
+  say(a, el){ say(a, el.dataset.slow); },
+  set(a, el){ S[el.dataset.k]=a; render(true); },
+  pay(){ S.pay=true; render(true); },
+  closePay(){ S.pay=false; render(true); },
+  paid(){ S.pay=false; S.ob=0; S.screen='onboard'; toast('报名成功 · 营期 10 天'); render(); },
+  baseline(){ if(S.testing) return; S.testing=true; render(true); setTimeout(()=>{ S.testing=false; S.ob=2; render(); }, 1600); },
+  nextOb(){ if(S.ob===0){ S.ob=1; return render(); } if(S.ob<3){ S.ob++; return render(); } S.status='day1'; S.day1Done=false; resetDay(); S.screen='camp'; toast('开营成功！Day1 已解锁'); render(); },
+  startDay(){ if(S.status==='day4') toast('原型只做了 Day1 完整内容，已为你打开 Day1'); resetDay(); S.screen='step'; render(); },
+  review(){ toast('已完成的课可随时回看与重练'); },
+  locked(){ toast('按天解锁 · 到当天自动开放'); },
+  nextStep(){ S.done.add(S.step); if(S.step<6){ S.step++; render(); } },
+  rvShow(){ S.rv.shown=true; render(true); },
+  rvGrade(a){ if(a!=='记得') toast('已加入营内错题，Day7 再练'); if(S.rv.i<1){ S.rv.i++; S.rv.shown=false; render(); } else { S.done.add(1); S.step=2; render(); } },
+  slot(a, el){ S.ln.slot[el.dataset.k]=a; render(true); say(document.querySelector('#phone .slot').parentElement.textContent.replace(/\s+/g,' ')); },
+  lnNext(){ S.ln.i++; render(); },
+  lsPlay(){ const q=['Your flight is delayed by two hours.','Boarding starts at six forty, at gate twelve.'][S.ls.i]; say(q); },
+  lsSlow(){ const q=['Your flight is delayed by two hours.','Boarding starts at six forty, at gate twelve.'][S.ls.i]; S.ls.slow++; say(q,1); render(true); },
+  lsPick(a){ S.ls.pick=+a; render(true); },
+  lsNext(){ S.ls.i++; S.ls.pick=null; S.ls.slow=0; render(); },
+  hint(){ S.sp.hint++; render(true); },
+  rec(){ if(S.sp.rec==='rec') return; S.sp.rec='rec'; render(true); setTimeout(()=>{ S.sp.rec='done'; render(true); say('Could I have an aisle seat, please?'); }, 2000); },
+  skip(){ toast('已跳过，计入错题'); S.sp.rec='done'; S.sp.hint=3; render(true); },
+  typing(){ S.rp.typing=!S.rp.typing; toast(S.rp.typing?'已切到打字模式 · 不扣额度':'已切回语音'); render(true); },
+  rpSay(a){
+    const r=S.rp; const cur=RP[r.turn]; const [t,eff]=cur.opts[+a];
+    r.log.push({ me:true, t:t.replace('{D}', S.dest) });
+    if(eff==='life'){ r.life=true; r.log.push({ t:'Of course. Your flight is delayed — by two hours.' }); render('bottom'); return; }
+    if(r.turn===2) r.tasks[0]=1;
+    if(r.turn===3) r.tasks[2]=1;
+    if(r.turn===4) r.tasks[1]=1;
+    r.turn++; const nx=RP[r.turn];
+    setTimeout(()=>{ r.log.push({ t:nx.ai, burst:nx.burst }); if(nx.burst) toast('⚡ 突发状况出现！'); if(nx.end){ r.tasks=[1,1,1]; r.ended=true; } say(nx.ai.replace('⚠️','')); render('bottom'); }, 450);
+    render('bottom');
+  },
+  ckRec(){ if(S.ck.rec==='rec') return; S.ck.rec='rec'; render(true); setTimeout(()=>{ S.ck.rec='done'; S.done.add(6); render(); }, 1800); },
+  finishDay(){ S.day1Done=true; if(S.status!=='day1') S.status='day1'; S.screen='camp'; toast('Day1 打卡成功 · 计入每日打卡 +5 分钟'); render(); },
+};
+
+document.addEventListener('click', (e)=>{
+  const j = e.target.closest('[data-jump]');
+  if (j) { const k=j.dataset.jump;
+    if (k==='onboard') { S.ob=0; }
+    if ((k==='camp'||k==='step') && S.status==='none') { S.status='day1'; }
+    if (k==='step') resetDay();
+    if (k==='report') S.status='done';
+    S.screen=k; render(); return; }
+  const js = e.target.closest('[data-jstep]');
+  if (js) { if(S.status==='none') S.status='day1'; if(S.screen!=='step') resetDay(); S.screen='step'; S.step=+js.dataset.jstep; for(let i=1;i<S.step;i++) S.done.add(i); render(); return; }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const fn = A[el.dataset.act]; if (fn) fn(el.dataset.arg, el);
+});
+document.getElementById('status').addEventListener('change', (e)=>{
+  S.status = e.target.value; S.day1Done=false; resetDay();
+  S.screen = S.status==='done' ? 'report' : (S.status==='none' ? 'home' : 'home'); render();
+});
+render();
+</script>
+</body>
+</html>

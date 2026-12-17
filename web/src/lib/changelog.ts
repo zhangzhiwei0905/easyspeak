@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.29',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-17 15:05:00',
+    summary: '体验优化与新功能灰度测试：新增灰度功能开关与运营埋点，完善兑换码分发流程，并修复若干细节体验。',
+  },
+  {
     version: '0.28.28',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-17 14:03:28',

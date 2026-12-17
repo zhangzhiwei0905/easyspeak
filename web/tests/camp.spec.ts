@@ -49,9 +49,9 @@ function buildMockDay1() {
       {
         id: 'd1e4',
         en: 'Could I have a [[window]] seat, please?',
-        zh: '能给我一个靠窗座位吗？',
+        zh: '能给我一个[[靠窗]]座位吗？',
         function_zh: '值机选座时',
-        slot: { token: 'window', options: ['window', 'aisle', 'front-row'] },
+        slot: { token: 'window', options: ['window', 'aisle', 'front-row'], options_zh: ['靠窗', '靠过道', '前排'] },
         example: 'Could I have a window seat, please?',
         tip_zh: 'aisle 的 s 不发音，读作 /aɪl/。',
         replies: [
@@ -379,6 +379,12 @@ test('2 & 6. allowlisted user sees ¥0 / ¥9.9 ad, enrolls into Day0, and emits 
 })
 
 test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow including slot, hint ladder, 502 retry and checkin', async ({ page }) => {
+  const ttsRequests: string[] = []
+  page.on('request', (req) => {
+    if (req.url().includes('/api/v1/tts')) {
+      ttsRequests.push(decodeURIComponent(req.url()))
+    }
+  })
   await mockApp(page)
   await setupCampMocks(page, { visible: true, activeDay1: true, roleplayFailFirst: true })
   await page.setViewportSize({ width: 390, height: 844 })
@@ -395,10 +401,13 @@ test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow includin
   await page.getByRole('button', { name: '想好了，翻看答案' }).click()
   await page.getByRole('button', { name: '记得' }).click()
 
-  // Step 2: Expressions + slot switch
+  // Step 2: Expressions + slot switch syncs both EN and ZH
   await expect(page.locator('.camp-slot')).toHaveText('window')
+  await expect(page.locator('.camp-slot-zh')).toHaveText('靠窗')
   await page.getByRole('button', { name: 'aisle', exact: true }).click()
   await expect(page.locator('.camp-slot')).toHaveText('aisle')
+  await expect(page.locator('.camp-slot-zh')).toHaveText('靠过道')
+  await expect(page.getByText('能给我一个靠过道座位吗？')).toBeVisible()
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-day1-expression-390.png') })
   await page.getByRole('button', { name: /学完了，去听力辨认/ }).click()
 
@@ -416,13 +425,21 @@ test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow includin
   await expect(page.getByText('85')).toBeVisible()
   await page.getByRole('button', { name: /完成口语练习/ }).click()
 
-  // Step 5: Roleplay with 502 retry & task checkmarks
+  // Step 5: Roleplay optimistic user bubble, 502 retry without duplicate, and AI TTS
   await page.getByRole('button', { name: /切换打字/ }).click()
-  await page.getByLabel('角色扮演回复输入').fill("I'd like to check in for London and have a window seat.")
-  await page.getByLabel('角色扮演回复输入').press('Enter')
+  const roleplayInput = page.getByLabel('角色扮演回复输入')
+  await roleplayInput.fill("I'd like to check in for London and have a window seat.")
+  await roleplayInput.press('Enter')
+  await expect(roleplayInput).toHaveValue('')
+  await expect(page.locator('.camp-bubble--me')).toHaveCount(1)
+  await expect(page.locator('.camp-bubble--me')).toContainText("I'd like to check in for London and have a window seat.")
   await expect(page.getByText('AI 暂时没有回应，请重试')).toBeVisible()
   await page.getByRole('button', { name: /重试这一轮/ }).click()
   await expect(page.getByText(/对话通关/)).toBeVisible()
+  await expect(page.locator('.camp-bubble--me')).toHaveCount(1)
+  await expect(page.locator('.camp-bubble--ai')).toHaveCount(2)
+  await expect(page.locator('.camp-bubble--ai').last()).toContainText('Gate 12')
+  expect(ttsRequests.some((u) => u.includes('Your flight is delayed to 8:40 at Gate 12'))).toBe(true)
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-day1-roleplay-390.png') })
   await page.getByRole('button', { name: /继续下一步/ }).click()
 

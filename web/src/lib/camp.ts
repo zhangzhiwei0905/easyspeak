@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { SpeakingRecording } from '../hooks/useSpeakingRecorder'
 import { ApiError, api } from './api'
-import { speak } from './audio'
+import { prepareTtsPlayback, speak } from './audio'
 import { trackFunnel, type FunnelEventName } from './funnel'
 import type {
   CampCheckinResponse,
@@ -159,6 +159,10 @@ export function getApiErrorMessage(caught: unknown, fallback = '请求失败，�
   if (caught instanceof ApiError && caught.message) return caught.message
   if (caught instanceof Error && caught.message) return caught.message
   return fallback
+}
+
+export function prepareCampAudio(): void {
+  prepareTtsPlayback()
 }
 
 export function speakCampText(text: string, slow = false): void {

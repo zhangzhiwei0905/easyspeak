@@ -1342,7 +1342,7 @@ export interface CampExpressionItem {
   en: string
   zh: string
   function_zh: string
-  slot: { token: string; options: string[] } | null
+  slot: { token: string; options: string[]; options_zh?: string[] } | null
   example: string
   tip_zh: string
   replies: Array<{ en: string; zh: string }>

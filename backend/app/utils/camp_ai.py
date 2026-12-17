@@ -19,14 +19,36 @@ class CampAIError(RuntimeError):
         self.message = message
 
 
-def _strip_json_fence(raw: str) -> str:
+def _extract_json_dict(raw: str) -> Optional[dict[str, Any]]:
     text = (raw or "").strip()
+    if not text:
+        return None
     if text.startswith("```"):
         text = text.split("\n", 1)[1] if "\n" in text else text[3:]
         if text.endswith("```"):
             text = text[:-3]
         text = text.strip()
-    return text
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            return parsed
+    except (TypeError, ValueError):
+        pass
+
+    decoder = json.JSONDecoder()
+    idx = 0
+    while idx < len(text):
+        start = text.find("{", idx)
+        if start == -1:
+            break
+        try:
+            parsed, _ = decoder.raw_decode(text, start)
+            if isinstance(parsed, dict):
+                return parsed
+        except ValueError:
+            pass
+        idx = start + 1
+    return None
 
 
 async def _call_json_llm(
@@ -42,22 +64,47 @@ async def _call_json_llm(
         raise CampAIError("ai_unavailable", "AI 服务未配置")
     # Never hold an open read transaction across an upstream network request.
     db.rollback()
+    provider_label = getattr(cfg, "provider_name", None) or getattr(cfg, "base_url", None) or "default"
+    protocol = getattr(cfg, "protocol", "unknown")
+    model = getattr(cfg, "model", "unknown")
+    safe_budget = max(max_tokens, 2400)
     try:
-        raw = await chat_completion(
-            cfg,
-            messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            timeout=timeout,
-        )
-        cleaned = _strip_json_fence(raw)
         try:
-            parsed = json.loads(cleaned)
-            if isinstance(parsed, dict):
-                return parsed
-        except (TypeError, ValueError):
-            pass
+            raw = await chat_completion(
+                cfg,
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=timeout,
+            )
+        except ProviderError as first_exc:
+            logger.warning(
+                "Camp AI first attempt failed provider=%s protocol=%s model=%s err=%s detail=%s; retrying",
+                provider_label,
+                protocol,
+                model,
+                type(first_exc).__name__,
+                str(first_exc)[:160],
+            )
+            raw = await chat_completion(
+                cfg,
+                messages,
+                temperature=min(temperature, 0.2),
+                max_tokens=safe_budget,
+                timeout=timeout,
+            )
 
+        parsed = _extract_json_dict(raw)
+        if parsed is not None:
+            return parsed
+
+        logger.warning(
+            "Camp AI invalid JSON provider=%s protocol=%s model=%s raw_len=%d; repairing",
+            provider_label,
+            protocol,
+            model,
+            len(raw or ""),
+        )
         repair_messages = messages + [
             {"role": "assistant", "content": raw},
             {
@@ -69,20 +116,40 @@ async def _call_json_llm(
             cfg,
             repair_messages,
             temperature=0.0,
-            max_tokens=max_tokens,
+            max_tokens=safe_budget,
             timeout=timeout,
         )
-        parsed = json.loads(_strip_json_fence(repaired))
-        if not isinstance(parsed, dict):
+        parsed = _extract_json_dict(repaired)
+        if parsed is None:
+            logger.warning(
+                "Camp AI repair failed provider=%s protocol=%s model=%s repaired_len=%d",
+                provider_label,
+                protocol,
+                model,
+                len(repaired or ""),
+            )
             raise CampAIError("ai_invalid_output", "AI 返回格式异常，请重试")
         return parsed
     except CampAIError:
         raise
     except (ProviderError, ValueError, TypeError) as exc:
-        logger.warning("Camp AI call failed: %s", type(exc).__name__)
+        logger.warning(
+            "Camp AI call failed provider=%s protocol=%s model=%s err=%s detail=%s",
+            provider_label,
+            protocol,
+            model,
+            type(exc).__name__,
+            str(exc)[:160],
+        )
         raise CampAIError("roleplay_ai_failed", "AI 暂时没有回应，请重试") from exc
     except Exception as exc:
-        logger.warning("Camp AI unexpected failure: %s", type(exc).__name__)
+        logger.warning(
+            "Camp AI unexpected failure provider=%s protocol=%s model=%s err=%s",
+            provider_label,
+            protocol,
+            model,
+            type(exc).__name__,
+        )
         raise CampAIError("roleplay_ai_failed", "AI 暂时没有回应，请重试") from exc
 
 
@@ -172,7 +239,8 @@ async def roleplay_turn(
             messages.append({"role": role, "content": text})
     messages.append({"role": "user", "content": user_text})
 
-    raw = await _call_json_llm(db, messages, temperature=0.6, max_tokens=400, timeout=40.0)
+    # 思考/推理模型与可见回复共用 maxOutputTokens 预算，过小会截断 JSON
+    raw = await _call_json_llm(db, messages, temperature=0.6, max_tokens=2048, timeout=40.0)
     reply = str(raw.get("reply") or "").strip()
     if not reply:
         raise CampAIError("roleplay_ai_failed", "AI 回复为空，请重试")
@@ -240,7 +308,7 @@ async def roleplay_evaluate(
                 {"role": "user", "content": f"对话记录：\n{transcript_block}"},
             ],
             temperature=0.2,
-            max_tokens=900,
+            max_tokens=2400,
             timeout=40.0,
         )
     except CampAIError:

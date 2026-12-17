@@ -529,7 +529,7 @@ def build_review_items(db: Session, enrollment: CampEnrollment, day: int) -> lis
             {
                 "id": e["id"],
                 "en": _strip_slots(e["en"]),
-                "zh": e["zh"],
+                "zh": _strip_slots(e["zh"]),
                 "hint_zh": e["function_zh"],
             }
             for e in chosen[:6]
@@ -585,7 +585,7 @@ def build_review_items(db: Session, enrollment: CampEnrollment, day: int) -> lis
             {
                 "id": e["id"],
                 "en": _strip_slots(e["en"]),
-                "zh": e["zh"],
+                "zh": _strip_slots(e["zh"]),
                 "hint_zh": f"Day{e['day']} · {e['function_zh']}",
             }
             for e in chosen[:6]
@@ -698,7 +698,7 @@ def compute_final_summary(
             scored_pool.append((70, fallback))
 
     weak_items = [
-        {"id": item["id"], "en": _strip_slots(item["en"]), "zh": item["zh"], "day": item["day"]}
+        {"id": item["id"], "en": _strip_slots(item["en"]), "zh": _strip_slots(item["zh"]), "day": item["day"]}
         for _, item in scored_pool[:3]
     ]
     return {

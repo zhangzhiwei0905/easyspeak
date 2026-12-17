@@ -351,6 +351,12 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   padding: 0 5px;
   font-weight: 800;
 }
+.camp-slot-zh {
+  color: var(--color-text-primary);
+  font-weight: 700;
+  border-bottom: 1.5px solid var(--color-amber);
+  padding: 0 2px;
+}
 .camp-tip-box {
   border-radius: var(--r-card);
   padding: 10px 12px;
@@ -441,6 +447,23 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   background: var(--color-primary);
   color: var(--color-on-primary);
   border-radius: 12px 12px 4px 12px;
+}
+.camp-bubble--me.is-sending {
+  opacity: 0.85;
+}
+.camp-bubble--me.is-failed {
+  background: var(--tint-error);
+  color: var(--color-text-primary);
+  border: 1.5px solid var(--color-error);
+}
+.camp-bubble__status {
+  font-size: 11px;
+  color: var(--color-error);
+  margin-top: 4px;
+}
+.camp-bubble--ai.is-typing {
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 /* Checkin card & Certificate */

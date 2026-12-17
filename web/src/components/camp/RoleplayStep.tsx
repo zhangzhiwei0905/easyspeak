@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, CheckCircle2, Circle, Keyboard, Mic, RotateCcw, Send, Square, Volume2 } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
 import {
   campApi,
   getApiErrorCode,
   getApiErrorMessage,
+  prepareCampAudio,
   speakCampText,
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
@@ -14,10 +15,21 @@ import type {
 } from '../../types/api'
 
 interface ChatBubble {
+  id: string
   role: 'ai' | 'user'
   text: string
   burst?: boolean
+  status?: 'sending' | 'failed'
 }
+
+const NON_RETRYABLE_AUDIO_CODES = new Set([
+  'empty_transcript',
+  'unsupported_language',
+  'transcript_too_long',
+  'audio_too_short',
+  'audio_too_large',
+  'audio_unsupported',
+])
 
 export default function RoleplayStep({
   day,
@@ -36,11 +48,27 @@ export default function RoleplayStep({
   const [finishResult, setFinishResult] = useState<CampRoleplayFinishResponse | null>(null)
   const [textMode, setTextMode] = useState(false)
   const [textInput, setTextInput] = useState('')
-  const [pendingRetry, setPendingRetry] = useState<{ text?: string; recording?: SpeakingRecording } | null>(null)
+  const [pendingRetry, setPendingRetry] = useState<{
+    bubbleId: string
+    text?: string
+    recording?: SpeakingRecording
+  } | null>(null)
   const [loadingStart, setLoadingStart] = useState(true)
   const [sending, setSending] = useState(false)
+  const [pendingVoice, setPendingVoice] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const bubbleSeqRef = useRef(0)
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
+
+  const nextBubbleId = useCallback(() => {
+    bubbleSeqRef.current += 1
+    return `msg-${bubbleSeqRef.current}`
+  }, [])
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [log, sending])
 
   const startNewSession = useCallback(async () => {
     setLoadingStart(true)
@@ -48,6 +76,7 @@ export default function RoleplayStep({
     setFinishResult(null)
     setEnded(false)
     setPendingRetry(null)
+    setPendingVoice(false)
     setUserTurns(0)
     try {
       const started = await campApi.roleplayStart(day)
@@ -57,14 +86,14 @@ export default function RoleplayStep({
         initTasks[t.id] = false
       })
       setTasks(initTasks)
-      setLog([{ role: 'ai', text: started.opening }])
+      setLog([{ id: nextBubbleId(), role: 'ai', text: started.opening }])
       speakCampText(started.opening)
     } catch (caught) {
       setError(getApiErrorMessage(caught, '暂时无法开启角色扮演，请重试'))
     } finally {
       setLoadingStart(false)
     }
-  }, [day])
+  }, [day, nextBubbleId])
 
   useEffect(() => {
     void startNewSession()
@@ -83,18 +112,50 @@ export default function RoleplayStep({
     }
   }, [])
 
-  const sendTurn = useCallback(async (payload: { text?: string; recording?: SpeakingRecording }) => {
+  const sendTurn = useCallback(async (payload: {
+    text?: string
+    recording?: SpeakingRecording
+    retryBubbleId?: string
+  }) => {
     if (!session || sending || ended) return
-    setSending(true)
-    setError(null)
-    try {
-      const res = await campApi.roleplayTurn(session.session_id, payload)
-      setPendingRetry(null)
-      if (payload.text) setTextInput('')
+    const cleanText = payload.text?.trim()
+    if (!cleanText && !payload.recording) return
+
+    prepareCampAudio()
+
+    const isRetry = Boolean(payload.retryBubbleId)
+    const userBubbleId = payload.retryBubbleId || nextBubbleId()
+    const isVoice = Boolean(payload.recording && !cleanText)
+
+    if (isRetry) {
+      setLog((prev) => prev.map((m) => (m.id === userBubbleId ? { ...m, status: 'sending' } : m)))
+    } else {
+      if (cleanText) setTextInput('')
       setLog((prev) => [
-        ...prev,
-        { role: 'user', text: res.transcript },
-        { role: 'ai', text: res.reply, burst: res.complication_fired },
+        ...prev.filter((m) => m.status !== 'failed'),
+        {
+          id: userBubbleId,
+          role: 'user',
+          text: cleanText || '🎙️ 语音消息（识别中…）',
+          status: 'sending',
+        },
+      ])
+    }
+
+    setSending(true)
+    setPendingVoice(isVoice)
+    setError(null)
+    setPendingRetry(null)
+
+    try {
+      const res = await campApi.roleplayTurn(
+        session.session_id,
+        cleanText ? { text: cleanText } : { recording: payload.recording },
+      )
+      const aiBubbleId = nextBubbleId()
+      setLog((prev) => [
+        ...prev.map((m) => (m.id === userBubbleId ? { ...m, text: res.transcript || m.text, status: undefined } : m)),
+        { id: aiBubbleId, role: 'ai', text: res.reply, burst: res.complication_fired },
       ])
       setTasks(res.tasks)
       setUserTurns(res.user_turns)
@@ -109,17 +170,24 @@ export default function RoleplayStep({
     } catch (caught) {
       const code = getApiErrorCode(caught)
       if (code === 'speaking_unavailable') {
+        setLog((prev) => prev.filter((m) => m.id !== userBubbleId))
         setTextMode(true)
         setPendingRetry(null)
         toast('语音识别未配置，已自动切换为打字模式')
+      } else if (isVoice && code && NON_RETRYABLE_AUDIO_CODES.has(code)) {
+        setLog((prev) => prev.filter((m) => m.id !== userBubbleId))
+        setPendingRetry(null)
+        setError(getApiErrorMessage(caught, '没有听清，请再试一次或切换打字'))
       } else {
-        setPendingRetry(payload)
+        setLog((prev) => prev.map((m) => (m.id === userBubbleId ? { ...m, status: 'failed' } : m)))
+        setPendingRetry({ bubbleId: userBubbleId, text: cleanText, recording: payload.recording })
         setError(getApiErrorMessage(caught, 'AI 暂时没有回应，请重试'))
       }
     } finally {
       setSending(false)
+      setPendingVoice(false)
     }
-  }, [ended, finishSession, sending, session])
+  }, [ended, finishSession, nextBubbleId, sending, session])
 
   const recorder = useSpeakingRecorder({
     onComplete: (rec) => {
@@ -185,12 +253,15 @@ export default function RoleplayStep({
       </div>
 
       <div className="camp-chat-log" aria-live="polite">
-        {log.map((msg, i) => (
+        {log.map((msg) => (
           <div
-            key={i}
-            className={`camp-bubble ${msg.role === 'ai' ? 'camp-bubble--ai' : 'camp-bubble--me'}${msg.burst ? ' is-burst' : ''}`}
+            key={msg.id}
+            className={`camp-bubble ${msg.role === 'ai' ? 'camp-bubble--ai' : 'camp-bubble--me'}${msg.burst ? ' is-burst' : ''}${msg.status ? ` is-${msg.status}` : ''}`}
           >
             <div>{msg.text}</div>
+            {msg.status === 'failed' && (
+              <div className="camp-bubble__status">发送失败，可点击下方重试</div>
+            )}
             {msg.role === 'ai' && (
               <button
                 type="button"
@@ -204,7 +275,12 @@ export default function RoleplayStep({
             )}
           </div>
         ))}
-        {sending && <div className="hint" style={{ fontSize: 12 }}>对方正在回复…</div>}
+        {sending && (
+          <div className="camp-bubble camp-bubble--ai is-typing">
+            {pendingVoice ? '正在识别语音并等待对方回复…' : '对方正在回复…'}
+          </div>
+        )}
+        <div ref={chatEndRef} />
       </div>
 
       {(error || recorder.error) && (
@@ -216,7 +292,11 @@ export default function RoleplayStep({
               className="camp-btn camp-btn--ghost"
               style={{ marginTop: 8, padding: '6px 12px', fontSize: 12 }}
               disabled={sending}
-              onClick={() => void sendTurn(pendingRetry)}
+              onClick={() => void sendTurn({
+                text: pendingRetry.text,
+                recording: pendingRetry.recording,
+                retryBubbleId: pendingRetry.bubbleId,
+              })}
             >
               <RotateCcw size={13} /> 重试这一轮
             </button>
@@ -324,7 +404,7 @@ export default function RoleplayStep({
                 }}
                 onChange={(e) => setTextInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && textInput.trim()) {
+                  if (e.key === 'Enter' && !sending && textInput.trim()) {
                     void sendTurn({ text: textInput.trim() })
                   }
                 }}

@@ -242,9 +242,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e1",
                     "en": "I'd like to check in for the flight to [[{city}]].",
-                    "zh": "我想办理去{city_zh}的航班值机。",
+                    "zh": "我想办理去[[{city_zh}]]的航班值机。",
                     "function_zh": "走到值机柜台时的第一句话",
-                    "slot": {"token": "{city}", "options": ["London", "Tokyo", "Paris", "New York", "Sydney"]},
+                    "slot": {"token": "{city}", "options": ["London", "Tokyo", "Paris", "New York", "Sydney"], "options_zh": ["伦敦", "东京", "巴黎", "纽约", "悉尼"]},
                     "example": "Good morning, I'd like to check in for the flight to {city}.",
                     "tip_zh": "check in 是固定搭配表示“办理值机/入住”，不要只说 I want to check。",
                     "replies": [
@@ -255,9 +255,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e2",
                     "en": "Here's my [[passport]] and booking confirmation.",
-                    "zh": "这是我的护照和订票确认单。",
+                    "zh": "这是我的[[护照]]和订票确认单。",
                     "function_zh": "递交证件或单据时顺手说",
-                    "slot": {"token": "passport", "options": ["passport", "boarding pass", "ID card"]},
+                    "slot": {"token": "passport", "options": ["passport", "boarding pass", "ID card"], "options_zh": ["护照", "登机牌", "身份证件"]},
                     "example": "Here's my passport and booking confirmation on my phone.",
                     "tip_zh": "递东西时统一用 Here's + 物品（单数或不可数），或 Here are + 复数物品。",
                     "replies": [
@@ -268,9 +268,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e3",
                     "en": "I have [[one bag]] to check and one carry-on.",
-                    "zh": "我有一件托运行李和一件随身行李。",
+                    "zh": "我[[有一件行李]]要托运，还有一件随身行李。",
                     "function_zh": "柜台询问行李件数时说明托运与随身包",
-                    "slot": {"token": "one bag", "options": ["one bag", "two bags", "nothing"]},
+                    "slot": {"token": "one bag", "options": ["one bag", "two bags", "nothing"], "options_zh": ["有一件行李", "有两件行李", "没有行李"]},
                     "example": "I have one bag to check and one carry-on backpack.",
                     "tip_zh": "check 在这里表示“托运”，千万别说成 send my bag；carry-on 指随身登机行李。",
                     "replies": [
@@ -281,9 +281,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e4",
                     "en": "Could I have a [[window]] seat, please?",
-                    "zh": "能给我一个靠窗座位吗？",
+                    "zh": "能给我一个[[靠窗]]座位吗？",
                     "function_zh": "值机选座时礼貌提出座位偏好",
-                    "slot": {"token": "window", "options": ["window", "aisle", "front-row"]},
+                    "slot": {"token": "window", "options": ["window", "aisle", "front-row"], "options_zh": ["靠窗", "靠过道", "前排"]},
                     "example": "If possible, could I have a window seat, please?",
                     "tip_zh": "aisle 的 s 不发音，读作 /aɪl/；想要靠过道时记得把 a 换成 an（an aisle seat）。",
                     "replies": [
@@ -294,9 +294,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e5",
                     "en": "Is the flight [[on time]]?",
-                    "zh": "航班准点吗？",
+                    "zh": "航班[[准点]]吗？",
                     "function_zh": "拿到登机牌后顺带确认准点情况",
-                    "slot": {"token": "on time", "options": ["on time", "delayed", "boarding soon"]},
+                    "slot": {"token": "on time", "options": ["on time", "delayed", "boarding soon"], "options_zh": ["准点", "延误了", "快开始登机了"]},
                     "example": "Excuse me, is the flight on time today?",
                     "tip_zh": "on time 表示“准点”；对方若回 delayed by two hours 就是“延误两小时”。",
                     "replies": [
@@ -307,9 +307,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e6",
                     "en": "Has the [[gate]] changed?",
-                    "zh": "登机口变了吗？",
+                    "zh": "[[登机口]]变了吗？",
                     "function_zh": "航班延误或听广播不确定时再次核实",
-                    "slot": {"token": "gate", "options": ["gate", "boarding time", "terminal"]},
+                    "slot": {"token": "gate", "options": ["gate", "boarding time", "terminal"], "options_zh": ["登机口", "登机时间", "航站楼"]},
                     "example": "I heard an announcement—has the gate changed?",
                     "tip_zh": "听机场广播重点抓 flight number、gate 和 final call（最后登机通知）。",
                     "replies": [
@@ -320,9 +320,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e7",
                     "en": "Where is [[security]]?",
-                    "zh": "安检在哪？",
+                    "zh": "[[安检]]在哪？",
                     "function_zh": "在航站楼里找安检、登机口或洗手间",
-                    "slot": {"token": "security", "options": ["security", "Gate 12", "baggage claim"]},
+                    "slot": {"token": "security", "options": ["security", "Gate 12", "baggage claim"], "options_zh": ["安检", "12 号登机口", "行李提取处"]},
                     "example": "Excuse me, where is security for international departures?",
                     "tip_zh": "Where is + 地点是万能问路句；登机口直接说 Where is Gate 12? 即可。",
                     "replies": [
@@ -333,9 +333,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d1e8",
                     "en": "Do I need to take out my [[laptop]]?",
-                    "zh": "我需要把笔记本电脑拿出来吗？",
+                    "zh": "我需要把[[笔记本电脑]]拿出来吗？",
                     "function_zh": "过安检前确认电子产品与液体规定",
-                    "slot": {"token": "laptop", "options": ["laptop", "liquids", "power bank"]},
+                    "slot": {"token": "laptop", "options": ["laptop", "liquids", "power bank"], "options_zh": ["笔记本电脑", "液体物品", "充电宝"]},
                     "example": "Do I need to take out my laptop and liquids?",
                     "tip_zh": "take out 是“取出”；不同机场要求不同，过安检前先问一句最稳妥。",
                     "replies": [
@@ -476,9 +476,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e1",
                     "en": "I'm here for [[tourism]].",
-                    "zh": "我是来旅游的。",
+                    "zh": "我是来[[旅游]]的。",
                     "function_zh": "入境官问来访目的（purpose of visit）时回答",
-                    "slot": {"token": "tourism", "options": ["tourism", "business", "visiting friends"]},
+                    "slot": {"token": "tourism", "options": ["tourism", "business", "visiting friends"], "options_zh": ["旅游", "出差", "探访朋友"]},
                     "example": "I'm here for tourism and sightseeing.",
                     "tip_zh": "各国入境要求不同，课程只教语言表达，证件与申报以目的地官方要求为准，回答须如实。",
                     "replies": [
@@ -489,9 +489,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e2",
                     "en": "I'll be staying for [[seven days]].",
-                    "zh": "我会待七天。",
+                    "zh": "我会待[[七天]]。",
                     "function_zh": "回答入境官问停留时长（How long…?）",
-                    "slot": {"token": "seven days", "options": ["seven days", "five days", "two weeks"]},
+                    "slot": {"token": "seven days", "options": ["seven days", "five days", "two weeks"], "options_zh": ["七天", "五天", "两周"]},
                     "example": "I'll be staying for seven days and flying back next Sunday.",
                     "tip_zh": "复数天数别忘了加 s（seven days），不要说成 seven day。",
                     "replies": [
@@ -502,9 +502,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e3",
                     "en": "I'll be staying at [[a hotel in the city center]]. Here's the address.",
-                    "zh": "我住在市中心的酒店，这是地址。",
+                    "zh": "我住在[[市中心的酒店]]，这是地址。",
                     "function_zh": "回答住处并出示提前存好的酒店地址",
-                    "slot": {"token": "a hotel in the city center", "options": ["a hotel in the city center", "the Hilton Hotel", "a friend's place"]},
+                    "slot": {"token": "a hotel in the city center", "options": ["a hotel in the city center", "the Hilton Hotel", "a friend's place"], "options_zh": ["市中心的酒店", "希尔顿酒店", "朋友家"]},
                     "example": "I'll be staying at a hotel in the city center. Here's the address on my booking.",
                     "tip_zh": "过关前手机相册提前存好酒店英文地址和回程机票截图，直接亮出比口头拼写更稳。",
                     "replies": [
@@ -515,9 +515,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e4",
                     "en": "I have [[nothing]] to declare.",
-                    "zh": "我没有需要申报的物品。",
+                    "zh": "我[[没有需要申报的物品]]。",
                     "function_zh": "过海关通道被问是否有申报物品时使用",
-                    "slot": {"token": "nothing", "options": ["nothing", "some snacks", "personal medication"]},
+                    "slot": {"token": "nothing", "options": ["nothing", "some snacks", "personal medication"], "options_zh": ["没有需要申报的物品", "有一些零食需要申报", "有个人药品需要申报"]},
                     "example": "No, I have nothing to declare.",
                     "tip_zh": "海关固定表达；若携带现金超额、动植物制品或需申报物品，务必按当地规定走申报通道。",
                     "replies": [
@@ -528,9 +528,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e5",
                     "en": "How do I get to [[the city center]] from here?",
-                    "zh": "从这里怎么去市中心？",
+                    "zh": "从这里怎么去[[市中心]]？",
                     "function_zh": "在机场或车站询问前往目的地的路线",
-                    "slot": {"token": "the city center", "options": ["the city center", "Central Station", "the taxi stand"]},
+                    "slot": {"token": "the city center", "options": ["the city center", "Central Station", "the taxi stand"], "options_zh": ["市中心", "中央车站", "出租车上客点"]},
                     "example": "Excuse me, how do I get to the city center from here?",
                     "tip_zh": "How do I get to + 地点 是最实用的核心问路句型，明天景点问路也能直接复用。",
                     "replies": [
@@ -541,9 +541,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e6",
                     "en": "I'd like a [[return]] ticket to Central Station.",
-                    "zh": "我要一张到中央车站的往返票。",
+                    "zh": "我要一张到中央车站的[[往返票]]。",
                     "function_zh": "在轨道交通柜台或自助机旁购票",
-                    "slot": {"token": "return", "options": ["return", "one-way", "day-pass"]},
+                    "slot": {"token": "return", "options": ["return", "one-way", "day-pass"], "options_zh": ["往返票", "单程票", "一日通票"]},
                     "example": "I'd like a return ticket to Central Station, please.",
                     "tip_zh": "one-way 是单程，return（英）/ round-trip（美）是往返。",
                     "replies": [
@@ -554,9 +554,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e7",
                     "en": "Does this train go to [[the airport]]? Which platform?",
-                    "zh": "这趟车去机场吗？在几号站台？",
+                    "zh": "这趟车去[[机场]]吗？在几号站台？",
                     "function_zh": "上车前最后确认方向和站台号",
-                    "slot": {"token": "the airport", "options": ["the airport", "Central Station", "downtown"]},
+                    "slot": {"token": "the airport", "options": ["the airport", "Central Station", "downtown"], "options_zh": ["机场", "中央车站", "市中心"]},
                     "example": "Excuse me, does this train go to {city} Central? Which platform?",
                     "tip_zh": "英式站台常用 platform，美式常用 track；听不清站台数字可以用 Could you write it down?",
                     "replies": [
@@ -567,9 +567,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d2e8",
                     "en": "Could you take me to [[this address]], please? How much will it cost roughly?",
-                    "zh": "能带我去这个地址吗？大概多少钱？",
+                    "zh": "能带我去[[这个地址]]吗？大概多少钱？",
                     "function_zh": "上出租车时确认目的地并提前问大致车费",
-                    "slot": {"token": "this address", "options": ["this address", "this hotel", "the train station"]},
+                    "slot": {"token": "this address", "options": ["this address", "this hotel", "the train station"], "options_zh": ["这个地址", "这家酒店", "火车站"]},
                     "example": "Could you take me to this address, please? How much will it cost roughly?",
                     "tip_zh": "roughly 表示“大概、粗略”，上车前问一句能避免绕路或价格误解。",
                     "replies": [
@@ -710,9 +710,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e1",
                     "en": "I have a reservation under the name [[Jack]].",
-                    "zh": "我用 Jack 这个名字订了房。",
+                    "zh": "我用 [[Jack]] 这个名字订了房。",
                     "function_zh": "到酒店前台报出预订人姓名",
-                    "slot": {"token": "Jack", "options": ["Jack", "Alex", "Emma"]},
+                    "slot": {"token": "Jack", "options": ["Jack", "Alex", "Emma"], "options_zh": ["Jack", "Alex", "Emma"]},
                     "example": "Hi, I have a reservation under the name Jack for three nights.",
                     "tip_zh": "reservation 和 booking 都能用，关键是把 under the name + 名字 这个结构说顺。",
                     "replies": [
@@ -723,9 +723,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e2",
                     "en": "Could I [[check in early]]? Or leave my bags here?",
-                    "zh": "能提前入住吗？或者先寄存行李？",
+                    "zh": "能[[提前入住]]吗？或者先寄存行李？",
                     "function_zh": "早于规定入住时间到店时的两种请求",
-                    "slot": {"token": "check in early", "options": ["check in early", "get into the room now", "store my luggage"]},
+                    "slot": {"token": "check in early", "options": ["check in early", "get into the room now", "store my luggage"], "options_zh": ["提前入住", "现在进房间", "寄存行李"]},
                     "example": "We arrived early—could I check in early, or leave my bags here?",
                     "tip_zh": "先问能否提前入住，不行再紧接着问能否寄存（leave my bags here），一次沟通省来回。",
                     "replies": [
@@ -736,9 +736,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e3",
                     "en": "Is [[breakfast]] included? What time is it served?",
-                    "zh": "含早餐吗？几点供应？",
+                    "zh": "含[[早餐]]吗？几点供应？",
                     "function_zh": "办入住时顺手确认早餐包含情况与时间",
-                    "slot": {"token": "breakfast", "options": ["breakfast", "Wi-Fi", "airport shuttle"]},
+                    "slot": {"token": "breakfast", "options": ["breakfast", "Wi-Fi", "airport shuttle"], "options_zh": ["早餐", "Wi-Fi", "机场班车"]},
                     "example": "Is breakfast included in our booking? What time is it served?",
                     "tip_zh": "included（包含在房费里）；served（餐食供应），读作 /sɜːrvd/。",
                     "replies": [
@@ -749,9 +749,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e4",
                     "en": "What's the [[Wi-Fi password]]?",
-                    "zh": "Wi-Fi 密码是多少？",
+                    "zh": "[[Wi-Fi 密码]]是多少？",
                     "function_zh": "入住前确认网络密码",
-                    "slot": {"token": "Wi-Fi password", "options": ["Wi-Fi password", "room number", "breakfast time"]},
+                    "slot": {"token": "Wi-Fi password", "options": ["Wi-Fi password", "room number", "breakfast time"], "options_zh": ["Wi-Fi 密码", "房间号", "早餐时间"]},
                     "example": "Before I head up, what's the Wi-Fi password?",
                     "tip_zh": "高频句；许多酒店把密码印在房卡套上，听到 on your key card sleeve 就是指房卡套。",
                     "replies": [
@@ -762,9 +762,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e5",
                     "en": "The [[air conditioning]] isn't working.",
-                    "zh": "空调坏了。",
+                    "zh": "[[空调]]坏了。",
                     "function_zh": "房间设施出问题时打电话到前台报修",
-                    "slot": {"token": "air conditioning", "options": ["air conditioning", "shower", "TV"]},
+                    "slot": {"token": "air conditioning", "options": ["air conditioning", "shower", "TV"], "options_zh": ["空调", "淋浴", "电视"]},
                     "example": "Hello, I'm in Room 508. The air conditioning isn't working.",
                     "tip_zh": "报修不要只说 It's broken，要用「具体物品 + isn't working」说清楚哪里坏了。",
                     "replies": [
@@ -775,9 +775,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e6",
                     "en": "Could someone [[take a look]], please?",
-                    "zh": "能派人来看一下吗？",
+                    "zh": "能派人来[[看一下]]吗？",
                     "function_zh": "报修或催修时礼貌提出派人查看",
-                    "slot": {"token": "take a look", "options": ["take a look", "fix it", "bring a new key"]},
+                    "slot": {"token": "take a look", "options": ["take a look", "fix it", "bring a new key"], "options_zh": ["看一下", "修一下", "送一张新房卡"]},
                     "example": "There's no hot water—could someone take a look, please?",
                     "tip_zh": "take a look（看一下）比直接说 fix it now 更自然礼貌。",
                     "replies": [
@@ -788,9 +788,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e7",
                     "en": "Could I have extra [[towels]]?",
-                    "zh": "能多给我几条毛巾吗？",
+                    "zh": "能多给我[[几条毛巾]]吗？",
                     "function_zh": "向客房服务或前台多要房间备品",
-                    "slot": {"token": "towels", "options": ["towels", "pillows", "bottled water"]},
+                    "slot": {"token": "towels", "options": ["towels", "pillows", "bottled water"], "options_zh": ["几条毛巾", "几个枕头", "几瓶矿泉水"]},
                     "example": "Hi, this is Room 508. Could I have extra towels, please?",
                     "tip_zh": "extra（额外的）；注意 towels/pillows 用复数，blanket（毯子）用 a/an extra blanket。",
                     "replies": [
@@ -801,9 +801,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d3e8",
                     "en": "Could I check out [[late]] tomorrow? Is there a fee?",
-                    "zh": "明天能延迟退房吗？收费吗？",
+                    "zh": "明天能[[延迟退房]]吗？收费吗？",
                     "function_zh": "返程航班较晚时申请延迟退房并确认费用",
-                    "slot": {"token": "late", "options": ["late", "at 2 PM", "after lunch"]},
+                    "slot": {"token": "late", "options": ["late", "at 2 PM", "after lunch"], "options_zh": ["延迟退房", "下午两点退房", "午饭后退房"]},
                     "example": "Our flight is in the evening—could I check out late tomorrow? Is there a fee?",
                     "tip_zh": "fee 指额外费用；一定要先问 Is there a fee?，免得退房时账单多出半天房费。",
                     "replies": [
@@ -944,9 +944,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e1",
                     "en": "A table for [[two]], please.",
-                    "zh": "两位，谢谢。",
+                    "zh": "[[两]]位，谢谢。",
                     "function_zh": "进餐厅对门口领位员说的第一句话",
-                    "slot": {"token": "two", "options": ["two", "three", "four"]},
+                    "slot": {"token": "two", "options": ["two", "three", "four"], "options_zh": ["两", "三", "四"]},
                     "example": "Hi, a table for two, please. Do you have one by the window?",
                     "tip_zh": "不用说 I want two seats，直接说 A table for + 人数 最地道。",
                     "replies": [
@@ -957,9 +957,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e2",
                     "en": "Could I see [[the menu]], please?",
-                    "zh": "能看一下菜单吗？",
+                    "zh": "能看一下[[菜单]]吗？",
                     "function_zh": "落座后要菜单或要英文版菜单",
-                    "slot": {"token": "the menu", "options": ["the menu", "an English menu", "the drinks menu"]},
+                    "slot": {"token": "the menu", "options": ["the menu", "an English menu", "the drinks menu"], "options_zh": ["菜单", "英文菜单", "饮品单"]},
                     "example": "Excuse me, could I see an English menu, please?",
                     "tip_zh": "看不太懂当地语言时，直接把 the menu 换成 an English menu。",
                     "replies": [
@@ -970,9 +970,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e3",
                     "en": "What do you [[recommend]]?",
-                    "zh": "有什么推荐的？",
+                    "zh": "你们[[有什么推荐的]]？",
                     "function_zh": "点菜拿不定主意时让店员推荐招牌菜",
-                    "slot": {"token": "recommend", "options": ["recommend", "have for today's special", "suggest"]},
+                    "slot": {"token": "recommend", "options": ["recommend", "have for today's special", "suggest"], "options_zh": ["有什么推荐的", "今日特餐是什么", "有什么建议"]},
                     "example": "It's our first time here—what do you recommend?",
                     "tip_zh": "也可以顺便问 What's today's special?（今日特餐是什么？）。",
                     "replies": [
@@ -983,9 +983,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e4",
                     "en": "I'm allergic to [[peanuts]]. Does this contain nuts?",
-                    "zh": "我对花生过敏，这道菜含坚果吗？",
+                    "zh": "我对[[花生]]过敏，这道菜含坚果吗？",
                     "function_zh": "全营最重要的保命句：点单前确认过敏原",
-                    "slot": {"token": "peanuts", "options": ["peanuts", "seafood", "dairy"]},
+                    "slot": {"token": "peanuts", "options": ["peanuts", "seafood", "dairy"], "options_zh": ["花生", "海鲜", "乳制品"]},
                     "example": "Important—I'm allergic to peanuts. Does this dish contain nuts?",
                     "tip_zh": "这是必须脱口而出的安全表达！allergic 读作 /əˈlɜːrdʒɪk/，有过敏务必反复确认。",
                     "replies": [
@@ -996,9 +996,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e5",
                     "en": "I'd like [[the grilled chicken]], please.",
-                    "zh": "我要烤鸡。",
+                    "zh": "我要[[烤鸡]]。",
                     "function_zh": "点单万能句，接任何菜名或饮料都成立",
-                    "slot": {"token": "the grilled chicken", "options": ["the grilled chicken", "the steak, medium", "a glass of sparkling water"]},
+                    "slot": {"token": "the grilled chicken", "options": ["the grilled chicken", "the steak, medium", "a glass of sparkling water"], "options_zh": ["烤鸡", "五分熟牛排", "一杯气泡水"]},
                     "example": "I'd like the grilled chicken and an iced tea, please.",
                     "tip_zh": "不要用 I want… 点单（显得生硬），统一用 I'd like…。牛排熟度常见 rare/medium/well done。",
                     "replies": [
@@ -1009,9 +1009,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e6",
                     "en": "Could I have it without [[onions]]?",
-                    "zh": "能不要洋葱吗？",
+                    "zh": "能不要[[洋葱]]吗？",
                     "function_zh": "提出忌口或调整口味（不要某配料/别太辣）",
-                    "slot": {"token": "onions", "options": ["onions", "cilantro", "ice"]},
+                    "slot": {"token": "onions", "options": ["onions", "cilantro", "ice"], "options_zh": ["洋葱", "香菜", "冰块"]},
                     "example": "Could I have it without onions, and not too spicy, please?",
                     "tip_zh": "without + 配料；要求别太辣直接说 Not too spicy, please.；要少冰说 less ice。",
                     "replies": [
@@ -1022,9 +1022,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e7",
                     "en": "Could we have [[the bill]], please?",
-                    "zh": "能买单吗？",
+                    "zh": "能[[买单]]吗？",
                     "function_zh": "用餐结束请服务员结账",
-                    "slot": {"token": "the bill", "options": ["the bill", "the check", "to split the bill"]},
+                    "slot": {"token": "the bill", "options": ["the bill", "the check", "to split the bill"], "options_zh": ["买单", "拿账单", "分开买单"]},
                     "example": "Excuse me, could we have the bill, please?",
                     "tip_zh": "英式用 the bill，美式常用 the check；如果和朋友 AA 付，说 Can we split the bill?",
                     "replies": [
@@ -1035,9 +1035,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d4e8",
                     "en": "Is [[service]] included? Can I pay by card?",
-                    "zh": "含服务费吗？能刷卡吗？",
+                    "zh": "含[[服务费]]吗？能刷卡吗？",
                     "function_zh": "买单前确认是否已含服务费及支付方式",
-                    "slot": {"token": "service", "options": ["service", "the tip", "tax"]},
+                    "slot": {"token": "service", "options": ["service", "the tip", "tax"], "options_zh": ["服务费", "小费", "税费"]},
                     "example": "Before I tap my card—is service included?",
                     "tip_zh": "各国小费习惯差异很大（英国账单常含 12.5% service charge，美国一般另给 15%–20%），先问清楚再给。",
                     "replies": [
@@ -1178,9 +1178,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e1",
                     "en": "I'm just [[looking]], thanks.",
-                    "zh": "我先随便看看，谢谢。",
+                    "zh": "我先[[随便看看]]，谢谢。",
                     "function_zh": "进店时礼貌婉拒店员贴身跟随",
-                    "slot": {"token": "looking", "options": ["looking", "browsing", "checking the jackets"]},
+                    "slot": {"token": "looking", "options": ["looking", "browsing", "checking the jackets"], "options_zh": ["随便看看", "随便逛逛", "看看这些外套"]},
                     "example": "I'm just looking for now, thanks. I'll call you if I need help.",
                     "tip_zh": "老外店员习惯主动打招呼，笑着说 I'm just looking, thanks 既礼貌又能自在逛。",
                     "replies": [
@@ -1191,9 +1191,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e2",
                     "en": "How much is this? Is it [[on sale]]?",
-                    "zh": "这个多少钱？打折吗？",
+                    "zh": "这个多少钱？[[打折]]吗？",
                     "function_zh": "询问价格及是否有折扣活动",
-                    "slot": {"token": "on sale", "options": ["on sale", "discounted", "eligible for tax refund"]},
+                    "slot": {"token": "on sale", "options": ["on sale", "discounted", "eligible for tax refund"], "options_zh": ["打折", "有折扣", "可以退税"]},
                     "example": "Excuse me, how much is this sweater? Is it on sale?",
                     "tip_zh": "on sale 表示“正在打折/特价中”；注意区分 final sale（特价不退不换）。",
                     "replies": [
@@ -1204,9 +1204,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e3",
                     "en": "Do you have this in a [[smaller]] size?",
-                    "zh": "有小一号的吗？",
+                    "zh": "有[[小一号]]的吗？",
                     "function_zh": "尺码不合适或想看其他颜色时询问",
-                    "slot": {"token": "smaller", "options": ["smaller", "larger", "medium"]},
+                    "slot": {"token": "smaller", "options": ["smaller", "larger", "medium"], "options_zh": ["小一号", "大一号", "中号（M 码）"]},
                     "example": "I love the style—do you have this in a smaller size or another color?",
                     "tip_zh": "各国尺码体系差异大，课程只教沟通表达不教换算；要看别色说 in another color。",
                     "replies": [
@@ -1217,9 +1217,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e4",
                     "en": "Can I [[try this on]]? Where are the fitting rooms?",
-                    "zh": "能试穿吗？试衣间在哪？",
+                    "zh": "能[[试穿这件]]吗？试衣间在哪？",
                     "function_zh": "拿好衣服准备试穿",
-                    "slot": {"token": "try this on", "options": ["try this on", "try these shoes on", "try a medium"]},
+                    "slot": {"token": "try this on", "options": ["try this on", "try these shoes on", "try a medium"], "options_zh": ["试穿这件", "试穿这双鞋", "试一下 M 码"]},
                     "example": "Can I try this on? Where are the fitting rooms?",
                     "tip_zh": "try on（试穿），代词放中间：try it on / try this on；美式也常说 dressing rooms。",
                     "replies": [
@@ -1230,9 +1230,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e5",
                     "en": "It's a bit [[tight]]. Do you have a larger one?",
-                    "zh": "有点紧，有大一号的吗？",
+                    "zh": "有点[[紧]]，有大一号的吗？",
                     "function_zh": "试穿后在试衣间外向店员换码",
-                    "slot": {"token": "tight", "options": ["tight", "loose", "too long"]},
+                    "slot": {"token": "tight", "options": ["tight", "loose", "too long"], "options_zh": ["紧", "宽松", "太长"]},
                     "example": "It's a bit tight around the shoulders. Do you have a larger one?",
                     "tip_zh": "tight（紧）/ loose（松）/ short（短）/ long（长），用 a bit 修饰更委婉。",
                     "replies": [
@@ -1243,9 +1243,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e6",
                     "en": "I'll take it. Can I [[pay by card]]?",
-                    "zh": "我要了，能刷卡吗？",
+                    "zh": "我要了，能[[刷卡]]吗？",
                     "function_zh": "决定买下并去收银台结账",
-                    "slot": {"token": "pay by card", "options": ["pay by card", "use Apple Pay", "pay in cash"]},
+                    "slot": {"token": "pay by card", "options": ["pay by card", "use Apple Pay", "pay in cash"], "options_zh": ["刷卡", "用 Apple Pay", "付现金"]},
                     "example": "I'll take it! Can I pay by card here?",
                     "tip_zh": "决定购买直接说 I'll take it.，比 I want to buy it 更地道。",
                     "replies": [
@@ -1256,9 +1256,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e7",
                     "en": "Can I get a [[tax refund form]]?",
-                    "zh": "能给我退税单吗？",
+                    "zh": "能给我[[退税单]]吗？",
                     "function_zh": "在支持游客退税的商店付款时主动索要退税单",
-                    "slot": {"token": "tax refund form", "options": ["tax refund form", "paper receipt", "gift receipt"]},
+                    "slot": {"token": "tax refund form", "options": ["tax refund form", "paper receipt", "gift receipt"], "options_zh": ["退税单", "纸质小票", "礼品小票"]},
                     "example": "I'm a tourist—can I get a tax refund form with my passport?",
                     "tip_zh": "退税门槛与流程各国不同，以当地规定为准；核心是开口要 form，并一定留好 receipt 和带护照。",
                     "replies": [
@@ -1269,9 +1269,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d5e8",
                     "en": "I'd like to [[return]] this. Here's my receipt.",
-                    "zh": "我想退掉这个，这是小票。",
+                    "zh": "我想[[退掉这个]]，这是小票。",
                     "function_zh": "发现买错或不合适时回店里办理退换货",
-                    "slot": {"token": "return", "options": ["return", "exchange", "check the warranty on"]},
+                    "slot": {"token": "return", "options": ["return", "exchange", "check the warranty on"], "options_zh": ["退掉这个", "换一下这个", "查一下这个的保修"]},
                     "example": "I bought this yesterday—I'd like to return it. Here's my receipt.",
                     "tip_zh": "return（退货退款），exchange（换货/换码），receipt（小票，p 不发音 /rɪˈsiːt/）。",
                     "replies": [
@@ -1412,9 +1412,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e1",
                     "en": "Excuse me, how do I get to [[the museum]]?",
-                    "zh": "打扰一下，博物馆怎么走？",
+                    "zh": "打扰一下，[[博物馆]]怎么走？",
                     "function_zh": "街头向路人或工作人员问路（复用 Day2 核心句型）",
-                    "slot": {"token": "the museum", "options": ["the museum", "the palace", "the subway station"]},
+                    "slot": {"token": "the museum", "options": ["the museum", "the palace", "the subway station"], "options_zh": ["博物馆", "王宫", "地铁站"]},
                     "example": "Excuse me, how do I get to the national museum from here?",
                     "tip_zh": "听方向指路最容易卡在 left / right / straight / corner / block，先集中抓这几个词。",
                     "replies": [
@@ -1425,9 +1425,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e2",
                     "en": "Is it within [[walking distance]]?",
-                    "zh": "走路能到吗？",
+                    "zh": "[[走路能到]]吗？",
                     "function_zh": "判断应该步行过去还是坐车",
-                    "slot": {"token": "walking distance", "options": ["walking distance", "ten minutes' walk", "the same zone"]},
+                    "slot": {"token": "walking distance", "options": ["walking distance", "ten minutes' walk", "the same zone"], "options_zh": ["走路能到", "走路十分钟内能到", "在同一个计费区"]},
                     "example": "How far is it—is it within walking distance?",
                     "tip_zh": "within walking distance 是非常地道的“步行可达”说法。",
                     "replies": [
@@ -1438,9 +1438,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e3",
                     "en": "Which line should I take? Where do I [[get off]]?",
-                    "zh": "坐哪条线？在哪下车？",
+                    "zh": "坐哪条线？在哪[[下车]]？",
                     "function_zh": "坐地铁或公交时确认线路和下车站",
-                    "slot": {"token": "get off", "options": ["get off", "transfer", "buy a ticket"]},
+                    "slot": {"token": "get off", "options": ["get off", "transfer", "buy a ticket"], "options_zh": ["下车", "换乘", "买票"]},
                     "example": "Which line should I take, and where do I get off for the castle?",
                     "tip_zh": "get on（上车）/ get off（下车）；stops 指“站数”。",
                     "replies": [
@@ -1451,9 +1451,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e4",
                     "en": "[[Two adult tickets]], please. Is there a student discount?",
-                    "zh": "两张成人票，有学生优惠吗？",
+                    "zh": "[[两张成人票]]，有学生优惠吗？",
                     "function_zh": "在景点售票处买票并询问折扣",
-                    "slot": {"token": "Two adult tickets", "options": ["Two adult tickets", "One adult and one child ticket", "Two audio guides"]},
+                    "slot": {"token": "Two adult tickets", "options": ["Two adult tickets", "One adult and one child ticket", "Two audio guides"], "options_zh": ["两张成人票", "一大一小两张票", "两台语音导览器"]},
                     "example": "Two adult tickets for the exhibition, please. Is there a student discount?",
                     "tip_zh": "adult（成人）、child（儿童）、senior（老人）、student discount（学生折扣）。",
                     "replies": [
@@ -1464,9 +1464,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e5",
                     "en": "What time does it [[close]]? When is the last tour?",
-                    "zh": "几点关门？最后一场导览几点？",
+                    "zh": "几点[[关门]]？最后一场导览几点？",
                     "function_zh": "入场前确认闭馆时间和末场游览时间",
-                    "slot": {"token": "close", "options": ["close", "open", "stop admitting visitors"]},
+                    "slot": {"token": "close", "options": ["close", "open", "stop admitting visitors"], "options_zh": ["关门", "开门", "停止入场"]},
                     "example": "What time does the museum close, and when is the last tour?",
                     "tip_zh": "last entry / last tour 指“最后入场/末场导览”，通常比闭馆早 30–60 分钟。",
                     "replies": [
@@ -1477,9 +1477,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e6",
                     "en": "I [[missed my train]]. Can I change to the next one?",
-                    "zh": "我误车了，能改下一班吗？",
+                    "zh": "我[[误了火车]]，能改下一班吗？",
                     "function_zh": "突发救场①：误车或错过班次时改签",
-                    "slot": {"token": "missed my train", "options": ["missed my train", "missed my bus", "missed my ferry"]},
+                    "slot": {"token": "missed my train", "options": ["missed my train", "missed my bus", "missed my ferry"], "options_zh": ["误了火车", "错过了大巴", "错过了轮渡"]},
                     "example": "Excuse me, I missed my train. Can I change to the next one?",
                     "tip_zh": "紧急表达不求语法完美，先把核心词 missed my train + next one 说出来。",
                     "replies": [
@@ -1490,9 +1490,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e7",
                     "en": "I've lost my [[wallet]]. What should I do?",
-                    "zh": "我钱包丢了，该怎么办？",
+                    "zh": "我[[钱包]]丢了，该怎么办？",
                     "function_zh": "突发救场②：丢了贵重物品向工作人员或警察求助",
-                    "slot": {"token": "wallet", "options": ["wallet", "passport", "phone"]},
+                    "slot": {"token": "wallet", "options": ["wallet", "passport", "phone"], "options_zh": ["钱包", "护照", "手机"]},
                     "example": "Excuse me, I've lost my wallet on the subway. What should I do?",
                     "tip_zh": "lost + 物品（wallet/passport/phone/bag），求助开场加 Excuse me, could you help me, please?",
                     "replies": [
@@ -1503,9 +1503,9 @@ TRAVEL_CAMP: dict[str, Any] = {
                 {
                     "id": "d6e8",
                     "en": "I don't feel well. Is there a [[pharmacy]] nearby?",
-                    "zh": "我不太舒服，附近有药店吗？",
+                    "zh": "我不太舒服，附近有[[药店]]吗？",
                     "function_zh": "突发救场③：身体不适找药店或看医生",
-                    "slot": {"token": "pharmacy", "options": ["pharmacy", "clinic", "hospital"]},
+                    "slot": {"token": "pharmacy", "options": ["pharmacy", "clinic", "hospital"], "options_zh": ["药店", "诊所", "医院"]},
                     "example": "Excuse me, I don't feel well. Is there a pharmacy nearby?",
                     "tip_zh": "严重不适直接说 I need a doctor. 或紧急卡上的 Please call an ambulance.",
                     "replies": [

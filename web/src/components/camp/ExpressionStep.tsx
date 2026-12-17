@@ -27,6 +27,23 @@ function renderSlotSentence(en: string, activeOption: string | null) {
   }
 }
 
+function renderSlotZh(zh: string, activeZh: string | null) {
+  const match = /\[\[([^\]]+)\]\]/.exec(zh)
+  if (!match) {
+    return zh
+  }
+  const before = zh.slice(0, match.index)
+  const token = activeZh ?? match[1]
+  const after = zh.slice(match.index + match[0].length)
+  return (
+    <>
+      {before}
+      <span className="camp-slot-zh">{token}</span>
+      {after}
+    </>
+  )
+}
+
 export default function ExpressionStep({
   day,
   expressions,
@@ -48,6 +65,9 @@ export default function ExpressionStep({
   if (!item) return null
 
   const activeOpt = item.slot ? (slotChoices[item.id] ?? item.slot.token) : null
+  const activeOptIdx = item.slot && activeOpt ? item.slot.options.indexOf(activeOpt) : -1
+  const activeOptZh =
+    item.slot?.options_zh && activeOptIdx >= 0 ? (item.slot.options_zh[activeOptIdx] ?? null) : null
   const { rendered, plain } = renderSlotSentence(item.en, activeOpt)
 
   const goNext = async () => {
@@ -102,7 +122,7 @@ export default function ExpressionStep({
         <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.45 }}>
           {rendered}
         </div>
-        <div className="hint" style={{ fontSize: 14 }}>{item.zh}</div>
+        <div className="hint" style={{ fontSize: 14 }}>{renderSlotZh(item.zh, activeOptZh)}</div>
 
         {item.slot && item.slot.options.length > 0 && (
           <div>

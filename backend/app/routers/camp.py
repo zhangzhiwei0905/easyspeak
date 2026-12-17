@@ -1194,7 +1194,7 @@ def get_travel_phrasebook(
                     {
                         "id": e["id"],
                         "en": e["en"].replace("[[", "").replace("]]", ""),
-                        "zh": e["zh"],
+                        "zh": e["zh"].replace("[[", "").replace("]]", ""),
                         "tip_zh": e["tip_zh"],
                     }
                     for e in day_data["expressions"]

@@ -1,6 +1,8 @@
 """Comprehensive unit and API tests for the 7-day travel camp."""
+import asyncio
 from datetime import date, timedelta
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -18,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app.models  # noqa: F401
-from app.camp.travel_content import TRAVEL_CAMP, all_expressions, get_day
+from app.camp.travel_content import CITY_ZH, TRAVEL_CAMP, all_expressions, get_day
 from app.database import Base, get_db
 from app.models.camp import CampAttempt, CampEnrollment, CampOrder, CampRedeemCode, CampRoleplaySession
 from app.models.learning_funnel import LearningFunnelEvent
@@ -217,7 +219,29 @@ class CampTests(CampTestBase):
         for e in exprs:
             self.assertGreaterEqual(len(e["replies"]), 2)
             if e["slot"] is not None:
-                self.assertGreaterEqual(len(e["slot"]["options"]), 3)
+                options = e["slot"]["options"]
+                options_zh = e["slot"].get("options_zh") or []
+                self.assertGreaterEqual(len(options), 3)
+                self.assertEqual(len(options_zh), len(options), f"options_zh length mismatch on {e['id']}")
+                self.assertTrue(
+                    all(isinstance(item, str) and item.strip() for item in options_zh),
+                    f"empty option_zh on {e['id']}",
+                )
+                en_match = re.search(r"\[\[([^\]]+)\]\]", e["en"])
+                zh_match = re.search(r"\[\[([^\]]+)\]\]", e["zh"])
+                self.assertIsNotNone(en_match, f"missing en slot marker on {e['id']}")
+                self.assertIsNotNone(zh_match, f"missing zh slot marker on {e['id']}")
+                token_idx = options.index(en_match.group(1))
+                self.assertEqual(zh_match.group(1), options_zh[token_idx], f"zh marker mismatch on {e['id']}")
+
+        for city_key in CITY_ZH:
+            city_expr = get_day(1, city_key)["expressions"][0]
+            en_tok = re.search(r"\[\[([^\]]+)\]\]", city_expr["en"]).group(1)
+            zh_tok = re.search(r"\[\[([^\]]+)\]\]", city_expr["zh"]).group(1)
+            self.assertEqual(
+                zh_tok,
+                city_expr["slot"]["options_zh"][city_expr["slot"]["options"].index(en_tok)],
+            )
         d1 = get_day(1, "Tokyo")
         self.assertIn("Tokyo", d1["expressions"][0]["en"])
         self.assertIn("东京", d1["expressions"][0]["zh"])
@@ -584,6 +608,105 @@ class CampTests(CampTestBase):
         self.assertEqual(resp.json()["accepted"], 2)
         with self.SessionLocal() as s:
             self.assertEqual(s.query(LearningFunnelEvent).count(), 2)
+
+    def test_phrasebook_and_review_strip_slot_markers(self):
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self._complete_day0()
+        self.client.post(
+            f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
+            json={"action": "unlock_all"},
+            headers=ADMIN_HEADERS,
+        )
+        pb = self.client.get("/api/v1/camp/travel/phrasebook")
+        self.assertEqual(pb.status_code, 200, pb.text)
+        days = pb.json()["days"]
+        self.assertEqual(len(days), 6)
+        for day_obj in days:
+            for expr in day_obj["expressions"]:
+                self.assertNotIn("[[", expr["en"])
+                self.assertNotIn("]]", expr["en"])
+                self.assertNotIn("[[", expr["zh"])
+                self.assertNotIn("]]", expr["zh"])
+
+        with self.SessionLocal() as s:
+            enr = s.query(CampEnrollment).filter_by(openid=OPENID_8678).one()
+            for d in range(1, 8):
+                for item in camp_utils.build_review_items(s, enr, d):
+                    self.assertNotIn("[[", item["en"])
+                    self.assertNotIn("]]", item["en"])
+                    self.assertNotIn("[[", item["zh"])
+                    self.assertNotIn("]]", item["zh"])
+
+    def test_camp_ai_extracts_fenced_or_prose_json_and_uses_thinking_safe_budget(self):
+        self.assertIsNone(camp_ai._extract_json_dict("plain text without json"))
+        self.assertEqual(camp_ai._extract_json_dict('{"reply": "Hi"}'), {"reply": "Hi"})
+        fenced = 'Sure, here is the JSON:\n```json\n{"reply": "Gate 12.", "tasks_completed": ["t1"]}\n```\nHave a nice trip.'
+        self.assertEqual(
+            camp_ai._extract_json_dict(fenced),
+            {"reply": "Gate 12.", "tasks_completed": ["t1"]},
+        )
+
+        mock_cfg = SimpleNamespace(api_key="k", model="gemini-3.8-flash", protocol="gemini", base_url="http://x", provider_name="Gemini")
+        with patch.object(camp_ai, "resolve_provider", return_value=mock_cfg), patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(side_effect=[
+                camp_ai.ProviderError("模型返回空内容（finish_reason=MAX_TOKENS）"),
+                fenced,
+                '```json\n{"score": 86, "corrections": [], "rescue_zh": "表达清晰"}\n```',
+            ]),
+        ) as mock_chat:
+            turn_res = asyncio.run(
+                camp_ai.roleplay_turn(
+                    self.db,
+                    day=1,
+                    day_content=get_day(1, "London"),
+                    city="London",
+                    level="basic",
+                    turns=[],
+                    user_text="Where is gate 12?",
+                    tasks_state={"t1": False},
+                    complication_due=None,
+                    user_turns=0,
+                )
+            )
+            self.assertEqual(turn_res["reply"], "Gate 12.")
+            self.assertEqual(turn_res["tasks_completed"], ["t1"])
+            self.assertGreaterEqual(mock_chat.call_args_list[0].kwargs["max_tokens"], 2000)
+            self.assertGreaterEqual(mock_chat.call_args_list[1].kwargs["max_tokens"], 2400)
+
+            eval_res = asyncio.run(
+                camp_ai.roleplay_evaluate(
+                    self.db,
+                    day=1,
+                    day_content=get_day(1, "London"),
+                    turns=[{"role": "user", "text": "Where is gate 12?"}],
+                    tasks_state={"t1": True},
+                    lifesaver_used=False,
+                )
+            )
+            self.assertEqual(eval_res["score"], 86)
+            self.assertGreaterEqual(mock_chat.call_args_list[2].kwargs["max_tokens"], 2000)
+
+        fenced_eval = """```json
+{
+  "dimension_scores": {
+    "semantic_accuracy": 28,
+    "grammar": 23,
+    "expression_flow": 18,
+    "naturalness": 14,
+    "context_fit": 9
+  },
+  "corrected_translation": "Could I have an aisle seat, please?",
+  "most_natural_version": "Could I get an aisle seat, please?",
+  "alternative_versions": [],
+  "diagnoses": [],
+  "overall_comment_zh": "很清楚自然。",
+  "retry_focus": "保持句型完整。"
+}
+```"""
+        parsed = speaking_evaluator._parse_payload(fenced_eval)
+        self.assertEqual(parsed.corrected_translation, "Could I have an aisle seat, please?")
 
 
 if __name__ == "__main__":

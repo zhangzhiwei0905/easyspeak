@@ -1,6 +1,7 @@
 """Server-owned evaluator prompt, strict validation and deterministic summary."""
 from collections import Counter
 import json
+import logging
 from types import SimpleNamespace
 from typing import Any, Optional
 
@@ -9,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.schemas.speaking import EvaluationPayload, SummaryPayload
 from app.utils.provider import ProviderError, chat_completion, resolve_provider
+
+logger = logging.getLogger("easyspeak.speaking_evaluator")
 
 
 EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口语教练。你的任务是根据中文原句、分类上下文、
@@ -112,10 +115,34 @@ def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
 
 
 def _parse_payload(content: str) -> EvaluationPayload:
+    if not isinstance(content, str):
+        raise SpeakingEvaluatorError("evaluator_invalid_json")
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+        text = text.strip()
+    raw: Any = None
     try:
-        raw = json.loads(content)
-    except (TypeError, ValueError) as exc:
-        raise SpeakingEvaluatorError("evaluator_invalid_json") from exc
+        raw = json.loads(text)
+    except (TypeError, ValueError):
+        decoder = json.JSONDecoder()
+        idx = 0
+        while idx < len(text):
+            start = text.find("{", idx)
+            if start == -1:
+                break
+            try:
+                candidate, _ = decoder.raw_decode(text, start)
+                if isinstance(candidate, dict):
+                    raw = candidate
+                    break
+            except ValueError:
+                pass
+            idx = start + 1
+        if raw is None:
+            raise SpeakingEvaluatorError("evaluator_invalid_json")
     if not isinstance(raw, dict):
         raise SpeakingEvaluatorError("evaluator_invalid_json")
     try:
@@ -177,12 +204,31 @@ async def evaluate_transcript(
             )
             payload = _parse_payload(repaired)
     except ProviderError as exc:
+        logger.warning(
+            "Speaking evaluator provider error model=%s protocol=%s err=%s detail=%s",
+            getattr(cfg, "model", "unknown"),
+            getattr(cfg, "protocol", "unknown"),
+            type(exc).__name__,
+            str(exc)[:160],
+        )
         raise SpeakingEvaluatorError("evaluator_failed") from exc
     except Exception as exc:
         if isinstance(exc, SpeakingEvaluatorError):
+            logger.warning(
+                "Speaking evaluator invalid output model=%s protocol=%s code=%s",
+                getattr(cfg, "model", "unknown"),
+                getattr(cfg, "protocol", "unknown"),
+                exc.code,
+            )
             if exc.code == "evaluator_invalid_json":
                 raise SpeakingEvaluatorError("evaluator_invalid_output") from exc
             raise
+        logger.warning(
+            "Speaking evaluator unexpected error model=%s protocol=%s err=%s",
+            getattr(cfg, "model", "unknown"),
+            getattr(cfg, "protocol", "unknown"),
+            type(exc).__name__,
+        )
         raise SpeakingEvaluatorError("evaluator_failed") from exc
     return feedback_from_payload(payload), {
         "model": cfg.model,

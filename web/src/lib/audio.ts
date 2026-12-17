@@ -1327,6 +1327,12 @@ export function speak(
   return cued ? playCuedTts(cued, onError) : getTtsEl()
 }
 
+export function prepareTtsPlayback(): void {
+  if (isIOSAudioEnv() && iosCaptureSessionCount === 0) {
+    unlockIOSAudioContext(isRecentUserGesture())
+  }
+}
+
 export function stopAudio() {
   if (isIOSAudioEnv()) {
     stopIOSTts(false)

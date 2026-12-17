@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.30 slow TTS and navigation improvements', () => {
+test('current release notes describe v0.28.31 AI stability and interactive chat improvements', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.30')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 16:26:09')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.31')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 17:22:37')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['慢速语音播放', '随机分布', '返回导航', '安全区']) {
+  for (const change of ['响应稳定性', '立即上屏', '自动播放', '同步翻译']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.30 release notes describe v0.28.30 slow TTS and navigation improvements', () => {
+  const v02830 = APP_CHANGELOG.find((entry) => entry.version === '0.28.30')
+  expect(v02830?.date).toBe('2026-12-17 16:26:09')
+  expect(v02830?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['慢速语音播放', '随机分布', '返回导航', '安全区']) {
+    expect(v02830?.summary).toContain(change)
   }
 })
 

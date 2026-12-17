@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.31',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-17 17:22:37',
+    summary: 'AI 对话与口语练习体验优化：提升对话与口语评分接口的响应稳定性（适配推理思考模型并加固 JSON 解析容错），优化情景对话发送消息后立即上屏与自动播放 AI 语音的交互体验，并完善表达卡替换词的中英文同步翻译展示。',
+  },
+  {
     version: '0.28.30',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-17 16:26:09',

@@ -1,16 +1,25 @@
 import { useCallback, useState } from 'react'
-import { ArrowRight, Check, Copy, Keyboard, Mic, Square } from 'lucide-react'
+import { ArrowRight, Check, Copy, Keyboard, Mic, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
+import { playSfx } from '../../lib/audio'
 import {
   campApi,
   createClientAttemptId,
   getApiErrorCode,
   getApiErrorMessage,
   invalidateCampMe,
+  prepareCampAudio,
+  speakCampText,
   trackCamp,
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
-import type { CampCheckinResponse } from '../../types/api'
+import Confetti from '../Confetti'
+import type {
+  CampCheckinFeedback,
+  CampCheckinResponse,
+  CampDaySummary,
+  CampExpressionItem,
+} from '../../types/api'
 
 const DEST_ZH: Record<string, string> = {
   London: '伦敦',
@@ -21,10 +30,32 @@ const DEST_ZH: Record<string, string> = {
   undecided: '还没确定',
 }
 
+const STEP_SCORE_LABELS: Record<string, string> = {
+  review: '复习',
+  listen: '听力',
+  speak: '造句',
+  roleplay: '对话',
+  checkin: '打卡',
+}
+
+function stripSlotBrackets(text: string): string {
+  return text.replace(/\[\[/g, '').replace(/\]\]/g, '')
+}
+
+function isCheckinFeedback(fb: unknown): fb is CampCheckinFeedback {
+  return Boolean(
+    fb
+    && typeof fb === 'object'
+    && ('corrected_expression' in fb || 'model_expression' in fb),
+  )
+}
+
 export default function CheckinStep({
   day,
   dayTitle,
   dayIcon,
+  canDo = '',
+  expressions = [],
   destination,
   promptZh,
   suggested,
@@ -33,6 +64,8 @@ export default function CheckinStep({
   day: number
   dayTitle: string
   dayIcon: string
+  canDo?: string
+  expressions?: CampExpressionItem[]
   destination: string | null
   promptZh: string
   suggested: string[]
@@ -41,13 +74,20 @@ export default function CheckinStep({
   const [textMode, setTextMode] = useState(false)
   const [textInput, setTextInput] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [pendingRecording, setPendingRecording] = useState<SpeakingRecording | null>(null)
+  const [evalResult, setEvalResult] = useState<{
+    score: number
+    transcript: string
+    feedback: CampCheckinFeedback | null
+  } | null>(null)
   const [result, setResult] = useState<CampCheckinResponse | null>(null)
-  const [transcript, setTranscript] = useState('')
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const submitVoiceOrText = useCallback(async (opts: { recording?: SpeakingRecording; text?: string }) => {
     if (submitting) return
+    prepareCampAudio()
     setSubmitting(true)
     setError(null)
     try {
@@ -59,31 +99,62 @@ export default function CheckinStep({
         text: opts.text,
         recording: opts.recording,
       })
-      setTranscript(speakRes.transcript)
-      const chk = await campApi.checkinDay(day)
-      invalidateCampMe()
-      setResult(chk)
-      toast(`Day ${day} 打卡成功！`)
+      setPendingRecording(null)
+      const fb = isCheckinFeedback(speakRes.feedback) ? speakRes.feedback : null
+      setEvalResult({
+        score: speakRes.score,
+        transcript: speakRes.transcript,
+        feedback: fb,
+      })
+      if (fb?.model_expression) {
+        speakCampText(fb.model_expression)
+      }
     } catch (caught) {
       const code = getApiErrorCode(caught)
       if (code === 'speaking_unavailable') {
         setTextMode(true)
+        setPendingRecording(null)
         toast('语音识别未配置，已切到打字打卡')
       } else {
-        setError(getApiErrorMessage(caught, '打卡失败，请重试'))
+        if (opts.recording && code !== 'too_short' && code !== 'empty_transcript' && code !== 'unsupported_language') {
+          setPendingRecording(opts.recording)
+        } else {
+          setPendingRecording(null)
+        }
+        setError(getApiErrorMessage(caught, 'AI 评分失败，请重试'))
       }
     } finally {
       setSubmitting(false)
     }
   }, [day, submitting])
 
+  const confirmCheckin = useCallback(async () => {
+    if (confirming) return
+    prepareCampAudio()
+    setConfirming(true)
+    setError(null)
+    try {
+      const chk = await campApi.checkinDay(day)
+      invalidateCampMe()
+      void playSfx('completion')
+      setResult(chk)
+      toast(`Day ${day} 打卡成功！`)
+    } catch (caught) {
+      setError(getApiErrorMessage(caught, '生成打卡结果失败，请重试'))
+    } finally {
+      setConfirming(false)
+    }
+  }, [confirming, day])
+
   const submitFinalDay7 = async () => {
     if (submitting) return
+    prepareCampAudio()
     setSubmitting(true)
     setError(null)
     try {
       const chk = await campApi.checkinDay(7)
       invalidateCampMe()
+      void playSfx('completion')
       setResult(chk)
       toast('恭喜完成 7 天训练营！')
     } catch (caught) {
@@ -115,12 +186,40 @@ export default function CheckinStep({
   }
 
   if (result) {
+    const finalTranscript = result.checkin_transcript ?? evalResult?.transcript ?? ''
+    const finalFeedback = result.checkin_feedback ?? evalResult?.feedback ?? null
+    const summary: CampDaySummary | null = result.day_summary ?? (
+      day >= 1 && day <= 6 && (canDo || expressions.length > 0)
+        ? {
+            day,
+            title: dayTitle,
+            subtitle: '',
+            can_do: canDo,
+            expressions_count: expressions.length,
+            core_expressions: expressions.map((e) => ({
+              id: e.id,
+              en: stripSlotBrackets(e.en),
+              zh: stripSlotBrackets(e.zh),
+            })),
+            step_scores: {},
+            completed_days: day,
+            total_days: 7,
+          }
+        : null
+    )
+    const stepScoreEntries = summary
+      ? Object.entries(summary.step_scores).filter(([k]) => Boolean(STEP_SCORE_LABELS[k]))
+      : []
+
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ textAlign: 'center', fontWeight: 800, color: 'var(--color-success)' }}>
-          🎉 Day {day} 打卡成功
+      <div className="camp-checkin-celebrate">
+        <Confetti count={44} />
+        <div className="camp-checkin-badge">
+          <Sparkles size={16} aria-hidden />
+          <span>🎉 Day {day} 打卡成功</span>
         </div>
-        <div className="camp-share-card">
+
+        <div className="camp-share-card is-celebrating">
           <div className="camp-share-card__banner">
             <div style={{ fontSize: 11, letterSpacing: '0.12em', opacity: 0.85 }}>EASYSPEAK · TRAVEL CAMP</div>
             <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>
@@ -131,15 +230,81 @@ export default function CheckinStep({
           <div className="camp-share-card__body">
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <span className="hint">今日综合得分</span>
-              <strong>{result.score} 分</strong>
+              <strong style={{ fontSize: 18, color: 'var(--color-primary)' }}>{result.score} 分</strong>
             </div>
-            {transcript && (
-              <div style={{ paddingTop: 8, borderTop: '1px dashed var(--color-border)', fontStyle: 'italic' }}>
-                “{transcript}”
+            {finalTranscript && (
+              <div style={{ paddingTop: 8, borderTop: '1px dashed var(--color-border)' }}>
+                <div className="hint" style={{ fontSize: 11, marginBottom: 2 }}>你的打卡表达</div>
+                <div style={{ fontStyle: 'italic' }}>“{finalTranscript}”</div>
+              </div>
+            )}
+            {finalFeedback?.corrected_expression && (
+              <div className="camp-tip-box camp-tip-box--reply" style={{ marginTop: 4 }}>
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="hint" style={{ fontSize: 11 }}>修正地道表述</span>
+                  <button
+                    type="button"
+                    className="speak-btn"
+                    aria-label="播放修正表述"
+                    onClick={() => speakCampText(finalFeedback.model_expression || finalFeedback.corrected_expression)}
+                  >
+                    <Volume2 size={14} />
+                  </button>
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {finalFeedback.model_expression || finalFeedback.corrected_expression}
+                </div>
               </div>
             )}
           </div>
         </div>
+
+        {summary && (
+          <section className="camp-card camp-summary-card" aria-label="今日内容总结">
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 15 }}>📋 今日内容总结</strong>
+              <span className="camp-eyebrow">已完成 {summary.completed_days}/{summary.total_days} 课</span>
+            </div>
+            {summary.can_do && (
+              <div style={{ fontSize: 13, lineHeight: 1.55 }}>
+                <span className="hint">今日掌握能力：</span>
+                <strong>{summary.can_do}</strong>
+              </div>
+            )}
+            {stepScoreEntries.length > 0 && (
+              <div className="camp-summary-scores">
+                {stepScoreEntries.map(([key, val]) => (
+                  <span key={key} className="camp-chip">
+                    {STEP_SCORE_LABELS[key]} {val}分
+                  </span>
+                ))}
+              </div>
+            )}
+            {summary.core_expressions.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+                <div className="hint" style={{ fontSize: 12 }}>
+                  本课 {summary.core_expressions.length} 句核心表达（已收录至随身句卡）
+                </div>
+                {summary.core_expressions.map((expr) => (
+                  <div key={expr.id} className="camp-summary-expr">
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700 }}>{expr.en}</div>
+                      <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="speak-btn"
+                      aria-label={`播放 ${expr.en}`}
+                      onClick={() => speakCampText(expr.en)}
+                    >
+                      <Volume2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {(result.reward_seconds ?? 0) > 0 && (
           <div className="camp-card" style={{ background: 'var(--tint-success)' }}>
@@ -179,11 +344,104 @@ export default function CheckinStep({
     )
   }
 
+  if (evalResult) {
+    const fb = evalResult.feedback
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="camp-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="camp-eyebrow">AI 打卡评分</span>
+            <strong style={{ fontSize: 28, color: 'var(--color-primary)' }}>{evalResult.score} 分</strong>
+          </div>
+
+          <div>
+            <div className="hint" style={{ fontSize: 12, marginBottom: 4 }}>你刚刚说的是</div>
+            <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.45 }}>{evalResult.transcript}</div>
+          </div>
+
+          {fb?.corrected_expression && (
+            <div className="camp-tip-box camp-tip-box--reply">
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 12 }}>✏️ 语法与搭配修正</strong>
+                <button
+                  type="button"
+                  className="speak-btn"
+                  aria-label="播放修正表达"
+                  onClick={() => speakCampText(fb.corrected_expression)}
+                >
+                  <Volume2 size={14} />
+                </button>
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>{fb.corrected_expression}</div>
+            </div>
+          )}
+
+          {fb?.model_expression && (
+            <div className="camp-tip-box" style={{ background: 'var(--tint-success)' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 12 }}>🌟 更地道示范表述（推荐跟读）</strong>
+                <button
+                  type="button"
+                  className="speak-btn"
+                  aria-label="播放地道示范"
+                  onClick={() => speakCampText(fb.model_expression)}
+                >
+                  <Volume2 size={14} />
+                </button>
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>{fb.model_expression}</div>
+            </div>
+          )}
+
+          {fb?.comment_zh && (
+            <div style={{ fontSize: 13, lineHeight: 1.55 }}>
+              <strong>AI 点评：</strong>{fb.comment_zh}
+            </div>
+          )}
+
+          {fb?.highlights_zh && fb.highlights_zh.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {fb.highlights_zh.map((h, i) => (
+                <span key={i} className="camp-chip">{h}</span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="camp-tip-box camp-tip-box--warn" role="alert">
+            {error}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="camp-btn camp-btn--primary camp-btn--block"
+          disabled={confirming}
+          onClick={() => void confirmCheckin()}
+        >
+          {confirming ? '正在生成打卡结果…' : '生成今日打卡结果'} <ArrowRight size={15} />
+        </button>
+        <button
+          type="button"
+          className="camp-btn camp-btn--ghost camp-btn--block"
+          disabled={confirming}
+          onClick={() => {
+            setEvalResult(null)
+            setError(null)
+          }}
+        >
+          <RotateCcw size={14} /> 重新说一遍
+        </button>
+      </div>
+    )
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="camp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <span className="camp-eyebrow">30–45 秒语音打卡</span>
+          <span className="camp-eyebrow">实战输出打卡</span>
           <button
             type="button"
             className="text-action"
@@ -204,7 +462,18 @@ export default function CheckinStep({
 
       {(error || recorder.error) && (
         <div className="camp-tip-box camp-tip-box--warn" role="alert">
-          {error || recorder.error}
+          <div>{error || recorder.error}</div>
+          {pendingRecording && (
+            <button
+              type="button"
+              className="camp-btn camp-btn--ghost"
+              style={{ marginTop: 8, padding: '6px 12px', fontSize: 12 }}
+              disabled={submitting}
+              onClick={() => void submitVoiceOrText({ recording: pendingRecording })}
+            >
+              <RotateCcw size={13} /> 重新评分
+            </button>
+          )}
         </div>
       )}
 
@@ -213,7 +482,7 @@ export default function CheckinStep({
           <textarea
             rows={3}
             value={textInput}
-            placeholder="用今天的表达写一段话完成场景任务..."
+            placeholder="用今天的表达说/写一句完整的英文..."
             aria-label="打卡输出文本"
             style={{
               width: '100%',
@@ -230,7 +499,7 @@ export default function CheckinStep({
             disabled={!textInput.trim() || submitting}
             onClick={() => void submitVoiceOrText({ text: textInput.trim() })}
           >
-            {submitting ? '打卡中…' : '提交打卡并生成卡片'}
+            {submitting ? 'AI 评分中…' : '提交并由 AI 评分'}
           </button>
         </div>
       ) : (
@@ -238,7 +507,7 @@ export default function CheckinStep({
           <button
             type="button"
             className={`camp-round-btn camp-round-btn--pink${recorder.state === 'recording' ? ' is-recording' : ''}`}
-            aria-label={recorder.state === 'recording' ? '结束并打卡' : '开始打卡录音'}
+            aria-label={recorder.state === 'recording' ? '结束并提交评分' : '开始打卡录音'}
             disabled={submitting || recorder.state === 'stopping' || recorder.state === 'requesting'}
             onClick={() => {
               if (recorder.state === 'recording') recorder.stop()
@@ -249,10 +518,10 @@ export default function CheckinStep({
           </button>
           <span className="hint" style={{ fontSize: 12 }}>
             {submitting
-              ? '正在生成打卡卡片…'
+              ? 'AI 正在评分并生成地道示范…'
               : recorder.state === 'recording'
-                ? `录音中 ${(recorder.elapsedMs / 1000).toFixed(1)}s（至少 5 秒）· 点击提交`
-                : '点击录音（至少 5 秒），完成后生成打卡卡片'}
+                ? `录音中 ${(recorder.elapsedMs / 1000).toFixed(1)}s · 点击提交 AI 评分`
+                : '点击录音，说一句完整的英文，由 AI 评分并给出地道示范'}
           </span>
         </div>
       )}

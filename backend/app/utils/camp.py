@@ -212,6 +212,30 @@ def days_left_for(enrollment: CampEnrollment, today: Optional[date] = None) -> O
     return max(0, (enrollment.expires_on - today).days + 1)
 
 
+def normalize_legacy_camp_window(db: Session) -> int:
+    """Migrate unextended 10-day camp enrollments (+9d) to the 7-day window (+6d)."""
+    target_offset = timedelta(days=int(TRAVEL_CAMP["window_days"]) - 1)
+    legacy_offset = timedelta(days=9)
+    rows = (
+        db.query(CampEnrollment)
+        .filter(
+            CampEnrollment.camp_slug == CAMP_SLUG,
+            CampEnrollment.makeup_used.is_(False),
+            CampEnrollment.start_date.isnot(None),
+            CampEnrollment.expires_on.isnot(None),
+        )
+        .all()
+    )
+    updated = 0
+    for row in rows:
+        if row.expires_on == row.start_date + legacy_offset:
+            row.expires_on = row.start_date + target_offset
+            updated += 1
+    if updated:
+        db.commit()
+    return updated
+
+
 def makeup_available_for(enrollment: CampEnrollment, today: Optional[date] = None) -> bool:
     if enrollment.makeup_used or enrollment.status in ("onboarding", "finished"):
         return False

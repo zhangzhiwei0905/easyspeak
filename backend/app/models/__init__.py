@@ -13,6 +13,7 @@ from app.models.dict_word import DictWord
 from app.models.favorite import Favorite
 from app.models.app_setting import AppSetting
 from app.models.ai_provider import AIProvider
+from app.models.ai_call_log import AICallLog
 from app.models.content_revision import ContentRevision, ContentRevisionAudit, GenerationJob
 from app.models.quota import UserQuota, QuotaTransaction, ConversationSession, RedeemCode
 from app.models.conversation_experience import (

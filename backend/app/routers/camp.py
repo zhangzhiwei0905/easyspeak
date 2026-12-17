@@ -29,13 +29,16 @@ from app.schemas.camp import (
     CampStepSubmitRequest,
 )
 from app.utils import speaking_audio, speaking_evaluator
+from app.utils.ai_call_log import ai_call_scene
 from app.utils.camp import (
     CAMP_SLUG,
     CampRedeemError,
     STEPS_BY_DAY,
+    _strip_slots,
     build_review_items,
     camp_today,
     camp_visible,
+    completed_days_count,
     compute_baseline_summary,
     compute_final_summary,
     day_state,
@@ -56,7 +59,7 @@ from app.utils.camp import (
     refresh_enrollment_expiry,
     utc_now,
 )
-from app.utils.camp_ai import CampAIError, roleplay_evaluate, roleplay_turn
+from app.utils.camp_ai import CampAIError, evaluate_checkin, roleplay_evaluate, roleplay_turn
 from app.utils.ratelimit import rate_limited
 
 router = APIRouter()
@@ -660,15 +663,30 @@ async def submit_travel_speak(
 
     feedback_dict: Optional[dict[str, Any]] = None
     if step == "checkin":
-        if input_mode == "voice" and (duration_ms is None or duration_ms < 5000):
-            raise _err(422, "too_short", "打卡语音至少需要 5 秒哦")
-        if input_mode == "text" and len(transcript) < 8:
-            raise _err(422, "too_short", "打卡表达内容太短了，多说一点吧")
+        if input_mode == "voice" and duration_ms is not None and duration_ms < 600:
+            raise _err(422, "too_short", "说话时间太短了，请说一句完整的英文")
+        if len(transcript.strip()) < 4:
+            raise _err(422, "too_short", "内容太短了，请说一句完整的英文")
         suggested = content["checkin_task"].get("suggested") or []
         lower_text = transcript.lower()
         matched = [kw for kw in suggested if kw.lower() in lower_text]
-        final_score = min(100, len(matched) * 25)
-        feedback_dict = {"matched_keywords": matched, "suggested_count": len(suggested)}
+        city = enrollment.destination if enrollment.destination in CITY_ZH else "London"
+        try:
+            eval_res = await evaluate_checkin(
+                db,
+                day=day,
+                day_content=content,
+                city=city,
+                transcript=transcript,
+            )
+        except CampAIError as exc:
+            raise _err(502, "checkin_eval_failed", "AI 评分暂时不可用，请重试") from exc
+        final_score = int(eval_res["score"])
+        feedback_dict = {
+            **eval_res,
+            "matched_keywords": matched,
+            "suggested_count": len(suggested),
+        }
     else:
         assert prompt_item is not None
         day_title = prompt_item.get("scene_zh") or content["title"]
@@ -688,7 +706,8 @@ async def submit_travel_speak(
             "register": "礼貌口语",
         }
         try:
-            raw_fb, _ = await speaking_evaluator.evaluate_transcript(db, scene, prompt_payload, transcript)
+            with ai_call_scene("camp_speak_eval"):
+                raw_fb, _ = await speaking_evaluator.evaluate_transcript(db, scene, prompt_payload, transcript)
         except speaking_evaluator.SpeakingEvaluatorError as exc:
             raise _err(502, "evaluator_failed", "评分失败，请重试") from exc
         penalty = HINT_PENALTIES.get(clamped_hint, 20)
@@ -1023,7 +1042,9 @@ def checkin_travel_day(
         if enrollment.status == "onboarding":
             enrollment.status = "active"
             enrollment.start_date = enrollment.start_date or today
-            enrollment.expires_on = enrollment.expires_on or (enrollment.start_date + timedelta(days=9))
+            enrollment.expires_on = enrollment.expires_on or (
+                enrollment.start_date + timedelta(days=int(TRAVEL_CAMP["window_days"]) - 1)
+            )
         prog.completed_at = prog.completed_at or utc_now()
         prog.score = baseline["score"]
         db.commit()
@@ -1071,12 +1092,49 @@ def checkin_travel_day(
             enrollment.status = "finished"
             enrollment.finished_at = enrollment.finished_at or utc_now()
             reward_seconds = grant_camp_completion_reward(db, enrollment)
+
+        checkin_feedback: Optional[dict[str, Any]] = None
+        if checkin_att.feedback_json:
+            try:
+                parsed_fb = json.loads(checkin_att.feedback_json)
+                if isinstance(parsed_fb, dict):
+                    checkin_feedback = parsed_fb
+            except (TypeError, ValueError):
+                pass
+        day_content = get_day(day, enrollment.destination)
+        core_expressions = [
+            {
+                "id": e["id"],
+                "en": _strip_slots(e["en"]),
+                "zh": _strip_slots(e["zh"]),
+            }
+            for e in (day_content.get("expressions") or [])
+        ]
+        step_scores = {
+            k: int(steps[k]["score"])
+            for k in score_keys
+            if isinstance(steps.get(k), dict) and steps[k].get("score") is not None
+        }
+        day_summary = {
+            "day": day,
+            "title": day_content["title"],
+            "subtitle": day_content["subtitle"],
+            "can_do": day_content["can_do"],
+            "expressions_count": len(core_expressions),
+            "core_expressions": core_expressions,
+            "step_scores": step_scores,
+            "completed_days": completed_days_count(pmap),
+            "total_days": 7,
+        }
         db.commit()
         return {
             "completed": True,
             "finished": enrollment.status == "finished",
             "reward_seconds": reward_seconds,
             "score": day_score,
+            "day_summary": day_summary,
+            "checkin_feedback": checkin_feedback,
+            "checkin_transcript": checkin_att.transcript or "",
             "enrollment": enrollment_summary(db, enrollment),
         }
 

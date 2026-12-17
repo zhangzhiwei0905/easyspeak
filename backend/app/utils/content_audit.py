@@ -35,6 +35,7 @@ from app.utils.content_gen import (
     strip_fence,
 )
 from app.utils.difficulty import cefr_for_difficulty, normalize_difficulty
+from app.utils.ai_call_log import ai_call_scene
 from app.utils.provider import (
     ProviderError,
     chat_completion,
@@ -1395,16 +1396,17 @@ async def _audit_chat(
     if client is not None and _accepts_kwarg(chat_completion_stream, "client"):
         stream_kwargs["client"] = client
 
-    try:
-        return await chat_completion_stream(cfg, messages, **stream_kwargs)
-    except ProviderError as exc:
-        msg = str(exc)
-        if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
-            raise
-        fallback_kwargs: dict = {"max_tokens": None, "timeout": 240.0}
-        if client is not None and _accepts_kwarg(chat_completion, "client"):
-            fallback_kwargs["client"] = client
-        return await chat_completion(cfg, messages, **fallback_kwargs)
+    with ai_call_scene("content_audit"):
+        try:
+            return await chat_completion_stream(cfg, messages, **stream_kwargs)
+        except ProviderError as exc:
+            msg = str(exc)
+            if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
+                raise
+            fallback_kwargs: dict = {"max_tokens": None, "timeout": 240.0}
+            if client is not None and _accepts_kwarg(chat_completion, "client"):
+                fallback_kwargs["client"] = client
+            return await chat_completion(cfg, messages, **fallback_kwargs)
 
 
 async def run_day_ai_audit(

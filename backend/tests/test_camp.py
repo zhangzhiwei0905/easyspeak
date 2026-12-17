@@ -193,21 +193,47 @@ class CampTestBase(unittest.TestCase):
             self.assertTrue(fin.json()["passed"])
 
         suggested = " ".join(content["checkin_task"]["suggested"])
-        self.client.post(
-            "/api/v1/camp/travel/speak",
-            data={
-                "day": day,
-                "step": "checkin",
-                "item_id": "checkin",
-                "client_attempt_id": f"d{day}-checkin",
-                "hint_level": 0,
-                "skipped": False,
-                "text": f"Hello, {suggested} thank you very much!",
-            },
-        )
+        checkin_eval_json = json.dumps({
+            "score": 91,
+            "corrected_expression": f"Hello, {suggested}, thank you very much.",
+            "model_expression": "Good morning! Could I check in for my flight and get a window seat, please?",
+            "comment_zh": "关键词表达完整，句式很礼貌。",
+            "highlights_zh": ["信息完整", "礼貌得体"],
+        })
+        with patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(return_value=checkin_eval_json),
+        ), patch.object(
+            camp_ai,
+            "resolve_provider",
+            return_value=SimpleNamespace(api_key="k", model="m", protocol="openai_compatible", base_url="http://x"),
+        ):
+            chk_speak = self.client.post(
+                "/api/v1/camp/travel/speak",
+                data={
+                    "day": day,
+                    "step": "checkin",
+                    "item_id": "checkin",
+                    "client_attempt_id": f"d{day}-checkin",
+                    "hint_level": 0,
+                    "skipped": False,
+                    "text": f"Hello, {suggested} thank you very much!",
+                },
+            )
+            self.assertEqual(chk_speak.status_code, 200, chk_speak.text)
+            chk_payload = chk_speak.json()
+            self.assertEqual(chk_payload["score"], 91)
+            self.assertIn("corrected_expression", chk_payload["feedback"])
+            self.assertIn("model_expression", chk_payload["feedback"])
+
         res = self.client.post(f"/api/v1/camp/travel/days/{day}/checkin")
         self.assertEqual(res.status_code, 200, res.text)
-        return res.json()
+        body = res.json()
+        self.assertEqual(body["day_summary"]["total_days"], 7)
+        self.assertTrue(body["day_summary"]["core_expressions"])
+        self.assertNotIn("[[", body["day_summary"]["core_expressions"][0]["zh"])
+        return body
 
 
 class CampTests(CampTestBase):
@@ -395,6 +421,10 @@ class CampTests(CampTestBase):
         with patch.object(camp_utils, "camp_today", return_value=day1_date):
             self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
             self._complete_day0()
+            self.assertEqual(self.client.get("/api/v1/camp/travel").json()["window_days"], 7)
+            init_home = self.client.get("/api/v1/camp/travel/home").json()
+            self.assertEqual(init_home["days_left"], 7)
+            self.assertEqual(init_home["expires_on"], (day1_date + timedelta(days=6)).isoformat())
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/1").status_code, 200)
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/2").status_code, 403)
 
@@ -412,13 +442,13 @@ class CampTests(CampTestBase):
         with patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)):
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/7").status_code, 200)
 
-        # Lock normal and advance past 10-day window -> expired -> makeup extends 3 days
+        # Lock normal and advance past 7-day window -> expired -> makeup extends 3 days
         self.client.post(
             f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
             json={"action": "lock_normal"},
             headers=ADMIN_HEADERS,
         )
-        expired_day = day1_date + timedelta(days=10)
+        expired_day = day1_date + timedelta(days=7)
         with patch.object(camp_utils, "camp_today", return_value=expired_day):
             home = self.client.get("/api/v1/camp/travel/home").json()
             self.assertEqual(home["enrollment"]["status"], "expired")
@@ -431,6 +461,70 @@ class CampTests(CampTestBase):
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/2").status_code, 200)
             # Second makeup rejected
             self.assertEqual(self.client.post("/api/v1/camp/travel/makeup").status_code, 409)
+
+    def test_short_checkin_sentence_and_legacy_window_normalization(self):
+        with self.SessionLocal() as s:
+            d0 = date(2026, 12, 17)
+            s.add_all([
+                CampEnrollment(
+                    openid=OPENID_8678,
+                    camp_slug="travel",
+                    status="active",
+                    start_date=d0,
+                    expires_on=d0 + timedelta(days=9),
+                    makeup_used=False,
+                ),
+                CampEnrollment(
+                    openid=OPENID_OTHER,
+                    camp_slug="travel",
+                    status="active",
+                    start_date=d0,
+                    expires_on=d0 + timedelta(days=12),
+                    makeup_used=True,
+                ),
+            ])
+            s.commit()
+            migrated = camp_utils.normalize_legacy_camp_window(s)
+            self.assertEqual(migrated, 1)
+            row1 = s.query(CampEnrollment).filter_by(openid=OPENID_8678).one()
+            row2 = s.query(CampEnrollment).filter_by(openid=OPENID_OTHER).one()
+            self.assertEqual(row1.expires_on, d0 + timedelta(days=6))
+            self.assertEqual(row2.expires_on, d0 + timedelta(days=12))
+
+        with patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(return_value=json.dumps({
+                "score": 84,
+                "corrected_expression": "Could I have a window seat?",
+                "model_expression": "Could I have a window seat for this flight, please?",
+                "comment_zh": "短句完整清晰。",
+                "highlights_zh": ["句式简洁"],
+            })),
+        ), patch.object(
+            camp_ai,
+            "resolve_provider",
+            return_value=SimpleNamespace(api_key="k", model="m", protocol="openai_compatible", base_url="http://x"),
+        ):
+            short_res = self.client.post(
+                "/api/v1/camp/travel/speak",
+                data={
+                    "day": 1,
+                    "step": "checkin",
+                    "item_id": "checkin",
+                    "client_attempt_id": "short-1",
+                    "hint_level": 0,
+                    "skipped": False,
+                    "duration_ms": 1500,
+                    "text": "Window seat please.",
+                },
+            )
+            self.assertEqual(short_res.status_code, 200, short_res.text)
+            self.assertEqual(short_res.json()["score"], 84)
+            self.assertEqual(
+                short_res.json()["feedback"]["model_expression"],
+                "Could I have a window seat for this flight, please?",
+            )
 
     def test_step_guards_speak_409_and_roleplay_blocked(self):
         self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})

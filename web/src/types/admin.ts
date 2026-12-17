@@ -1274,3 +1274,52 @@ export interface AdminBarkTestResult {
   message: string
   latency_ms: number
 }
+
+export interface AdminAICallLogItem {
+  id: number
+  created_at: string | null
+  scene: string
+  provider_id: string | null
+  provider_name: string
+  protocol: string
+  model: string
+  stream: boolean
+  status: 'success' | 'error'
+  duration_ms: number
+  prompt_preview: string
+  error_preview: string | null
+}
+
+export interface AdminAICallLogDetail {
+  id: number
+  created_at: string | null
+  scene: string
+  provider_id: string | null
+  provider_name: string
+  protocol: string
+  model: string
+  stream: boolean
+  status: 'success' | 'error'
+  duration_ms: number
+  prompt_text: string
+  error_log: string | null
+}
+
+export interface AdminAICallLogSummary {
+  total_calls: number
+  success_count: number
+  error_count: number
+  success_rate: number
+  avg_duration_ms: number
+  models: string[]
+  scenes: string[]
+}
+
+export interface AdminAICallLogListResponse {
+  summary: AdminAICallLogSummary
+  items: AdminAICallLogItem[]
+  total: number
+  page: number
+  pages: number
+  size: number
+}

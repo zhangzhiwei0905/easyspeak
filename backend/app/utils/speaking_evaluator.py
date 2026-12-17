@@ -1,5 +1,6 @@
 """Server-owned evaluator prompt, strict validation and deterministic summary."""
 from collections import Counter
+from contextlib import nullcontext
 import json
 import logging
 from types import SimpleNamespace
@@ -9,6 +10,13 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.schemas.speaking import EvaluationPayload, SummaryPayload
+from app.utils.ai_call_log import (
+    ai_call_scene,
+    clear_last_ai_call_log_id,
+    current_ai_call_scene,
+    get_last_ai_call_log_id,
+    mark_ai_call_error,
+)
 from app.utils.provider import ProviderError, chat_completion, resolve_provider
 
 logger = logging.getLogger("easyspeak.speaking_evaluator")
@@ -188,21 +196,38 @@ async def evaluate_transcript(
         {"role": "user", "content": user_prompt},
     ]
     try:
-        raw = await chat_completion(cfg, messages, temperature=0.2, max_tokens=2400, timeout=50.0)
-        try:
-            payload = _parse_payload(raw)
-        except SpeakingEvaluatorError:
-            repair_messages = messages + [
-                {"role": "assistant", "content": raw},
-                {"role": "user", "content": (
-                    "上一个输出未通过 JSON 结构或字段校验。请严格按同一结构重新返回合法 JSON，"
-                    "不要添加 Markdown 或解释。"
-                )},
-            ]
-            repaired = await chat_completion(
-                cfg, repair_messages, temperature=0.0, max_tokens=2400, timeout=50.0,
-            )
-            payload = _parse_payload(repaired)
+        with nullcontext() if current_ai_call_scene() else ai_call_scene("speaking_eval"):
+            raw = await chat_completion(cfg, messages, temperature=0.2, max_tokens=2400, timeout=50.0)
+            first_log_id = get_last_ai_call_log_id()
+            try:
+                payload = _parse_payload(raw)
+            except SpeakingEvaluatorError as first_parse_exc:
+                mark_ai_call_error(
+                    first_log_id,
+                    f"Speaking payload parse/validation failed ({first_parse_exc.code})",
+                    secrets=[cfg.api_key],
+                )
+                clear_last_ai_call_log_id()
+                repair_messages = messages + [
+                    {"role": "assistant", "content": raw},
+                    {"role": "user", "content": (
+                        "上一个输出未通过 JSON 结构或字段校验。请严格按同一结构重新返回合法 JSON，"
+                        "不要添加 Markdown 或解释。"
+                    )},
+                ]
+                repaired = await chat_completion(
+                    cfg, repair_messages, temperature=0.0, max_tokens=2400, timeout=50.0,
+                )
+                repaired_log_id = get_last_ai_call_log_id()
+                try:
+                    payload = _parse_payload(repaired)
+                except SpeakingEvaluatorError as second_parse_exc:
+                    mark_ai_call_error(
+                        repaired_log_id,
+                        f"Speaking repair parse/validation failed ({second_parse_exc.code})",
+                        secrets=[cfg.api_key],
+                    )
+                    raise
     except ProviderError as exc:
         logger.warning(
             "Speaking evaluator provider error model=%s protocol=%s err=%s detail=%s",
@@ -371,17 +396,26 @@ async def generate_summary(
     }
     db.rollback()
     try:
-        raw = await chat_completion(
-            cfg,
-            [
-                {"role": "system", "content": "你是一位严谨的英语学习复盘教练，只返回合法 JSON。"},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.2,
-            max_tokens=1200,
-            timeout=40.0,
-        )
-        payload = SummaryPayload.model_validate(json.loads(raw))
+        with ai_call_scene("speaking_summary"):
+            raw = await chat_completion(
+                cfg,
+                [
+                    {"role": "system", "content": "你是一位严谨的英语学习复盘教练，只返回合法 JSON。"},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                max_tokens=1200,
+                timeout=40.0,
+            )
+            try:
+                payload = SummaryPayload.model_validate(json.loads(raw))
+            except (ValueError, ValidationError) as parse_exc:
+                mark_ai_call_error(
+                    get_last_ai_call_log_id(),
+                    f"Speaking summary parse failed: {type(parse_exc).__name__}",
+                    secrets=[cfg.api_key],
+                )
+                raise
     except (ValueError, ValidationError, ProviderError) as exc:
         raise SpeakingEvaluatorError("summary_failed") from exc
     return (

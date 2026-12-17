@@ -164,6 +164,7 @@ async def _call_deepseek(
     read_timeout: float = 30.0,
 ) -> Optional[str]:
     """Rate-limited multi-protocol LLM call. Returns response content or None."""
+    from app.utils.ai_call_log import ai_call_scene
     from app.utils.provider import ProviderError, chat_completion
 
     cfg, _ = _current_config()
@@ -174,15 +175,16 @@ async def _call_deepseek(
     async with _SEMAPHORE:
         for attempt in (1, 2):
             try:
-                return await chat_completion(
-                    cfg,
-                    [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_message},
-                    ],
-                    max_tokens=max_tokens,
-                    timeout=read_timeout,
-                )
+                with ai_call_scene("hard_distractor"):
+                    return await chat_completion(
+                        cfg,
+                        [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_message},
+                        ],
+                        max_tokens=max_tokens,
+                        timeout=read_timeout,
+                    )
             except ProviderError as exc:
                 msg = str(exc)
                 logger.warning("LLM API error (attempt %d/2): %s", attempt, msg)

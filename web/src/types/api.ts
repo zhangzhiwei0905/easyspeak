@@ -1437,6 +1437,28 @@ export interface CampDayResponse {
   retake_allowed: boolean
 }
 
+export interface CampCheckinFeedback {
+  score?: number
+  corrected_expression: string
+  model_expression: string
+  comment_zh: string
+  highlights_zh?: string[]
+  matched_keywords?: string[]
+  suggested_count?: number
+}
+
+export interface CampDaySummary {
+  day: number
+  title: string
+  subtitle: string
+  can_do: string
+  expressions_count: number
+  core_expressions: Array<{ id: string; en: string; zh: string }>
+  step_scores: Record<string, number>
+  completed_days: number
+  total_days: number
+}
+
 export interface CampSpeakResult {
   attempt_id: number
   day: number
@@ -1447,7 +1469,7 @@ export interface CampSpeakResult {
   skipped: boolean
   transcript: string
   input_mode: string
-  feedback: (SpeakingFeedback & { raw_score?: number; hint_penalty?: number }) | { matched_keywords?: string[]; suggested_count?: number } | null
+  feedback: (SpeakingFeedback & { raw_score?: number; hint_penalty?: number }) | CampCheckinFeedback | { matched_keywords?: string[]; suggested_count?: number } | null
 }
 
 export interface CampRoleplayStartResponse {
@@ -1488,6 +1510,9 @@ export interface CampCheckinResponse {
   score: number
   baseline?: CampBaselineSummary
   final?: CampFinalSummary
+  day_summary?: CampDaySummary
+  checkin_feedback?: CampCheckinFeedback | null
+  checkin_transcript?: string
   enrollment: CampEnrollmentSummary
 }
 

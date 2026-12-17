@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Activity, AlertTriangle, ArrowLeft, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
   Copy, Download, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
   Pencil, Plus, Radio, RefreshCw, Sliders, Sparkles, Tent, Ticket, Trash2, Upload, Users, X, ZoomIn,
 } from 'lucide-react'
@@ -13,6 +13,7 @@ import { adminApi, adminStorage, AdminKeyError, apiUrl } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import ConversationSettingsPanel from '../components/ConversationSettingsPanel'
 import AdminAISettingsPanel from '../components/AdminAISettingsPanel'
+import AdminAICallLogs from '../components/AdminAICallLogs'
 import AdminBarkSettingsPanel from '../components/AdminBarkSettingsPanel'
 import AdminContentWorkspace from '../components/AdminContentWorkspace'
 import AdminDayAuditModal from '../components/AdminDayAuditModal'
@@ -73,6 +74,7 @@ type AdminSection =
   | 'exceptions'
   | 'voice'
   | 'ai'
+  | 'ai_logs'
   | 'bark'
   | 'app_release'
   | 'changelog'
@@ -104,6 +106,7 @@ const NAV_GROUPS: Array<{
     items: [
       { id: 'voice', label: '语音对话', icon: Radio },
       { id: 'ai', label: 'AI 模型与提示词', icon: Sliders },
+      { id: 'ai_logs', label: 'AI 调用记录', icon: Activity },
       { id: 'bark', label: 'Bark 通知', icon: Bell },
       { id: 'app_release', label: '热更新发布', icon: Download },
       { id: 'changelog', label: '版本日志', icon: FileClock },
@@ -302,6 +305,7 @@ export default function Admin() {
           {section === 'exceptions' && <AdminUserExceptions />}
           {section === 'voice' && <ConversationSettingsPanel />}
           {section === 'ai' && <AdminAISettingsPanel />}
+          {section === 'ai_logs' && <AdminAICallLogs />}
           {section === 'bark' && <AdminBarkSettingsPanel />}
           {section === 'app_release' && <AdminAppReleasePanel />}
           {section === 'changelog' && (

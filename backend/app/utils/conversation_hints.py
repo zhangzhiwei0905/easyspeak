@@ -176,6 +176,7 @@ async def generate_hints(db, session, *, anchor_message_id, recent_messages, exc
     started = time.monotonic()
     provider_name = None
     try:
+        from app.utils.ai_call_log import ai_call_scene
         from app.utils.provider import ProviderError, chat_completion, resolve_provider
         cfg = resolve_provider(db)
         provider_name = getattr(cfg, "provider_name", None) or "default"
@@ -194,14 +195,15 @@ async def generate_hints(db, session, *, anchor_message_id, recent_messages, exc
             },
             "recent_messages": recent_messages,
         }
-        content = await chat_completion(
-            cfg,
-            [{"role": "system", "content": SYSTEM_PROMPT},
-             {"role": "user", "content": json.dumps(user_data, ensure_ascii=False)}],
-            max_tokens=1200,  # 推理模型思考过程会占用预算，350 易导致正文为空
-            temperature=0.5,
-            timeout=4.0,
-        )
+        with ai_call_scene("conversation_hints"):
+            content = await chat_completion(
+                cfg,
+                [{"role": "system", "content": SYSTEM_PROMPT},
+                 {"role": "user", "content": json.dumps(user_data, ensure_ascii=False)}],
+                max_tokens=1200,  # 推理模型思考过程会占用预算，350 易导致正文为空
+                temperature=0.5,
+                timeout=4.0,
+            )
         hints = parse_hints(content, want, exclude_main)
         if not hints:
             return {"hints": fallback, "source": "fallback", "fallback_used": True}

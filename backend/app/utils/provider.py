@@ -10,6 +10,7 @@
 import contextlib
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 from urllib.parse import quote, urlsplit
@@ -20,6 +21,11 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models.ai_provider import AIProvider
 from app.models.app_setting import AppSetting
+from app.utils.ai_call_log import (
+    clear_last_ai_call_log_id,
+    format_prompt_messages,
+    record_ai_call,
+)
 
 BASE_URL_KEY = "ai.base_url"
 API_KEY_KEY = "ai.api_key"
@@ -748,13 +754,24 @@ def _redact_sensitive(text: str, *, api_key: str = "", proxy: Optional[str] = No
     return out
 
 
+class _AsyncNullContext:
+    def __init__(self, value):
+        self._value = value
+
+    async def __aenter__(self):
+        return self._value
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
 def _build_async_client(
     timeout: float,
     proxy: Optional[str],
     client: Optional[httpx.AsyncClient] = None,
 ):
     if client is not None:
-        return contextlib.nullcontext(client)
+        return _AsyncNullContext(client)
     kwargs: dict = {"timeout": timeout}
     if proxy:
         kwargs["proxy"] = proxy
@@ -1021,51 +1038,84 @@ async def chat_completion(
     temperature: Optional[float] = None,
     timeout: float = 180.0,
     client: Optional[httpx.AsyncClient] = None,
+    scene: Optional[str] = None,
 ) -> str:
     """按供应商协议调用非流式文本接口，返回生成的文本。失败抛 ProviderError。"""
-    if not cfg.api_key:
-        raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
-    if not (cfg.model or "").strip():
-        raise ProviderError("未配置模型名称")
-
+    clear_last_ai_call_log_id()
+    started = time.monotonic()
+    api_key = getattr(cfg, "api_key", "") or ""
+    model = (getattr(cfg, "model", "") or "").strip()
     protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
-    url, headers, payload = _build_protocol_request(
-        cfg,
-        messages,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        stream=False,
-    )
-    proxy = _resolve_request_proxy(url)
+    provider_id = getattr(cfg, "provider_id", None)
+    provider_name = getattr(cfg, "provider_name", "") or ""
+    secrets = [api_key] if api_key else []
+    prompt_text = format_prompt_messages(messages, secrets=secrets)
+    proxy: Optional[str] = None
+
+    def _log(status: str, error_log: Optional[str] = None) -> None:
+        extra_secrets = [*secrets, *([proxy] if proxy else [])]
+        record_ai_call(
+            scene=scene,
+            provider_id=provider_id,
+            provider_name=provider_name,
+            protocol=protocol,
+            model=model,
+            stream=False,
+            status=status,
+            duration_ms=round((time.monotonic() - started) * 1000),
+            prompt_text=prompt_text,
+            error_log=error_log,
+            secrets=extra_secrets,
+        )
+
     try:
-        client_ctx = _build_async_client(timeout, proxy, client)
-        async with client_ctx as active_client:
-            resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
-    except httpx.HTTPError as exc:
-        raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=cfg.api_key, proxy=proxy)) from exc
+        if not api_key:
+            raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
+        if not model:
+            raise ProviderError("未配置模型名称")
 
-    if resp.status_code != 200:
-        raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{resp.text[:200]}", api_key=cfg.api_key, proxy=proxy))
-    try:
-        data = resp.json()
-    except ValueError as exc:
-        raise ProviderError(f"响应不是 JSON：{exc}") from exc
-    if not isinstance(data, dict):
-        raise ProviderError(f"响应结构异常：{str(data)[:200]}")
+        url, headers, payload = _build_protocol_request(
+            cfg,
+            messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stream=False,
+        )
+        proxy = _resolve_request_proxy(url)
+        try:
+            client_ctx = _build_async_client(timeout, proxy, client)
+            async with client_ctx as active_client:
+                resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
+        except httpx.HTTPError as exc:
+            raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=api_key, proxy=proxy)) from exc
 
-    if protocol == "openai_compatible":
-        content, finish = _extract_openai_chat_text(data)
-    elif protocol == "openai_responses":
-        content, finish = _extract_responses_text(data)
-    elif protocol == "anthropic":
-        content, finish = _extract_anthropic_text(data)
-    elif protocol == "gemini":
-        content, finish = _extract_gemini_text(data)
-    else:
-        raise ProviderError(f"不支持的模型协议：{protocol}")
+        if resp.status_code != 200:
+            raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{resp.text[:200]}", api_key=api_key, proxy=proxy))
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise ProviderError(f"响应不是 JSON：{exc}") from exc
+        if not isinstance(data, dict):
+            raise ProviderError(f"响应结构异常：{str(data)[:200]}")
 
-    if not content.strip():
-        raise ProviderError(f"模型返回空内容（finish_reason={finish or '未知'}）")
+        if protocol == "openai_compatible":
+            content, finish = _extract_openai_chat_text(data)
+        elif protocol == "openai_responses":
+            content, finish = _extract_responses_text(data)
+        elif protocol == "anthropic":
+            content, finish = _extract_anthropic_text(data)
+        elif protocol == "gemini":
+            content, finish = _extract_gemini_text(data)
+        else:
+            raise ProviderError(f"不支持的模型协议：{protocol}")
+
+        if not content.strip():
+            raise ProviderError(f"模型返回空内容（finish_reason={finish or '未知'}）")
+    except Exception as exc:
+        _log("error", f"{type(exc).__name__}: {exc}")
+        raise
+
+    _log("success", None)
     return content.strip()
 
 
@@ -1276,49 +1326,82 @@ async def chat_completion_stream(
     on_delta: Optional[Callable[[str], None]] = None,
     on_thinking: Optional[Callable[[str], None]] = None,
     client: Optional[httpx.AsyncClient] = None,
+    scene: Optional[str] = None,
 ) -> str:
     """按供应商协议流式调用文本接口，边收边回调 on_delta / on_thinking（用于进度条）。"""
-    if not cfg.api_key:
-        raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
-    if not (cfg.model or "").strip():
-        raise ProviderError("未配置模型名称")
-
+    clear_last_ai_call_log_id()
+    started = time.monotonic()
+    api_key = getattr(cfg, "api_key", "") or ""
+    model = (getattr(cfg, "model", "") or "").strip()
     protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
-    url, headers, payload = _build_protocol_request(
-        cfg,
-        messages,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        stream=True,
-    )
-    chunks: list[str] = []
-    finish_reason: Optional[str] = None
-    proxy = _resolve_request_proxy(url)
-    try:
-        client_ctx = _build_async_client(timeout, proxy, client)
-        async with client_ctx as active_client:
-            async with active_client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
-                if resp.status_code != 200:
-                    body = (await resp.aread()).decode("utf-8", "replace")
-                    raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{body[:200]}", api_key=cfg.api_key, proxy=proxy))
-                async for line in resp.aiter_lines():
-                    if on_thinking is not None:
-                        thought = _extract_sse_thinking_piece(protocol, line)
-                        if thought:
-                            on_thinking(thought)
-                    for piece, finish in _iter_protocol_sse(protocol, [line]):
-                        if finish:
-                            finish_reason = finish
-                        if piece:
-                            chunks.append(piece)
-                            if on_delta:
-                                on_delta(piece)
-    except ProviderError:
-        raise
-    except httpx.HTTPError as exc:
-        raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=cfg.api_key, proxy=proxy)) from exc
+    provider_id = getattr(cfg, "provider_id", None)
+    provider_name = getattr(cfg, "provider_name", "") or ""
+    secrets = [api_key] if api_key else []
+    prompt_text = format_prompt_messages(messages, secrets=secrets)
+    proxy: Optional[str] = None
 
-    text = "".join(chunks).strip()
-    if not text:
-        raise ProviderError(f"模型返回空内容（finish_reason={finish_reason or '未知'}）")
+    def _log(status: str, error_log: Optional[str] = None) -> None:
+        extra_secrets = [*secrets, *([proxy] if proxy else [])]
+        record_ai_call(
+            scene=scene,
+            provider_id=provider_id,
+            provider_name=provider_name,
+            protocol=protocol,
+            model=model,
+            stream=True,
+            status=status,
+            duration_ms=round((time.monotonic() - started) * 1000),
+            prompt_text=prompt_text,
+            error_log=error_log,
+            secrets=extra_secrets,
+        )
+
+    try:
+        if not api_key:
+            raise ProviderError("未配置 API Key（后台「AI 模型与提示词」或后端 .env）")
+        if not model:
+            raise ProviderError("未配置模型名称")
+
+        url, headers, payload = _build_protocol_request(
+            cfg,
+            messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stream=True,
+        )
+        chunks: list[str] = []
+        finish_reason: Optional[str] = None
+        proxy = _resolve_request_proxy(url)
+        try:
+            client_ctx = _build_async_client(timeout, proxy, client)
+            async with client_ctx as active_client:
+                async with active_client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
+                    if resp.status_code != 200:
+                        body = (await resp.aread()).decode("utf-8", "replace")
+                        raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{body[:200]}", api_key=api_key, proxy=proxy))
+                    async for line in resp.aiter_lines():
+                        if on_thinking is not None:
+                            thought = _extract_sse_thinking_piece(protocol, line)
+                            if thought:
+                                on_thinking(thought)
+                        for piece, finish in _iter_protocol_sse(protocol, [line]):
+                            if finish:
+                                finish_reason = finish
+                            if piece:
+                                chunks.append(piece)
+                                if on_delta:
+                                    on_delta(piece)
+        except ProviderError:
+            raise
+        except httpx.HTTPError as exc:
+            raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=api_key, proxy=proxy)) from exc
+
+        text = "".join(chunks).strip()
+        if not text:
+            raise ProviderError(f"模型返回空内容（finish_reason={finish_reason or '未知'}）")
+    except Exception as exc:
+        _log("error", f"{type(exc).__name__}: {exc}")
+        raise
+
+    _log("success", None)
     return text

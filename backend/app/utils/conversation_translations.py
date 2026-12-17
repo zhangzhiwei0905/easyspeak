@@ -113,6 +113,7 @@ async def translate_items(db, session, target_lang: str, items: list[dict]):
     provider_name = None
     error_code = None
     try:
+        from app.utils.ai_call_log import ai_call_scene
         from app.utils.provider import chat_completion, resolve_provider
         cfg = resolve_provider(db)
         provider_name = getattr(cfg, "provider_name", None) or "default"
@@ -122,14 +123,15 @@ async def translate_items(db, session, target_lang: str, items: list[dict]):
             "target_lang": target_lang,
             "items": [{"key": str(i), "text": text} for i, (_, _, text, _) in enumerate(missing)],
         }
-        content = await chat_completion(
-            cfg,
-            [{"role": "system", "content": SYSTEM_PROMPT},
-             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-            max_tokens=1200,
-            temperature=0.2,
-            timeout=6.0,
-        )
+        with ai_call_scene("conversation_translation"):
+            content = await chat_completion(
+                cfg,
+                [{"role": "system", "content": SYSTEM_PROMPT},
+                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                max_tokens=1200,
+                temperature=0.2,
+                timeout=6.0,
+            )
         translated = _parse_translations(content, {str(i) for i in range(len(missing))})
         if not translated:
             raise ValueError("invalid_translation_payload")

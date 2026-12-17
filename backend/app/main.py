@@ -367,6 +367,8 @@ async def lifespan(app: FastAPI):
     from app.database import SessionLocal
     from app.utils.publication import bootstrap_publication, release_due_content
     from app.utils.gen_jobs import backfill_revision_links, recover_interrupted_jobs
+    from app.utils.ai_call_log import cleanup_old_ai_call_logs
+    from app.utils.camp import normalize_legacy_camp_window
     with SessionLocal() as db:
         bootstrap_publication(db)
         backfill_revision_links(db)
@@ -374,6 +376,8 @@ async def lifespan(app: FastAPI):
         from app.utils.speaking_gen_jobs import recover_interrupted_jobs as recover_speaking_jobs
         recover_speaking_jobs(db)
         release_due_content(db)
+        cleanup_old_ai_call_logs(db, retain_days=30)
+        normalize_legacy_camp_window(db)
     # 内容自动补货（替代服务器 cron，生成走后台管理的提示词与模型）
     from app.utils.autofill import autofill_loop
     autofill_task = asyncio.ensure_future(autofill_loop())
@@ -450,7 +454,7 @@ def create_app() -> FastAPI:
 
     # Register routers
     from app.routers import (
-        daily, auth, review, quiz, admin, learn, user, tts, favorites,
+        daily, auth, review, quiz, admin, admin_ai_logs, learn, user, tts, favorites,
         dictionary, sms_auth, email_auth, conversation, quota, checkin, feedback, user_exceptions,
         speaking, admin_speaking, app_release, camp, admin_camp,
     )
@@ -467,6 +471,7 @@ def create_app() -> FastAPI:
     from app.routers import memory_activity
     app.include_router(memory_activity.router, prefix="/api/v1/memory", tags=["memory"], dependencies=public_dependencies)
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
+    app.include_router(admin_ai_logs.router, prefix="/api/v1/admin", tags=["admin-ai-logs"])
     app.include_router(admin_speaking.router, prefix="/api/v1/admin", tags=["admin-speaking"])
     app.include_router(feedback.admin_router, prefix="/api/v1/admin", tags=["admin-feedback"])
     app.include_router(user.router, prefix="/api/v1/user", tags=["user"])

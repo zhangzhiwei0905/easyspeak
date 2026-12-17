@@ -80,6 +80,7 @@ from app.utils.image_gen import (
     cached_category_cover_info, category_cover_url, generate_image,
     schedule_category_cache_warm, store_image,
 )
+from app.utils.ai_call_log import ai_call_scene
 from app.utils.ai_client import reset_config_cache
 from app.utils.oss import OssError
 from app.utils import gen_jobs
@@ -1015,12 +1016,13 @@ async def test_admin_ai_provider(
     )
     started = datetime.now()
     try:
-        reply = await chat_completion(
-            cfg,
-            [{"role": "user", "content": "Reply with exactly: pong"}],
-            max_tokens=None,
-            timeout=60.0,
-        )
+        with ai_call_scene("admin_test"):
+            reply = await chat_completion(
+                cfg,
+                [{"role": "user", "content": "Reply with exactly: pong"}],
+                max_tokens=None,
+                timeout=60.0,
+            )
     except Exception as exc:  # noqa: BLE001
         return AITestResult(
             ok=False,
@@ -1118,12 +1120,13 @@ async def test_ai_connection(
     )
     started = datetime.now()
     try:
-        reply = await chat_completion(
-            cfg,
-            [{"role": "user", "content": "Reply with exactly: pong"}],
-            # 不限 max_tokens：推理模型的思考过程会先吃掉小额预算，导致正文为空
-            max_tokens=None, timeout=60.0,
-        )
+        with ai_call_scene("admin_test"):
+            reply = await chat_completion(
+                cfg,
+                [{"role": "user", "content": "Reply with exactly: pong"}],
+                # 不限 max_tokens：推理模型的思考过程会先吃掉小额预算，导致正文为空
+                max_tokens=None, timeout=60.0,
+            )
     except Exception as exc:  # noqa: BLE001 — 测试接口把错误原样带给管理页
         return AITestResult(
             ok=False,

@@ -134,8 +134,8 @@ async function setupCampMocks(
         current_day: status === 'onboarding' ? 0 : 1,
         completed_days: day1Done ? 1 : 0,
         start_date: '2026-12-17',
-        expires_on: '2026-12-26',
-        days_left: 10,
+        expires_on: '2026-12-23',
+        days_left: 7,
         today_done: day1Done,
         today_steps_done: [...day1StepsDone],
         makeup_used: false,
@@ -171,7 +171,7 @@ async function setupCampMocks(
         content_version: 'travel-v1',
         price_cents: 0,
         original_price_cents: 990,
-        window_days: 10,
+        window_days: 7,
         makeup_extend_days: 3,
         syllabus: [
           { day: 0, title: '开营', icon: '🎒', subtitle: '目标卡 · 基线测评', can_do: '' },
@@ -185,7 +185,7 @@ async function setupCampMocks(
           { key: 'roleplay', title: 'AI 角色扮演', minutes: 3, desc: '' },
           { key: 'checkin', title: '打卡输出', minutes: 1, desc: '' },
         ],
-        rules_zh: ['10 天窗口完成 7 课即可结营'],
+        rules_zh: ['7 天内完成 7 课即可结营'],
         fit_zh: ['1–6 个月内有出国计划'],
         not_fit_zh: ['零基础'],
         enrollment: makeEnrollment(),
@@ -211,10 +211,10 @@ async function setupCampMocks(
           { day: 1, title: '机场：值机、安检、登机', icon: '✈️', subtitle: '值机 · 选座 · 托运', can_do: '', state: day1Done ? 'done' : 'today', steps_done: [...day1StepsDone], total_steps: 6, score: day1Done ? 90 : null, completed_at: day1Done ? '2026-12-17T01:00:00Z' : null },
           { day: 2, title: '入境与市内交通', icon: '🛂', subtitle: '入境问答 · 买票', can_do: '', state: 'locked', steps_done: [], total_steps: 6, score: null, completed_at: null },
         ],
-        expires_on: '2026-12-26',
-        days_left: 10,
+        expires_on: '2026-12-23',
+        days_left: 7,
         makeup_available: false,
-        rules_zh: ['10 天窗口完成 7 课即可结营'],
+        rules_zh: ['7 天内完成 7 课即可结营'],
       })
     }
     if (pathName === '/travel/days/0') {
@@ -247,12 +247,20 @@ async function setupCampMocks(
           day: 1,
           step: 'checkin',
           item_id: 'checkin',
-          score: 75,
+          score: 88,
           hint_level: 0,
           skipped: false,
           transcript: "I'd like to check in and have a window seat at gate 12.",
           input_mode: 'text',
-          feedback: { matched_keywords: ['check in', 'window seat', 'gate'], suggested_count: 3 },
+          feedback: {
+            score: 88,
+            corrected_expression: "I'd like to check in and have a window seat, please.",
+            model_expression: "Good morning, I'd like to check in for my flight to London. Could I have a window seat, please?",
+            comment_zh: '核心信息完整，语气很礼貌。',
+            highlights_zh: ['关键词完整', '礼貌自然'],
+            matched_keywords: ['check in', 'window seat', 'gate'],
+            suggested_count: 3,
+          },
         })
       }
       return json({
@@ -322,11 +330,33 @@ async function setupCampMocks(
     if (pathName === '/travel/days/1/checkin') {
       day1Done = true
       day1StepsDone.add('checkin')
+      const checkinFeedback = {
+        score: 88,
+        corrected_expression: "I'd like to check in and have a window seat, please.",
+        model_expression: "Good morning, I'd like to check in for my flight to London. Could I have a window seat, please?",
+        comment_zh: '核心信息完整，语气很礼貌。',
+        highlights_zh: ['关键词完整', '礼貌自然'],
+      }
       return json({
         completed: true,
         finished: false,
         reward_seconds: 0,
-        score: 88,
+        score: 90,
+        checkin_feedback: checkinFeedback,
+        checkin_transcript: "I'd like to check in and have a window seat at gate 12.",
+        day_summary: {
+          day: 1,
+          title: '机场：值机、安检、登机',
+          subtitle: '值机 · 选座 · 托运 · 延误广播',
+          can_do: '能独立办完值机、选座、托运行李，听懂延误与登机口变更广播的关键信息。',
+          expressions_count: 1,
+          core_expressions: [
+            { id: 'd1e4', en: 'Could I have a window seat, please?', zh: '能给我一个靠窗座位吗？' },
+          ],
+          step_scores: { review: 90, listen: 100, speak: 85, roleplay: 90, checkin: 88 },
+          completed_days: 1,
+          total_days: 7,
+        },
         enrollment: makeEnrollment(),
       })
     }
@@ -393,6 +423,8 @@ test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow includin
   await expect(page.locator('.camp-entry')).toContainText('DAY 1/7')
   await page.goto('/camp/travel/home')
   await expect(page.getByText('旅程路线')).toBeVisible()
+  await expect(page.getByText('营期剩余 7 天')).toBeVisible()
+  await expect(page.getByText('7 天内完成即可结营')).toBeVisible()
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04-camp-home-390.png') })
 
   await page.goto('/camp/travel/day/1')
@@ -443,11 +475,18 @@ test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow includin
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-day1-roleplay-390.png') })
   await page.getByRole('button', { name: /继续下一步/ }).click()
 
-  // Step 6: Checkin card
+  // Step 6: Checkin AI evaluation -> confirmation -> celebration effects & daily summary
   await page.getByRole('button', { name: /切换打字打卡/ }).click()
   await page.getByLabel('打卡输出文本').fill("I'd like to check in and have a window seat at gate 12.")
-  await page.getByRole('button', { name: /提交打卡并生成卡片/ }).click()
+  await page.getByRole('button', { name: /提交并由 AI 评分/ }).click()
+  await expect(page.getByText('AI 打卡评分')).toBeVisible()
+  await expect(page.getByText('88 分')).toBeVisible()
+  await expect(page.getByText(/更地道示范表述/)).toBeVisible()
+  await page.getByRole('button', { name: /生成今日打卡结果/ }).click()
+  await expect(page.locator('.confetti')).toBeVisible()
   await expect(page.getByText('🎉 Day 1 打卡成功')).toBeVisible()
+  await expect(page.getByText('📋 今日内容总结')).toBeVisible()
+  await expect(page.getByText('Could I have a window seat, please?', { exact: true })).toBeVisible()
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08-day1-checkin-390.png') })
 })
 
@@ -610,4 +649,100 @@ test('6. undecided destination, top-left back navigation without loops, and slow
   await page.getByRole('button', { name: '返回' }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(page.locator('.push-card')).toBeVisible()
+})
+
+test('7. Admin AI call logs panel displays summary, status-specific errors and detail dialog', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
+  const logs = [
+    {
+      id: 102,
+      created_at: '2026-12-17T09:10:00Z',
+      scene: 'camp_roleplay_turn',
+      provider_id: 'p1',
+      provider_name: 'Gemini',
+      protocol: 'gemini',
+      model: 'gemini-3.8-flash',
+      stream: false,
+      status: 'error',
+      duration_ms: 1840,
+      prompt_preview: '[system] Roleplay examiner prompt preview...',
+      error_preview: 'ProviderError: 模型返回空内容（finish_reason=MAX_TOKENS）',
+    },
+    {
+      id: 101,
+      created_at: '2026-12-17T09:08:00Z',
+      scene: 'camp_checkin_eval',
+      provider_id: 'p1',
+      provider_name: 'Gemini',
+      protocol: 'gemini',
+      model: 'gemini-3.8-flash',
+      stream: false,
+      status: 'success',
+      duration_ms: 920,
+      prompt_preview: '[user] Window seat please.',
+      error_preview: null,
+    },
+  ]
+
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const url = new URL(route.request().url())
+    const p = url.pathname
+    const json = (data: unknown) => route.fulfill({ json: data })
+    if (p.endsWith('/ai/config')) return json({ provider: 'gemini', api_key: '***' })
+    if (p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
+    if (p.endsWith('/users/new-summary')) return json({ new_count: 0 })
+    if (p.endsWith('/ai/call-logs')) {
+      return json({
+        summary: {
+          total_calls: 2,
+          success_count: 1,
+          error_count: 1,
+          success_rate: 50.0,
+          avg_duration_ms: 1380,
+          models: ['gemini-3.8-flash'],
+          scenes: ['camp_checkin_eval', 'camp_roleplay_turn'],
+        },
+        items: logs,
+        total: 2,
+        page: 1,
+        pages: 1,
+        size: 20,
+      })
+    }
+    if (p.endsWith('/ai/call-logs/102')) {
+      return json({
+        ...logs[0],
+        prompt_text: '[system]\nRoleplay examiner full prompt\n\n---\n\n[user]\nWhere is gate 12?',
+        error_log: 'ProviderError: 模型返回空内容（finish_reason=MAX_TOKENS）',
+      })
+    }
+    if (p.endsWith('/ai/call-logs/101')) {
+      return json({
+        ...logs[1],
+        prompt_text: '[user]\nWindow seat please.',
+        error_log: null,
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: 'AI 调用记录' }).click()
+  await expect(page.getByRole('heading', { name: 'AI 调用记录' })).toBeVisible()
+  await expect(page.getByText('成功率 50%')).toBeVisible()
+  await expect(page.getByText('平均耗时 1.38 s')).toBeVisible()
+  await expect(page.getByText('ProviderError: 模型返回空内容（finish_reason=MAX_TOKENS）')).toBeVisible()
+
+  // Open failed row detail -> shows both error log and full prompt
+  await page.getByRole('button', { name: '查看详情' }).first().click()
+  await expect(page.getByRole('dialog').getByText('失败日志')).toBeVisible()
+  await expect(page.getByText('Where is gate 12?')).toBeVisible()
+  await page.getByRole('button', { name: '关闭调用详情' }).click()
+
+  // Open success row detail -> no error log, only full prompt
+  await page.getByRole('button', { name: '查看详情' }).nth(1).click()
+  await expect(page.getByRole('dialog').getByText('调用成功，无错误日志。')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Window seat please.')).toBeVisible()
 })

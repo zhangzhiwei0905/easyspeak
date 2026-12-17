@@ -260,6 +260,8 @@ export default function CampDay() {
           day={dayNum}
           dayTitle={content.title}
           dayIcon={content.icon}
+          canDo={content.can_do}
+          expressions={content.expressions ?? []}
           destination={enrollment.destination}
           promptZh={content.checkin_task?.prompt_zh || '提交今日打卡'}
           suggested={content.checkin_task?.suggested ?? []}

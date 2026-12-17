@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.categories import CATEGORY_LABELS
 from app.utils.difficulty import cefr_for_difficulty, label_for_difficulty, normalize_difficulty
+from app.utils.ai_call_log import ai_call_scene
 from app.utils.provider import (
     ProviderError, chat_completion, chat_completion_stream, get_setting, resolve_provider,
 )
@@ -663,15 +664,16 @@ async def _chat(
     if _accepts_kwarg(chat_completion_stream, "on_thinking"):
         stream_kwargs["on_thinking"] = on_thinking
 
-    try:
-        return await chat_completion_stream(cfg, messages, **stream_kwargs)
-    except ProviderError as exc:
-        msg = str(exc)
-        if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
-            raise  # 鉴权问题回退也没意义
-        if on_status:
-            on_status(pct=max(last_pct, 45), stage="streaming", stage_label="流式通道不可用，已切换普通请求等待模型响应…")
-        return await chat_completion(cfg, messages, max_tokens=None, timeout=300.0)
+    with ai_call_scene("content_gen"):
+        try:
+            return await chat_completion_stream(cfg, messages, **stream_kwargs)
+        except ProviderError as exc:
+            msg = str(exc)
+            if "上游返回 401" in msg or "上游返回 403" in msg or "未配置 API Key" in msg:
+                raise  # 鉴权问题回退也没意义
+            if on_status:
+                on_status(pct=max(last_pct, 45), stage="streaming", stage_label="流式通道不可用，已切换普通请求等待模型响应…")
+            return await chat_completion(cfg, messages, max_tokens=None, timeout=300.0)
 
 
 def resolve_content_provider(db: Optional[Session], difficulty: str = "intermediate"):

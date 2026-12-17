@@ -27,6 +27,7 @@ from app.config import get_settings
 from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
 from app.utils import oss
+from app.utils.ai_call_log import record_ai_call
 from app.utils.provider import ImageProviderConfig, resolve_image_provider
 
 logger = logging.getLogger("easyspeak.image_gen")
@@ -215,20 +216,47 @@ async def generate_image(prompt: str, cfg: Optional[ImageProviderConfig] = None)
     dashscope.aliyuncs.com → 百炼原生 multimodal-generation；其余 → OpenAI 兼容
     /images/generations。单次请求、不自动重试（付费操作）；URL 结果立即下载转存。
     """
+    started = time.monotonic()
     if cfg is None:
         cfg = resolve_image_provider()
-    if not cfg.api_key:
-        raise ImageGenerationError("未配置图像 API Key（后台「AI 设置」，或留空继承文本模型配置）")
+    api_key = getattr(cfg, "api_key", "") or ""
+    protocol = "image_dashscope" if _is_dashscope(cfg.base_url) else "image_openai"
+    secrets = [api_key] if api_key else []
+
+    def _log(status: str, error_log: Optional[str] = None) -> None:
+        record_ai_call(
+            scene="image_gen",
+            provider_id=getattr(cfg, "provider_id", None),
+            provider_name=getattr(cfg, "provider_name", "") or "",
+            protocol=protocol,
+            model=(getattr(cfg, "model", "") or "").strip(),
+            stream=False,
+            status=status,
+            duration_ms=round((time.monotonic() - started) * 1000),
+            prompt_text=prompt,
+            error_log=error_log,
+            secrets=secrets,
+        )
+
+    if not api_key:
+        err = ImageGenerationError("未配置图像 API Key（后台「AI 设置」，或留空继承文本模型配置）")
+        _log("error", str(err))
+        raise err
     try:
-        return await asyncio.wait_for(_generate(cfg, prompt), timeout=GENERATION_TIMEOUT)
-    except ImageGenerationError:
+        result = await asyncio.wait_for(_generate(cfg, prompt), timeout=GENERATION_TIMEOUT)
+    except ImageGenerationError as exc:
+        _log("error", f"{type(exc).__name__}: {exc}")
         raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         message = "图像服务拒绝该请求（额度/权限）" if status in (401, 402, 403) else f"Image provider rejected the request (HTTP {status})."
+        _log("error", f"HTTPStatusError {status}: {message}")
         raise ImageGenerationError(message) from None
-    except (httpx.HTTPError, asyncio.TimeoutError, ValueError):
+    except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
+        _log("error", f"{type(exc).__name__}: {exc}")
         raise ImageGenerationError("Image provider returned invalid data or timed out.") from None
+    _log("success", None)
+    return result
 
 
 def optimize_image(

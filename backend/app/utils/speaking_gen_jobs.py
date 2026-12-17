@@ -15,6 +15,7 @@ from app.categories import CATEGORY_LABELS
 from app.database import SessionLocal
 from app.models.speaking import SpeakingGenerationJob, SpeakingPrompt, SpeakingScene
 from app.schemas.speaking import SpeakingGenerationPayload
+from app.utils.ai_call_log import ai_call_scene
 from app.utils.provider import ProviderError, chat_completion, resolve_provider
 from app.utils.speaking_text import normalize_chinese
 
@@ -173,46 +174,47 @@ async def _generate_questions(
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
-    raw = await chat_completion(
-        cfg,
-        messages,
-        temperature=0.7,
-        max_tokens=6000,
-        timeout=90.0,
-    )
-    existing_normalized = {normalize_chinese(text) for text in existing}
-    try:
-        payload = _decode_payload(raw)
-        duplicates = [
-            item.chinese_text for item in payload.questions
-            if normalize_chinese(item.chinese_text) in existing_normalized
-        ]
-        if duplicates:
-            raise ValueError(f"与已有题重复：{', '.join(duplicates[:3])}")
-        return payload, cfg.model
-    except (ValueError, ValidationError, json.JSONDecodeError) as exc:
-        repair_messages = messages + [
-            {"role": "assistant", "content": raw},
-            {"role": "user", "content": (
-                f"上一个输出未通过校验：{str(exc)[:500]}。"
-                "请严格返回同一 JSON 结构，必须恰好 20 道，字段完整，中文题不得与已有题重复。"
-            )},
-        ]
-        repaired = await chat_completion(
+    with ai_call_scene("speaking_question_gen"):
+        raw = await chat_completion(
             cfg,
-            repair_messages,
-            temperature=0.0,
+            messages,
+            temperature=0.7,
             max_tokens=6000,
             timeout=90.0,
         )
-        payload = _decode_payload(repaired)
-        duplicates = [
-            item.chinese_text for item in payload.questions
-            if normalize_chinese(item.chinese_text) in existing_normalized
-        ]
-        if duplicates:
-            raise ValueError(f"与已有题重复：{', '.join(duplicates[:3])}")
-        return payload, cfg.model
+        existing_normalized = {normalize_chinese(text) for text in existing}
+        try:
+            payload = _decode_payload(raw)
+            duplicates = [
+                item.chinese_text for item in payload.questions
+                if normalize_chinese(item.chinese_text) in existing_normalized
+            ]
+            if duplicates:
+                raise ValueError(f"与已有题重复：{', '.join(duplicates[:3])}")
+            return payload, cfg.model
+        except (ValueError, ValidationError, json.JSONDecodeError) as exc:
+            repair_messages = messages + [
+                {"role": "assistant", "content": raw},
+                {"role": "user", "content": (
+                    f"上一个输出未通过校验：{str(exc)[:500]}。"
+                    "请严格返回同一 JSON 结构，必须恰好 20 道，字段完整，中文题不得与已有题重复。"
+                )},
+            ]
+            repaired = await chat_completion(
+                cfg,
+                repair_messages,
+                temperature=0.0,
+                max_tokens=6000,
+                timeout=90.0,
+            )
+            payload = _decode_payload(repaired)
+            duplicates = [
+                item.chinese_text for item in payload.questions
+                if normalize_chinese(item.chinese_text) in existing_normalized
+            ]
+            if duplicates:
+                raise ValueError(f"与已有题重复：{', '.join(duplicates[:3])}")
+            return payload, cfg.model
 
 
 def _store_candidates(db, job: dict, payload: SpeakingGenerationPayload) -> list[int]:

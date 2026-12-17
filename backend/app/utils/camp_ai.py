@@ -1,12 +1,19 @@
 """Turn-based LLM helpers for travel camp roleplay and evaluation."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import logging
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from app.utils.ai_call_log import (
+    ai_call_scene,
+    clear_last_ai_call_log_id,
+    get_last_ai_call_log_id,
+    mark_ai_call_error,
+)
 from app.utils.provider import ProviderError, chat_completion, resolve_provider
 
 logger = logging.getLogger("easyspeak.camp_ai")
@@ -58,6 +65,7 @@ async def _call_json_llm(
     temperature: float,
     max_tokens: int,
     timeout: float = 40.0,
+    scene: Optional[str] = None,
 ) -> dict[str, Any]:
     cfg = resolve_provider(db)
     if not cfg.api_key:
@@ -69,67 +77,81 @@ async def _call_json_llm(
     model = getattr(cfg, "model", "unknown")
     safe_budget = max(max_tokens, 2400)
     try:
-        try:
-            raw = await chat_completion(
-                cfg,
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                timeout=timeout,
+        with ai_call_scene(scene) if scene else nullcontext():
+            try:
+                raw = await chat_completion(
+                    cfg,
+                    messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout=timeout,
+                )
+            except ProviderError as first_exc:
+                logger.warning(
+                    "Camp AI first attempt failed provider=%s protocol=%s model=%s err=%s detail=%s; retrying",
+                    provider_label,
+                    protocol,
+                    model,
+                    type(first_exc).__name__,
+                    str(first_exc)[:160],
+                )
+                raw = await chat_completion(
+                    cfg,
+                    messages,
+                    temperature=min(temperature, 0.2),
+                    max_tokens=safe_budget,
+                    timeout=timeout,
+                )
+
+            first_log_id = get_last_ai_call_log_id()
+            parsed = _extract_json_dict(raw)
+            if parsed is not None:
+                return parsed
+
+            mark_ai_call_error(
+                first_log_id,
+                f"Camp AI JSON parse failed (raw_len={len(raw or '')})",
+                secrets=[cfg.api_key],
             )
-        except ProviderError as first_exc:
+            clear_last_ai_call_log_id()
             logger.warning(
-                "Camp AI first attempt failed provider=%s protocol=%s model=%s err=%s detail=%s; retrying",
+                "Camp AI invalid JSON provider=%s protocol=%s model=%s raw_len=%d; repairing",
                 provider_label,
                 protocol,
                 model,
-                type(first_exc).__name__,
-                str(first_exc)[:160],
+                len(raw or ""),
             )
-            raw = await chat_completion(
+            repair_messages = messages + [
+                {"role": "assistant", "content": raw},
+                {
+                    "role": "user",
+                    "content": "上一个输出不是合法 JSON 对象。请严格按要求只返回一个合法 JSON 对象，不要包含 Markdown 代码围栏或额外说明。",
+                },
+            ]
+            repaired = await chat_completion(
                 cfg,
-                messages,
-                temperature=min(temperature, 0.2),
+                repair_messages,
+                temperature=0.0,
                 max_tokens=safe_budget,
                 timeout=timeout,
             )
-
-        parsed = _extract_json_dict(raw)
-        if parsed is not None:
+            repaired_log_id = get_last_ai_call_log_id()
+            parsed = _extract_json_dict(repaired)
+            if parsed is None:
+                mark_ai_call_error(
+                    repaired_log_id,
+                    f"Camp AI repair JSON parse failed (repaired_len={len(repaired or '')})",
+                    secrets=[cfg.api_key],
+                )
+                logger.warning(
+                    "Camp AI repair failed provider=%s protocol=%s model=%s repaired_len=%d",
+                    provider_label,
+                    protocol,
+                    model,
+                    len(repaired or ""),
+                )
+                raise CampAIError("ai_invalid_output", "AI 返回格式异常，请重试")
             return parsed
-
-        logger.warning(
-            "Camp AI invalid JSON provider=%s protocol=%s model=%s raw_len=%d; repairing",
-            provider_label,
-            protocol,
-            model,
-            len(raw or ""),
-        )
-        repair_messages = messages + [
-            {"role": "assistant", "content": raw},
-            {
-                "role": "user",
-                "content": "上一个输出不是合法 JSON 对象。请严格按要求只返回一个合法 JSON 对象，不要包含 Markdown 代码围栏或额外说明。",
-            },
-        ]
-        repaired = await chat_completion(
-            cfg,
-            repair_messages,
-            temperature=0.0,
-            max_tokens=safe_budget,
-            timeout=timeout,
-        )
-        parsed = _extract_json_dict(repaired)
-        if parsed is None:
-            logger.warning(
-                "Camp AI repair failed provider=%s protocol=%s model=%s repaired_len=%d",
-                provider_label,
-                protocol,
-                model,
-                len(repaired or ""),
-            )
-            raise CampAIError("ai_invalid_output", "AI 返回格式异常，请重试")
-        return parsed
     except CampAIError:
         raise
     except (ProviderError, ValueError, TypeError) as exc:
@@ -240,9 +262,17 @@ async def roleplay_turn(
     messages.append({"role": "user", "content": user_text})
 
     # 思考/推理模型与可见回复共用 maxOutputTokens 预算，过小会截断 JSON
-    raw = await _call_json_llm(db, messages, temperature=0.6, max_tokens=2048, timeout=40.0)
+    raw = await _call_json_llm(
+        db,
+        messages,
+        temperature=0.6,
+        max_tokens=2048,
+        timeout=40.0,
+        scene="camp_roleplay_turn",
+    )
     reply = str(raw.get("reply") or "").strip()
     if not reply:
+        mark_ai_call_error(get_last_ai_call_log_id(), "Camp AI returned empty reply")
         raise CampAIError("roleplay_ai_failed", "AI 回复为空，请重试")
     valid_ids = set(tasks_state.keys())
     completed_ids = [
@@ -310,6 +340,7 @@ async def roleplay_evaluate(
             temperature=0.2,
             max_tokens=2400,
             timeout=40.0,
+            scene="camp_roleplay_eval",
         )
     except CampAIError:
         fallback: dict[str, Any] = {
@@ -365,3 +396,72 @@ async def roleplay_evaluate(
             "fluency": _dim("fluency", min(100, score + (5 if lifesaver_used else 0))),
         }
     return result
+
+
+async def evaluate_checkin(
+    db: Session,
+    *,
+    day: int,
+    day_content: dict[str, Any],
+    city: str,
+    transcript: str,
+) -> dict[str, Any]:
+    """Evaluate Step 6 daily check-in spoken/written sentence and return corrected + model expression."""
+    checkin_task = day_content.get("checkin_task") or {}
+    exprs = day_content.get("expressions") or []
+    expr_lines = "\n".join(
+        f"- {e['en'].replace('[[', '').replace(']]', '')}（{e['zh'].replace('[[', '').replace(']]', '')}）"
+        for e in exprs[:8]
+    )
+    suggested = ", ".join(checkin_task.get("suggested") or [])
+    system_prompt = f"""你是英语口语教练。学员正在完成「出国旅行 7 天打卡营」第 {day} 天（{day_content.get('title', '')}，目的地：{city}）的最后一步「每日语音打卡」。
+本课核心目标：{day_content.get('can_do', '')}
+打卡任务要求：{checkin_task.get('prompt_zh', '')}
+参考关键词：{suggested or '无'}
+今日核心表达：
+{expr_lines}
+
+请严格根据学员说出的英文转写文本打分，并给出一段修正后的自然表述以及一段完成本课打卡任务的地道示范表述（英文）。
+只返回合法 JSON 对象：
+{{
+  "score": 0-100 整数,
+  "corrected_expression": "基于学员原话修正语法与搭配后的自然英文表达",
+  "model_expression": "符合今日打卡情境的地道完整英文示范（1-3 句，可直接跟读）",
+  "comment_zh": "1-2 句简明中文点评（先肯定做得好的地方，再指明 1 个具体改进点）",
+  "highlights_zh": ["亮点或建议要点（最多 3 条）"]
+}}
+注意：不要评价语音/发音/口音，仅基于转写内容评估语义完成度、语法与场景地道度；comment_zh 与 highlights_zh 用简体中文。"""
+
+    raw = await _call_json_llm(
+        db,
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"学员表达：{transcript.strip()}"},
+        ],
+        temperature=0.2,
+        max_tokens=2048,
+        timeout=45.0,
+        scene="camp_checkin_eval",
+    )
+    raw_score = raw.get("score")
+    score = (
+        max(0, min(100, int(raw_score)))
+        if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)
+        else 75
+    )
+    corrected = str(raw.get("corrected_expression") or "").strip() or transcript.strip()
+    fallback_model = exprs[0]["en"].replace("[[", "").replace("]]", "") if exprs else corrected
+    model_expr = str(raw.get("model_expression") or "").strip() or fallback_model
+    comment_zh = str(raw.get("comment_zh") or "").strip() or "表达清晰，建议结合下方地道示范再跟读一遍。"
+    highlights = [
+        str(item).strip()
+        for item in (raw.get("highlights_zh") or [])
+        if isinstance(item, str) and item.strip()
+    ][:3]
+    return {
+        "score": score,
+        "corrected_expression": corrected,
+        "model_expression": model_expr,
+        "comment_zh": comment_zh,
+        "highlights_zh": highlights,
+    }

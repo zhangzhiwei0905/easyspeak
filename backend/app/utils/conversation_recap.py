@@ -624,6 +624,7 @@ async def process_recap_row(session_id, *, session_factory=None):
 
     provider_name = None
     try:
+        from app.utils.ai_call_log import ai_call_scene
         from app.utils.provider import chat_completion, resolve_provider
         with factory() as db:
             cfg = resolve_provider(db)
@@ -634,8 +635,9 @@ async def process_recap_row(session_id, *, session_factory=None):
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": json.dumps(prompt_data, ensure_ascii=False)},
         ]
-        content = await chat_completion(cfg, messages_for_model, max_tokens=1800, temperature=0.3, timeout=25.0)
-        parsed = _parse_model_json(content)
+        with ai_call_scene("conversation_recap"):
+            content = await chat_completion(cfg, messages_for_model, max_tokens=1800, temperature=0.3, timeout=25.0)
+            parsed = _parse_model_json(content)
         with factory() as db:
             session_view = db.query(ConversationSession).filter_by(session_id=session_id).first()
             if not session_view:
@@ -655,16 +657,17 @@ async def process_recap_row(session_id, *, session_factory=None):
                 "previous_output": parsed,
                 "instruction": "Repair the JSON to satisfy every rule and evidence constraint.",
             }
-            repaired_raw = await chat_completion(
-                cfg,
-                [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(repair_payload, ensure_ascii=False)},
-                ],
-                max_tokens=1800,
-                temperature=0.2,
-                timeout=25.0,
-            )
+            with ai_call_scene("conversation_recap"):
+                repaired_raw = await chat_completion(
+                    cfg,
+                    [
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": json.dumps(repair_payload, ensure_ascii=False)},
+                    ],
+                    max_tokens=1800,
+                    temperature=0.2,
+                    timeout=25.0,
+                )
             repaired = _parse_model_json(repaired_raw)
             with factory() as db:
                 session_view = db.query(ConversationSession).filter_by(session_id=session_id).first()

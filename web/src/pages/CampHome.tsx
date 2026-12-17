@@ -111,7 +111,7 @@ export default function CampHome() {
           <span style={{ fontSize: 14, opacity: 0.85, marginBottom: 4 }}>/ 7 课已完成</span>
           <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: 12 }}>
             <div>🎟️ 补卡 {enrollment.makeup_used ? '×0（已用）' : '×1'}</div>
-            <div style={{ opacity: 0.75 }}>10 天内完成即可结营</div>
+            <div style={{ opacity: 0.75 }}>7 天内完成即可结营</div>
           </div>
         </div>
 

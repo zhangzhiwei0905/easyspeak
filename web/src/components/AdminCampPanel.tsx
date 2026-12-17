@@ -369,7 +369,7 @@ export default function AdminCampPanel() {
                             <div className="hint mono" style={{ fontSize: 11 }}>{st.account_label}</div>
                           </td>
                           <td>{st.channel === 'redeem' ? '兑换码' : '0元领取'}</td>
-                          <td>{st.destination || '—'} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
+                          <td>{st.destination === 'undecided' ? '还没确定' : (st.destination || '—')} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
                           <td>{STATUS_LABELS[st.status] || st.status}{st.unlock_all ? ' (全解锁)' : ''}</td>
                           <td>{st.completed_days}/7 · Day{st.current_day}</td>
                           <td>{st.baseline_score ?? '—'} / {st.final_score ?? '—'}</td>
@@ -596,7 +596,7 @@ export default function AdminCampPanel() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="camp-card--flat" style={{ fontSize: 12 }}>
                   <div>账号：{detail.user.account_label} · 渠道：{detail.enrollment.channel} · 状态：{STATUS_LABELS[detail.enrollment.status]}</div>
-                  <div>目的地：{detail.enrollment.destination || '—'} · 营期至：{detail.enrollment.expires_on || '—'}</div>
+                  <div>目的地：{detail.enrollment.destination === 'undecided' ? '还没确定' : (detail.enrollment.destination || '—')} · 营期至：{detail.enrollment.expires_on || '—'}</div>
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

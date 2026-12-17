@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { X } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -12,6 +12,7 @@ import RoleplayStep from '../components/camp/RoleplayStep'
 import SpeakStep from '../components/camp/SpeakStep'
 import { ApiError } from '../lib/api'
 import { campApi, getApiErrorCode, getApiErrorMessage, trackCamp } from '../lib/camp'
+import { backTo } from '../lib/navigation'
 import type { CampDayResponse } from '../types/api'
 
 const STEP_META: Record<string, { label: string; minutes: number }> = {
@@ -29,6 +30,8 @@ export default function CampDay() {
   const { day: dayParam = '1' } = useParams()
   const dayNum = Number(dayParam)
   const navigate = useNavigate()
+  const location = useLocation()
+  const exitDay = () => backTo(navigate, location, '/camp/travel/home')
   const [data, setData] = useState<CampDayResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -110,16 +113,16 @@ export default function CampDay() {
   }, [data, dayNum])
 
   if (notFound) return <CampUnavailable title={`Day ${dayNum}`} />
-  if (loading) return <div className="camp-page"><Navbar title={`Day ${dayNum}`} fallback="/camp/travel/home" /><LoadingDots /></div>
+  if (loading) return <div className="camp-page"><Navbar title={`Day ${dayNum}`} onBack={exitDay} /><LoadingDots /></div>
   if (lockedMsg) {
     return (
       <div className="camp-page">
-        <Navbar title={`Day ${dayNum}`} fallback="/camp/travel/home" />
+        <Navbar title={`Day ${dayNum}`} onBack={exitDay} />
         <div className="camp-card" style={{ textAlign: 'center', padding: 28, marginTop: 20 }}>
           <div style={{ fontSize: 32, marginBottom: 8 }} aria-hidden>🔒</div>
           <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>{lockedMsg}</h2>
           <p className="hint" style={{ fontSize: 13, margin: '0 0 16px' }}>按开营日期每日自动解锁一课</p>
-          <button type="button" className="camp-btn camp-btn--primary" onClick={() => navigate('/camp/travel/home')}>
+          <button type="button" className="camp-btn camp-btn--primary" onClick={exitDay}>
             回到营地
           </button>
         </div>
@@ -127,7 +130,7 @@ export default function CampDay() {
     )
   }
   if (error || !data) {
-    return <div className="camp-page"><Navbar title={`Day ${dayNum}`} fallback="/camp/travel/home" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+    return <div className="camp-page"><Navbar title={`Day ${dayNum}`} onBack={exitDay} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
   }
 
   const { content, progress, enrollment } = data
@@ -150,7 +153,7 @@ export default function CampDay() {
             type="button"
             className="icon-button"
             aria-label="退出今日学习"
-            onClick={() => navigate('/camp/travel/home')}
+            onClick={exitDay}
           >
             <X size={18} />
           </button>

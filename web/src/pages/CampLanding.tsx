@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Ticket, X } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -10,12 +10,14 @@ import {
   invalidateCampMe,
   trackCamp,
 } from '../lib/camp'
+import { backTo } from '../lib/navigation'
 import { ApiError } from '../lib/api'
 import { toast } from '../lib/toast'
 import type { CampLandingResponse } from '../types/api'
 
 export default function CampLanding() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const source = searchParams.get('source') || 'direct'
   const [data, setData] = useState<CampLandingResponse | null>(null)
@@ -53,9 +55,11 @@ export default function CampLanding() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const goBack = () => backTo(navigate, location, source === 'practice' ? '/practice/camp' : '/')
+
   if (notFound) return <CampUnavailable title="出国旅行 7 天打卡营" />
-  if (loading) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" fallback="/" /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" fallback="/" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (loading) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
   const handleFreeEnroll = async () => {
     if (enrolling) return
@@ -97,7 +101,7 @@ export default function CampLanding() {
 
   return (
     <div className="camp-page">
-      <Navbar title={data.title} fallback="/" />
+      <Navbar title={data.title} onBack={goBack} />
 
       <section className="camp-card camp-card--hero">
         <div className="camp-eyebrow">7 DAYS · 15 MIN / DAY</div>

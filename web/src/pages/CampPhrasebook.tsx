@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Printer, Volume2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import { ApiError } from '../lib/api'
 import { campApi, getApiErrorCode, getApiErrorMessage, speakCampText, trackCamp } from '../lib/camp'
+import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import type { CampPhrasebookResponse } from '../types/api'
 
 export default function CampPhrasebook() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [data, setData] = useState<CampPhrasebookResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -45,14 +47,23 @@ export default function CampPhrasebook() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const goBack = () => {
+    const prev = getPreviousRouteEntry(location)
+    backTo(
+      navigate,
+      location,
+      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : '/camp/travel/home',
+    )
+  }
+
   if (notFound) return <CampUnavailable title="旅行随身句卡" />
-  if (loading) return <div className="camp-page"><Navbar title="旅行随身句卡" fallback="/camp/travel/home" /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="旅行随身句卡" fallback="/camp/travel/home" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (loading) return <div className="camp-page"><Navbar title="旅行随身句卡" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="旅行随身句卡" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
   return (
     <div className="camp-page">
       <div className="camp-no-print">
-        <Navbar title="旅行随身句卡" fallback="/camp/travel/home" />
+        <Navbar title="旅行随身句卡" onBack={goBack} />
       </div>
 
       <div className="row camp-no-print" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>

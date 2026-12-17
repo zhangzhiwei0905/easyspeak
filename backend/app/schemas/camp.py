@@ -10,7 +10,7 @@ class CampEnrollRequest(BaseModel):
 
 
 class CampOnboardingRequest(BaseModel):
-    destination: Literal["London", "Tokyo", "Paris", "New York", "Sydney"]
+    destination: Literal["London", "Tokyo", "Paris", "New York", "Sydney", "undecided"]
     depart_window: Literal["2w", "1m", "3m", "unknown"]
     level: Literal["basic", "advanced"] = "basic"
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BookMarked, Medal, Sparkles } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import { ApiError } from '../lib/api'
 import { campApi, getApiErrorMessage, invalidateCampMe } from '../lib/camp'
+import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import { toast } from '../lib/toast'
 import type { CampHomeResponse } from '../types/api'
 
@@ -15,10 +16,12 @@ const DEST_ZH: Record<string, string> = {
   Paris: '巴黎',
   'New York': '纽约',
   Sydney: '悉尼',
+  undecided: '还没确定',
 }
 
 export default function CampHome() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [data, setData] = useState<CampHomeResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -58,9 +61,14 @@ export default function CampHome() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const goBack = () => {
+    const prev = getPreviousRouteEntry(location)
+    backTo(navigate, location, prev?.pathname === '/practice/camp' ? '/practice/camp' : '/')
+  }
+
   if (notFound) return <CampUnavailable title="出国旅行 7 天打卡营" />
-  if (loading) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" fallback="/" /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" fallback="/" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (loading) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
   const { enrollment, days, days_left, makeup_available } = data
   const cityLabel = enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '伦敦'
@@ -82,7 +90,7 @@ export default function CampHome() {
 
   return (
     <div className="camp-page">
-      <Navbar title="出国旅行 7 天打卡营" fallback="/" />
+      <Navbar title="出国旅行 7 天打卡营" onBack={goBack} />
 
       <section className="camp-card camp-card--dark">
         <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, opacity: 0.85 }}>

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BookMarked, RotateCcw, Volume2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import { ApiError } from '../lib/api'
 import { campApi, getApiErrorCode, getApiErrorMessage, speakCampText, trackCamp } from '../lib/camp'
+import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import type { CampReportResponse } from '../types/api'
 
 const LEVEL_BADGE: Record<string, { label: string; bg: string }> = {
@@ -16,6 +17,7 @@ const LEVEL_BADGE: Record<string, { label: string; bg: string }> = {
 
 export default function CampReport() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [data, setData] = useState<CampReportResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -50,9 +52,18 @@ export default function CampReport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const goBack = () => {
+    const prev = getPreviousRouteEntry(location)
+    backTo(
+      navigate,
+      location,
+      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : '/camp/travel/home',
+    )
+  }
+
   if (notFound) return <CampUnavailable title="结营成绩单" />
-  if (loading) return <div className="camp-page"><Navbar title="结营成绩单" fallback="/camp/travel/home" /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="结营成绩单" fallback="/camp/travel/home" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (loading) return <div className="camp-page"><Navbar title="结营成绩单" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="结营成绩单" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
   const { baseline, final, day_scores, retake_allowed, reward_granted, certificate } = data
   const badge = LEVEL_BADGE[certificate.level] || LEVEL_BADGE.pass
@@ -67,7 +78,7 @@ export default function CampReport() {
 
   return (
     <div className="camp-page">
-      <Navbar title="结营成绩单" fallback="/camp/travel/home" />
+      <Navbar title="结营成绩单" onBack={goBack} />
 
       <section className="camp-card" style={{ textAlign: 'center', background: badge.bg }}>
         <div style={{ fontSize: 38 }} aria-hidden>🏅</div>

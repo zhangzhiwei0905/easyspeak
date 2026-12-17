@@ -16,6 +16,7 @@ const DEST_ZH: Record<string, string> = {
   Paris: '巴黎',
   'New York': '纽约',
   Sydney: '悉尼',
+  undecided: '还没确定',
 }
 
 export default function CampEntryCard() {

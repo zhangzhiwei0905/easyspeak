@@ -222,6 +222,80 @@ class CampTests(CampTestBase):
         self.assertIn("Tokyo", d1["expressions"][0]["en"])
         self.assertIn("东京", d1["expressions"][0]["zh"])
 
+        for d in range(0, 8):
+            rendered = json.dumps(get_day(d, "Tokyo"), ensure_ascii=False)
+            self.assertNotIn("zhang", rendered.lower(), f"Found Zhang in Day {d}")
+
+        d0 = get_day(0, "London")
+        d3 = get_day(3, "London")
+        self.assertIn("Jack", d0["baseline_speaking"][2]["zh_prompt"])
+        self.assertIn("Jack", d0["baseline_speaking"][2]["reference"][0])
+        self.assertIn("Jack", d3["expressions"][0]["en"])
+        self.assertIn("Jack", d3["expressions"][0]["slot"]["options"])
+        self.assertIn("Jack", d3["speaking"][0]["zh_prompt"])
+
+        self.assertIn({"key": "undecided", "label_zh": "还没确定"}, TRAVEL_CAMP["destinations"])
+        self.assertGreaterEqual(len({q["answer"] for q in d0["baseline_listening"]}), 2)
+        for day_num in range(1, 7):
+            qs = get_day(day_num, "London")["listening"]
+            self.assertGreaterEqual(len({q["answer"] for q in qs}), 2, f"Day {day_num} answers not varied")
+            for q in qs:
+                self.assertGreaterEqual(q["answer"], 0)
+                self.assertLess(q["answer"], len(q["options_zh"]))
+
+    def test_undecided_destination_flow(self):
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        onb = self.client.post(
+            "/api/v1/camp/travel/onboarding",
+            json={"destination": "undecided", "depart_window": "unknown", "level": "basic"},
+        )
+        self.assertEqual(onb.status_code, 200, onb.text)
+        self.assertEqual(onb.json()["enrollment"]["destination"], "undecided")
+
+        self.client.post(
+            f"/api/v1/admin/camp/students/{OPENID_8678}/actions",
+            json={"action": "unlock_all"},
+            headers=ADMIN_HEADERS,
+        )
+        day0 = self.client.get("/api/v1/camp/travel/days/0").json()["content"]
+        with patch.object(
+            speaking_evaluator,
+            "evaluate_transcript",
+            AsyncMock(return_value=({"score": 82, "verdict": "good", "dimension_scores": {}}, {"model": "m", "is_deepseek": False})),
+        ):
+            for item in day0["baseline_speaking"]:
+                self.client.post(
+                    "/api/v1/camp/travel/speak",
+                    data={
+                        "day": 0,
+                        "step": "baseline_speak",
+                        "item_id": item["id"],
+                        "client_attempt_id": f"undecided-d0-{item['id']}",
+                        "hint_level": 0,
+                        "skipped": False,
+                        "text": item["reference"][0],
+                    },
+                )
+        self.client.post("/api/v1/camp/travel/days/0/steps/baseline_speak")
+        self.client.post(
+            "/api/v1/camp/travel/days/0/steps/baseline_listen",
+            json={"items": [{"item_id": item["id"], "correct": True} for item in day0["baseline_listening"]]},
+        )
+        self.client.post(
+            "/api/v1/camp/travel/days/0/steps/lifesavers",
+            json={"viewed": [x["id"] for x in day0["lifesavers"]]},
+        )
+        self.client.post("/api/v1/camp/travel/days/0/checkin")
+
+        d1 = self.client.get("/api/v1/camp/travel/days/1").json()["content"]
+        self.assertIn("London", d1["expressions"][0]["en"])
+        self.assertIn("伦敦", d1["expressions"][0]["zh"])
+
+        report = self.client.get("/api/v1/camp/travel/report").json()
+        self.assertEqual(report["certificate"]["destination_zh"], "还没确定")
+        phrasebook = self.client.get("/api/v1/camp/travel/phrasebook").json()
+        self.assertEqual(phrasebook["destination_zh"], "出国旅行")
+
     def test_visibility_allowlist_and_404_gate(self):
         # 8678 visible by default
         self.current_openid = OPENID_8678

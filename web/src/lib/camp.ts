@@ -162,14 +162,7 @@ export function getApiErrorMessage(caught: unknown, fallback = '请求失败，�
 }
 
 export function speakCampText(text: string, slow = false): void {
-  const el = speak(text)
-  try {
-    if (el && 'playbackRate' in el) {
-      el.playbackRate = slow ? 0.7 : 1
-    }
-  } catch {
-    /* iOS AudioContext proxy ignores playbackRate assignment safely */
-  }
+  speak(text, 2, undefined, undefined, slow ? 0.72 : 1)
 }
 
 export function appendRecordingToForm(form: FormData, recording: SpeakingRecording): void {

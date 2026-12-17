@@ -16,6 +16,7 @@ function buildMockDay0() {
     destinations: [
       { key: 'London', label_zh: '伦敦' },
       { key: 'Tokyo', label_zh: '东京' },
+      { key: 'undecided', label_zh: '还没确定' },
     ],
     depart_windows: [
       { key: '1m', label_zh: '1 个月内' },
@@ -105,6 +106,7 @@ async function setupCampMocks(
   const funnelEvents: Array<{ event: string; metadata?: Record<string, unknown> }> = []
   let enrolled = Boolean(opts.enrolled || opts.activeDay1)
   let status: 'onboarding' | 'active' | 'finished' = opts.activeDay1 ? 'active' : 'onboarding'
+  let destination = 'London'
   let roleplayFailOnce = Boolean(opts.roleplayFailFirst)
   let day1Done = false
   const day1StepsDone = new Set<string>()
@@ -126,7 +128,7 @@ async function setupCampMocks(
       return {
         status,
         channel: 'free',
-        destination: 'London',
+        destination,
         depart_window: '1m',
         level: 'basic',
         current_day: status === 'onboarding' ? 0 : 1,
@@ -195,6 +197,8 @@ async function setupCampMocks(
       return json({ enrollment: makeEnrollment() })
     }
     if (pathName === '/travel/onboarding') {
+      const body = req.postDataJSON() as { destination?: string } | null
+      if (body?.destination) destination = body.destination
       return json({ enrollment: makeEnrollment() })
     }
     if (pathName === '/travel/home') {
@@ -519,4 +523,74 @@ test('5. Admin camp panel renders overview, students drawer and settings', async
 
   await page.getByRole('tab', { name: '设置' }).click()
   await expect(page.getByLabel(/白名单/)).toHaveValue('8678')
+})
+
+test('6. undecided destination, top-left back navigation without loops, and slow playback rate', async ({ page }) => {
+  await page.addInitScript(() => {
+    const rates: number[] = []
+    ;(window as unknown as { __recordedPlaybackRates?: number[] }).__recordedPlaybackRates = rates
+    const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate')
+    if (desc?.set && desc?.get) {
+      Object.defineProperty(HTMLMediaElement.prototype, 'playbackRate', {
+        configurable: true,
+        get() {
+          return desc.get!.call(this)
+        },
+        set(v: number) {
+          rates.push(v)
+          desc.set!.call(this, v)
+        },
+      })
+    }
+  })
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, enrolled: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // Direct visit to onboarding (status=onboarding, empty app history):
+  // can select "还没确定" and top-left back exits cleanly to "/" instead of looping via CampHome.
+  await page.goto('/camp/travel/start')
+  const undecidedBtn = page.getByRole('button', { name: '还没确定' })
+  await expect(undecidedBtn).toBeVisible()
+  await undecidedBtn.click()
+  await expect(undecidedBtn).toHaveClass(/is-active/)
+
+  await page.getByRole('button', { name: '返回' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('.push-card')).toBeVisible()
+
+  // Switch to active Day 1 user and test Day -> Home -> "/" navigation and slow playbackRate
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+  await page.goto('/')
+  await expect(page.locator('.camp-entry')).toBeVisible()
+  await page.locator('.camp-entry').getByRole('button', { name: '营地路线' }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/home/)
+
+  await page.getByRole('button', { name: /机场：值机、安检、登机/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/day\/1/)
+
+  // Advance to ListeningStep
+  await page.getByRole('button', { name: '想好了，翻看答案' }).click()
+  await page.getByRole('button', { name: '记得' }).click()
+  await page.getByRole('button', { name: /学完了，去听力辨认/ }).click()
+
+  await page.getByRole('button', { name: '慢速重播' }).click()
+  await expect.poll(async () =>
+    page.evaluate(() => (window as unknown as { __recordedPlaybackRates?: number[] }).__recordedPlaybackRates ?? []),
+  ).toContain(0.72)
+
+  await page.getByRole('button', { name: '正常速度播放' }).click()
+  await expect.poll(async () =>
+    page.evaluate(() => {
+      const r = (window as unknown as { __recordedPlaybackRates?: number[] }).__recordedPlaybackRates ?? []
+      return r[r.length - 1]
+    }),
+  ).toBe(1)
+
+  // Exit Day 1 to CampHome, then click top-left back -> cleanly returns to "/" (never back into Day 1)
+  await page.getByRole('button', { name: '退出今日学习' }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/home/)
+  await page.getByRole('button', { name: '返回' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('.push-card')).toBeVisible()
 })

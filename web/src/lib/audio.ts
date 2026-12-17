@@ -592,6 +592,12 @@ function stopIOSTts(dispatchEnded = false) {
   }
 }
 
+function normalizePlaybackRate(rate?: number): number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+    ? Math.min(2, Math.max(0.5, rate))
+    : 1
+}
+
 function playIOSFallbackEl(
   url: string,
   text: string,
@@ -600,6 +606,7 @@ function playIOSFallbackEl(
   onFinished?: () => void,
   onError?: () => void,
   showToast = true,
+  playbackRate = 1,
 ) {
   if (token !== iosTtsToken || effectiveTtsVolume() <= 0) {
     if (effectiveTtsVolume() <= 0) reportMutedOnce('ios_tts_fallback', 'tts')
@@ -613,8 +620,10 @@ function playIOSFallbackEl(
   }
   if (!iosFallbackEl) iosFallbackEl = new Audio()
   const el = iosFallbackEl
+  const rate = normalizePlaybackRate(playbackRate)
   let finished = false
   const cleanup = () => {
+    el.removeEventListener('loadedmetadata', onLoadedMetadata)
     el.removeEventListener('playing', onPlaying)
     el.removeEventListener('ended', onEnded)
     el.removeEventListener('error', onErr)
@@ -631,7 +640,11 @@ function playIOSFallbackEl(
     }
     onFinished?.()
   }
+  const onLoadedMetadata = () => {
+    el.playbackRate = rate
+  }
   const onPlaying = () => {
+    if (el.playbackRate !== rate) el.playbackRate = rate
     if (token === iosTtsToken) patchAudio({ text, accent, playing: true, loading: false })
   }
   const onEnded = () => done(false)
@@ -654,7 +667,11 @@ function playIOSFallbackEl(
   iosFallbackCleanup = cleanup
   el.pause()
   el.volume = effectiveTtsVolume()
+  if ('preservesPitch' in el) el.preservesPitch = true
+  el.defaultPlaybackRate = rate
+  el.playbackRate = rate
   el.src = url
+  el.addEventListener('loadedmetadata', onLoadedMetadata, { once: true })
   el.addEventListener('playing', onPlaying, { once: true })
   el.addEventListener('ended', onEnded, { once: true })
   el.addEventListener('error', onErr, { once: true })
@@ -694,9 +711,11 @@ async function playIOSTts(
     onFinished?: () => void
     onError?: () => void
     showToast: boolean
+    playbackRate?: number
   },
 ): Promise<void> {
   const { token, abort, userInitiated, onFinished, onError, showToast } = opts
+  const rate = normalizePlaybackRate(opts.playbackRate)
   const t = cleanTtsText(text)
   const url = ttsUrl(text, accent, source)
   if (!t || !url || effectiveTtsVolume() <= 0 || abort.signal.aborted || token !== iosTtsToken) {
@@ -740,7 +759,7 @@ async function playIOSTts(
 
   if (!ctx || !iosTtsGain) {
     if (userInitiated) {
-      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast)
+      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
     } else {
       patchAudio({ playing: false, loading: false })
       onFinished?.()
@@ -757,7 +776,7 @@ async function playIOSTts(
       return
     }
     if (userInitiated) {
-      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast)
+      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
       return
     }
     onError?.()
@@ -784,6 +803,7 @@ async function playIOSTts(
   iosTtsGain.gain.value = vol
   const src = ctx.createBufferSource()
   src.buffer = buffer
+  src.playbackRate.value = rate
   src.connect(iosTtsGain)
   iosTtsSource = src
   patchAudio({ text: t, accent, playing: true, loading: false })
@@ -804,7 +824,8 @@ async function playIOSTts(
   }
 
   src.onended = () => finish(true)
-  const safetyMs = Math.min(15000, Math.max(2500, Math.ceil(buffer.duration * 1000) + 1500))
+  const effectiveDuration = buffer.duration / rate
+  const safetyMs = Math.min(20000, Math.max(2500, Math.ceil(effectiveDuration * 1000) + 1500))
   iosSafetyTimer = window.setTimeout(() => {
     try { src.stop() } catch { /* ignore */ }
     finish(true)
@@ -824,7 +845,7 @@ async function playIOSTts(
       resetIOSAudioContext()
       if (userInitiated) {
         completed = true
-        playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast)
+        playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
       } else {
         finish(false)
       }
@@ -840,7 +861,7 @@ async function playIOSTts(
     try { src.disconnect() } catch { /* ignore */ }
     if (userInitiated) {
       completed = true
-      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast)
+      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
       return
     }
     onError?.()
@@ -884,6 +905,7 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
 /* ===== 非 iOS HTMLAudioElement 路径 ===== */
 let ttsEl: HTMLAudioElement | null = null
 let ttsElUnlocked = false
+let activeTtsRate = 1
 
 function syncActiveVolumes() {
   const ttsVol = effectiveTtsVolume()
@@ -918,10 +940,17 @@ function getTtsEl(): HTMLAudioElement {
     ttsEl = new Audio()
     ttsEl.preload = 'auto'
     ttsEl.volume = effectiveTtsVolume()
+    if ('preservesPitch' in ttsEl) ttsEl.preservesPitch = true
+    ttsEl.addEventListener('loadedmetadata', () => {
+      if (ttsEl) ttsEl.playbackRate = activeTtsRate
+    })
     // playing 前可能有 1-3s 的 Fish 合成等待；loading 由 speak()/stopAudio() 显式管理，
     // 'pause' 事件不碰 loading（旧一次播放的 pause 事件晚到时不能清掉新一次的加载态）
     ttsEl.addEventListener('playing', () => {
       ttsElUnlocked = true
+      if (ttsEl && ttsEl.playbackRate !== activeTtsRate) {
+        ttsEl.playbackRate = activeTtsRate
+      }
       patchAudio({ playing: true, loading: false })
     })
     ttsEl.addEventListener('ended', () => patchAudio({ playing: false, loading: false }))
@@ -1055,17 +1084,23 @@ interface CuedTts {
   el: HTMLAudioElement
   text: string
   accent: Accent
+  playbackRate: number
 }
 
 /** Cue the shared TTS element without starting playback. */
-function cueTts(text: string, accent: Accent = 2, source?: TtsSource): CuedTts | null {
+function cueTts(text: string, accent: Accent = 2, source?: TtsSource, playbackRate = 1): CuedTts | null {
   const el = getTtsEl()
   el.pause()
   const t = cleanTtsText(text)
   if (!t) return null
+  const rate = normalizePlaybackRate(playbackRate)
+  activeTtsRate = rate
   audioState = { text: t, accent, playing: false, loading: true }
   audioListeners.forEach((listener) => listener())
   el.volume = effectiveTtsVolume()
+  if ('preservesPitch' in el) el.preservesPitch = true
+  el.defaultPlaybackRate = rate
+  el.playbackRate = rate
   el.src = ttsUrl(text, accent, source)
   el.load()
   // 网络挂死兜底：15s 仍未出声就解除 loading，别让按钮永远转圈
@@ -1074,11 +1109,11 @@ function cueTts(text: string, accent: Accent = 2, source?: TtsSource): CuedTts |
       patchAudio({ loading: false })
     }
   }, 15000)
-  return { el, text: t, accent }
+  return { el, text: t, accent, playbackRate: rate }
 }
 
 function playCuedTts(cued: CuedTts, onError?: () => void): HTMLAudioElement {
-  const { el, text: t, accent } = cued
+  const { el, text: t, accent, playbackRate } = cued
   if (effectiveTtsVolume() <= 0) {
     reportMutedOnce('tts_play', 'tts')
     patchAudio({ playing: false, loading: false })
@@ -1086,6 +1121,8 @@ function playCuedTts(cued: CuedTts, onError?: () => void): HTMLAudioElement {
     return el
   }
   el.volume = effectiveTtsVolume()
+  el.defaultPlaybackRate = playbackRate
+  el.playbackRate = playbackRate
   el.play().catch((error: unknown) => {
     onError?.()
     reportPlaybackError(error, 'tts_play', 'tts', {
@@ -1250,7 +1287,14 @@ export function ttsUrl(text: string, accent: Accent = 2, source?: TtsSource): st
  * source 省略 = 后端自动判定（单词→词典源，短语/句子→Fish）；
  * 例句传 'fish' 强制合成（单词例句也想走 TTS）
  * 点击即进入 loading 态（按钮转圈），真正出声后翻转为 playing。 */
-export function speak(text: string, accent: Accent = 2, source?: TtsSource, onError?: () => void): HTMLAudioElement {
+export function speak(
+  text: string,
+  accent: Accent = 2,
+  source?: TtsSource,
+  onError?: () => void,
+  playbackRate = 1,
+): HTMLAudioElement {
+  const rate = normalizePlaybackRate(playbackRate)
   if (isIOSAudioEnv()) {
     const userInitiated = isRecentUserGesture()
     unlockIOSAudioContext(userInitiated)
@@ -1275,10 +1319,11 @@ export function speak(text: string, accent: Accent = 2, source?: TtsSource, onEr
       userInitiated,
       onError,
       showToast: userInitiated,
+      playbackRate: rate,
     })
     return proxy
   }
-  const cued = cueTts(text, accent, source)
+  const cued = cueTts(text, accent, source, rate)
   return cued ? playCuedTts(cued, onError) : getTtsEl()
 }
 

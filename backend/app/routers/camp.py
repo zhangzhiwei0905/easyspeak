@@ -882,7 +882,7 @@ async def roleplay_user_turn(
             db,
             day=session.day,
             day_content=content,
-            city=enrollment.destination or "London",
+            city=enrollment.destination if enrollment.destination in CITY_ZH else "London",
             level=enrollment.level,
             turns=turns,
             user_text=user_text,
@@ -1152,7 +1152,8 @@ def get_travel_report(
         for d in range(1, 8)
     ]
     final_data = summary.get("final") or {}
-    city = enrollment.destination or "London"
+    raw_dest = enrollment.destination
+    city = raw_dest if raw_dest in CITY_ZH else "London"
     return {
         "enrollment": summary,
         "baseline": summary.get("baseline"),
@@ -1164,8 +1165,8 @@ def get_travel_report(
             "nickname": user.nickname or "EasySpeak 学员",
             "date": (enrollment.finished_at.date().isoformat() if enrollment.finished_at else camp_today().isoformat()),
             "level": final_data.get("level", "pass"),
-            "destination": city,
-            "destination_zh": CITY_ZH.get(city, city),
+            "destination": raw_dest or "London",
+            "destination_zh": "还没确定" if raw_dest == "undecided" else CITY_ZH.get(city, city),
         },
     }
 
@@ -1178,7 +1179,8 @@ def get_travel_phrasebook(
 ):
     _no_store(response)
     enrollment = _require_enrolled(db, user)
-    city = enrollment.destination or "London"
+    raw_dest = enrollment.destination
+    city = raw_dest if raw_dest in CITY_ZH else "London"
     day0 = get_day(0, city)
     days = []
     for d in range(1, 7):
@@ -1200,8 +1202,8 @@ def get_travel_phrasebook(
             }
         )
     return {
-        "destination": city,
-        "destination_zh": CITY_ZH.get(city, city),
+        "destination": raw_dest or "London",
+        "destination_zh": "出国旅行" if raw_dest == "undecided" else CITY_ZH.get(city, city),
         "lifesavers": day0["lifesavers"],
         "emergency": TRAVEL_CAMP["emergency"],
         "days": days,

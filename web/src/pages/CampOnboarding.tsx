@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, Volume2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -14,6 +14,7 @@ import {
   speakCampText,
   trackCamp,
 } from '../lib/camp'
+import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import { toast } from '../lib/toast'
 import type { CampBaselineSummary, CampDayResponse, CampLevel } from '../types/api'
 
@@ -23,10 +24,12 @@ const DEST_ZH: Record<string, string> = {
   Paris: '巴黎',
   'New York': '纽约',
   Sydney: '悉尼',
+  undecided: '还没确定',
 }
 
 export default function CampOnboarding() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [dayData, setDayData] = useState<CampDayResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -86,9 +89,18 @@ export default function CampOnboarding() {
     }
   }, [dayData, stepIdx])
 
+  const goBack = () => {
+    const prev = getPreviousRouteEntry(location)
+    if (dayData && dayData.enrollment.status !== 'onboarding') {
+      backTo(navigate, location, prev?.pathname === '/' ? '/' : '/camp/travel/home')
+      return
+    }
+    backTo(navigate, location, prev?.pathname === '/practice/camp' ? '/practice/camp' : '/')
+  }
+
   if (notFound) return <CampUnavailable title="Day0 · 开营准备" />
-  if (loading) return <div className="camp-page"><Navbar title="Day0 · 开营" fallback="/camp/travel/home" /><LoadingDots /></div>
-  if (error || !dayData) return <div className="camp-page"><Navbar title="Day0 · 开营" fallback="/camp/travel/home" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (loading) return <div className="camp-page"><Navbar title="Day0 · 开营" onBack={goBack} /><LoadingDots /></div>
+  if (error || !dayData) return <div className="camp-page"><Navbar title="Day0 · 开营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
   const { content, progress } = dayData
   const destinations = content.destinations ?? []
@@ -129,7 +141,7 @@ export default function CampOnboarding() {
 
   return (
     <div className="camp-page">
-      <Navbar title="Day0 · 开营与基线测评" fallback="/camp/travel/home" />
+      <Navbar title="Day0 · 开营与基线测评" onBack={goBack} />
 
       <div className="camp-entry__segs" style={{ marginTop: 0 }} aria-label={`开营进度 ${Math.min(4, stepIdx + 1)}/4`}>
         {[0, 1, 2, 3].map((i) => (

@@ -1,8 +1,24 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRight, Play, Turtle } from 'lucide-react'
 import { sfxCorrect, sfxWrong } from '../../lib/audio'
 import { campApi, getApiErrorMessage, speakCampText } from '../../lib/camp'
 import type { CampListeningItem } from '../../types/api'
+
+interface ShuffledOption {
+  text: string
+  isCorrect: boolean
+}
+
+function shuffleWithSeed<T>(arr: T[], seed: number): T[] {
+  const copy = [...arr]
+  let state = seed || 1
+  for (let i = copy.length - 1; i > 0; i--) {
+    state = (state * 1664525 + 1013904223) >>> 0
+    const j = state % (i + 1)
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy
+}
 
 export default function ListeningStep({
   day,
@@ -15,6 +31,7 @@ export default function ListeningStep({
   items: CampListeningItem[]
   onDone: () => void
 }) {
+  const [shuffleSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff) + 1)
   const [idx, setIdx] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
   const [slowCount, setSlowCount] = useState(0)
@@ -22,13 +39,29 @@ export default function ListeningStep({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const shuffledLists = useMemo<ShuffledOption[][]>(() => {
+    const lists = items.map((item, qIdx) => {
+      const tagged: ShuffledOption[] = item.options_zh.map((text, origIdx) => ({
+        text,
+        isCorrect: origIdx === item.answer,
+      }))
+      const questionSeed = (shuffleSeed ^ ((qIdx + 1) * 2654435761)) >>> 0
+      return shuffleWithSeed(tagged, questionSeed)
+    })
+    if (lists.length >= 2 && lists.every((opts) => opts.length > 1 && opts[0]?.isCorrect)) {
+      return lists.map((opts, i) => (i % 2 === 1 ? [opts[1], opts[0], ...opts.slice(2)] : opts))
+    }
+    return lists
+  }, [items, shuffleSeed])
+
   const q = items[idx]
   if (!q) return null
+  const currentOpts = shuffledLists[idx] ?? []
 
   const choose = (optIdx: number) => {
     if (picked !== null) return
     setPicked(optIdx)
-    const ok = optIdx === q.answer
+    const ok = Boolean(currentOpts[optIdx]?.isCorrect)
     if (ok) sfxCorrect()
     else sfxWrong()
     setAnswers((prev) => [...prev, { item_id: q.id, correct: ok, replays: slowCount }])
@@ -95,10 +128,10 @@ export default function ListeningStep({
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
-        {q.options_zh.map((opt, optIdx) => {
+        {currentOpts.map((opt, optIdx) => {
           let cls = 'camp-opt-btn'
           if (picked !== null) {
-            if (optIdx === q.answer) cls += ' is-correct'
+            if (opt.isCorrect) cls += ' is-correct'
             else if (optIdx === picked) cls += ' is-wrong'
           }
           return (
@@ -109,7 +142,7 @@ export default function ListeningStep({
               disabled={picked !== null}
               onClick={() => choose(optIdx)}
             >
-              {opt}
+              {opt.text}
             </button>
           )
         })}

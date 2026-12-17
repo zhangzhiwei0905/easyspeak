@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 
 from sqlalchemy.orm import Session
 
+from app.categories import CATEGORY_LABELS
 from app.utils.difficulty import cefr_for_difficulty, label_for_difficulty, normalize_difficulty
 from app.utils.provider import (
     ProviderError, chat_completion, chat_completion_stream, get_setting, resolve_provider,
@@ -336,14 +337,89 @@ def _validate_dynamic_theme(
     return theme_zh, theme_en
 
 
+def _current_day_themes(db: Optional[Session], target: date) -> list[tuple[str, str, str]]:
+    """收集目标日当前所有课（已入库或有效修订）使用的 (category, theme_zh, theme_en)，用于换主题去重。"""
+    if db is None:
+        return []
+    from app.models.content_revision import ContentRevision
+    from app.models.daily import DailyContent
+
+    seen: set[tuple[str, str, str]] = set()
+    items: list[tuple[str, str, str]] = []
+
+    def add(cat: Optional[str], zh: Optional[str], en: Optional[str]) -> None:
+        cat_clean = (cat or "").strip()
+        zh_clean = (zh or "").strip()
+        en_clean = (en or "").strip()
+        if not zh_clean and not en_clean:
+            return
+        key = (cat_clean, normalize_text(zh_clean), normalize_text(en_clean))
+        if key not in seen:
+            seen.add(key)
+            items.append((cat_clean, zh_clean, en_clean))
+
+    for cat, zh, en in (
+        db.query(DailyContent.category, DailyContent.theme_zh, DailyContent.theme_en)
+        .filter(DailyContent.date == target)
+        .all()
+    ):
+        add(cat, zh, en)
+
+    for (raw_payload,) in (
+        db.query(ContentRevision.payload_json)
+        .filter(
+            ContentRevision.target_date == target,
+            ContentRevision.status.in_(("pending", "approved", "released")),
+        )
+        .all()
+    ):
+        if not raw_payload:
+            continue
+        try:
+            payload = json.loads(raw_payload)
+        except ValueError:
+            continue
+        add(payload.get("category"), payload.get("theme_zh"), payload.get("theme_en"))
+
+    return items
+
+
+def _merge_excluded_themes(
+    existing_themes: tuple[dict[str, list[tuple[str, str]]], set[str], set[str]],
+    extra_excluded_themes: Optional[list[tuple[str, str, str]]] = None,
+) -> tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]:
+    """复制并合并额外禁用的主题列表，不修改调用方原容器。"""
+    raw_by_cat, raw_zh, raw_en = existing_themes
+    by_category = {k: list(v) for k, v in raw_by_cat.items()}
+    all_zh = set(raw_zh)
+    all_en = set(raw_en)
+    for cat, zh, en in extra_excluded_themes or ():
+        zh_clean = (zh or "").strip()
+        en_clean = (en or "").strip()
+        if zh_clean:
+            all_zh.add(normalize_text(zh_clean))
+        if en_clean:
+            all_en.add(normalize_text(en_clean))
+        if cat and zh_clean:
+            bucket = by_category.setdefault(cat, [])
+            if (zh_clean, en_clean) not in bucket:
+                bucket.append((zh_clean, en_clean))
+    return by_category, all_zh, all_en
+
+
 def build_prompt(
     db: Optional[Session],
     target: date,
     exclude_phrases: Optional[set[str]] = None,
     existing_themes: Optional[tuple[dict[str, list[tuple[str, str]]], set[str], set[str]]] = None,
     difficulty: str = "intermediate",
+    *,
+    force_new_theme: bool = False,
+    override_category: Optional[str] = None,
+    override_theme: Optional[dict[str, str]] = None,
+    extra_excluded_themes: Optional[list[tuple[str, str, str]]] = None,
 ) -> tuple[str, dict]:
-    """组装当天提示词；同日已有主题则锁定复用，否则走轮转/第 2 轮起动态小主题。"""
+    """组装当天提示词；支持固定复用同日主题、自定义覆盖主题或强制 AI 更换全新主题。"""
     diff = normalize_difficulty(difficulty) or "intermediate"
     diff_label = label_for_difficulty(diff)
     cefr_level = cefr_for_difficulty(diff)
@@ -355,24 +431,60 @@ def build_prompt(
     if idx < 1:
         raise ProviderError(f"{target} 早于内容库起点 {EPOCH}，无对应主题")
     loop, (big, sub_zh, sub_en, cat, cat_zh) = rotation_for(idx)
-    by_category, all_zh, _ = existing_themes if existing_themes is not None else _existing_themes(db, target)
+    base_existing = existing_themes if existing_themes is not None else _existing_themes(db, target)
+    by_category, all_zh, _ = _merge_excluded_themes(base_existing, extra_excluded_themes)
 
-    shared = _existing_same_day_theme(db, target)
-    if shared is not None:
-        sub_zh, sub_en, cat, cat_zh = shared
+    fill_theme_en = False
+    if override_theme is not None:
+        cat = (override_theme.get("category") or cat).strip()
+        cat_zh = (override_theme.get("category_zh") or CATEGORY_LABELS.get(cat, cat_zh)).strip()
+        big = cat_zh
+        sub_zh = (override_theme.get("theme_zh") or "").strip()
+        sub_en = (override_theme.get("theme_en") or "").strip()
         dynamic_theme = False
+        if not sub_en:
+            fill_theme_en = True
+    elif force_new_theme:
+        if override_category:
+            clean_cat = override_category.strip()
+            cat = clean_cat
+            cat_zh = CATEGORY_LABELS.get(clean_cat, cat_zh)
+            big = cat_zh
+        dynamic_theme = True
     else:
-        dynamic_theme = loop >= 1 or normalize_text(sub_zh) in all_zh
+        shared = _existing_same_day_theme(db, target)
+        if shared is not None:
+            sub_zh, sub_en, cat, cat_zh = shared
+            dynamic_theme = False
+        else:
+            dynamic_theme = loop >= 1 or normalize_text(sub_zh) in all_zh
 
     if dynamic_theme:
         prompt_sub_zh = f"请在大主题「{big}」下自拟一个全新细分场景（2-8字）"
         prompt_sub_en = "Custom New Sub-topic (2-5 English words)"
+        if force_new_theme:
+            variation = (
+                f"本次为管理员更换「{big}」大类当日主题：严禁沿用该日期当前主题或下方任一往期小主题，"
+                f"必须在大主题「{big}」下自拟一个全新的、具体且有画面感的细分场景作为小主题"
+                "（中文标题 2-8 字、自然简洁，英文标题 2-5 词），"
+                "将新拟小主题写入 JSON 的 theme_zh 和 theme_en 字段，"
+                "全部短语、单词、导语与例句都紧密围绕这个新小主题展开。"
+            )
+        else:
+            variation = (
+                f"这是「{big}」大类的第 {loop + 1} 轮内容：请不要沿用往期小主题，"
+                f"必须在大主题「{big}」下自拟一个全新的、具体且有画面感的细分场景作为小主题"
+                "（例如换一个具体子场景或切入角度，中文标题 2-8 字、自然简洁，英文标题 2-5 词），"
+                "将新拟小主题写入 JSON 的 theme_zh 和 theme_en 字段，"
+                "全部短语、单词、导语与例句都紧密围绕这个新小主题展开。"
+            )
+    elif fill_theme_en:
+        prompt_sub_zh = sub_zh
+        prompt_sub_en = "请为该中文小主题拟定简洁自然的英文标题（2-5个英文单词）"
         variation = (
-            f"这是「{big}」大类的第 {loop + 1} 轮内容：请不要沿用往期小主题，"
-            f"必须在大主题「{big}」下自拟一个全新的、具体且有画面感的细分场景作为小主题"
-            "（例如换一个具体子场景或切入角度，中文标题 2-8 字、自然简洁，英文标题 2-5 词），"
-            "将新拟小主题写入 JSON 的 theme_zh 和 theme_en 字段，"
-            "全部短语、单词、导语与例句都紧密围绕这个新小主题展开。"
+            f"本次为管理员指定的新主题「{sub_zh}」：请保持 JSON 中的 theme_zh 严格为「{sub_zh}」，"
+            "并为其拟定简洁自然的英文标题（2-5 个英文单词）填入 JSON 的 theme_en 字段，"
+            "全部短语、单词、导语与例句都紧密围绕该主题展开。"
         )
     else:
         prompt_sub_zh, prompt_sub_en = sub_zh, sub_en
@@ -414,6 +526,7 @@ def build_prompt(
         "day_index": idx, "loop": loop, "big": big, "sub_zh": sub_zh,
         "sub_en": sub_en, "category": cat, "category_zh": cat_zh,
         "dynamic_theme": dynamic_theme,
+        "fill_theme_en": fill_theme_en,
         "difficulty": diff, "cefr_level": cefr_level,
     }
     return prompt, meta
@@ -578,6 +691,11 @@ async def generate_day_content(
     on_progress: Optional[Callable[[int], None]] = None,
     difficulty: str = "intermediate",
     on_status: Optional[Callable[..., None]] = None,
+    *,
+    force_new_theme: bool = False,
+    override_category: Optional[str] = None,
+    override_theme: Optional[dict[str, str]] = None,
+    extra_excluded_themes: Optional[list[tuple[str, str, str]]] = None,
 ) -> dict:
     """生成一天指定难度的内容（含重试）。提示词带同难度近期短语与已有小主题禁用表，校验对同难度全量做。"""
     def emit_status(pct: Optional[int] = None, stage: Optional[str] = None, stage_label: Optional[str] = None) -> None:
@@ -590,7 +708,8 @@ async def generate_day_content(
     diff = normalize_difficulty(difficulty) or "intermediate"
     cfg = resolve_content_provider(db, diff)
     existing = _all_phrase_set(db, target, difficulty=diff)
-    existing_themes = _existing_themes(db, target)
+    base_themes = _existing_themes(db, target)
+    existing_themes = _merge_excluded_themes(base_themes, extra_excluded_themes)
     _, existing_theme_zh, existing_theme_en = existing_themes
     prompt, meta = build_prompt(
         db,
@@ -598,6 +717,9 @@ async def generate_day_content(
         exclude_phrases=set(_recent_phrase_list(db, target, difficulty=diff)),
         existing_themes=existing_themes,
         difficulty=diff,
+        force_new_theme=force_new_theme,
+        override_category=override_category,
+        override_theme=override_theme,
     )
     if db is not None:
         # Release read-only transaction before long LLM wait (PG 25s idle_in_transaction_session_timeout).
@@ -641,6 +763,13 @@ async def generate_day_content(
                 theme_zh, theme_en = _validate_dynamic_theme(
                     day, meta, existing_theme_zh, existing_theme_en,
                 )
+            elif meta.get("fill_theme_en"):
+                theme_zh = meta["sub_zh"]
+                theme_en = str(day.get("theme_en") or "").strip()
+                if not (2 <= len(theme_en) <= 80) or not re.search(r"[A-Za-z]{2,}", theme_en):
+                    raise ValueError(f"theme_en「{theme_en}」需为 2-80 字符的英文主题标题")
+                if any(token in theme_en.lower() for token in DYNAMIC_THEME_PLACEHOLDERS):
+                    raise ValueError(f"theme_en 不能使用占位提示词：「{theme_en}」")
             else:
                 theme_zh, theme_en = meta["sub_zh"], meta["sub_en"]
             duplicated = sorted({

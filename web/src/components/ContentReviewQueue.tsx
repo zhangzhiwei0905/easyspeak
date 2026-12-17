@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
 import {
   Check,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Eye,
   Loader2,
   RefreshCw,
+  Repeat2,
   Search,
   Sparkles,
   X,
@@ -37,14 +38,24 @@ import DayReviewFocusModal from './DayReviewFocusModal'
 
 const PAGE_SIZE = 60
 
+export interface ContentReviewQueueHandle {
+  openDay: (dateStr: string) => void
+}
+
 export default function ContentReviewQueue({
+  queueRef,
   onAuditDay,
+  onReplaceTheme,
   refreshSignal = 0,
   auditModalOpen = false,
+  replaceModalOpen = false,
 }: {
+  queueRef?: Ref<ContentReviewQueueHandle>
   onAuditDay?: (dateStr: string) => void
+  onReplaceTheme?: (dateStr: string) => void
   refreshSignal?: number
   auditModalOpen?: boolean
+  replaceModalOpen?: boolean
 } = {}) {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('active')
@@ -163,6 +174,10 @@ export default function ContentReviewQueue({
       highlightKey: highlightKey ?? null,
     })
   }
+
+  useImperativeHandle(queueRef, () => ({
+    openDay: (dateStr: string) => openDayModal(dateStr, 'all'),
+  }))
 
   const toggleDaySelection = (ids: string[], checked: boolean) => {
     setSelectedIds((current) => (
@@ -537,6 +552,18 @@ export default function ContentReviewQueue({
                   </button>
 
                   <div className="admin-day-row__actions">
+                    {onReplaceTheme && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`替换主题 ${group.date}`}
+                        title="替换本日主题（三档重生成）"
+                        disabled={Boolean(batchBusy || quickBusyId)}
+                        onClick={() => onReplaceTheme(group.date)}
+                      >
+                        <Repeat2 size={15} />
+                      </button>
+                    )}
                     {onAuditDay && (
                       <button
                         type="button"
@@ -611,11 +638,13 @@ export default function ContentReviewQueue({
         initialHighlightKey={modalState?.highlightKey ?? null}
         refreshSignal={refreshSignal}
         auditModalOpen={auditModalOpen}
+        replaceModalOpen={replaceModalOpen}
         onSelectDate={(nextDate) => {
           setModalState((prev) => (prev ? { date: nextDate, tier: 'all', subTab: undefined, highlightKey: null } : prev))
         }}
         onClose={() => setModalState(null)}
         onAuditDay={onAuditDay}
+        onReplaceTheme={onReplaceTheme}
         onMutated={list.refresh}
         onAuditReverted={() => {
           if (auditState === 'passed' || auditState === 'revised' || auditState === 'pass') setAuditState('')

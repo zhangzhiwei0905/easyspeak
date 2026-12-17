@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.25 pre-release home simplification, single-question review rotation, and full review result board', () => {
+test('current release notes describe v0.28.26 admin replace-theme workflow', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.25')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 09:31:21')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.26')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 11:06:37')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    '内容审核',
+    '替换主题',
+    'AI 自动换新主题',
+    '自定义指定主题',
+    '待评审',
+    'day_theme_replace_guard',
+    '409',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.25 release notes describe v0.28.25 pre-release home simplification, single-question review rotation, and full review result board', () => {
+  const v02825 = APP_CHANGELOG.find((entry) => entry.version === '0.28.25')
+  expect(v02825?.date).toBe('2026-12-17 09:31:21')
+  expect(v02825?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     '09:00',
     '今日主题预览',
@@ -18,7 +35,7 @@ test('current release notes describe v0.28.25 pre-release home simplification, s
     'QuizResultBoard',
     '错题',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02825?.summary).toContain(change)
   }
 })
 

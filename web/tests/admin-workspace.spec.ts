@@ -172,6 +172,26 @@ async function workspace(page: Page) {
         reviewed_at: tier.reviewed_at,
       })
     }
+    if (path.endsWith('/replace-theme-preview')) {
+      return json({
+        date: '2026-11-07',
+        can_replace: true,
+        blocked_reason: null,
+        guard_stats: { live_tiers: 0, learn_sessions: 0, learn_drafts: 0, referenced_items: 0 },
+        theme_zh: revision.theme_zh,
+        theme_en: 'Hotel Check-in',
+        category: revision.category,
+        category_zh: revision.category_zh,
+        tiers: [
+          { difficulty: 'beginner', cefr_level: 'A1-A2', exists: false, source_kind: 'missing', status: 'missing', phrase_count: 0, word_count: 0 },
+          { difficulty: 'intermediate', cefr_level: 'B1-B2', exists: true, source_kind: 'pending_revision', status: 'pending', phrase_count: 10, word_count: 10 },
+          { difficulty: 'advanced', cefr_level: 'C1-C2', exists: false, source_kind: 'missing', status: 'missing', phrase_count: 0, word_count: 0 },
+        ],
+        categories,
+        resolved_provider: { provider_id: 'default', provider_name: 'Amazingzz', model: 'gpt-6.2-sol', api_key_set: true },
+        running_job_id: null,
+      })
+    }
     if (path.endsWith('/generate/issues')) return json({
       items: state.phase === 'done' ? [] : [{
         id: state.phase === 'failed' ? 'failed-job' : 'retry-job',
@@ -484,6 +504,271 @@ for (const width of [360, 390, 768, 1440]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
         await page.screenshot({ path: testInfo.outputPath(`${tab}-${theme}-${width}.png`), animations: 'disabled', fullPage: true })
       }
+    })
+  }
+}
+
+test('admin replace-theme modal supports row + focus triggers, Esc nesting, validation, live 3-tier progress, and refresh', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
+
+  const categories = [
+    { key: 'travel', label: '旅行出行' },
+    { key: 'work', label: '职场商务' },
+    { key: 'life', label: '生活场景' },
+  ]
+  let currentThemeZh = '机场值机'
+  let currentThemeEn = 'Airport Check-in'
+  let currentCat = 'travel'
+  let currentCatZh = '旅行出行'
+  let postCount = 0
+  let lastPostBody: Record<string, unknown> | null = null
+  let pollCount = 0
+
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
+
+    if (path.endsWith('/autofill')) {
+      return json({ enabled: true, running: false, runway_days: 4, missing_count: 0, last_run: null, last_result: null })
+    }
+    if (path.endsWith('/generate/issues')) {
+      return json({ items: [], total: 0, failed_count: 0, running_count: 0, page: 1, pages: 1 })
+    }
+    if (path.endsWith('/content/categories')) return json(categories)
+    if (path.endsWith('/content/revisions')) {
+      const items = [
+        {
+          id: 'rev-beg-1', date: '2026-12-20', difficulty: 'beginner', cefr_level: 'A1-A2',
+          theme_zh: currentThemeZh, theme_en: currentThemeEn, category: currentCat, category_zh: currentCatZh,
+          status: 'pending', created_at: '2026-12-16T08:00:00Z', release_at: '2026-12-20T01:00:00Z',
+          reviewed_at: null, released_at: null, audit_status: 'unaudited', audit: null, phrase_count: 10, word_count: 10,
+        },
+        {
+          id: 'rev-int-1', date: '2026-12-20', difficulty: 'intermediate', cefr_level: 'B1-B2',
+          theme_zh: currentThemeZh, theme_en: currentThemeEn, category: currentCat, category_zh: currentCatZh,
+          status: 'pending', created_at: '2026-12-16T08:00:00Z', release_at: '2026-12-20T01:00:00Z',
+          reviewed_at: null, released_at: null, audit_status: 'unaudited', audit: null, phrase_count: 10, word_count: 10,
+        },
+        {
+          id: 'rev-adv-1', date: '2026-12-20', difficulty: 'advanced', cefr_level: 'C1-C2',
+          theme_zh: currentThemeZh, theme_en: currentThemeEn, category: currentCat, category_zh: currentCatZh,
+          status: 'pending', created_at: '2026-12-16T08:00:00Z', release_at: '2026-12-20T01:00:00Z',
+          reviewed_at: null, released_at: null, audit_status: 'unaudited', audit: null, phrase_count: 10, word_count: 10,
+        },
+      ]
+      return json({ items, total: 3, page: 1 })
+    }
+    if (path.endsWith('/content/revisions/rev-int-1')) {
+      return json({
+        id: 'rev-int-1', date: '2026-12-20', difficulty: 'intermediate', cefr_level: 'B1-B2',
+        theme_zh: currentThemeZh, theme_en: currentThemeEn, category: currentCat, category_zh: currentCatZh,
+        status: 'pending', created_at: '2026-12-16T08:00:00Z', release_at: '2026-12-20T01:00:00Z',
+        audit_status: 'unaudited', audit: null, phrase_count: 10, word_count: 10,
+        content: {
+          theme_zh: currentThemeZh, theme_en: currentThemeEn, category: currentCat, category_zh: currentCatZh,
+          introduction: '导语', practice_tips: '建议', phrases: [], words: [],
+        },
+      })
+    }
+    if (path.endsWith('/replace-theme-preview')) {
+      return json({
+        date: '2026-12-20',
+        can_replace: true,
+        blocked_reason: null,
+        guard_stats: { live_tiers: 0, learn_sessions: 0, learn_drafts: 0, referenced_items: 0 },
+        theme_zh: currentThemeZh,
+        theme_en: currentThemeEn,
+        category: currentCat,
+        category_zh: currentCatZh,
+        tiers: [
+          { difficulty: 'beginner', cefr_level: 'A1-A2', exists: true, source_kind: 'pending_revision', status: 'pending', phrase_count: 10, word_count: 10 },
+          { difficulty: 'intermediate', cefr_level: 'B1-B2', exists: true, source_kind: 'pending_revision', status: 'pending', phrase_count: 10, word_count: 10 },
+          { difficulty: 'advanced', cefr_level: 'C1-C2', exists: true, source_kind: 'pending_revision', status: 'pending', phrase_count: 10, word_count: 10 },
+        ],
+        categories,
+        resolved_provider: { provider_id: 'default', provider_name: 'Amazingzz', model: 'qwen-plus', api_key_set: true },
+        running_job_id: null,
+      })
+    }
+    if (path.endsWith('/replace-theme') && req.method() === 'POST') {
+      postCount += 1
+      lastPostBody = req.postDataJSON() as Record<string, unknown>
+      return json({ job_id: 'replace-job-1', status: 'running', date: '2026-12-20', mode: lastPostBody.mode, model: 'qwen-plus', provider_name: 'Amazingzz' })
+    }
+    if (path.endsWith('/generate/job/replace-job-1')) {
+      pollCount += 1
+      if (pollCount === 1) {
+        return json({
+          id: 'replace-job-1',
+          kind: 'replace_theme',
+          date: '2026-12-20',
+          model: 'qwen-plus',
+          provider_name: 'Amazingzz',
+          status: 'running',
+          progress: 52,
+          stage: 'siblings_generating',
+          stage_label: '第 3/4 步 · 新主题「线上站会同步」已锁定，并发生成初级与高级…',
+          tier_progress: {
+            intermediate: { state: 'done', progress: 100, label: '已锁定「线上站会同步」' },
+            beginner: { state: 'running', progress: 45, label: '正在按新主题生成…' },
+            advanced: { state: 'running', progress: 60, label: '正在按新主题生成…' },
+          },
+          started_at: new Date().toISOString(),
+          finished_at: null,
+          duration_ms: null,
+          summary: '',
+          result: null,
+          error: null,
+        })
+      }
+      currentThemeZh = '线上站会同步'
+      currentThemeEn = 'Daily Standup Sync'
+      currentCat = 'work'
+      currentCatZh = '职场商务'
+      return json({
+        id: 'replace-job-1',
+        kind: 'replace_theme',
+        date: '2026-12-20',
+        model: 'qwen-plus',
+        provider_name: 'Amazingzz',
+        status: 'done',
+        progress: 100,
+        stage: 'done',
+        stage_label: '已替换为「线上站会同步」（三档待评审）',
+        started_at: new Date(Date.now() - 3000).toISOString(),
+        finished_at: new Date().toISOString(),
+        duration_ms: 3000,
+        summary: '已替换为「线上站会同步」（三档待评审）',
+        result: {
+          date: '2026-12-20',
+          mode: 'custom',
+          previous_theme_zh: '机场值机',
+          previous_theme_en: 'Airport Check-in',
+          theme_zh: '线上站会同步',
+          theme_en: 'Daily Standup Sync',
+          category: 'work',
+          category_zh: '职场商务',
+          cover_started: true,
+          cover_job_id: 'cov-job-1',
+          tiers: [
+            { difficulty: 'beginner', cefr_level: 'A1-A2', revision_id: 'new-b', status: 'pending', phrase_count: 10, word_count: 10 },
+            { difficulty: 'intermediate', cefr_level: 'B1-B2', revision_id: 'new-i', status: 'pending', phrase_count: 10, word_count: 10 },
+            { difficulty: 'advanced', cefr_level: 'C1-C2', revision_id: 'new-a', status: 'pending', phrase_count: 10, word_count: 10 },
+          ],
+        },
+        error: null,
+      })
+    }
+    return json({ detail: 'unexpected route' }, 404)
+  })
+
+  await page.goto('/admin')
+  const row = page.locator('.admin-day-row').filter({ hasText: '机场值机' })
+  await expect(row).toBeVisible()
+
+  // 1) Row trigger opens modal & Esc closes it cleanly
+  await page.getByRole('button', { name: '替换主题 2026-12-20' }).click()
+  const replaceDialog = page.getByRole('dialog', { name: '替换当日主题' })
+  await expect(replaceDialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(replaceDialog).toBeHidden()
+
+  // 2) Focus modal header trigger opens replace modal above focus modal, and Esc preserves focus modal
+  await page.getByRole('button', { name: '查看 2026-12-20 审核详情' }).click()
+  const focusDialog = page.getByRole('dialog', { name: '单日内容聚焦审核' })
+  await expect(focusDialog).toBeVisible()
+  await focusDialog.getByRole('button', { name: '替换主题' }).click()
+  await expect(replaceDialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(replaceDialog).toBeHidden()
+  await expect(focusDialog).toBeVisible()
+
+  // 3) Re-open from focus modal, test custom validation, then submit & observe 3-tier progress and completion diff
+  await focusDialog.getByRole('button', { name: '替换主题' }).click()
+  await replaceDialog.getByRole('tab', { name: '自定义指定主题' }).click()
+  await replaceDialog.getByRole('textbox', { name: '中文新主题' }).fill('太')
+  await replaceDialog.getByRole('button', { name: '开始替换主题' }).click()
+  await expect(replaceDialog.getByRole('alert')).toContainText('2-30 字')
+  expect(postCount).toBe(0)
+
+  await replaceDialog.getByLabel('所属大类').selectOption('work')
+  await replaceDialog.getByRole('textbox', { name: '中文新主题' }).fill('线上站会同步')
+  await replaceDialog.getByRole('button', { name: '开始替换主题' }).click()
+
+  expect(postCount).toBe(1)
+  expect(lastPostBody).toEqual({ mode: 'custom', category: 'work', theme_zh: '线上站会同步' })
+  await expect(replaceDialog.getByText('52%')).toBeVisible()
+  await expect(replaceDialog.getByText('已锁定「线上站会同步」')).toBeVisible()
+
+  const resultRegion = replaceDialog.getByRole('region', { name: '替换主题完成结果' })
+  await expect(resultRegion).toBeVisible({ timeout: 5000 })
+  await expect(resultRegion).toContainText('机场值机')
+  await expect(resultRegion).toContainText('线上站会同步')
+  await replaceDialog.getByRole('button', { name: '查看新草稿' }).click()
+  await expect(replaceDialog).toBeHidden()
+  await expect(page.locator('.admin-day-row').filter({ hasText: '线上站会同步' })).toBeVisible()
+})
+
+for (const width of [390, 1440]) {
+  for (const theme of ['light', 'dark']) {
+    test(`admin replace-theme modal blocked state fits ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript((value) => localStorage.setItem('easyspeak_theme', value), theme)
+      await mockApp(page)
+      await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
+
+      await page.route('**/api/v1/admin/**', async (route) => {
+        const path = new URL(route.request().url()).pathname
+        const json = (data: unknown) => route.fulfill({ json: data })
+        if (path.endsWith('/autofill')) return json({ enabled: true, running: false, runway_days: 4, missing_count: 0, last_run: null, last_result: null })
+        if (path.endsWith('/generate/issues')) return json({ items: [], total: 0, failed_count: 0, running_count: 0, page: 1, pages: 1 })
+        if (path.endsWith('/content/categories')) return json([{ key: 'life', label: '生活场景' }])
+        if (path.endsWith('/content/revisions')) {
+          return json({
+            items: [{
+              id: 'rev-locked', date: '2026-12-17', difficulty: 'intermediate', cefr_level: 'B1-B2',
+              theme_zh: '咖啡点单', category: 'life', category_zh: '生活场景', status: 'released',
+              created_at: '2026-12-16T00:00:00Z', release_at: '2026-12-17T01:00:00Z',
+              audit_status: 'pass', audit: null, phrase_count: 10, word_count: 10,
+            }],
+            total: 1, page: 1,
+          })
+        }
+        if (path.endsWith('/replace-theme-preview')) {
+          return json({
+            date: '2026-12-17',
+            can_replace: false,
+            blocked_reason: '该日期课程已有学员学习、收藏或测验记录，为保护学习数据不支持整日替换主题',
+            guard_stats: { live_tiers: 3, learn_sessions: 2, learn_drafts: 0, referenced_items: 1 },
+            theme_zh: '咖啡点单',
+            theme_en: 'Ordering Coffee',
+            category: 'life',
+            category_zh: '生活场景',
+            tiers: [
+              { difficulty: 'beginner', cefr_level: 'A1-A2', exists: true, source_kind: 'published_content', status: 'released', phrase_count: 10, word_count: 10 },
+              { difficulty: 'intermediate', cefr_level: 'B1-B2', exists: true, source_kind: 'published_content', status: 'released', phrase_count: 10, word_count: 10 },
+              { difficulty: 'advanced', cefr_level: 'C1-C2', exists: true, source_kind: 'published_content', status: 'released', phrase_count: 10, word_count: 10 },
+            ],
+            categories: [{ key: 'life', label: '生活场景' }],
+            resolved_provider: { provider_id: 'default', provider_name: 'Amazingzz', model: 'qwen-plus', api_key_set: true },
+            running_job_id: null,
+          })
+        }
+        return json({})
+      })
+
+      await page.goto('/admin')
+      await page.getByRole('group', { name: '评审状态筛选' }).getByRole('button', { name: '已发布' }).click()
+      await page.getByRole('button', { name: '替换主题 2026-12-17' }).click()
+      const dialog = page.getByRole('dialog', { name: '替换当日主题' })
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByRole('alert')).toContainText('不支持整日替换主题')
+      await expect(dialog.getByRole('button', { name: '开始替换主题' })).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     })
   }
 }

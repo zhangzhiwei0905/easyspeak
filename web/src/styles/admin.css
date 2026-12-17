@@ -4879,6 +4879,76 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   font-weight: 600;
 }
 
+.admin-replace-theme__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-replace-theme__grid {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.admin-replace-theme__model-hint {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.admin-replace-theme__blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 50%, transparent);
+  background: var(--tint-warning);
+  color: var(--color-text-primary);
+  font-size: 13px;
+}
+
+.admin-replace-theme__blocked svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-warning);
+}
+
+.admin-replace-theme__blocked p {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+}
+
+.admin-replace-theme__diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-success) 38%, transparent);
+  background: color-mix(in srgb, var(--tint-success) 55%, var(--color-card));
+}
+
+.admin-replace-theme__diff-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--color-success);
+}
+
+.admin-replace-theme__diff-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
 /* ===== 每日课程三档聚焦审核工作台 ===== */
 
 .admin-day-group {
@@ -5284,7 +5354,8 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   .admin-prompt-model-combo,
   .admin-day-audit__controls,
   .admin-day-audit__tiers,
-  .admin-day-audit__live-tiers {
+  .admin-day-audit__live-tiers,
+  .admin-replace-theme__grid {
     grid-template-columns: 1fr;
   }
 }

@@ -26,6 +26,7 @@ export const GENERATION_KIND_LABELS: Record<string, string> = {
   preview: '预览生成',
   regenerate: '手动生成',
   autofill: '自动补货',
+  replace_theme: '替换主题',
 }
 
 export const COVER_STATUS_LABELS: Record<NonNullable<ContentRevision['cover_status']>, string> = {

@@ -5,7 +5,7 @@ import os
 import threading
 import time as py_time
 import uuid
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import Depends, HTTPException
@@ -140,16 +140,27 @@ def content_hash(db: Session, target, difficulty: str = "intermediate") -> str:
     return hashlib.sha256(json.dumps(content_payload(content), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRevision:
+def stage_content(
+    db: Session,
+    data: ContentImport,
+    base_hash=None,
+    *,
+    inherit_sibling_image: bool = True,
+    commit: bool = True,
+) -> ContentRevision:
     # Generated status fields never grant publication rights.
     from app.utils.image_gen import _find_sibling_daily_image
 
     diff = normalize_difficulty(getattr(data, "difficulty", None))
     cefr = (getattr(data, "cefr_level", None) or "").strip() or cefr_for_difficulty(diff)
-    sibling_image = _find_sibling_daily_image(
-        db,
-        data.date,
-        (data.theme_zh.strip(), data.theme_en.strip(), data.category),
+    sibling_image = (
+        _find_sibling_daily_image(
+            db,
+            data.date,
+            (data.theme_zh.strip(), data.theme_en.strip(), data.category),
+        )
+        if inherit_sibling_image
+        else None
     )
     payload = data.model_copy(update={
         "status": "published",
@@ -167,8 +178,11 @@ def stage_content(db: Session, data: ContentImport, base_hash=None) -> ContentRe
         image_path=sibling_image,
     )
     db.add(revision)
-    db.commit()
-    db.refresh(revision)
+    if commit:
+        db.commit()
+        db.refresh(revision)
+    else:
+        db.flush()
     return revision
 
 
@@ -178,6 +192,8 @@ def supersede_sibling_active_revisions(
     difficulty: str,
     keep_revision_id: str,
     reason: str = "已被同日同难度最新版本替代",
+    *,
+    inherit_image: bool = True,
 ) -> Optional[str]:
     """Retire any other pending/approved revisions for `(target, difficulty)` so only one active row remains."""
     diff = normalize_difficulty(difficulty)
@@ -195,9 +211,10 @@ def supersede_sibling_active_revisions(
     if not siblings:
         return None
     inherited_image = next((s.image_path for s in siblings if s.image_path), None)
-    kept = db.get(ContentRevision, keep_revision_id)
-    if kept is not None and not kept.image_path and inherited_image:
-        kept.image_path = inherited_image
+    if inherit_image:
+        kept = db.get(ContentRevision, keep_revision_id)
+        if kept is not None and not kept.image_path and inherited_image:
+            kept.image_path = inherited_image
     now = datetime.now(timezone.utc)
     clean_reason = (reason or "已被同日同难度最新版本替代").strip()[:1000]
     for sibling in siblings:
@@ -207,7 +224,7 @@ def supersede_sibling_active_revisions(
         sibling.rejection_reason = clean_reason
     db.flush()
     invalidate_publication_cache(db.get_bind())
-    return inherited_image
+    return inherited_image if inherit_image else None
 
 
 def consolidate_duplicate_active_revisions(db: Session) -> int:
@@ -376,7 +393,7 @@ def revision_outputs(db: Session, revisions: list[ContentRevision], *, include_p
         job = json.loads(row.snapshot_json)
         if job.get("kind") == "revision_image":
             cover_jobs.setdefault(row.revision_id, job)
-        elif job.get("kind") in ("preview", "regenerate", "autofill"):
+        elif job.get("kind") in ("preview", "regenerate", "autofill", "replace_theme"):
             jobs.setdefault(row.revision_id, job)
     audits: dict[str, ContentRevisionAudit] = {}
     for row in db.query(ContentRevisionAudit).filter(ContentRevisionAudit.revision_id.in_(ids)).order_by(
@@ -417,6 +434,60 @@ def _referenced(db, row, kind):
             ),
         ).first()
     )
+
+
+_PHRASE_QUIZ_TYPES = ("phrase_meaning_choice", "phrase_fill_input", "phrase_listening_choice", "meaning_to_phrase_choice", "phrase_reorder")
+_WORD_QUIZ_TYPES = ("word_meaning_choice", "word_phonetic_choice", "meaning_to_word_choice", "word_context_choice")
+
+
+def day_theme_replace_guard(db: Session, target: date) -> tuple[bool, Optional[str], dict]:
+    """Allow whole-day theme replacement only when no learner records reference the target date."""
+    from app.models.learn_session import LearnSession, LearnSessionDraft
+    from app.models.memory import MemoryAssessment, MemoryEvent, MemoryState
+
+    content_ids = [row[0] for row in db.query(DailyContent.id).filter(DailyContent.date == target).all()]
+    stats = {
+        "live_tiers": len(content_ids),
+        "learn_sessions": 0,
+        "learn_drafts": 0,
+        "referenced_items": 0,
+    }
+    if not content_ids:
+        return True, None, stats
+
+    stats["learn_sessions"] = db.query(LearnSession.id).filter(LearnSession.content_id.in_(content_ids)).count()
+    stats["learn_drafts"] = db.query(LearnSessionDraft.id).filter(LearnSessionDraft.content_id.in_(content_ids)).count()
+
+    phrase_ids = [row[0] for row in db.query(Phrase.id).filter(Phrase.content_id.in_(content_ids)).all()]
+    word_ids = [row[0] for row in db.query(Word.id).filter(Word.content_id.in_(content_ids)).all()]
+
+    ref_hits = 0
+    for kind, ids, field, quiz_types in (
+        ("phrase", phrase_ids, "phrase_id", _PHRASE_QUIZ_TYPES),
+        ("word", word_ids, "word_id", _WORD_QUIZ_TYPES),
+    ):
+        if not ids:
+            continue
+        for model in (MemoryState, MemoryAssessment, MemoryEvent):
+            if db.query(model.id).filter(model.item_type == kind, model.item_id.in_(ids)).first():
+                ref_hits += 1
+        if db.query(UserProgress.id).filter(getattr(UserProgress, field).in_(ids)).first():
+            ref_hits += 1
+        if db.query(Favorite.id).filter(getattr(Favorite, field).in_(ids)).first():
+            ref_hits += 1
+        if db.query(ReviewLog.id).filter(ReviewLog.item_type == kind, ReviewLog.item_id.in_(ids)).first():
+            ref_hits += 1
+        if db.query(QuizRecord.id).filter(QuizRecord.question_id.in_(ids), QuizRecord.quiz_type.in_(quiz_types)).first():
+            ref_hits += 1
+
+    stats["referenced_items"] = ref_hits
+    if stats["learn_sessions"] > 0 or stats["learn_drafts"] > 0 or ref_hits > 0:
+        return (
+            False,
+            "该日期课程已有学员学习、收藏或测验记录，为保护学习数据不支持整日替换主题",
+            stats,
+        )
+    return True, None, stats
 
 
 def apply_revision(db: Session, revision: ContentRevision, now: datetime) -> None:

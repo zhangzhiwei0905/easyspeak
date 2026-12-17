@@ -24,16 +24,19 @@ from app.models.content_revision import ContentRevision, ContentRevisionAudit, G
 from app.models.ai_provider import AIProvider
 from app.models.quota import RedeemCode
 from app.utils.content_audit import (
+    _resolve_day_tiers,
     apply_revision_audit,
     build_audit_queue,
     build_day_audit_batch,
     get_day_audit_preview,
     revert_revision_audit,
 )
+from app.utils.content_gen import DYNAMIC_THEME_PLACEHOLDERS, resolve_content_provider
 from app.utils.publication import (
     consolidate_duplicate_active_revisions,
     content_payload,
     content_publication_metadata,
+    day_theme_replace_guard,
     public_filters,
     publication_state_expression,
     release_due_content,
@@ -43,6 +46,7 @@ from app.utils.publication import (
     supersede_sibling_active_revisions,
     visible_before,
 )
+from app.utils.rotation import EPOCH, rotation_for
 from app.schemas.admin import (
     AITestRequest, AITestResult, AIConfigOut, AIConfigUpdate, AIImageConfigOut, AIImageTestRequest,
     AIProviderCreate, AIProviderModelsRequest, AIProviderModelsResult, AIProviderOut,
@@ -1542,13 +1546,15 @@ def _build_revision_day_summaries(db: Session, page_outputs: list[dict]) -> dict
     with gen_jobs._lock:
         memory_jobs = list(gen_jobs._jobs.values())
     for job in memory_jobs:
-        if (
-            job.get("status") == "running"
-            and job.get("kind") in ("preview", "regenerate", "autofill")
-            and job.get("date") in seen_dates
-        ):
-            diff = normalize_difficulty(job.get("difficulty")) or "intermediate"
-            running_by_date.setdefault(job["date"], set()).add(diff)
+        if job.get("status") == "running" and job.get("date") in seen_dates:
+            kind = job.get("kind")
+            if kind == "replace_theme":
+                running_by_date.setdefault(job["date"], set()).update(
+                    ("beginner", "intermediate", "advanced")
+                )
+            elif kind in ("preview", "regenerate", "autofill"):
+                diff = normalize_difficulty(job.get("difficulty")) or "intermediate"
+                running_by_date.setdefault(job["date"], set()).add(diff)
     for (snap,) in (
         db.query(GenerationJob.snapshot_json)
         .filter(GenerationJob.revision_id.is_(None))
@@ -1560,13 +1566,15 @@ def _build_revision_day_summaries(db: Session, page_outputs: list[dict]) -> dict
             job = json.loads(snap)
         except ValueError:
             continue
-        if (
-            job.get("status") == "running"
-            and job.get("kind") in ("preview", "regenerate", "autofill")
-            and job.get("date") in seen_dates
-        ):
-            diff = normalize_difficulty(job.get("difficulty")) or "intermediate"
-            running_by_date.setdefault(job["date"], set()).add(diff)
+        if job.get("status") == "running" and job.get("date") in seen_dates:
+            kind = job.get("kind")
+            if kind == "replace_theme":
+                running_by_date.setdefault(job["date"], set()).update(
+                    ("beginner", "intermediate", "advanced")
+                )
+            elif kind in ("preview", "regenerate", "autofill"):
+                diff = normalize_difficulty(job.get("difficulty")) or "intermediate"
+                running_by_date.setdefault(job["date"], set()).add(diff)
 
     outputs_by_id = {item["id"]: item for item in page_outputs if item.get("id")}
     missing_revs = [rev for rev in canonical_rev.values() if rev.id not in outputs_by_id]
@@ -1772,6 +1780,147 @@ def trigger_day_ai_audit(
         "model": job.get("model") or "",
         "provider_name": job.get("provider_name") or "",
         "protocol": job.get("protocol") or "openai_compatible",
+    }
+
+
+class DayReplaceThemeRequest(BaseModel):
+    mode: Literal["auto", "custom"] = "auto"
+    category: Optional[str] = None
+    theme_zh: Optional[str] = Field(default=None, max_length=60)
+    theme_en: Optional[str] = Field(default=None, max_length=120)
+
+
+@router.get("/content/day/{target}/replace-theme-preview")
+def preview_replace_day_theme(
+    target: date,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """获取指定日期整日换主题的前置校验、三档现状、可用分类与默认生成模型信息。"""
+    release_due_content(db)
+    can_replace, blocked_reason, guard_stats = day_theme_replace_guard(db, target)
+    if target < EPOCH:
+        can_replace = False
+        blocked_reason = blocked_reason or f"{target} 早于内容库起点 {EPOCH}，不支持生成"
+
+    tiers = _resolve_day_tiers(db, target)
+    existing = [t for t in tiers if t["exists"]]
+    lead = next((t for t in existing if t["difficulty"] == "intermediate"), existing[0] if existing else None)
+
+    default_cat = ""
+    default_cat_zh = ""
+    if lead:
+        default_cat = str(lead.get("category") or "")
+        default_cat_zh = str(lead.get("category_zh") or CATEGORY_LABELS.get(default_cat, ""))
+    elif target >= EPOCH:
+        idx = (target - EPOCH).days + 1
+        _, (_, _, _, rot_cat, rot_cat_zh) = rotation_for(idx)
+        default_cat = rot_cat
+        default_cat_zh = CATEGORY_LABELS.get(rot_cat, rot_cat_zh)
+
+    try:
+        cfg = resolve_content_provider(db, "intermediate")
+        resolved = {
+            "provider_id": cfg.provider_id or "default",
+            "provider_name": cfg.provider_name or "默认配置",
+            "model": cfg.model or "",
+            "api_key_set": bool(cfg.api_key),
+        }
+    except ProviderError as exc:
+        resolved = {
+            "provider_id": "",
+            "provider_name": "",
+            "model": "",
+            "api_key_set": False,
+            "error": str(exc),
+        }
+
+    running = gen_jobs.find_running_replace_theme(target.isoformat())
+    return {
+        "date": target.isoformat(),
+        "can_replace": can_replace,
+        "blocked_reason": blocked_reason,
+        "guard_stats": guard_stats,
+        "theme_zh": lead["theme_zh"] if lead else "",
+        "theme_en": lead["theme_en"] if lead else "",
+        "category": default_cat,
+        "category_zh": default_cat_zh,
+        "tiers": [
+            {
+                "difficulty": t["difficulty"],
+                "cefr_level": t["cefr_level"],
+                "exists": t["exists"],
+                "source_kind": t["source_kind"],
+                "status": t["status"],
+                "phrase_count": t["phrase_count"],
+                "word_count": t["word_count"],
+            }
+            for t in tiers
+        ],
+        "categories": [{"key": k, "label": v} for k, v in CATEGORY_LABELS.items()],
+        "resolved_provider": resolved,
+        "running_job_id": running["id"] if running else None,
+    }
+
+
+@router.post("/content/day/{target}/replace-theme")
+def replace_day_theme(
+    target: date,
+    payload: DayReplaceThemeRequest,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """整日替换课程主题：AI 换新或管理员指定主题，同步生成三档待评审草稿。"""
+    if target < EPOCH:
+        raise HTTPException(status_code=400, detail=f"{target} 早于内容库起点 {EPOCH}，无法替换主题")
+
+    release_due_content(db)
+    can_replace, blocked_reason, _ = day_theme_replace_guard(db, target)
+    if not can_replace:
+        raise HTTPException(status_code=409, detail=blocked_reason or "该日期不支持替换主题")
+
+    clean_cat = (payload.category or "").strip()
+    if clean_cat and clean_cat not in CATEGORY_LABELS:
+        raise HTTPException(status_code=422, detail="所选课程大类无效")
+
+    clean_zh = (payload.theme_zh or "").strip()
+    clean_en = (payload.theme_en or "").strip()
+
+    if payload.mode == "custom":
+        if not clean_cat:
+            raise HTTPException(status_code=422, detail="请选择课程所属大类")
+        if not (2 <= len(clean_zh) <= 30):
+            raise HTTPException(status_code=422, detail="中文新主题长度须在 2-30 字之间")
+        if any(token in clean_zh.lower() for token in DYNAMIC_THEME_PLACEHOLDERS):
+            raise HTTPException(status_code=422, detail="中文新主题不能包含占位提示词")
+        if clean_en:
+            if not (2 <= len(clean_en) <= 80):
+                raise HTTPException(status_code=422, detail="英文新主题长度须在 2-80 字符之间")
+            if any(token in clean_en.lower() for token in DYNAMIC_THEME_PLACEHOLDERS):
+                raise HTTPException(status_code=422, detail="英文新主题不能包含占位提示词")
+
+    try:
+        job = gen_jobs.start_replace_theme_job(
+            target,
+            mode=payload.mode,
+            category=clean_cat or None,
+            theme_zh=clean_zh or None,
+            theme_en=clean_en or None,
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        msg = str(exc)
+        status_code = 409 if ("已有" in msg or "不支持" in msg) else 400
+        raise HTTPException(status_code=status_code, detail=msg) from exc
+
+    return {
+        "job_id": job["id"],
+        "status": job["status"],
+        "date": target.isoformat(),
+        "mode": payload.mode,
+        "model": job.get("model") or "",
+        "provider_name": job.get("provider_name") or "",
     }
 
 

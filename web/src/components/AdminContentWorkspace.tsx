@@ -12,7 +12,8 @@ import { ErrorState } from './States'
 import AdminContentLibrary from './AdminContentLibrary'
 import AdminDayAuditModal from './AdminDayAuditModal'
 import AdminPager from './AdminPager'
-import ContentReviewQueue from './ContentReviewQueue'
+import AdminReplaceThemeModal from './AdminReplaceThemeModal'
+import ContentReviewQueue, { type ContentReviewQueueHandle } from './ContentReviewQueue'
 import type { AutofillStatus, GenerationIssueResponse, GenJob } from '../types/admin'
 
 function AutofillControl() {
@@ -69,7 +70,10 @@ export default function AdminContentWorkspace({ onPick }: {
   const view = params.get('view') === 'library' ? 'library' : params.get('view') === 'issues' ? 'issues' : 'review'
   const [auditModalDate, setAuditModalDate] = useState<string | null>(null)
   const [auditOpen, setAuditOpen] = useState(false)
+  const [replaceModalDate, setReplaceModalDate] = useState<string | null>(null)
+  const [replaceOpen, setReplaceOpen] = useState(false)
   const [refreshSignal, setRefreshSignal] = useState(0)
+  const reviewQueueRef = useRef<ContentReviewQueueHandle | null>(null)
   const issues = useAdminApi<GenerationIssueResponse>(() => adminApi.get('/admin/generate/issues?size=1'), [view])
   const refreshIssues = issues.refresh
   useEffect(() => {
@@ -89,6 +93,11 @@ export default function AdminContentWorkspace({ onPick }: {
   const openDayAudit = (dateStr?: string) => {
     setAuditModalDate(dateStr ?? null)
     setAuditOpen(true)
+  }
+
+  const openReplaceTheme = (dateStr: string) => {
+    setReplaceModalDate(dateStr)
+    setReplaceOpen(true)
   }
 
   return (
@@ -140,9 +149,12 @@ export default function AdminContentWorkspace({ onPick }: {
 
       {view === 'review' && (
         <ContentReviewQueue
+          queueRef={reviewQueueRef}
           onAuditDay={openDayAudit}
+          onReplaceTheme={openReplaceTheme}
           refreshSignal={refreshSignal}
           auditModalOpen={auditOpen}
+          replaceModalOpen={replaceOpen}
         />
       )}
       {view === 'library' && <AdminContentLibrary onPick={onPick} onAuditDay={openDayAudit} />}
@@ -153,6 +165,17 @@ export default function AdminContentWorkspace({ onPick }: {
         initialDate={auditModalDate ?? undefined}
         onClose={() => setAuditOpen(false)}
         onCompleted={() => setRefreshSignal((n) => n + 1)}
+      />
+
+      <AdminReplaceThemeModal
+        open={replaceOpen}
+        date={replaceModalDate}
+        onClose={() => setReplaceOpen(false)}
+        onCompleted={() => setRefreshSignal((n) => n + 1)}
+        onOpenReview={(dateStr) => {
+          setRefreshSignal((n) => n + 1)
+          reviewQueueRef.current?.openDay(dateStr)
+        }}
       />
     </div>
   )

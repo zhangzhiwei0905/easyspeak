@@ -6,6 +6,7 @@ import {
   Eye,
   Loader2,
   RefreshCw,
+  Repeat2,
   RotateCcw,
   Sparkles,
   X,
@@ -56,9 +57,11 @@ export default function DayReviewFocusModal({
   initialHighlightKey = null,
   refreshSignal,
   auditModalOpen = false,
+  replaceModalOpen = false,
   onSelectDate,
   onClose,
   onAuditDay,
+  onReplaceTheme,
   onMutated,
   onAuditReverted,
 }: {
@@ -70,9 +73,11 @@ export default function DayReviewFocusModal({
   initialHighlightKey?: string | null
   refreshSignal: number
   auditModalOpen?: boolean
+  replaceModalOpen?: boolean
   onSelectDate: (dateStr: string) => void
   onClose: () => void
   onAuditDay?: (dateStr: string) => void
+  onReplaceTheme?: (dateStr: string) => void
   onMutated: () => void
   onAuditReverted: () => void
 }) {
@@ -186,13 +191,13 @@ export default function DayReviewFocusModal({
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (auditModalOpen || hasActiveMutation) return
+      if (auditModalOpen || replaceModalOpen || hasActiveMutation) return
       event.preventDefault()
       onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, auditModalOpen, hasActiveMutation, onClose])
+  }, [open, auditModalOpen, replaceModalOpen, hasActiveMutation, onClose])
 
   useEffect(() => {
     if (!open || !bodyRef.current || highlightKey) return
@@ -487,6 +492,17 @@ export default function DayReviewFocusModal({
                     <ChevronRight size={16} />
                   </button>
                 </div>
+              )}
+
+              {onReplaceTheme && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={hasActiveMutation}
+                  onClick={() => onReplaceTheme(group.date)}
+                >
+                  <Repeat2 size={14} />替换主题
+                </button>
               )}
 
               {onAuditDay && (

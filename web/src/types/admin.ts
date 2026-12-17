@@ -461,7 +461,7 @@ export interface DayAuditTierProgress {
 /** 生成任务（预览/重新生成/自动补货/按日审计），POST 后轮询 GET /admin/generate/job/{id} */
 export interface GenJob {
   id: string
-  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image' | 'category' | 'distractor' | 'content_audit'
+  kind: 'preview' | 'regenerate' | 'autofill' | 'image' | 'revision_image' | 'category' | 'distractor' | 'content_audit' | 'replace_theme'
   date: string
   difficulty?: DifficultyTier
   cefr_level?: string
@@ -620,6 +620,70 @@ export interface DayAuditJobResult {
   audited_count: number
   staged_draft_count: number
   items: DayAuditResultItem[]
+}
+
+export interface DayReplaceThemeTierPreview {
+  difficulty: DifficultyTier
+  cefr_level: string
+  exists: boolean
+  source_kind: 'pending_revision' | 'approved_revision' | 'published_content' | 'missing'
+  status: string
+  phrase_count: number
+  word_count: number
+}
+
+export interface DayReplaceThemeCategoryOption {
+  key: string
+  label: string
+}
+
+export interface DayReplaceThemePreview {
+  date: string
+  can_replace: boolean
+  blocked_reason: string | null
+  guard_stats: {
+    live_tiers: number
+    learn_sessions: number
+    learn_drafts: number
+    referenced_items: number
+  }
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  tiers: DayReplaceThemeTierPreview[]
+  categories: DayReplaceThemeCategoryOption[]
+  resolved_provider: {
+    provider_id: string
+    provider_name: string
+    model: string
+    api_key_set: boolean
+    error?: string
+  }
+  running_job_id?: string | null
+}
+
+export interface DayReplaceThemeTierResult {
+  difficulty: DifficultyTier
+  cefr_level: string
+  revision_id: string
+  status: string
+  phrase_count: number
+  word_count: number
+}
+
+export interface DayReplaceThemeResult {
+  date: string
+  mode: 'auto' | 'custom'
+  previous_theme_zh: string
+  previous_theme_en: string
+  theme_zh: string
+  theme_en: string
+  category: string
+  category_zh: string
+  cover_started: boolean
+  cover_job_id: string | null
+  tiers: DayReplaceThemeTierResult[]
 }
 
 export interface RevisionPhrasePreview {

@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.28.26"
+    APP_VERSION: str = "0.28.27"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)
@@ -122,7 +122,7 @@ class Settings(BaseSettings):
     GEMINI_LIVE_VOICE: str = "Aoede"
     GEMINI_LIVE_API_VERSION: str = "v1beta"
     GEMINI_LIVE_THINKING_LEVEL: str = "minimal"  # minimal | low | medium | high；留空省略 thinkingConfig
-    GEMINI_PROXY: str = ""  # 可选 HTTP/HTTPS 代理（如 http://host.docker.internal:7890）；留空直连
+    GEMINI_PROXY: str = ""  # 可选 HTTP/HTTPS 代理（如 http://host.docker.internal:7890），同时用于 Gemini Live 与官方 Gemini 模型供应商；留空直连
 
     # 情景翻译口语练习（独立于实时对话；STT 与示范音固定使用 ElevenLabs）
     SPEAKING_ENABLED: bool = False

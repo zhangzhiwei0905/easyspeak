@@ -7,7 +7,8 @@ import time
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -39,6 +40,7 @@ from app.utils.provider import (  # noqa: E402
     _build_protocol_request,
     _extract_sse_thinking_piece,
     chat_completion,
+    chat_completion_stream,
     fetch_provider_models,
     iter_anthropic_sse_pieces,
     iter_gemini_sse_pieces,
@@ -372,6 +374,109 @@ class MultiProtocolUnitTest(unittest.IsolatedAsyncioTestCase):
                 await fetch_provider_models("https://relay.example.com/v1", "sk-secret-leak-123", "openai_compatible")
         self.assertNotIn("sk-secret-leak-123", str(ctx.exception))
         self.assertIn("[redacted]", str(ctx.exception))
+
+    async def test_gemini_proxy_applied_only_to_official_gemini_host(self):
+        class FakeResp:
+            def __init__(self, status_code: int, body: dict):
+                self.status_code = status_code
+                self._body = body
+                self.text = json.dumps(body)
+
+            def json(self):
+                return self._body
+
+        class FakeStreamResp:
+            def __init__(self, lines: list[str]):
+                self.status_code = 200
+                self._lines = lines
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            async def aiter_lines(self):
+                for line in self._lines:
+                    yield line
+
+        proxy_url = "http://host.docker.internal:7890"
+        with patch("app.utils.provider.get_settings", return_value=SimpleNamespace(GEMINI_PROXY=proxy_url)):
+            # 1. fetch_provider_models: official Gemini uses GEMINI_PROXY
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.get = AsyncMock(
+                    return_value=FakeResp(200, {"models": [{"name": "models/gemini-3.8-flash"}]})
+                )
+                models = await fetch_provider_models(
+                    "https://generativelanguage.googleapis.com",
+                    "gk-1",
+                    "gemini",
+                )
+            self.assertEqual(models, ["gemini-3.8-flash"])
+            self.assertEqual(client_cls.call_args.kwargs.get("proxy"), proxy_url)
+
+            # 2. fetch_provider_models: domestic & custom relays stay direct even with GEMINI_PROXY set
+            for base_url, proto, key, payload in [
+                ("https://open.bigmodel.cn/api/coding/paas/v4", "openai_compatible", "sk-1", {"data": [{"id": "glm-5.4"}]}),
+                ("https://relay.example.com/v1beta", "gemini", "gk-1", {"models": [{"name": "models/gemini-3.8-flash"}]}),
+            ]:
+                with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                    client_cls.return_value.__aenter__.return_value.get = AsyncMock(return_value=FakeResp(200, payload))
+                    await fetch_provider_models(base_url, key, proto)
+                self.assertNotIn("proxy", client_cls.call_args.kwargs)
+
+            # 3. chat_completion: official Gemini uses GEMINI_PROXY; domestic stays direct
+            gem_cfg = ProviderConfig(
+                "https://generativelanguage.googleapis.com/v1beta",
+                "gk-1",
+                "gemini-3.8-flash",
+                0.4,
+                protocol="gemini",
+            )
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.post = AsyncMock(
+                    return_value=FakeResp(200, {"candidates": [{"content": {"parts": [{"text": "pong"}]}, "finishReason": "STOP"}]})
+                )
+                out = await chat_completion(gem_cfg, [{"role": "user", "content": "hi"}])
+            self.assertEqual(out, "pong")
+            self.assertEqual(client_cls.call_args.kwargs.get("proxy"), proxy_url)
+
+            glm_cfg = ProviderConfig(
+                "https://open.bigmodel.cn/api/coding/paas/v4",
+                "sk-1",
+                "glm-5.4",
+                0.4,
+                protocol="openai_compatible",
+            )
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.post = AsyncMock(
+                    return_value=FakeResp(200, {"choices": [{"message": {"content": "pong"}, "finish_reason": "stop"}]})
+                )
+                out = await chat_completion(glm_cfg, [{"role": "user", "content": "hi"}])
+            self.assertEqual(out, "pong")
+            self.assertNotIn("proxy", client_cls.call_args.kwargs)
+
+            # 4. chat_completion_stream: official Gemini uses GEMINI_PROXY
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.stream = MagicMock(
+                    return_value=FakeStreamResp([
+                        'data: {"candidates":[{"content":{"parts":[{"text":"gem-stream"}]},"finishReason":"STOP"}]}',
+                    ])
+                )
+                stream_out = await chat_completion_stream(gem_cfg, [{"role": "user", "content": "hi"}])
+            self.assertEqual(stream_out, "gem-stream")
+            self.assertEqual(client_cls.call_args.kwargs.get("proxy"), proxy_url)
+
+        # 5. Empty or invalid proxy scheme omits proxy kwarg
+        for bad_proxy in ("", "ftp://bad:1234", "not-a-url"):
+            with patch("app.utils.provider.get_settings", return_value=SimpleNamespace(GEMINI_PROXY=bad_proxy)):
+                with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                    client_cls.return_value.__aenter__.return_value.post = AsyncMock(
+                        return_value=FakeResp(200, {"candidates": [{"content": {"parts": [{"text": "pong"}]}, "finishReason": "STOP"}]})
+                    )
+                    out = await chat_completion(gem_cfg, [{"role": "user", "content": "hi"}])
+                self.assertEqual(out, "pong")
+                self.assertNotIn("proxy", client_cls.call_args.kwargs)
 
 
 class AdminProvidersAndDayAuditTest(unittest.TestCase):

@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.27',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-17 11:43:42',
+    summary: '模型供应商接入官方 Gemini 代理通道并优化思考模型兼容性：1. 后端模型供应商客户端（provider.py）在访问 Google 官方 Gemini 接口（generativelanguage.googleapis.com）时自动复用服务器 GEMINI_PROXY 代理（洛杉矶节点），全面覆盖模型列表拉取、非流式调用与流式 SSE 响应，智谱、百炼及自建中转站保持直连不受影响；2. 对供应商请求异常日志中的 API Key 与代理凭据统一执行 [redacted] 脱敏；3. 放宽实时对话回复提示（conversation_hints）的 max_tokens 上限至 1200，避免带思考能力的推理模型思考预算耗尽导致正文为空。',
+  },
+  {
     version: '0.28.26',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-17 11:06:37',

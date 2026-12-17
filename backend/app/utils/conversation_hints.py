@@ -198,7 +198,7 @@ async def generate_hints(db, session, *, anchor_message_id, recent_messages, exc
             cfg,
             [{"role": "system", "content": SYSTEM_PROMPT},
              {"role": "user", "content": json.dumps(user_data, ensure_ascii=False)}],
-            max_tokens=350,
+            max_tokens=1200,  # 推理模型思考过程会占用预算，350 易导致正文为空
             temperature=0.5,
             timeout=4.0,
         )

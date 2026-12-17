@@ -12,7 +12,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from sqlalchemy.orm import Session
@@ -42,6 +42,8 @@ _PROVIDER_KEYS = (
 
 SUPPORTED_PROTOCOLS = ("openai_compatible", "openai_responses", "anthropic", "gemini")
 DEFAULT_IMAGE_MODEL = "wan2.7-image-pro"
+_GEMINI_PROXY_HOSTS = ("generativelanguage.googleapis.com",)
+_SUPPORTED_PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
 
 
 class ProviderError(RuntimeError):
@@ -721,6 +723,44 @@ def _extract_model_ids(data: object, protocol: str) -> list[str]:
     return sorted(models, key=str.lower)
 
 
+def _resolve_request_proxy(url: str) -> Optional[str]:
+    """仅对官方 Gemini API 域名复用 GEMINI_PROXY，避免影响国内供应商或自建中转站。"""
+    host = (urlsplit(url).hostname or "").strip().lower()
+    if host not in _GEMINI_PROXY_HOSTS:
+        return None
+    raw = (getattr(get_settings(), "GEMINI_PROXY", "") or "").strip()
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if parsed.scheme not in _SUPPORTED_PROXY_SCHEMES or not parsed.netloc:
+        return None
+    return raw
+
+
+def _redact_sensitive(text: str, *, api_key: str = "", proxy: Optional[str] = None) -> str:
+    out = text
+    if api_key:
+        out = out.replace(api_key, "[redacted]")
+    if proxy:
+        parsed = urlsplit(proxy)
+        if parsed.password:
+            out = out.replace(parsed.password, "[redacted]")
+    return out
+
+
+def _build_async_client(
+    timeout: float,
+    proxy: Optional[str],
+    client: Optional[httpx.AsyncClient] = None,
+):
+    if client is not None:
+        return contextlib.nullcontext(client)
+    kwargs: dict = {"timeout": timeout}
+    if proxy:
+        kwargs["proxy"] = proxy
+    return httpx.AsyncClient(**kwargs)
+
+
 async def fetch_provider_models(
     base_url: str,
     api_key: str,
@@ -740,9 +780,6 @@ async def fetch_provider_models(
     if not clean_key:
         raise ProviderError("请填写 API Key")
 
-    def _redact(text: str) -> str:
-        return text.replace(clean_key, "[redacted]") if clean_key else text
-
     if proto in ("openai_compatible", "openai_responses"):
         url = f"{clean_url}/models"
         headers = {"Authorization": f"Bearer {clean_key}"}
@@ -756,8 +793,9 @@ async def fetch_provider_models(
         url = f"{_gemini_base_url(clean_url)}/models?pageSize=1000"
         headers = {"x-goog-api-key": clean_key}
 
+    proxy = _resolve_request_proxy(url)
     try:
-        client_ctx = contextlib.nullcontext(client) if client is not None else httpx.AsyncClient(timeout=timeout)
+        client_ctx = _build_async_client(timeout, proxy, client)
         async with client_ctx as active_client:
             resp = await active_client.get(url, headers=headers, timeout=timeout)
             if (
@@ -767,10 +805,10 @@ async def fetch_provider_models(
             ):
                 resp = await active_client.get(f"{clean_url}/v1/models", headers=headers, timeout=timeout)
     except httpx.HTTPError as exc:
-        raise ProviderError(_redact(f"连接失败：{exc}")) from exc
+        raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=clean_key, proxy=proxy)) from exc
 
     if resp.status_code != 200:
-        raise ProviderError(_redact(f"上游返回 {resp.status_code}：{resp.text[:200]}"))
+        raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{resp.text[:200]}", api_key=clean_key, proxy=proxy))
 
     try:
         data = resp.json()
@@ -998,15 +1036,16 @@ async def chat_completion(
         temperature=temperature,
         stream=False,
     )
+    proxy = _resolve_request_proxy(url)
     try:
-        client_ctx = contextlib.nullcontext(client) if client is not None else httpx.AsyncClient(timeout=timeout)
+        client_ctx = _build_async_client(timeout, proxy, client)
         async with client_ctx as active_client:
             resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
     except httpx.HTTPError as exc:
-        raise ProviderError(f"连接失败：{exc}") from exc
+        raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=cfg.api_key, proxy=proxy)) from exc
 
     if resp.status_code != 200:
-        raise ProviderError(f"上游返回 {resp.status_code}：{resp.text[:200]}")
+        raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{resp.text[:200]}", api_key=cfg.api_key, proxy=proxy))
     try:
         data = resp.json()
     except ValueError as exc:
@@ -1254,13 +1293,14 @@ async def chat_completion_stream(
     )
     chunks: list[str] = []
     finish_reason: Optional[str] = None
+    proxy = _resolve_request_proxy(url)
     try:
-        client_ctx = contextlib.nullcontext(client) if client is not None else httpx.AsyncClient(timeout=timeout)
+        client_ctx = _build_async_client(timeout, proxy, client)
         async with client_ctx as active_client:
             async with active_client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
                 if resp.status_code != 200:
                     body = (await resp.aread()).decode("utf-8", "replace")
-                    raise ProviderError(f"上游返回 {resp.status_code}：{body[:200]}")
+                    raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{body[:200]}", api_key=cfg.api_key, proxy=proxy))
                 async for line in resp.aiter_lines():
                     if on_thinking is not None:
                         thought = _extract_sse_thinking_piece(protocol, line)
@@ -1276,7 +1316,7 @@ async def chat_completion_stream(
     except ProviderError:
         raise
     except httpx.HTTPError as exc:
-        raise ProviderError(f"连接失败：{exc}") from exc
+        raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=cfg.api_key, proxy=proxy)) from exc
 
     text = "".join(chunks).strip()
     if not text:

@@ -429,3 +429,174 @@ test('LearnSession zero-weak and wordOnly debrief flows follow simplified action
   await expect(page.getByRole('button', { name: '趁热巩固 1 词（30秒）', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '继续短语打卡', exact: true })).toBeVisible()
 })
+
+test('Review completion reuses shared result board with full analysis and wrong-item review', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+
+  const completeBodies: Array<Record<string, unknown>> = []
+  await page.route('**/api/v1/review/due*', (route) => {
+    const id = new URL(route.request().url()).searchParams.get('activity_id') || 'review-debrief'
+    const ctx = { version: 2, source: 'review', activity_id: id }
+    return route.fulfill({
+      json: {
+        memory_activity: ctx,
+        total: 3,
+        items: [
+          {
+            id: 1,
+            item_type: 'phrase',
+            text: 'For here or to go?',
+            phonetic: null,
+            meaning: '堂食还是带走？',
+            explanation: 'for here 指堂食，to go 指外带。',
+            examples: ['For here or to go?'],
+            source: '场景编写',
+            part_of_speech: null,
+            next_review_at: null,
+            review_quizzes: [{
+              question_id: 1,
+              question_type: 'phrase_meaning_choice',
+              interaction_type: 'choice',
+              prompt: '"For here or to go?" 是什么意思？',
+              options: [
+                { key: 'A', text: '堂食还是带走？', is_answer: true },
+                { key: 'B', text: '可以续杯吗？', is_answer: false },
+              ],
+              accepted_answers: ['堂食还是带走？'],
+              hint: '点餐常见询问',
+              explanation: 'for here 指堂食，to go 指外带。',
+              meaning: '堂食还是带走？',
+              item_type: 'phrase',
+              tts_text: 'For here or to go?',
+              check_id: 'phrase:1:0',
+              memory_activity: ctx,
+            }],
+          },
+          {
+            id: 1,
+            item_type: 'word',
+            text: 'barista',
+            phonetic: '/bəˈriːstə/',
+            meaning: 'n. 咖啡师',
+            explanation: 'barista 源于意大利语，专指在吧台制作意式咖啡的咖啡师。',
+            examples: ['The barista remembers my order.'],
+            source: null,
+            part_of_speech: 'n.',
+            next_review_at: null,
+            review_quizzes: [{
+              question_id: 1,
+              question_type: 'word_meaning_choice',
+              interaction_type: 'choice',
+              prompt: 'barista 是什么意思？',
+              options: [
+                { key: 'A', text: 'n. 咖啡师', is_answer: true },
+                { key: 'B', text: 'n. 服务员', is_answer: false },
+              ],
+              accepted_answers: ['n. 咖啡师'],
+              hint: 'The barista remembers my order.',
+              explanation: 'barista 源于意大利语，专指在吧台制作意式咖啡的咖啡师。',
+              meaning: 'n. 咖啡师',
+              item_type: 'word',
+              tts_text: 'barista',
+              check_id: 'word:1:0',
+              memory_activity: ctx,
+            }],
+          },
+          {
+            id: 8,
+            item_type: 'word',
+            text: 'receipt',
+            phonetic: '/rɪˈsiːt/',
+            meaning: 'n. 收据',
+            explanation: 'receipt 读作 /rɪˈsiːt/，注意 p 不发音。',
+            examples: ['Can I have a receipt?'],
+            source: null,
+            part_of_speech: 'n.',
+            next_review_at: null,
+            review_quizzes: [{
+              question_id: 8,
+              question_type: 'word_phonetic_choice',
+              interaction_type: 'choice',
+              prompt: '/rɪˈsiːt/ 对应哪个单词？',
+              options: [
+                { key: 'A', text: 'recipe', is_answer: false },
+                { key: 'B', text: 'receipt', is_answer: true },
+              ],
+              accepted_answers: ['receipt'],
+              hint: '收据，注意 p 不发音',
+              explanation: 'receipt 读作 /rɪˈsiːt/，注意 p 不发音。',
+              meaning: 'n. 收据',
+              item_type: 'word',
+              tts_text: 'receipt',
+              check_id: 'word:8:0',
+              memory_activity: ctx,
+            }],
+          },
+        ],
+      },
+    })
+  })
+  await page.route('**/api/v1/memory/checkpoint', (route) =>
+    route.fulfill({ json: { memory_results: [{ receipt_id: 91 }] } }),
+  )
+  await page.route('**/api/v1/review/complete', (route) => {
+    completeBodies.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ json: { updated: 1 } })
+  })
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/practice/review')
+  await page.getByRole('button', { name: '开始复习', exact: true }).click()
+
+  for (let i = 0; i < 3; i++) {
+    await expect(page.getByText(`第 ${i + 1} / 3 题`)).toBeVisible()
+    const prompt = (await page.locator('.quiz-card-main .prompt').textContent()) ?? ''
+    if (prompt.includes('/rɪˈsiːt/')) {
+      await page.locator('.opt').filter({ hasText: 'recipe' }).click()
+    } else {
+      await page.locator('.opt').first().click()
+    }
+    await page.getByRole('button', { name: '提交答案', exact: true }).click()
+    await page.getByRole('button', { name: '继续', exact: true }).click()
+  }
+
+  await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
+  expect(completeBodies).toHaveLength(3)
+  expect(completeBodies.every((body) => typeof body.question_type === 'string' && body.question_type.length > 0)).toBe(true)
+
+  await expect(page.locator('.result-hero__pct')).toContainText('67%')
+  await expect(page.locator('.quiz-kpi-grid')).toContainText('2/3')
+  await expect(page.locator('.quiz-kpi-grid')).toContainText('1')
+
+  const summaryCard = page.getByRole('region', { name: '本次复习详细总结' })
+  await expect(summaryCard).toContainText('短语复习')
+  await expect(summaryCard).toContainText('单词复习')
+  await expect(summaryCard).toContainText('复习诊断：')
+
+  const detailsCard = page.getByRole('region', { name: '答题明细' })
+  await expect(detailsCard.getByRole('tab', { name: '只看错题 (1)' })).toHaveAttribute('aria-selected', 'true')
+  await expect(detailsCard.locator('.quiz-detail-item')).toHaveCount(1)
+  await expect(detailsCard).toContainText('recipe')
+  await expect(detailsCard).toContainText('receipt')
+  await detailsCard.getByRole('button', { name: '展开辨析与例句' }).click()
+  await expect(detailsCard).toContainText('receipt 读作 /rɪˈsiːt/')
+
+  await detailsCard.getByRole('tab', { name: '全部题目 (3)' }).click()
+  await expect(detailsCard.locator('.quiz-detail-item')).toHaveCount(3)
+  await detailsCard.getByRole('button', { name: '短语英选中', exact: true }).click()
+  await expect(detailsCard.locator('.quiz-detail-item')).toHaveCount(1)
+
+  const webColumns = await page.locator('.quiz-result-layout').evaluate((el) =>
+    getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length,
+  )
+  expect(webColumns).toBe(2)
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await assertNoHorizontalOverflow(page)
+    }
+  }
+})

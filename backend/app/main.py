@@ -271,6 +271,23 @@ def _ensure_review_excluded_columns():
                 raise exc
 
 
+def _ensure_review_log_columns():
+    """Idempotently add question_type column to review_logs."""
+    inspector = inspect(engine)
+    if "review_logs" not in set(inspector.get_table_names()):
+        return
+    existing = {col["name"] for col in inspector.get_columns("review_logs")}
+    if "question_type" in existing:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE review_logs ADD COLUMN question_type VARCHAR(64)"))
+    except SQLAlchemyError as exc:
+        refreshed = {col["name"] for col in inspect(engine).get_columns("review_logs")}
+        if "question_type" not in refreshed:
+            raise exc
+
+
 def _ensure_notification_push_columns():
     """Idempotently add APNs delivery columns and unique dispatch key index on existing DBs."""
     inspector = inspect(engine)
@@ -307,6 +324,7 @@ def _ensure_performance_indexes():
         ("user_progress", "idx_user_progress_openid_word", "user_progress (openid, word_id)"),
         ("user_progress", "idx_user_progress_openid_phrase", "user_progress (openid, phrase_id)"),
         ("quiz_records", "idx_quiz_records_openid_answered", "quiz_records (openid, answered_at)"),
+        ("review_logs", "idx_review_logs_openid_item_reviewed", "review_logs (openid, item_type, item_id, reviewed_at)"),
         ("speaking_attempts", "idx_speaking_attempts_openid_status_prompt", "speaking_attempts (openid, status, prompt_id)"),
         ("user_notification_logs", "ix_user_notif_openid_status_sched", "user_notification_logs (openid, status, scheduled_at)"),
     ]
@@ -337,6 +355,7 @@ async def lifespan(app: FastAPI):
     _ensure_revision_image_column()
     _ensure_user_email_and_preference_columns()
     _ensure_review_excluded_columns()
+    _ensure_review_log_columns()
     _ensure_difficulty_columns_and_constraints()
     _ensure_feedback_conversation_columns()
     _ensure_notification_push_columns()

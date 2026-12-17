@@ -210,6 +210,7 @@ class MasteryUpdate(BaseModel):
     item_type: str  # 'phrase' or 'word'
     item_id: int
     mastery: int  # 0-5
+    question_type: Optional[str] = Field(default=None, max_length=64)
 
 
 class ReviewCompleteResponse(BaseModel):

@@ -79,6 +79,14 @@ export interface PreviousContentInfo {
   category_zh: string | null
 }
 
+export interface ThemePreviewInfo {
+  theme_zh: string
+  theme_en: string
+  category_zh: string | null
+  difficulty?: DifficultyTier
+  cefr_level?: string
+}
+
 export interface TodayResponse {
   content: DailyContent | null
   progress: {
@@ -90,13 +98,8 @@ export interface TodayResponse {
     active_draft_updated_at?: number | null
   }
   review: { due_count: number }
-  tomorrow: {
-    theme_zh: string
-    theme_en: string
-    category_zh: string | null
-    difficulty?: DifficultyTier
-    cefr_level?: string
-  } | null
+  tomorrow: ThemePreviewInfo | null
+  today_preview?: ThemePreviewInfo | null
   availability?: 'available' | 'before_release' | 'unavailable'
   release_at?: string | null
   business_date?: string | null

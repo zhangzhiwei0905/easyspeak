@@ -173,6 +173,13 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       progress: { phrases_total: 0, phrases_learned: 0, words_total: 0, words_learned: 0 },
       review: { due_count: 0 },
       tomorrow: { theme_zh: '城市漫步', theme_en: 'A Walk in the City', category_zh: '旅行出行' },
+      today_preview: {
+        theme_zh: '咖啡馆与寒暄',
+        theme_en: 'Coffee & Small Talk',
+        category_zh: '生活场景',
+        difficulty: 'intermediate',
+        cefr_level: 'B1-B2',
+      },
       availability: 'before_release',
       release_at: '2026-11-06T01:00:00Z',
     })

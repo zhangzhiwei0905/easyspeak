@@ -85,11 +85,36 @@ test('settings reminder controls persist 09:00 theme, personal check-in time, an
   expect(triggerText).not.toContain('–')
 })
 
-test('before-release screen preprompt opens preference guide modal and supports dismissal', async ({ page }) => {
+test('before-release screen stays simplified and post-checkin preprompt opens preference guide modal and supports dismissal', async ({ page }) => {
   await mockApp(page, { beforeRelease: true })
   await page.goto('/')
 
-  await expect(page.getByRole('heading', { name: '今日内容将在 09:00 解锁' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '今日内容将在 09:00 推送' })).toBeVisible()
+  await expect(page.getByText('今日主题预览')).toBeVisible()
+  await expect(page.getByRole('region', { name: '开启每日打卡提醒' })).toHaveCount(0)
+
+  await mockApp(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = function () {
+      this.dispatchEvent(new Event('playing'))
+      window.setTimeout(() => this.dispatchEvent(new Event('ended')), 15)
+      return Promise.resolve()
+    }
+    HTMLMediaElement.prototype.pause = function () {
+      this.dispatchEvent(new Event('pause'))
+    }
+  })
+  await page.goto('/learn/1/word')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  for (let stage = 0; stage < 2; stage++) {
+    await page.locator('.opt').filter({ hasText: '咖啡师' }).click()
+    await page.locator('.focus-actions button').click()
+    await page.locator('.focus-actions button').click()
+  }
+  await page.getByRole('button', { name: '揭示答案', exact: true }).click()
+  await page.getByRole('button', { name: '记住了', exact: true }).click()
+
   const preprompt = page.getByRole('region', { name: '开启每日打卡提醒' })
   await expect(preprompt).toBeVisible()
   const text = await preprompt.innerText()

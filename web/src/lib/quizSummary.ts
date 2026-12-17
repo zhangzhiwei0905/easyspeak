@@ -41,7 +41,9 @@ function normalizeText(value?: string | null): string | null {
 export function computeQuizSummary(
   details: QuizResultItem[],
   questions?: QuizQuestion[],
+  options?: { context?: 'quiz' | 'review' },
 ): QuizComputedSummary {
+  const context = options?.context ?? 'quiz'
   const questionMap = new Map<string, QuizQuestion>()
   questions?.forEach((q) => {
     const key = `${q.question_type}:${q.question_id}`
@@ -136,7 +138,7 @@ export function computeQuizSummary(
     return item
   })
 
-  const diagnosis = buildDiagnosis(details.length, phraseStats, wordStats, byType, maxStreak)
+  const diagnosis = buildDiagnosis(details.length, phraseStats, wordStats, byType, maxStreak, context)
 
   return {
     enriched,
@@ -154,11 +156,19 @@ function buildDiagnosis(
   wordStats: { correct: number; total: number },
   byType: QuizTypeBreakdown[],
   maxStreak: number,
+  context: 'quiz' | 'review' = 'quiz',
 ): string {
   if (total === 0) return ''
 
   const totalCorrect = byType.reduce((sum, item) => sum + item.correct, 0)
   if (totalCorrect === total) {
+    if (context === 'review') {
+      const streakNote = maxStreak >= 5 ? `，且最高连对 x${maxStreak}` : ''
+      const balanceNote = phraseStats.total > 0 && wordStats.total > 0
+        ? '短语与单词都已通过本轮检验，'
+        : '本轮检验全部通过，'
+      return `本轮 ${total} 题全部一次答对${streakNote}，${balanceNote}已进入下一复习周期，可随时去「随机测验」或「场景实战」继续巩固。`
+    }
     const streakNote = maxStreak >= 5 ? `且最高连对 x${maxStreak}，` : ''
     const balanceNote = phraseStats.total > 0 && wordStats.total > 0
       ? '短语与单词基础都很扎实，'
@@ -173,6 +183,26 @@ function buildDiagnosis(
   const strongTypes = byType.filter((item) => item.badge === '优势项').slice(0, 2)
   const weakLabels = fallbackWeakTypes.map((item) => `「${item.label}」`).join('、')
   const strongLabels = strongTypes.map((item) => `「${item.label}」`).join('、')
+
+  if (context === 'review') {
+    if (phraseStats.total > 0 && wordStats.total > 0) {
+      const phrasePct = Math.round((phraseStats.correct / phraseStats.total) * 100)
+      const wordPct = Math.round((wordStats.correct / wordStats.total) * 100)
+      if (phrasePct >= wordPct + 15 && weakLabels) {
+        return `短语复习表现较稳（${phrasePct}%），但${weakLabels}失分更集中（单词正确率 ${wordPct}%），错题已安排在明天优先复查，建议先看下方释义与发音。`
+      }
+      if (wordPct >= phrasePct + 15 && weakLabels) {
+        return `单词复习表现较稳（${wordPct}%），但${weakLabels}仍有卡壳（短语正确率 ${phrasePct}%），错题已安排在明天优先复查，建议多听例句语境。`
+      }
+    }
+    if (strongLabels && weakLabels) {
+      return `${strongLabels}表现稳定，主要丢分集中在${weakLabels}，建议先展开下方错题辨析回顾易混点，错题将在明天安排再次复习。`
+    }
+    if (weakLabels) {
+      return `本轮复习错题主要集中在${weakLabels}，建议结合下方释义与发音逐题回顾，错题将在明天安排再次复习。`
+    }
+    return `本轮答对 ${totalCorrect}/${total} 题，展开下方错题辨析确认易混点后，错题将在明天安排再次复习。`
+  }
 
   if (phraseStats.total > 0 && wordStats.total > 0) {
     const phrasePct = Math.round((phraseStats.correct / phraseStats.total) * 100)
@@ -197,13 +227,18 @@ function buildDiagnosis(
 export function selectNextQuizAchievements(
   achievements: Achievement[],
   unlockedIds: Set<string>,
+  context: 'quiz' | 'review' = 'quiz',
 ): Achievement[] {
   return achievements
     .filter((a) => !a.unlocked && !unlockedIds.has(a.id) && achievementProgress(a) !== null)
     .sort((a, b) => {
-      const aQuiz = a.category === 'quiz' || a.category === 'quiz_accuracy' ? 1 : 0
-      const bQuiz = b.category === 'quiz' || b.category === 'quiz_accuracy' ? 1 : 0
-      if (aQuiz !== bQuiz) return bQuiz - aQuiz
+      const aPreferred = context === 'review'
+        ? (a.category === 'word' || a.category === 'phrase' || a.category === 'streak' || a.category === 'learning' ? 1 : 0)
+        : (a.category === 'quiz' || a.category === 'quiz_accuracy' ? 1 : 0)
+      const bPreferred = context === 'review'
+        ? (b.category === 'word' || b.category === 'phrase' || b.category === 'streak' || b.category === 'learning' ? 1 : 0)
+        : (b.category === 'quiz' || b.category === 'quiz_accuracy' ? 1 : 0)
+      if (aPreferred !== bPreferred) return bPreferred - aPreferred
       const aPct = achievementProgress(a)?.percent ?? 0
       const bPct = achievementProgress(b)?.percent ?? 0
       return bPct - aPct

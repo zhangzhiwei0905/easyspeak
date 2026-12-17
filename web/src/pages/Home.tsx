@@ -298,9 +298,13 @@ export default function Home() {
       {!loading && !error && locked && (
         <DailyReleaseNotice
           releaseAt={data?.release_at}
+          todayPreview={data?.today_preview}
           previousContent={data?.previous_content}
           reviewDueCount={data?.review?.due_count ?? 0}
-          onViewYesterday={() => shiftDate(-1)}
+          onViewYesterday={() =>
+            data?.previous_content ? navigate(`/detail/${data.previous_content.id}`) : shiftDate(-1)
+          }
+          onGoReview={() => navigate('/practice/review', { replace: true })}
         />
       )}
 

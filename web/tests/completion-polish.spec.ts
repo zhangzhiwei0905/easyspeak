@@ -120,7 +120,7 @@ for (const count of [1, 2, 3, 5]) {
   })
 }
 
-test('review completion uses a centered fixed Lucide icon across appearances and widths', async ({ page }) => {
+test('review completion reuses quiz result board cleanly across appearances and widths', async ({ page }) => {
   test.setTimeout(90000)
   await mockApp(page)
   await mkdir(directory, { recursive: true })
@@ -130,31 +130,21 @@ test('review completion uses a centered fixed Lucide icon across appearances and
   await page.getByRole('button', { name: '提交答案', exact: true }).click()
   await page.getByRole('button', { name: '继续', exact: true }).click()
   await expect(page.getByText('复习完成！', { exact: true })).toBeVisible()
-  const mark = page.locator('.result-hero__completion-mark')
-  await expect(mark.locator('svg.lucide-check')).toHaveCount(1)
-  await expect(mark).toHaveText('')
-  await expect(mark.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+  await expect(page.locator('.quiz-result-layout')).toBeVisible()
+  await expect(page.locator('.quiz-result-hero .result-hero__ring > svg')).toBeVisible()
+  await expect(page.locator('.quiz-kpi-grid')).toBeVisible()
+  await expect(page.locator('.quiz-summary-card')).toBeVisible()
+  await expect(page.locator('.quiz-details-card')).toBeVisible()
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => { document.documentElement.dataset.theme = theme }, theme)
     for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       await page.emulateMedia({ reducedMotion })
       for (const width of widths) {
         await page.setViewportSize({ width, height: 1000 })
-        const boxes = await mark.evaluate((node) => {
-          const box = node.getBoundingClientRect()
-          const svg = node.querySelector('svg')!.getBoundingClientRect()
-          const hero = node.parentElement!.getBoundingClientRect()
-          const title = node.parentElement!.querySelector('.result-hero__title')!.getBoundingClientRect()
-          const body = node.parentElement!.querySelector('.muted')!.getBoundingClientRect()
-          return { width: box.width, height: box.height, x: box.x + box.width / 2, y: box.y + box.height / 2, svgX: svg.x + svg.width / 2, svgY: svg.y + svg.height / 2, heroX: hero.x + hero.width / 2, titleX: title.x + title.width / 2, bodyX: body.x + body.width / 2, overflow: document.documentElement.scrollWidth > innerWidth + 1 }
-        })
-        expect(boxes.width).toBe(60)
-        expect(boxes.height).toBe(60)
-        for (const x of [boxes.svgX, boxes.heroX, boxes.titleX, boxes.bodyX]) expect(Math.abs(x - boxes.x)).toBeLessThan(1)
-        expect(Math.abs(boxes.y - boxes.svgY)).toBeLessThan(1)
-        expect(boxes.overflow).toBe(false)
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)
+        expect(overflow).toBe(false)
         await page.evaluate(() => window.scrollTo(0, 0))
-        await page.locator('.result-hero').screenshot({ path: path.join(directory, `review-${width}-${theme}-${reducedMotion}.png`), animations: 'disabled' })
+        await page.locator('.quiz-result-hero').screenshot({ path: path.join(directory, `review-${width}-${theme}-${reducedMotion}.png`), animations: 'disabled' })
       }
     }
   }

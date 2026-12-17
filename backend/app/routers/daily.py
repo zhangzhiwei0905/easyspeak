@@ -1,4 +1,5 @@
 """Daily content API - browse today's and historical content."""
+import json
 from pathlib import Path
 
 import httpx
@@ -203,6 +204,90 @@ def _fetch_date_content(
     return None, None
 
 
+def _fetch_theme_preview(
+    db: Session,
+    target_date: date,
+    preferred_diff: str,
+) -> Optional[TomorrowInfo]:
+    """Return safe theme-level preview metadata (never phrases/words) for target_date."""
+    pub_rows = (
+        db.query(DailyContent)
+        .filter(
+            DailyContent.date == target_date,
+            DailyContent.status.in_(PUBLIC_STATUSES),
+        )
+        .order_by(DailyContent.id.asc())
+        .all()
+    )
+    if pub_rows:
+        chosen = next(
+            (r for r in pub_rows if normalize_difficulty(getattr(r, "difficulty", None)) == preferred_diff),
+            None,
+        )
+        if chosen is None and preferred_diff != DEFAULT_DIFFICULTY:
+            chosen = next(
+                (r for r in pub_rows if normalize_difficulty(getattr(r, "difficulty", None)) == DEFAULT_DIFFICULTY),
+                None,
+            )
+        if chosen is None:
+            chosen = pub_rows[0]
+        theme_zh = (chosen.theme_zh or "").strip()
+        if theme_zh:
+            diff = normalize_difficulty(getattr(chosen, "difficulty", None)) or preferred_diff
+            return TomorrowInfo(
+                theme_zh=theme_zh,
+                theme_en=(chosen.theme_en or "").strip(),
+                category_zh=(chosen.category_zh or "").strip(),
+                difficulty=diff,
+                cefr_level=getattr(chosen, "cefr_level", None) or cefr_for_difficulty(diff),
+            )
+
+    rev_rows = (
+        db.query(ContentRevision)
+        .filter(
+            ContentRevision.target_date == target_date,
+            ContentRevision.status == "approved",
+        )
+        .order_by(ContentRevision.created_at.desc(), ContentRevision.id.desc())
+        .all()
+    )
+    if not rev_rows:
+        return None
+
+    parsed_candidates: list[tuple[str, dict, ContentRevision]] = []
+    for rev in rev_rows:
+        try:
+            payload = json.loads(rev.payload_json or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict) or not str(payload.get("theme_zh") or "").strip():
+            continue
+        try:
+            diff = normalize_difficulty(getattr(rev, "difficulty", None) or payload.get("difficulty")) or DEFAULT_DIFFICULTY
+        except ValueError:
+            diff = DEFAULT_DIFFICULTY
+        parsed_candidates.append((diff, payload, rev))
+
+    if not parsed_candidates:
+        return None
+
+    chosen_tuple = next((item for item in parsed_candidates if item[0] == preferred_diff), None)
+    if chosen_tuple is None and preferred_diff != DEFAULT_DIFFICULTY:
+        chosen_tuple = next((item for item in parsed_candidates if item[0] == DEFAULT_DIFFICULTY), None)
+    if chosen_tuple is None:
+        chosen_tuple = parsed_candidates[0]
+
+    diff, payload, rev = chosen_tuple
+    cefr = (getattr(rev, "cefr_level", None) or payload.get("cefr_level") or "").strip() or cefr_for_difficulty(diff)
+    return TomorrowInfo(
+        theme_zh=str(payload.get("theme_zh") or "").strip(),
+        theme_en=str(payload.get("theme_en") or "").strip(),
+        category_zh=str(payload.get("category_zh") or "").strip(),
+        difficulty=diff,
+        cefr_level=cefr,
+    )
+
+
 def _build_today_response(
     content,
     target_date=None,
@@ -217,6 +302,7 @@ def _build_today_response(
     progress = {}
     review = {}
     tomorrow = None
+    today_preview = None
     previous_content = None
     today = _today_shanghai()
     before_release = bool(
@@ -270,6 +356,7 @@ def _build_today_response(
         review = {"due_count": due_count}
 
     if before_release and db and target_date:
+        today_preview = _fetch_theme_preview(db, target_date, preferred_diff)
         prev_date = (
             _visible_content_filter(db.query(func.max(DailyContent.date)))
             .filter(DailyContent.date < target_date)
@@ -323,6 +410,7 @@ def _build_today_response(
         progress=progress,
         review=review,
         tomorrow=tomorrow,
+        today_preview=today_preview,
         availability=availability,
         release_at=release_time(target_date) if target_date else None,
         business_date=target_date,

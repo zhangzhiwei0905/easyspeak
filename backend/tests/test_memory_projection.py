@@ -89,15 +89,16 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual(self.overview()["memory"]["total"], 0)
 
     def test_full_counts_not_page_size_and_selected_early_practice(self):
-        self.db.add_all([Word(id=i, content_id=1, word=f"word{i}", meaning=f"词{i}") for i in range(10, 68)])
+        self.db.add_all([Word(id=i, content_id=1, word=f"word{i}", meaning=f"词{i}") for i in range(10, 118)])
         self.db.commit()
-        for i in range(10, 68):
+        for i in range(10, 118):
             self.state(item_id=i, step=4)
         first = self.get("review/queue")
         second = self.get("review/queue?offset=50")
-        self.assertEqual((first["total"], len(first["items"]), len(second["items"])), (58, 50, 8))
+        self.assertEqual((first["total"], len(first["items"]), len(second["items"])), (108, 50, 50))
         due = self.get("review/due?memory_version=2&activity_id=full")
-        self.assertEqual((due["total"], len(due["items"])), (58, 50))
+        self.assertEqual((due["total"], len(due["items"])), (108, 100))
+        self.assertTrue(all(len(item["review_quizzes"]) == 1 for item in due["items"]))
         self.state(item_id=1, step=2, due=DAY+timedelta(days=7))
         selected = self.get("review/due?memory_version=2&activity_id=selected&queue_filter=consolidating&item_keys=word:1")
         self.assertEqual([(i["item_type"], i["id"]) for i in selected["items"]], [("word", 1)])

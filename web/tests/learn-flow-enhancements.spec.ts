@@ -266,13 +266,20 @@ test('late-night window before 04:00 keeps yesterday learnable and 04:00-09:00 w
   await expect(page.getByText('深夜打卡时段 · 04:00 前完成将计入当日打卡')).toBeVisible()
   await expect(page.getByRole('button', { name: '开始学习', exact: true })).toBeVisible()
 
-  // 06:30 Shanghai on Nov 7 -> business date is Nov 7, before 09:00 release with shortcuts
+  // 06:30 Shanghai on Nov 7 -> business date is Nov 7, before 09:00 release with weekly check-in, preview, and shortcuts
   await page.clock.setFixedTime(new Date('2026-11-06T22:30:00Z'))
   await page.route('**/api/v1/daily/today', (route) => route.fulfill({ json: {
     content: null,
     progress: { phrases_total: 0, phrases_learned: 0, words_total: 0, words_learned: 0 },
     review: { due_count: 5 },
     tomorrow: null,
+    today_preview: {
+      theme_zh: '咖啡馆与寒暄',
+      theme_en: 'Coffee & Small Talk',
+      category_zh: '生活场景',
+      difficulty: 'intermediate',
+      cefr_level: 'B1-B2',
+    },
     availability: 'before_release',
     release_at: '2026-11-07T01:00:00Z',
     business_date: '2026-11-07',
@@ -285,11 +292,15 @@ test('late-night window before 04:00 keeps yesterday learnable and 04:00-09:00 w
     },
   } }))
   await page.goto('/')
+  await expect(page.getByRole('region', { name: '本周学习打卡' })).toBeVisible()
   const lock = page.locator('.daily-lock')
-  await expect(lock).toContainText('今日内容将在 09:00 解锁')
+  await expect(lock).toContainText('今日内容将在 09:00 推送')
+  await expect(lock).toContainText('今日主题预览')
+  await expect(lock).toContainText('咖啡馆与寒暄')
+  await expect(lock).toContainText('Coffee & Small Talk')
   await expect(lock.getByRole('button', { name: '回顾昨日「咖啡馆与寒暄」' })).toBeVisible()
-  await expect(lock.getByRole('button', { name: '先去复习（5 项）' })).toBeVisible()
-  await lock.getByRole('button', { name: '先去复习（5 项）' }).click()
+  await expect(lock.getByRole('button', { name: '去复习（5 项）' })).toBeVisible()
+  await lock.getByRole('button', { name: '去复习（5 项）' }).click()
   await expect(page).toHaveURL(/\/practice\/review$/)
 })
 

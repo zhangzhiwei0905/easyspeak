@@ -15,6 +15,7 @@ class ReviewLog(Base):
     item_type = Column(String(16), nullable=False, index=True)
     item_id = Column(Integer, nullable=False, index=True)
     mastery = Column(Integer, default=0)
+    question_type = Column(String(64), nullable=True)
     reviewed_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
     def __repr__(self):

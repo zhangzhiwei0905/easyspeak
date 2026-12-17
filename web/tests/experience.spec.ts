@@ -645,13 +645,20 @@ test('home shows check-in complete with optional word practice after completing 
   await expect(page).toHaveURL(/\/learn\/1\/word/)
 })
 
-test('home explains the 09:00 release before content is available', async ({ page }) => {
+test('home explains the 09:00 release and today theme preview before content is available', async ({ page }) => {
   await mockApp(page, { beforeRelease: true })
   await page.goto('/')
+  await expect(page.getByRole('region', { name: '本周学习打卡' })).toBeVisible()
   const lock = page.locator('.daily-lock')
-  await expect(lock).toContainText('今日内容将在 09:00 解锁')
+  await expect(lock).toContainText('今日内容将在 09:00 推送')
   await expect(lock).toContainText('11月6日 09:00')
-  await expect(lock).toContainText('开始今日打卡')
+  await expect(lock).toContainText('推送前暂不可打卡')
+  await expect(lock).toContainText('今日主题预览')
+  await expect(lock).toContainText('咖啡馆与寒暄')
+  await expect(lock).toContainText('Coffee & Small Talk')
+  await expect(lock.getByRole('button', { name: '回顾昨日内容', exact: true })).toBeVisible()
+  await expect(lock.getByRole('button', { name: '去复习', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '开启每日打卡提醒' })).toHaveCount(0)
   await expect(page.getByText('暂无内容')).toHaveCount(0)
   await expect(page.locator('.push-card')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /开始学习|查看主题|开始打卡/ })).toHaveCount(0)

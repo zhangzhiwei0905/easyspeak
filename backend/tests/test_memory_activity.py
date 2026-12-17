@@ -444,17 +444,47 @@ class MemoryActivityTests(unittest.TestCase):
         response = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-issued")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json(); item = body["items"][0]
-        self.assertEqual(len(item["review_quizzes"]), 3)
+        self.assertEqual(len(item["review_quizzes"]), 1)
+        issued_qtype = item["review_quizzes"][0]["question_type"]
         self.assertEqual(item["review_quizzes"][0]["memory_activity"], body["memory_activity"])
-        answers = [{"check_id": q["check_id"], "answer": q["accepted_answers"][0]} for q in item["review_quizzes"]]
-        answers[-1]["answer"] = "wrong"
+        answers = [{"check_id": q["check_id"], "answer": "wrong"} for q in item["review_quizzes"]]
         memory = {**body["memory_activity"], "items": [{"item_type": "word", "item_id": 1, "answers": answers}]}
-        final = {"item_type": "word", "item_id": 1, "mastery": 4, "memory": memory}
+        final = {"item_type": "word", "item_id": 1, "mastery": 4, "question_type": issued_qtype, "memory": memory}
         self.post("review/complete", final)
         self.assertTrue(self.db.query(MemoryState).one().pending_error)
-        self.assertEqual(self.db.query(ReviewLog).one().mastery, 0)
+        log = self.db.query(ReviewLog).one()
+        self.assertEqual(log.mastery, 0)
+        self.assertEqual(log.question_type, issued_qtype)
         self.post("review/complete", final)
         self.assertEqual(self.db.query(ReviewLog).count(), 1)
+
+    def test_review_v2_switches_question_type_on_next_due_cycle(self):
+        self.state(step=0, due=DAY, formal=True)
+        day1_due = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-cycle-1").json()
+        day1_item = day1_due["items"][0]
+        self.assertEqual(len(day1_item["review_quizzes"]), 1)
+        q1 = day1_item["review_quizzes"][0]
+        self.post("review/complete", {
+            "item_type": "word",
+            "item_id": 1,
+            "mastery": 4,
+            "question_type": q1["question_type"],
+            "memory": {**day1_due["memory_activity"], "items": [{
+                "item_type": "word",
+                "item_id": 1,
+                "answers": [{"check_id": q1["check_id"], "answer": q1["accepted_answers"][0]}],
+            }]},
+        })
+        state_after_day1 = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual(state_after_day1.step, 1)
+        self.assertEqual(state_after_day1.due_on, DAY + timedelta(days=3))
+
+        Clock.value = NOW + timedelta(days=3)
+        day4_due = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-cycle-2").json()
+        day4_item = day4_due["items"][0]
+        self.assertEqual(len(day4_item["review_quizzes"]), 1)
+        q2 = day4_item["review_quizzes"][0]
+        self.assertNotEqual(q2["question_type"], q1["question_type"])
 
     def test_wrongbook_uses_latest_quiz_record_per_typed_item_not_memory_pending(self):
         self.state(pending=True)

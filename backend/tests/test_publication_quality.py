@@ -171,6 +171,9 @@ class PublicationQualityTest(unittest.TestCase):
         self.assertEqual(body["availability"], "before_release")
         self.assertIsNone(body["content"])
         self.assertEqual(body["release_at"], f"{target.isoformat()}T01:00:00Z")
+        self.assertEqual(body["today_preview"]["theme_zh"], "今日待开放")
+        self.assertEqual(body["today_preview"]["theme_en"], "Today")
+        self.assertEqual(body["today_preview"]["category_zh"], "生活")
         self.assertNotIn("today only", response.text)
         self.assertNotIn("todayword", response.text)
 
@@ -187,6 +190,77 @@ class PublicationQualityTest(unittest.TestCase):
             released = self.client.get("/api/v1/daily/today")
         self.assertEqual(released.json()["availability"], "available")
         self.assertEqual(released.json()["content"]["id"], 2)
+
+    def test_today_before_nine_previews_approved_revision_only_without_leaking_items(self):
+        target = self.today
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime.combine(
+                    target, datetime.min.time().replace(hour=8, minute=30),
+                    tzinfo=publication.SHANGHAI_TZ,
+                )
+                return value.astimezone(tz) if tz else value.replace(tzinfo=None)
+
+        pending_payload = {
+            "date": target.isoformat(),
+            "theme_zh": "未审批主题",
+            "theme_en": "Pending Theme",
+            "category": "life",
+            "category_zh": "生活",
+            "difficulty": "intermediate",
+            "phrases": [{"phrase": "secret pending phrase", "meaning": "待审批短语", "explanation": "说明"}],
+            "words": [{"word": "secretpendingword", "meaning": "待审批单词"}],
+        }
+        self.db.add(ContentRevision(
+            id="rev-pending-preview",
+            target_date=target,
+            difficulty="intermediate",
+            cefr_level="B1-B2",
+            payload_json=json.dumps(pending_payload, ensure_ascii=False),
+            base_hash="absent",
+            status="pending",
+        ))
+        self.db.commit()
+
+        with patch.object(daily, "datetime", FixedDateTime):
+            pending_resp = self.client.get("/api/v1/daily/today")
+        self.assertEqual(pending_resp.status_code, 200)
+        self.assertIsNone(pending_resp.json()["today_preview"])
+        self.assertNotIn("secret pending phrase", pending_resp.text)
+        self.assertNotIn("未审批主题", pending_resp.text)
+
+        approved_payload = {
+            "date": target.isoformat(),
+            "theme_zh": "今日已审批预览",
+            "theme_en": "Approved Preview",
+            "category": "travel",
+            "category_zh": "旅行出行",
+            "difficulty": "intermediate",
+            "phrases": [{"phrase": "unreleased secret phrase", "meaning": "未发布短语", "explanation": "说明"}],
+            "words": [{"word": "unreleasedword", "meaning": "未发布单词"}],
+        }
+        self.db.add(ContentRevision(
+            id="rev-approved-preview",
+            target_date=target,
+            difficulty="intermediate",
+            cefr_level="B1-B2",
+            payload_json=json.dumps(approved_payload, ensure_ascii=False),
+            base_hash="absent",
+            status="approved",
+        ))
+        self.db.commit()
+
+        with patch.object(daily, "datetime", FixedDateTime):
+            approved_resp = self.client.get("/api/v1/daily/today")
+        self.assertEqual(approved_resp.status_code, 200)
+        body = approved_resp.json()
+        self.assertEqual(body["availability"], "before_release")
+        self.assertEqual(body["today_preview"]["theme_zh"], "今日已审批预览")
+        self.assertEqual(body["today_preview"]["theme_en"], "Approved Preview")
+        self.assertEqual(body["today_preview"]["category_zh"], "旅行出行")
+        self.assertNotIn("unreleased secret phrase", approved_resp.text)
+        self.assertNotIn("unreleasedword", approved_resp.text)
 
     def test_quiz_never_uses_future_content_for_question_or_distractor_pool(self):
         target = self.today + timedelta(days=1)

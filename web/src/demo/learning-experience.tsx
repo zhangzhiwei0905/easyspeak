@@ -117,7 +117,18 @@ export default function Demo() {
     <main className={`preview-main${view === 'conversation' ? ' is-chat' : ''}`}>
       <div className="preview-heading"><span className="eyebrow">DAILY PRACTICE</span>
         <h1>{views.find(item => item.key === view)?.label}</h1></div>
-      {view === 'locked' && <DailyReleaseNotice releaseAt="2026-11-06T01:00:00Z" />}
+      {view === 'locked' && (
+        <DailyReleaseNotice
+          releaseAt="2026-11-06T01:00:00Z"
+          todayPreview={{
+            theme_zh: '咖啡馆与寒暄',
+            theme_en: 'Coffee & Small Talk',
+            category_zh: '生活场景',
+            difficulty: 'intermediate',
+            cefr_level: 'B1-B2',
+          }}
+        />
+      )}
       {view === 'today' && <>
         <section className="push-card">
           <img className="theme-cover" src="/images/scene-cafe.jpg" alt="咖啡馆点单场景" />

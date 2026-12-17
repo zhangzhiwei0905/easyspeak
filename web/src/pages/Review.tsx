@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type {
   AchievementFeedback, CalendarDayDetail, ExcludedReviewItem,
-  ExcludedReviewListResponse, ReviewItem, ReviewOverview,
+  ExcludedReviewListResponse, QuizResult, QuizResultItem, ReviewItem, ReviewOverview,
 } from '../types/api'
-import { shuffle, todayStr, parseDate } from '../lib/format'
+import { shuffle, todayStr, parseDate, quizTypeMeta } from '../lib/format'
 import { buildInterleavedReviewQueue, type ReviewQueueEntry } from '../lib/reviewQueue'
 import { speak, stopAudio } from '../lib/audio'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
@@ -18,7 +18,7 @@ import { toast } from '../lib/toast'
 import Navbar from '../components/Navbar'
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
-import AchievementCelebration from '../components/AchievementCelebration'
+import QuizResultBoard from '../components/QuizResultBoard'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
@@ -139,7 +139,8 @@ export default function Review() {
   const [reorderWords, setReorderWords] = useState<string[]>([])
   const [tilePool, setTilePool] = useState<{ text: string; used: boolean }[]>([])
   const [itemStats, setItemStats] = useState<Record<string, ItemStat>>({})
-  const [ratings, setRatings] = useState<{ text: string; mastery: number }[]>([])
+  const [reviewDetails, setReviewDetails] = useState<QuizResultItem[]>([])
+  const [sessionDurationSeconds, setSessionDurationSeconds] = useState<number | undefined>(undefined)
   const [submitting, setSubmitting] = useState(false)
   const [sessionErr, setSessionErr] = useState<string | null>(null)
   const [loadingSession, setLoadingSession] = useState(false)
@@ -149,6 +150,7 @@ export default function Review() {
   const saving = useRef(false)
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const pendingBodies = useRef<Record<string, unknown>>({})
+  const sessionStartedAt = useRef<number>(Date.now())
   useEffect(() => {
     clearStoredReviewKeys()
   }, [])
@@ -191,10 +193,12 @@ export default function Review() {
         stats[`${it.item_type}:${it.id}`] = { done: 0, correct: 0, total: it.review_quizzes.length }
       })
       pendingBodies.current = {}
+      sessionStartedAt.current = Date.now()
       setEntries(queue)
       setEntryIdx(0)
       setItemStats(stats)
-      setRatings([])
+      setReviewDetails([])
+      setSessionDurationSeconds(undefined)
       setAchievementFeedback(undefined)
       setSelectedKey(null)
       setSubmitted(false)
@@ -258,12 +262,31 @@ export default function Review() {
 
   /* 提交当前题并推进 */
   const advance = async () => {
-    if (!current || !submitted || saving.current) return
+    if (!current || !quiz || !submitted || saving.current) return
     stopAudio()
     const itemId = current.item.id
     const itemKey = `${current.item.item_type}:${itemId}`
     const stat = itemStats[itemKey]
     const isCorrect = submitted && quizTypeCorrect()
+    const isChoiceQ = quiz.interaction_type === 'choice' || quiz.interaction_type === 'listening_choice'
+    const userAnswer = isChoiceQ
+      ? (quiz.options.find((o) => o.key === selectedKey)?.text ?? '')
+      : reorderWords.join(' ')
+    const correctAnswer = isChoiceQ
+      ? (quiz.options.find((o) => o.is_answer)?.text ?? quiz.accepted_answers[0] ?? '')
+      : (quiz.accepted_answers[0] ?? '')
+    const detailItem: QuizResultItem = {
+      question_id: quiz.question_id,
+      question_type: quiz.question_type,
+      prompt: quiz.prompt,
+      user_answer: userAnswer,
+      correct_answer: correctAnswer,
+      correct: isCorrect,
+      hint: quiz.hint ?? current.item.examples[0] ?? null,
+      tts_text: quiz.tts_text ?? current.item.text ?? null,
+      meaning: quiz.meaning ?? current.item.meaning ?? null,
+      explanation: quiz.explanation ?? current.item.explanation ?? null,
+    }
 
     const nextStats = { ...itemStats }
     nextStats[itemKey] = {
@@ -282,8 +305,13 @@ export default function Review() {
       try {
         if (!pendingBodies.current[itemKey]) {
           const envelope = await sealMemoryItem(memory.current, current.item.item_type, itemId, api.post)
-          pendingBodies.current[itemKey] = { item_type: current.item.item_type, item_id: itemId, mastery,
-            ...(envelope ? { memory: envelope } : {}) }
+          pendingBodies.current[itemKey] = {
+            item_type: current.item.item_type,
+            item_id: itemId,
+            mastery,
+            question_type: quiz.question_type,
+            ...(envelope ? { memory: envelope } : {}),
+          }
         }
         const response = await api.post<{ capability_refresh?: boolean }>('/review/complete', pendingBodies.current[itemKey])
         delete pendingBodies.current[itemKey]
@@ -299,11 +327,7 @@ export default function Review() {
       }
     }
 
-    if (nextStats[itemKey].done >= nextStats[itemKey].total) {
-      const mastery = memory.current ? (nextStats[itemKey].correct === nextStats[itemKey].total ? 4 : 0)
-        : masteryFromAccuracy(nextStats[itemKey].correct / nextStats[itemKey].total)
-      setRatings((r) => [...r, { text: current.item.text, mastery }])
-    }
+    setReviewDetails((prev) => [...prev, detailItem])
     setItemStats(nextStats)
     setSelectedKey(null)
     setSubmitted(false)
@@ -312,6 +336,7 @@ export default function Review() {
       setEntryIdx(entryIdx + 1)
     } else {
       clearStoredReviewKeys(memory.current?.context.activity_id)
+      setSessionDurationSeconds(Math.max(1, Math.round((Date.now() - sessionStartedAt.current) / 1000)))
       setMode('summary')
       void playCompletion()
     }
@@ -581,6 +606,7 @@ export default function Review() {
     const isChoice = quiz.interaction_type === 'choice' || quiz.interaction_type === 'listening_choice'
     const isReorder = !isChoice
     const correctOption = quiz.options.find((o) => o.is_answer)
+    const typeMeta = quizTypeMeta(quiz.question_type)
     return (
       <div className="page page-full focus-page">
         <Navbar title="复习测验" backLabel="退出复习" onBack={() => setConfirmExit(true)} />
@@ -607,7 +633,12 @@ export default function Review() {
           className={`quiz-card-main anim-in${submitted ? (quizTypeCorrect() ? ' is-ok' : ' is-bad') : ''}`}
           key={`${quiz.question_id}-${entryIdx}`}
         >
-          <span className="type-badge">{current.item.item_type === 'phrase' ? '口语表达' : '单词'}</span>
+          <span
+            className={`type-badge${typeMeta.tone === 'listen' ? ' type-badge--listen' : ''}${typeMeta.tone === 'reorder' ? ' type-badge--reorder' : ''}`}
+          >
+            {typeMeta.tone === 'listen' ? <Volume2 size={12} /> : null}
+            {typeMeta.label}
+          </span>
 
           {quiz.interaction_type === 'listening_choice' && (
             <div className="audio-area">
@@ -712,7 +743,7 @@ export default function Review() {
           )}
           </div>
         </div>
-        {confirmExit && <Confirm title="退出复习？" desc="已完成全部题型的词汇已自动进入下一复习区间；未做完的词汇本次不会晋级，下次进入将继续复习。" confirmText="退出"
+        {confirmExit && <Confirm title="退出复习？" desc="已提交保存的词汇已自动进入下一复习区间；未作答的词汇下次进入将继续复习。" confirmText="退出"
           onCancel={() => setConfirmExit(false)} onConfirm={() => {
             answerAudio.cancel()
             clearStoredReviewKeys(memory.current?.context.activity_id)
@@ -726,62 +757,65 @@ export default function Review() {
   }
 
   /* ===== 渲染：总结 ===== */
-  const avg = ratings.length
-    ? ratings.reduce((s, r) => s + r.mastery, 0) / ratings.length
-    : 0
-  const label =
-    avg >= 3.5 ? '太棒了！' : avg >= 2.5 ? '不错哦！' : avg >= 1.5 ? '继续加油' : '需要复习'
-  const distLabels: Record<number, string> = {
-    0: '完全忘了',
-    1: '有点印象',
-    2: '想起来了',
-    3: '比较熟悉',
-    4: '完全掌握',
+  const totalCount = reviewDetails.length
+  const correctCount = reviewDetails.filter((d) => d.correct).length
+  const wrongCount = totalCount - correctCount
+  const accuracy = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0
+  const reviewResult: QuizResult = {
+    total: totalCount,
+    correct: correctCount,
+    accuracy,
+    details: reviewDetails,
+    achievement_feedback: achievementFeedback,
   }
 
   return (
-    <div className="page page-full focus-page">
-      <div className="result-hero">
-        <div className="result-hero__completion-mark"><Check size={30} strokeWidth={2.5} aria-hidden /></div>
-        <div className="result-hero__title" style={{ marginTop: 16 }}>复习完成！</div>
-        <div className="muted" style={{ fontSize: 'var(--fs-caption)' }}>
-          {memory.current ? '本轮首次回答已保存；是否晋级以服务器当前记忆状态为准。' : `平均掌握度 ${avg.toFixed(1)} / 4 · ${label}`}
-        </div>
-      </div>
-
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {(memory.current ? [4, 0] : [4, 3, 2, 1, 0]).map((lv) => {
-          const n = ratings.filter((r) => r.mastery === lv).length
-          return (
-            <div className="prog-card__row" key={lv}>
-              <span className="prog-card__label" style={{ width: 62 }}>{memory.current ? (lv === 4 ? '本轮全对' : '需要巩固') : distLabels[lv]}</span>
-              <div className="track grow">
-                <div
-                  className="fill"
-                  style={{ width: `${ratings.length ? (n / ratings.length) * 100 : 0}%` }}
-                />
-              </div>
-              <span className="prog-card__val">{n}</span>
-            </div>
-          )
-        })}
-      </div>
-
-      <AchievementCelebration feedback={achievementFeedback} />
-
-      <button className="btn btn-primary btn-block btn-lg" onClick={() => void startReview()}>
-        再来一轮
-      </button>
-      <button className="btn btn-ghost btn-block" onClick={() => navigate('/practice/quiz', { replace: true })}>
-        去测一测 <ArrowRight size={15} />
-      </button>
-      <button className="btn btn-outline btn-block" onClick={() => {
+    <QuizResultBoard
+      key={completionSession}
+      variant="review"
+      navTitle="复习结果"
+      navBackLabel="返回复习"
+      onNavBack={() => {
         setMode('overview')
         overview.refresh()
-      }}>
-        返回
-      </button>
-    </div>
+      }}
+      result={reviewResult}
+      durationSeconds={sessionDurationSeconds}
+      questions={entries.map((entry) => entry.quiz)}
+      heroTitle="复习完成！"
+      heroBadge={wrongCount === 0 && totalCount > 0 ? '本轮全对' : undefined}
+      actions={(
+        <>
+          <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => void startReview()}>
+            再来一轮
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-block"
+            onClick={() => {
+              setMode('overview')
+              overview.refresh()
+            }}
+          >
+            返回
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-block"
+            onClick={() => navigate('/practice/quiz', { replace: true })}
+          >
+            去测一测 <ArrowRight size={15} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-block"
+            onClick={() => navigate('/')}
+          >
+            回首页
+          </button>
+        </>
+      )}
+    />
   )
 }
 

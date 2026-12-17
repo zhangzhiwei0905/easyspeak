@@ -24,6 +24,7 @@ from app.models.user import User, UserProgress
 from app.models.word import Word
 from app.routers.auth import create_token, get_current_user
 from app.routers import daily, quiz, review
+from app.utils import publication
 
 
 class ReviewQuizApiTest(unittest.TestCase):
@@ -67,6 +68,9 @@ class ReviewQuizApiTest(unittest.TestCase):
         visibility = patch.object(daily, "_visible_before_date", return_value=date.today())
         visibility.start()
         self.addCleanup(visibility.stop)
+        pub_visibility = patch.object(publication, "visible_before", return_value=date.today())
+        pub_visibility.start()
+        self.addCleanup(pub_visibility.stop)
         Base.metadata.drop_all(bind=self.engine)
         Base.metadata.create_all(bind=self.engine)
         self._seed_data()
@@ -281,8 +285,8 @@ class ReviewQuizApiTest(unittest.TestCase):
         phrase_types = {quiz["question_type"] for quiz in phrase_quizzes}
         word_types = {quiz["question_type"] for quiz in word_quizzes}
 
-        self.assertEqual(len(phrase_quizzes), 3)
-        self.assertEqual(len(word_quizzes), 2)
+        self.assertEqual(len(phrase_quizzes), 1)
+        self.assertEqual(len(word_quizzes), 1)
         self.assertTrue(phrase_types.issubset({
             "phrase_meaning_choice",
             "meaning_to_phrase_choice",
@@ -295,8 +299,6 @@ class ReviewQuizApiTest(unittest.TestCase):
             "word_phonetic_choice",
             "word_context_choice",
         }))
-        self.assertTrue(phrase_types & {"phrase_meaning_choice", "meaning_to_phrase_choice"})
-        self.assertTrue(word_types & {"word_meaning_choice", "meaning_to_word_choice"})
 
     def test_review_overview_uses_persistent_review_logs(self):
         today = date.today()
@@ -926,6 +928,85 @@ class ReviewQuizApiTest(unittest.TestCase):
         self.assertEqual(word_item["tts_text"], "espresso")
         self.assertEqual(word_item["meaning"], "浓缩咖啡")
         self.assertEqual(word_item["explanation"], "I ordered a double espresso.")
+
+    def test_due_reviews_cap_at_100_unique_items_with_one_question_each(self):
+        now = datetime.now(timezone.utc)
+        db = self.SessionLocal()
+        try:
+            extra_words = [
+                Word(
+                    id=100 + i,
+                    content_id=1,
+                    word=f"brew{i}",
+                    phonetic=f"/bruː{i}/",
+                    part_of_speech="n.",
+                    meaning=f"咖啡词{i}",
+                    example=f"Sample sentence for brew{i}.",
+                )
+                for i in range(103)
+            ]
+            db.add_all(extra_words)
+            db.flush()
+            db.add_all([
+                UserProgress(
+                    openid="test-user",
+                    word_id=100 + i,
+                    mastery=0,
+                    review_count=1,
+                    last_review=now - timedelta(days=2),
+                    next_review=now - timedelta(hours=1),
+                )
+                for i in range(103)
+            ])
+            db.commit()
+        finally:
+            db.close()
+
+        due = self.client.get("/api/v1/review/due")
+        self.assertEqual(due.status_code, 200)
+        body = due.json()
+        self.assertEqual(body["total"], 105)
+        self.assertEqual(len(body["items"]), 100)
+        self.assertEqual(len({(item["item_type"], item["id"]) for item in body["items"]}), 100)
+        self.assertTrue(all(len(item["review_quizzes"]) == 1 for item in body["items"]))
+
+    def test_review_rotates_question_type_across_cycles_without_immediate_repeat(self):
+        seen_types: list[str] = []
+        now = datetime.now(timezone.utc)
+        for cycle in range(5):
+            due = self.client.get("/api/v1/review/due")
+            self.assertEqual(due.status_code, 200)
+            word_item = next(item for item in due.json()["items"] if item["item_type"] == "word" and item["id"] == 1)
+            self.assertEqual(len(word_item["review_quizzes"]), 1)
+            qtype = word_item["review_quizzes"][0]["question_type"]
+            if seen_types:
+                self.assertNotEqual(qtype, seen_types[-1])
+            seen_types.append(qtype)
+
+            complete = self.client.post("/api/v1/review/complete", json={
+                "item_type": "word",
+                "item_id": 1,
+                "mastery": 4,
+                "question_type": qtype,
+            })
+            self.assertEqual(complete.status_code, 200)
+
+            db = self.SessionLocal()
+            try:
+                prog = db.query(UserProgress).filter_by(openid="test-user", word_id=1).one()
+                prog.next_review = now - timedelta(minutes=1)
+                latest_log = (
+                    db.query(ReviewLog)
+                    .filter_by(openid="test-user", item_type="word", item_id=1)
+                    .order_by(ReviewLog.id.desc())
+                    .first()
+                )
+                self.assertEqual(latest_log.question_type, qtype)
+                db.commit()
+            finally:
+                db.close()
+
+        self.assertEqual(len(set(seen_types[:4])), 4)
 
 
 if __name__ == "__main__":

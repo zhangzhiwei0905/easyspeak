@@ -1,6 +1,7 @@
 """Review system endpoints."""
 from app.schemas.memory_activity import MemoryActivityContext
 
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from types import SimpleNamespace
 import random
@@ -122,56 +123,62 @@ WORD_REVIEW_QUESTION_TYPES = {
     "word_phonetic_choice",
     "word_context_choice",
 }
+REVIEW_DUE_BATCH_LIMIT = 100
+ALL_REVIEW_QUESTION_TYPES = PHRASE_REVIEW_QUESTION_TYPES | WORD_REVIEW_QUESTION_TYPES | {"phrase_listening_choice"}
 
 
-def _mastery_level(mastery: Optional[int]) -> int:
-    if mastery is None:
-        return 0
-    return max(0, min(5, mastery))
+def _normalize_review_question_type(value: Optional[str]) -> Optional[str]:
+    if isinstance(value, str) and value in ALL_REVIEW_QUESTION_TYPES:
+        return value
+    return None
 
 
-def _question_count_for_mastery(mastery: Optional[int]) -> int:
-    level = _mastery_level(mastery)
-    if level <= 1:
-        return 3
-    if level <= 3:
-        return 2
-    return 1
+def _recent_review_question_types(
+    db: Session,
+    openid: str,
+    item_keys: list[tuple[str, int]],
+) -> dict[tuple[str, int], list[str]]:
+    """Load previously completed question types per item, ordered newest-first."""
+    phrase_ids = sorted({item_id for item_type, item_id in item_keys if item_type == "phrase" and item_id})
+    word_ids = sorted({item_id for item_type, item_id in item_keys if item_type == "word" and item_id})
+    clauses = []
+    if phrase_ids:
+        clauses.append(and_(ReviewLog.item_type == "phrase", ReviewLog.item_id.in_(phrase_ids)))
+    if word_ids:
+        clauses.append(and_(ReviewLog.item_type == "word", ReviewLog.item_id.in_(word_ids)))
+    if not clauses:
+        return {}
+    rows = (
+        db.query(ReviewLog.item_type, ReviewLog.item_id, ReviewLog.question_type)
+        .filter(
+            ReviewLog.openid == openid,
+            ReviewLog.question_type.isnot(None),
+            or_(*clauses),
+        )
+        .order_by(ReviewLog.reviewed_at.desc(), ReviewLog.id.desc())
+        .all()
+    )
+    history: dict[tuple[str, int], list[str]] = {}
+    for item_type, item_id, question_type in rows:
+        if question_type:
+            history.setdefault((item_type, item_id), []).append(question_type)
+    return history
 
 
-def _review_question_groups(item_type: str, mastery: Optional[int]) -> list[list[str]]:
-    level = _mastery_level(mastery)
-    if item_type == "phrase":
-        if level <= 1:
-            return [
-                ["meaning_to_phrase_choice", "phrase_meaning_choice"],
-                ["phrase_fill_input"],
-                ["phrase_reorder"],
-            ]
-        if level <= 3:
-            return [
-                ["phrase_meaning_choice", "meaning_to_phrase_choice"],
-                ["phrase_fill_input", "phrase_reorder"],
-            ]
-        return [
-            ["phrase_reorder", "phrase_fill_input"],
-            ["meaning_to_phrase_choice", "phrase_meaning_choice"],
-        ]
-    if level <= 1:
-        return [
-            ["meaning_to_word_choice", "word_meaning_choice"],
-            ["word_phonetic_choice"],
-            ["word_context_choice"],
-        ]
-    if level <= 3:
-        return [
-            ["word_meaning_choice", "meaning_to_word_choice"],
-            ["word_context_choice", "word_phonetic_choice"],
-        ]
-    return [
-        ["word_context_choice", "word_phonetic_choice"],
-        ["meaning_to_word_choice", "word_meaning_choice"],
-    ]
+def _pick_review_question_type_order(
+    item_type: str,
+    recent_types: Optional[list[str]] = None,
+) -> list[str]:
+    """Randomize review question type while avoiding immediate repeats from prior reviews."""
+    pool = list(PHRASE_REVIEW_QUESTION_TYPES if item_type == "phrase" else WORD_REVIEW_QUESTION_TYPES)
+    valid_recent = [qt for qt in (recent_types or []) if qt in pool]
+    last_type = valid_recent[0] if valid_recent else None
+    counts = Counter(valid_recent)
+    candidates = [qt for qt in pool if qt != last_type]
+    candidates.sort(key=lambda qt: (counts[qt], random.random()))
+    if last_type is not None:
+        candidates.append(last_type)
+    return candidates
 
 
 def _build_review_question(
@@ -200,13 +207,6 @@ def _build_review_question(
         if question_type == "word_context_choice":
             return quiz_router._build_word_context_question(word, word_pool)
     return None
-
-
-def _review_fallback_types(item_type: str, used_types: set[str]) -> list[str]:
-    question_types = PHRASE_REVIEW_QUESTION_TYPES if item_type == "phrase" else WORD_REVIEW_QUESTION_TYPES
-    remaining = [question_type for question_type in question_types if question_type not in used_types]
-    random.shuffle(remaining)
-    return remaining
 
 
 def _learned_review_pools(
@@ -256,40 +256,17 @@ def _build_targeted_review_quizzes(
     word_pool: list[Word],
     learned_phrase_pool: Optional[list[Phrase]] = None,
     learned_word_pool: Optional[list[Word]] = None,
+    recent_question_types: Optional[list[str]] = None,
 ) -> list[dict]:
     item_type = "phrase" if phrase else "word"
-    target_count = _question_count_for_mastery(record.mastery)
-    questions = []
-    used_types = set()
-
-    for group in _review_question_groups(item_type, record.mastery):
-        candidates = group[:]
-        random.shuffle(candidates)
-        for question_type in candidates:
-            if question_type in used_types:
-                continue
-            question = _build_review_question_prefer_learned(
-                question_type, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
-            )
-            payload = _quiz_to_dict(question)
-            if payload:
-                questions.append(payload)
-                used_types.add(question_type)
-                break
-        if len(questions) >= target_count:
-            break
-
-    for question_type in _review_fallback_types(item_type, used_types):
-        if len(questions) >= target_count:
-            break
+    for question_type in _pick_review_question_type_order(item_type, recent_question_types):
         question = _build_review_question_prefer_learned(
             question_type, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
         )
         payload = _quiz_to_dict(question)
         if payload:
-            questions.append(payload)
-            used_types.add(question_type)
-    return questions
+            return [payload]
+    return []
 
 
 def _build_phrase_review_quizzes(phrase: Phrase, all_phrases: list[Phrase]):
@@ -377,6 +354,7 @@ def _build_review_item(
     word_pool: Optional[list[Word]] = None,
     learned_phrase_pool: Optional[list[Phrase]] = None,
     learned_word_pool: Optional[list[Word]] = None,
+    recent_question_types: Optional[list[str]] = None,
 ) -> Optional[ReviewItem]:
     phrase_pool = phrase_pool or []
     word_pool = word_pool or []
@@ -397,6 +375,7 @@ def _build_review_item(
             next_review_at=record.next_review,
             review_quizzes=_build_targeted_review_quizzes(
                 record, phrase, None, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+                recent_question_types=recent_question_types,
             ),
             stage2_quiz=stage2,
             stage3_quiz=stage3,
@@ -419,6 +398,7 @@ def _build_review_item(
             next_review_at=record.next_review,
             review_quizzes=_build_targeted_review_quizzes(
                 record, None, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+                recent_question_types=recent_question_types,
             ),
             stage2_quiz=stage2,
             stage3_quiz=stage3,
@@ -872,17 +852,23 @@ def get_due_reviews(
     items: list[ReviewItem] = []
     phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
     word_pool = db.query(Word).filter(public_item(Word)).all()
+    phrase_by_id = {p.id: p for p in phrase_pool}
+    word_by_id = {w.id: w for w in word_pool}
     learned_phrase_pool, learned_word_pool = _learned_review_pools(db, user.openid, phrase_pool, word_pool)
-    for record in unique_records[:50]:
-        phrase = None
-        word = None
-        if record.phrase_id:
-            phrase = db.query(Phrase).filter(Phrase.id == record.phrase_id).first()
-        elif record.word_id:
-            word = db.query(Word).filter(Word.id == record.word_id).first()
+    batch_records = unique_records[:REVIEW_DUE_BATCH_LIMIT]
+    batch_keys = [
+        ("phrase", record.phrase_id) if record.phrase_id else ("word", record.word_id)
+        for record in batch_records
+    ]
+    recent_types_by_key = _recent_review_question_types(db, user.openid, batch_keys)
+    for record in batch_records:
+        phrase = phrase_by_id.get(record.phrase_id) if record.phrase_id else None
+        word = word_by_id.get(record.word_id) if record.word_id else None
+        key = ("phrase", record.phrase_id) if record.phrase_id else ("word", record.word_id)
 
         item = _build_review_item(
             record, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+            recent_question_types=recent_types_by_key.get(key),
         )
         if item:
             items.append(item)
@@ -916,9 +902,36 @@ def complete_review(
         checks = {check["check_id"]: check for check in activity.manifest["checks"]}
         evidence = [grade_answer(checks[answer.check_id], answer) for answer in raw]
         passed = all(check.correct is True and not check.revealed and not check.skipped for check in evidence)
+        completed_question_type = next(
+            (
+                qt for qt in (
+                    _normalize_review_question_type(checks[answer.check_id].get("question_type"))
+                    for answer in raw
+                )
+                if qt is not None
+            ),
+            None,
+        )
+        if completed_question_type is None:
+            for resp_item in activity.response.get("items", []):
+                if resp_item.get("item_type") == update.item_type and resp_item.get("id") == update.item_id:
+                    for q in resp_item.get("review_quizzes") or []:
+                        completed_question_type = _normalize_review_question_type(q.get("question_type"))
+                        if completed_question_type is not None:
+                            break
+                    if completed_question_type is not None:
+                        break
+        if completed_question_type is None:
+            completed_question_type = _normalize_review_question_type(update.question_type)
         if claimed:
-            db.add(ReviewLog(openid=user.openid, item_type=update.item_type, item_id=update.item_id,
-                             mastery=4 if passed else 0, reviewed_at=now))
+            db.add(ReviewLog(
+                openid=user.openid,
+                item_type=update.item_type,
+                item_id=update.item_id,
+                mastery=4 if passed else 0,
+                question_type=completed_question_type,
+                reviewed_at=now,
+            ))
             update_legacy_study_day(user, now)
         feedback = event.finish(db, applied=claimed)
         db.commit()
@@ -929,8 +942,14 @@ def complete_review(
         if not has_formal_progress(db, user.openid, update.item_type, update.item_id):
             raise ValueError("review requires formally learned content")
         decisions = legacy_outcomes(db, user, "review", [(update.item_type, update.item_id, update.mastery == 0)], now)
-        db.add(ReviewLog(openid=user.openid, item_type=update.item_type, item_id=update.item_id,
-                         mastery=update.mastery, reviewed_at=now))
+        db.add(ReviewLog(
+            openid=user.openid,
+            item_type=update.item_type,
+            item_id=update.item_id,
+            mastery=update.mastery,
+            question_type=_normalize_review_question_type(update.question_type),
+            reviewed_at=now,
+        ))
         update_legacy_study_day(user, now)
         feedback = event.finish(db, applied=True)
         db.commit()
@@ -973,6 +992,7 @@ def complete_review(
                 item_type=update.item_type,
                 item_id=update.item_id,
                 mastery=update.mastery,
+                question_type=_normalize_review_question_type(update.question_type),
                 reviewed_at=now,
             )
         )
@@ -1112,17 +1132,23 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
     phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
     word_pool = db.query(Word).filter(public_item(Word)).all()
     learned_phrase_pool, learned_word_pool = _learned_review_pools(db, user.openid, phrase_pool, word_pool)
+    batch_selected = selected[:REVIEW_DUE_BATCH_LIMIT]
+    recent_types_by_key = _recent_review_question_types(
+        db,
+        user.openid,
+        [(p.state.item_type, p.state.item_id) for p in batch_selected],
+    )
     items = []
     checks = []
-    for projected in selected:
+    for projected in batch_selected:
         state, target = projected.state, projected.target
-        # Legacy builder levels 0/1 both selected three; ladder step1 needs two.
-        record = SimpleNamespace(mastery=2 if state.step == 1 else state.step,
+        record = SimpleNamespace(mastery=state.step,
             next_review=datetime.combine(state.due_on, time.min, tzinfo=SHANGHAI_TZ))
         phrase = target if state.item_type == "phrase" else None
         word = target if state.item_type == "word" else None
         item = _build_review_item(
             record, phrase, word, phrase_pool, word_pool, learned_phrase_pool, learned_word_pool,
+            recent_question_types=recent_types_by_key.get((state.item_type, state.item_id)),
         )
         item.memory = projected.data
         if not item.review_quizzes:
@@ -1135,9 +1161,10 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
         for index, question in enumerate(item.review_quizzes):
             question["check_id"] = f"{item.item_type}:{item.id}:{index}"
             checks.append({"check_id": question["check_id"], "item_type": item.item_type,
-                "item_id": item.id, "kind": "text", "accepted_answers": question["accepted_answers"]})
+                "item_id": item.id, "kind": "text", "accepted_answers": question["accepted_answers"],
+                "question_type": question["question_type"]})
         items.append(item)
-        if len(items) >= 50:
+        if len(items) >= REVIEW_DUE_BATCH_LIMIT:
             break
     response = ReviewDueResponse(items=items, total=len(selected), queue_filter=queue_filter, policy_mode=mode)
     if memory_version == 2 and items:

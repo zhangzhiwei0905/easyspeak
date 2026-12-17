@@ -20,33 +20,35 @@ export default function FeedbackReplyBanner() {
     : '/settings?feedback=open'
 
   return (
-    <div className="feedback-reply-banner" role="status" aria-live="polite">
-      <button
-        type="button"
-        className="feedback-reply-banner__main"
-        onClick={() => navigate(target, { replace: location.pathname === '/settings' })}
-      >
-        <span className="feedback-reply-banner__icon" aria-hidden>
-          <MessageSquareReply size={18} />
-        </span>
-        <span className="feedback-reply-banner__copy">
-          <strong>{title}</strong>
-          {summary.latest_preview && (
-            <span className="feedback-reply-banner__preview">{summary.latest_preview}</span>
-          )}
-        </span>
-        <span className="feedback-reply-banner__cta">
-          查看 <ArrowRight size={14} />
-        </span>
-      </button>
-      <button
-        type="button"
-        className="feedback-reply-banner__close"
-        aria-label="暂不提醒"
-        onClick={dismissFeedbackBanner}
-      >
-        <X size={15} />
-      </button>
+    <div className="feedback-reply-banner-wrap">
+      <div className="feedback-reply-banner" role="status" aria-live="polite">
+        <button
+          type="button"
+          className="feedback-reply-banner__main"
+          onClick={() => navigate(target, { replace: location.pathname === '/settings' })}
+        >
+          <span className="feedback-reply-banner__icon" aria-hidden>
+            <MessageSquareReply size={18} />
+          </span>
+          <span className="feedback-reply-banner__copy">
+            <strong>{title}</strong>
+            {summary.latest_preview && (
+              <span className="feedback-reply-banner__preview">{summary.latest_preview}</span>
+            )}
+          </span>
+          <span className="feedback-reply-banner__cta">
+            查看 <ArrowRight size={14} />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="feedback-reply-banner__close"
+          aria-label="暂不提醒"
+          onClick={dismissFeedbackBanner}
+        >
+          <X size={15} />
+        </button>
+      </div>
     </div>
   )
 }

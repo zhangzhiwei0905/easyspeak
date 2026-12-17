@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.28',
+    // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
+    date: '2026-12-17 14:03:28',
+    summary: '优化移动端反馈回复通知安全区布局与意见反馈软键盘滚动体验：1. 管理员回复反馈后的顶部提示横幅（FeedbackReplyBanner）增加顶部与左右安全区避让（--sat / safe-area-inset-*），彻底解决在全面屏机型下超出可视区域、与顶部状态栏/电池栏重叠的问题，并优化窄屏标题换行与图片预览关闭按钮安全区；2. 意见反馈弹窗（UserFeedbackSheet）改为 Portal 挂载至顶层、移动端输入框字号提升至 16px 阻止 iOS 聚焦自动放大，并在弹窗打开期间锁定背景页面滚动、实时同步 visualViewport 高度，关闭键盘或弹窗后自动还原页面滚动位置，彻底消除输入后整页残留滚动条的问题。',
+  },
+  {
     version: '0.28.27',
     // 上海时区版本化 Web 发布标识；API 实际激活时刻另记于发布记录。
     date: '2026-12-17 11:43:42',

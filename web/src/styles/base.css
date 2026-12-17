@@ -423,6 +423,7 @@ html {
 /* ===== Responsive application shell ===== */
 .app-shell {
   min-height: 100dvh;
+  overflow-x: clip;
 }
 
 .app-main {

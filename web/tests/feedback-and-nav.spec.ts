@@ -459,3 +459,140 @@ test('vocab mobile back button and in-settings feedback banner keep history mini
   await expect(page).toHaveURL(/\/profile$/)
 })
 
+test('feedback reply banner respects top safe-area inset and never overflows mobile viewport', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/feedback/unread', (route) => route.fulfill({
+    json: {
+      unread_count: 2,
+      unread_threads: 1,
+      latest_feedback_id: 91,
+      latest_status: 'accepted',
+      latest_reward_seconds: 600,
+      latest_preview: '感谢你的细致建议，我们已经在最新版本中优化了这一体验并为你发放了对话额度',
+      latest_at: '2026-12-17T04:00:00Z',
+    },
+  }))
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const path of ['/', '/settings']) {
+    await page.goto(path)
+    await page.evaluate(() => document.documentElement.style.setProperty('--sat', '59px'))
+    const banner = page.locator('.feedback-reply-banner')
+    await expect(banner).toBeVisible()
+    await expect(banner).toContainText('反馈已采纳 · 获赠 10 分钟对话额度')
+
+    const box = await banner.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.y).toBeGreaterThanOrEqual(65)
+    expect(box!.x).toBeGreaterThanOrEqual(12)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(378)
+
+    const metrics = await page.evaluate(() => {
+      const bannerEl = document.querySelector('.feedback-reply-banner')
+      const pageEl = document.querySelector('.app-main > .page')
+      const firstChild = pageEl?.firstElementChild ?? pageEl
+      const bRect = bannerEl?.getBoundingClientRect()
+      const cRect = firstChild?.getBoundingClientRect()
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        gap: bRect && cRect ? cRect.top - bRect.bottom : 999,
+      }
+    })
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(390)
+    expect(metrics.gap).toBeLessThan(48)
+  }
+})
+
+test('feedback sheet prevents mobile zoom, locks background scroll during input, and restores Settings cleanly', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/feedback/mine', (route) => route.fulfill({
+    json: {
+      items: [{
+        id: 77,
+        content: '想在反馈弹窗里确认跟进回复输入体验',
+        image_urls: [],
+        status: 'pending',
+        reward_seconds: 0,
+        admin_note: null,
+        messages: [{
+          id: 1,
+          sender_role: 'admin',
+          content: '收到，可以补充下具体场景吗？',
+          image_urls: [],
+          created_at: '2026-12-17T04:10:00Z',
+        }],
+        user_unread_count: 0,
+        admin_unread_count: 0,
+        last_sender_role: 'admin',
+        last_message_at: '2026-12-17T04:10:00Z',
+        created_at: '2026-12-17T04:00:00Z',
+        reviewed_at: null,
+      }],
+      reward_minutes: 10,
+      unread_count: 0,
+    },
+  }))
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible()
+
+  const initialMetrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+    scrollY: window.scrollY,
+  }))
+  expect(initialMetrics.scrollWidth).toBeLessThanOrEqual(390)
+  expect(initialMetrics.scrollY).toBe(0)
+
+  await page.getByRole('button', { name: /意见反馈/ }).click()
+  const dialog = page.getByRole('dialog', { name: '意见反馈' })
+  await expect(dialog).toBeVisible()
+
+  const openState = await page.evaluate(() => {
+    const mask = document.querySelector('.sheet-mask--feedback')
+    const draftTextarea = document.querySelector('.feedback-sheet__textarea')
+    return {
+      portaledToBody: mask?.parentElement === document.body,
+      bodyPosition: document.body.style.position,
+      bodyOverflow: document.body.style.overflow,
+      draftFontSize: draftTextarea ? Number.parseFloat(getComputedStyle(draftTextarea).fontSize) : 0,
+    }
+  })
+  expect(openState.portaledToBody).toBe(true)
+  expect(openState.bodyPosition).toBe('fixed')
+  expect(openState.bodyOverflow).toBe('hidden')
+  expect(openState.draftFontSize).toBeGreaterThanOrEqual(16)
+
+  await dialog.locator('.feedback-sheet__item-trigger').click()
+  const replyTextarea = dialog.getByPlaceholder('继续回复或补充说明...')
+  await expect(replyTextarea).toBeVisible()
+  const replyFontSize = await replyTextarea.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))
+  expect(replyFontSize).toBeGreaterThanOrEqual(16)
+
+  const draftTextarea = dialog.getByPlaceholder(/请描述你遇到的问题或改进建议/)
+  await draftTextarea.focus()
+  await draftTextarea.fill('测试输入后恢复滚动状态')
+  await draftTextarea.evaluate((el) => (el as HTMLTextAreaElement).blur())
+
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  const closedState = await page.evaluate(() => ({
+    bodyPosition: document.body.style.position,
+    bodyOverflow: document.body.style.overflow,
+    htmlOverflow: document.documentElement.style.overflow,
+    scrollX: window.scrollX,
+    scrollY: window.scrollY,
+    scrollWidth: document.documentElement.scrollWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+  }))
+  expect(closedState.bodyPosition).toBe('')
+  expect(closedState.bodyOverflow).toBe('')
+  expect(closedState.htmlOverflow).toBe('')
+  expect(closedState.scrollX).toBe(0)
+  expect(closedState.scrollY).toBe(0)
+  expect(closedState.scrollWidth).toBeLessThanOrEqual(390)
+  expect(closedState.scrollHeight).toBe(initialMetrics.scrollHeight)
+})
+

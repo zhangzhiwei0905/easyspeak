@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, ImagePlus, Loader2, Send, X } from 'lucide-react'
 import { api, apiAssetUrl } from '../lib/api'
 import { applyFeedbackUnreadCount } from '../lib/feedbackNotifications'
@@ -55,6 +56,157 @@ export default function UserFeedbackSheet({
 
   const draftFileRef = useRef<HTMLInputElement>(null)
   const replyFileRefs = useRef<Record<number, HTMLInputElement | null>>({})
+  const maskRef = useRef<HTMLDivElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  const lightboxUrlRef = useRef(lightboxUrl)
+  const focusScrollTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+    lightboxUrlRef.current = lightboxUrl
+  })
+
+  const handleClose = useCallback(() => {
+    const activeEl = document.activeElement
+    if (activeEl instanceof HTMLElement && sheetRef.current?.contains(activeEl)) {
+      activeEl.blur()
+    }
+    onCloseRef.current()
+  }, [])
+
+  const scrollInputIntoSheet = useCallback((el: HTMLTextAreaElement) => {
+    if (focusScrollTimerRef.current !== null) {
+      window.clearTimeout(focusScrollTimerRef.current)
+    }
+    focusScrollTimerRef.current = window.setTimeout(() => {
+      focusScrollTimerRef.current = null
+      if (el.isConnected) {
+        el.scrollIntoView({ block: 'nearest' })
+      }
+    }, 120)
+  }, [])
+
+  useEffect(() => {
+    const html = document.documentElement
+    const body = document.body
+    const savedScrollY = window.scrollY
+    const savedScrollX = window.scrollX
+    const scrollbarWidth = Math.max(0, window.innerWidth - html.clientWidth)
+
+    const prevHtmlOverflow = html.style.overflow
+    const prevHtmlOverscroll = html.style.overscrollBehavior
+    const prevBodyOverflow = body.style.overflow
+    const prevBodyPosition = body.style.position
+    const prevBodyTop = body.style.top
+    const prevBodyLeft = body.style.left
+    const prevBodyRight = body.style.right
+    const prevBodyWidth = body.style.width
+    const prevBodyPaddingRight = body.style.paddingRight
+
+    const snapWindowScroll = (x: number, y: number) => {
+      const prevBehavior = html.style.scrollBehavior
+      html.style.scrollBehavior = 'auto'
+      window.scrollTo(x, y)
+      html.scrollTop = y
+      body.scrollTop = y
+      html.style.scrollBehavior = prevBehavior
+    }
+
+    html.style.overflow = 'hidden'
+    html.style.overscrollBehavior = 'none'
+    body.style.overflow = 'hidden'
+    body.style.position = 'fixed'
+    body.style.top = `-${savedScrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.width = '100%'
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`
+    }
+
+    let focusOutTimer: number | null = null
+    let restoreRaf: number | null = null
+
+    const syncViewport = () => {
+      const mask = maskRef.current
+      const vv = window.visualViewport
+      if (mask && vv) {
+        mask.style.setProperty('--feedback-vv-height', `${Math.round(vv.height)}px`)
+        mask.style.setProperty('--feedback-vv-top', `${Math.round(vv.offsetTop)}px`)
+        mask.classList.toggle('is-keyboard-open', window.innerHeight - vv.height > 120)
+      } else if (mask) {
+        mask.style.removeProperty('--feedback-vv-height')
+        mask.style.removeProperty('--feedback-vv-top')
+        mask.classList.remove('is-keyboard-open')
+      }
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        snapWindowScroll(0, 0)
+      }
+    }
+
+    syncViewport()
+
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', syncViewport)
+    vv?.addEventListener('scroll', syncViewport)
+    window.addEventListener('resize', syncViewport)
+
+    const sheetEl = sheetRef.current
+    const onFocusOut = () => {
+      if (focusOutTimer !== null) window.clearTimeout(focusOutTimer)
+      focusOutTimer = window.setTimeout(() => {
+        focusOutTimer = null
+        const activeEl = document.activeElement
+        if (
+          !activeEl
+          || !(activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement)
+        ) {
+          syncViewport()
+        }
+      }, 80)
+    }
+    sheetEl?.addEventListener('focusout', onFocusOut)
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (lightboxUrlRef.current) {
+        setLightboxUrl(null)
+        return
+      }
+      handleClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+
+    return () => {
+      vv?.removeEventListener('resize', syncViewport)
+      vv?.removeEventListener('scroll', syncViewport)
+      window.removeEventListener('resize', syncViewport)
+      sheetEl?.removeEventListener('focusout', onFocusOut)
+      document.removeEventListener('keydown', onKeyDown)
+      if (focusOutTimer !== null) window.clearTimeout(focusOutTimer)
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current)
+        focusScrollTimerRef.current = null
+      }
+      if (restoreRaf !== null) window.cancelAnimationFrame(restoreRaf)
+
+      html.style.overflow = prevHtmlOverflow
+      html.style.overscrollBehavior = prevHtmlOverscroll
+      body.style.overflow = prevBodyOverflow
+      body.style.position = prevBodyPosition
+      body.style.top = prevBodyTop
+      body.style.left = prevBodyLeft
+      body.style.right = prevBodyRight
+      body.style.width = prevBodyWidth
+      body.style.paddingRight = prevBodyPaddingRight
+
+      snapWindowScroll(savedScrollX, savedScrollY)
+      restoreRaf = window.requestAnimationFrame(() => {
+        snapWindowScroll(savedScrollX, savedScrollY)
+      })
+    }
+  }, [handleClose])
 
   const markRead = useCallback(async (feedbackId: number) => {
     try {
@@ -235,21 +387,28 @@ export default function UserFeedbackSheet({
     [draftImages.length, feedbackText, submittingFeedback, uploadingDraftImg],
   )
 
-  return (
+  return createPortal(
     <div
-      className="sheet-mask"
+      ref={maskRef}
+      className="sheet-mask sheet-mask--feedback"
       role="presentation"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget) handleClose()
       }}
     >
-      <div className="sheet feedback-sheet" role="dialog" aria-modal="true" aria-label="意见反馈">
+      <div
+        ref={sheetRef}
+        className="sheet feedback-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="意见反馈"
+      >
         <div className="feedback-sheet__head">
           <div>
             <h2>意见反馈</h2>
             <p>支持上传截图并与管理员多轮沟通，采纳后将赠送 {rewardMinutes} 分钟 AI 对话时长。</p>
           </div>
-          <button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="icon-button" aria-label="关闭" onClick={handleClose}>
             <X size={16} />
           </button>
         </div>
@@ -261,6 +420,7 @@ export default function UserFeedbackSheet({
             maxLength={1000}
             placeholder="请描述你遇到的问题或改进建议（至少 5 个字，可附截图）..."
             value={feedbackText}
+            onFocus={(e) => scrollInputIntoSheet(e.currentTarget)}
             onChange={(e) => setFeedbackText(e.target.value)}
           />
 
@@ -431,6 +591,7 @@ export default function UserFeedbackSheet({
                               placeholder="继续回复或补充说明..."
                               value={replyText[item.id] ?? ''}
                               disabled={isSending}
+                              onFocus={(e) => scrollInputIntoSheet(e.currentTarget)}
                               onChange={(e) =>
                                 setReplyText((prev) => ({ ...prev, [item.id]: e.target.value }))
                               }
@@ -534,6 +695,7 @@ export default function UserFeedbackSheet({
           <img src={lightboxUrl} alt="反馈大图" onClick={(e) => e.stopPropagation()} />
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -2,11 +2,28 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.27 Gemini provider proxy routing', () => {
+test('current release notes describe v0.28.28 mobile feedback safe-area and keyboard scroll fixes', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.27')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 11:43:42')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.28')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 14:03:28')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of [
+    'FeedbackReplyBanner',
+    '安全区',
+    '电池栏',
+    'UserFeedbackSheet',
+    '16px',
+    'visualViewport',
+    '滚动条',
+  ]) {
+    expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.27 release notes describe v0.28.27 Gemini provider proxy routing', () => {
+  const v02827 = APP_CHANGELOG.find((entry) => entry.version === '0.28.27')
+  expect(v02827?.date).toBe('2026-12-17 11:43:42')
+  expect(v02827?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of [
     'Gemini',
     'generativelanguage.googleapis.com',
@@ -15,7 +32,7 @@ test('current release notes describe v0.28.27 Gemini provider proxy routing', ()
     '[redacted]',
     '1200',
   ]) {
-    expect(LATEST_CHANGELOG.summary).toContain(change)
+    expect(v02827?.summary).toContain(change)
   }
 })
 

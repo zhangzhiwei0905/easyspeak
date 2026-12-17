@@ -421,6 +421,7 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       ios: { url: 'https://testflight.apple.com/join/Cn6PTJf7', latest_version: '0.28.3', notes: '', channel: 'testflight' },
     })
     if (path === '/tts') return route.fulfill({ contentType: 'audio/wav', body: silentWave() })
+    if (path === '/camp/me') return json({ visible: false, camps: [] })
     return json({ detail: `Unhandled fixture: ${path}` }, 404)
   })
   return calls

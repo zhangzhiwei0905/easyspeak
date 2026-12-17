@@ -1,0 +1,522 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test, expect, type Page } from '@playwright/test'
+import { mockApp } from './fixtures'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const SCREENSHOT_DIR = path.resolve(__dirname, '../../design/travel-camp-demo/screenshots')
+
+function buildMockDay0() {
+  return {
+    day: 0,
+    title: '开营',
+    icon: '🎒',
+    subtitle: '目标卡 · 5 分钟基线测评 · 6 句救命句',
+    can_do: '设定旅行目标，测出当前起点，并熟记 6 句万能救命表达。',
+    destinations: [
+      { key: 'London', label_zh: '伦敦' },
+      { key: 'Tokyo', label_zh: '东京' },
+    ],
+    depart_windows: [
+      { key: '1m', label_zh: '1 个月内' },
+      { key: '3m', label_zh: '3 个月内' },
+    ],
+    lifesavers: [
+      { id: 'ls1', en: "Sorry, I don't understand. Could you say that again?", zh: '不好意思，我没听懂，能再说一遍吗？', when_zh: '没听懂时' },
+      { id: 'ls2', en: 'Could you speak more slowly, please?', zh: '能说慢一点吗？', when_zh: '语速太快时' },
+    ],
+    baseline_speaking: [
+      { id: 'bs1', scene_zh: '机场值机', zh_prompt: '我想办理去伦敦的航班值机。', intent: '值机', reference: ["I'd like to check in for the flight to London."] },
+    ],
+    baseline_listening: [
+      { id: 'bl1', audio_en: 'Your flight is delayed by two hours.', question_zh: '航班怎么了？', options_zh: ['延误两小时', '准点起飞', '取消了'], answer: 0, explain_zh: 'delayed by two hours' },
+    ],
+  }
+}
+
+function buildMockDay1() {
+  return {
+    day: 1,
+    title: '机场：值机、安检、登机',
+    icon: '✈️',
+    subtitle: '值机 · 选座 · 托运 · 延误广播',
+    can_do: '能独立办完值机、选座、托运行李，听懂延误与登机口变更广播的关键信息。',
+    review_items: [
+      { id: 'ls1', en: "Sorry, I don't understand. Could you say that again?", zh: '不好意思，我没听懂，能再说一遍吗？', hint_zh: '没听懂时' },
+    ],
+    expressions: [
+      {
+        id: 'd1e4',
+        en: 'Could I have a [[window]] seat, please?',
+        zh: '能给我一个靠窗座位吗？',
+        function_zh: '值机选座时',
+        slot: { token: 'window', options: ['window', 'aisle', 'front-row'] },
+        example: 'Could I have a window seat, please?',
+        tip_zh: 'aisle 的 s 不发音，读作 /aɪl/。',
+        replies: [
+          { en: 'Window or aisle?', zh: '靠窗还是靠过道？' },
+          { en: "Sure, I've put you in 24A.", zh: '好的，给您安排了 24A。' },
+        ],
+      },
+    ],
+    listening: [
+      {
+        id: 'd1l3',
+        audio_en: 'Your flight is delayed by two hours. Boarding starts at eight forty.',
+        question_zh: '现在几点开始登机？',
+        options_zh: ['6:40', '8:40', '8:14'],
+        answer: 1,
+        explain_zh: 'eight forty = 8:40。',
+      },
+    ],
+    speaking: [
+      {
+        id: 'd1s4',
+        kind: 'variant',
+        zh_prompt: '你想坐得方便走动，跟值机员要一个靠过道的座位。',
+        intent: '请求靠过道座位',
+        reference: ['Could I have an aisle seat, please?'],
+        hints: ['关键词：aisle seat', '句首：Could I have an…', '参考：Could I have an aisle seat, please?'],
+      },
+    ],
+    roleplay: {
+      ai_role: '机场值机柜台工作人员',
+      user_role: '前往伦敦的旅客',
+      setting: '伦敦航班值机柜台',
+      opening_line: 'Good morning! Where are you flying today?',
+      tasks: [
+        { id: 't1', label_zh: '完成值机并选靠窗座位' },
+        { id: 't2', label_zh: '突发：问清延误后新登机时间' },
+      ],
+      complication: { after_user_turn: 1, instruction_en: 'Delay', label_zh: '航班延误 2 小时' },
+      lifesaver_hint: '听不清时可用 Could you say that again?',
+    },
+    checkin_task: {
+      prompt_zh: '用 30 秒模拟值机并确认登机口。',
+      suggested: ['check in', 'window seat', 'gate'],
+    },
+  }
+}
+
+async function setupCampMocks(
+  page: Page,
+  opts: { visible?: boolean; enrolled?: boolean; activeDay1?: boolean; roleplayFailFirst?: boolean } = {},
+) {
+  const funnelEvents: Array<{ event: string; metadata?: Record<string, unknown> }> = []
+  let enrolled = Boolean(opts.enrolled || opts.activeDay1)
+  let status: 'onboarding' | 'active' | 'finished' = opts.activeDay1 ? 'active' : 'onboarding'
+  let roleplayFailOnce = Boolean(opts.roleplayFailFirst)
+  let day1Done = false
+  const day1StepsDone = new Set<string>()
+
+  await page.route('**/api/v1/learn/funnel-events', async (route) => {
+    const body = route.request().postDataJSON() as { events?: Array<{ event: string; metadata?: Record<string, unknown> }> }
+    if (Array.isArray(body?.events)) funnelEvents.push(...body.events)
+    await route.fulfill({ status: 202, json: { accepted: body?.events?.length ?? 0 } })
+  })
+
+  await page.route('**/api/v1/camp/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const pathName = url.pathname.replace('/api/v1/camp', '')
+    const json = (data: unknown, st = 200) => route.fulfill({ status: st, json: data })
+
+    const makeEnrollment = () => {
+      if (!enrolled) return null
+      return {
+        status,
+        channel: 'free',
+        destination: 'London',
+        depart_window: '1m',
+        level: 'basic',
+        current_day: status === 'onboarding' ? 0 : 1,
+        completed_days: day1Done ? 1 : 0,
+        start_date: '2026-12-17',
+        expires_on: '2026-12-26',
+        days_left: 10,
+        today_done: day1Done,
+        today_steps_done: [...day1StepsDone],
+        makeup_used: false,
+        makeup_available: false,
+        unlock_all: false,
+        baseline: status === 'active' ? { speak_avg: 82, listen_pct: 100, score: 89, scenes_ready: 1, scenes_total: 7 } : null,
+        final: null,
+        finished_at: null,
+      }
+    }
+
+    if (pathName === '/me') {
+      if (!opts.visible) return json({ visible: false, camps: [] })
+      return json({
+        visible: true,
+        camps: [{
+          slug: 'travel',
+          title: '出国旅行 7 天打卡营',
+          subtitle: '7 天搞定 7 个关键场景',
+          price_cents: 0,
+          original_price_cents: 990,
+          enrollment: makeEnrollment(),
+        }],
+      })
+    }
+    if (!opts.visible) return json({ detail: 'not found' }, 404)
+
+    if (pathName === '/travel') {
+      return json({
+        slug: 'travel',
+        title: '出国旅行 7 天打卡营',
+        subtitle: '7 天，每天约 15 分钟，独立搞定出国旅行的 7 个关键场景',
+        content_version: 'travel-v1',
+        price_cents: 0,
+        original_price_cents: 990,
+        window_days: 10,
+        makeup_extend_days: 3,
+        syllabus: [
+          { day: 0, title: '开营', icon: '🎒', subtitle: '目标卡 · 基线测评', can_do: '' },
+          { day: 1, title: '机场：值机、安检、登机', icon: '✈️', subtitle: '值机 · 选座', can_do: '' },
+        ],
+        steps_overview: [
+          { key: 'review', title: '复习昨日', minutes: 2, desc: '' },
+          { key: 'learn', title: '学新表达', minutes: 5, desc: '' },
+          { key: 'listen', title: '听力辨认', minutes: 3, desc: '' },
+          { key: 'speak', title: '开口翻译', minutes: 3, desc: '' },
+          { key: 'roleplay', title: 'AI 角色扮演', minutes: 3, desc: '' },
+          { key: 'checkin', title: '打卡输出', minutes: 1, desc: '' },
+        ],
+        rules_zh: ['10 天窗口完成 7 课即可结营'],
+        fit_zh: ['1–6 个月内有出国计划'],
+        not_fit_zh: ['零基础'],
+        enrollment: makeEnrollment(),
+      })
+    }
+    if (pathName === '/travel/enroll') {
+      enrolled = true
+      status = 'onboarding'
+      return json({ enrollment: makeEnrollment() })
+    }
+    if (pathName === '/travel/onboarding') {
+      return json({ enrollment: makeEnrollment() })
+    }
+    if (pathName === '/travel/home') {
+      return json({
+        enrollment: makeEnrollment(),
+        destinations: [{ key: 'London', label_zh: '伦敦' }],
+        depart_windows: [{ key: '1m', label_zh: '1 个月内' }],
+        days: [
+          { day: 0, title: '开营', icon: '🎒', subtitle: '目标卡 · 基线测评', can_do: '', state: 'done', steps_done: ['goal'], total_steps: 4, score: 89, completed_at: '2026-12-17T00:00:00Z' },
+          { day: 1, title: '机场：值机、安检、登机', icon: '✈️', subtitle: '值机 · 选座 · 托运', can_do: '', state: day1Done ? 'done' : 'today', steps_done: [...day1StepsDone], total_steps: 6, score: day1Done ? 90 : null, completed_at: day1Done ? '2026-12-17T01:00:00Z' : null },
+          { day: 2, title: '入境与市内交通', icon: '🛂', subtitle: '入境问答 · 买票', can_do: '', state: 'locked', steps_done: [], total_steps: 6, score: null, completed_at: null },
+        ],
+        expires_on: '2026-12-26',
+        days_left: 10,
+        makeup_available: false,
+        rules_zh: ['10 天窗口完成 7 课即可结营'],
+      })
+    }
+    if (pathName === '/travel/days/0') {
+      return json({
+        enrollment: makeEnrollment(),
+        content: buildMockDay0(),
+        progress: { day: 0, steps: {}, steps_done: [], completed_at: null, score: null, attempts: {} },
+        retake_allowed: false,
+      })
+    }
+    if (pathName === '/travel/days/1') {
+      return json({
+        enrollment: makeEnrollment(),
+        content: buildMockDay1(),
+        progress: { day: 1, steps: {}, steps_done: [...day1StepsDone], completed_at: null, score: null, attempts: {} },
+        retake_allowed: false,
+      })
+    }
+    if (pathName.startsWith('/travel/days/1/steps/')) {
+      const step = pathName.split('/').pop()!
+      day1StepsDone.add(step)
+      return json({ day: 1, step, steps_done: [...day1StepsDone] })
+    }
+    if (pathName === '/travel/speak') {
+      const formStr = req.postData() ?? ''
+      const isCheckin = formStr.includes('name="step"\r\n\r\ncheckin') || formStr.includes('checkin')
+      if (isCheckin) {
+        return json({
+          attempt_id: 2,
+          day: 1,
+          step: 'checkin',
+          item_id: 'checkin',
+          score: 75,
+          hint_level: 0,
+          skipped: false,
+          transcript: "I'd like to check in and have a window seat at gate 12.",
+          input_mode: 'text',
+          feedback: { matched_keywords: ['check in', 'window seat', 'gate'], suggested_count: 3 },
+        })
+      }
+      return json({
+        attempt_id: 1,
+        day: 1,
+        step: 'speak',
+        item_id: 'd1s4',
+        score: 85,
+        hint_level: 1,
+        skipped: false,
+        transcript: 'Could I have an aisle seat, please?',
+        input_mode: 'text',
+        feedback: {
+          score: 85,
+          verdict: 'good',
+          dimension_scores: { semantic_accuracy: 28, grammar: 22, expression_flow: 18, naturalness: 13, context_fit: 9 },
+          corrected_translation: 'Could I have an aisle seat, please?',
+          most_natural_version: 'Could I have an aisle seat, please?',
+          alternative_versions: [],
+          diagnoses: [],
+          overall_comment_zh: '表达非常清楚礼貌！',
+          retry_focus: '',
+        },
+      })
+    }
+    if (pathName === '/travel/roleplay/start') {
+      return json({
+        session_id: 'rp-1',
+        day: 1,
+        opening: 'Good morning! Where are you flying today?',
+        tasks: [
+          { id: 't1', label_zh: '完成值机并选靠窗座位' },
+          { id: 't2', label_zh: '突发：问清延误后新登机时间' },
+        ],
+        lifesaver_hint: '听不清时可用 Could you say that again?',
+        max_user_turns: 12,
+      })
+    }
+    if (pathName === '/travel/roleplay/rp-1/turn') {
+      if (roleplayFailOnce) {
+        roleplayFailOnce = false
+        return json({ detail: { code: 'roleplay_ai_failed', message: 'AI 暂时没有回应，请重试' } }, 502)
+      }
+      return json({
+        reply: 'Sure! Your flight is delayed to 8:40 at Gate 12.',
+        transcript: "I'd like to check in for London and have a window seat.",
+        input_mode: 'text',
+        tasks: { t1: true, t2: true },
+        complication_fired: true,
+        complication_label: '航班延误 2 小时',
+        lifesaver_used: false,
+        user_turns: 1,
+        ended: true,
+      })
+    }
+    if (pathName === '/travel/roleplay/rp-1/finish') {
+      day1StepsDone.add('roleplay')
+      return json({
+        session_id: 'rp-1',
+        passed: true,
+        tasks: { t1: true, t2: true },
+        score: 90,
+        corrections: [{ said: 'Window', better: 'Could I have a window seat, please?', why_zh: '用完整句更自然' }],
+        rescue_zh: '突发延误应对得很及时',
+      })
+    }
+    if (pathName === '/travel/days/1/checkin') {
+      day1Done = true
+      day1StepsDone.add('checkin')
+      return json({
+        completed: true,
+        finished: false,
+        reward_seconds: 0,
+        score: 88,
+        enrollment: makeEnrollment(),
+      })
+    }
+    return json({ detail: `Unhandled camp path: ${pathName}` }, 404)
+  })
+
+  return { funnelEvents }
+}
+
+test('1. invisible user sees no camp entry on Home and no tab in Practice', async ({ page }) => {
+  await mockApp(page)
+  await setupCampMocks(page, { visible: false })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.locator('.push-card')).toBeVisible()
+  await expect(page.locator('.camp-entry')).toHaveCount(0)
+
+  await page.goto('/practice/review')
+  await expect(page.locator('.practice-tabs')).toBeVisible()
+  await expect(page.locator('.practice-tabs')).not.toContainText('训练营')
+})
+
+test('2 & 6. allowlisted user sees ¥0 / ¥9.9 ad, enrolls into Day0, and emits funnel events', async ({ page }) => {
+  await mockApp(page)
+  const { funnelEvents } = await setupCampMocks(page, { visible: true, enrolled: false })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+
+  const entry = page.locator('.camp-entry--ad')
+  await expect(entry).toBeVisible()
+  await expect(entry).toContainText('¥0')
+  await expect(entry).toContainText('¥9.9')
+  await entry.screenshot({ path: path.join(SCREENSHOT_DIR, '01-home-ad-390.png') })
+
+  await entry.getByRole('button', { name: /免费领取/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel/)
+  await expect(page.getByText('7 天旅程课纲')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02-landing-390.png') })
+
+  await page.getByRole('button', { name: /免费领取/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/start/)
+  await expect(page.getByText('你要去哪里？')).toBeVisible()
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03-onboarding-390.png') })
+
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect.poll(() => funnelEvents.map((e) => e.event)).toEqual(
+    expect.arrayContaining(['camp_ad_viewed', 'camp_ad_clicked', 'camp_landing_viewed', 'camp_enroll_clicked']),
+  )
+})
+
+test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow including slot, hint ladder, 502 retry and checkin', async ({ page }) => {
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, activeDay1: true, roleplayFailFirst: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+
+  await expect(page.locator('.camp-entry')).toContainText('DAY 1/7')
+  await page.goto('/camp/travel/home')
+  await expect(page.getByText('旅程路线')).toBeVisible()
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04-camp-home-390.png') })
+
+  await page.goto('/camp/travel/day/1')
+
+  // Step 1: Review
+  await page.getByRole('button', { name: '想好了，翻看答案' }).click()
+  await page.getByRole('button', { name: '记得' }).click()
+
+  // Step 2: Expressions + slot switch
+  await expect(page.locator('.camp-slot')).toHaveText('window')
+  await page.getByRole('button', { name: 'aisle', exact: true }).click()
+  await expect(page.locator('.camp-slot')).toHaveText('aisle')
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-day1-expression-390.png') })
+  await page.getByRole('button', { name: /学完了，去听力辨认/ }).click()
+
+  // Step 3: Listening
+  await page.getByRole('button', { name: '8:40', exact: true }).click()
+  await page.getByRole('button', { name: /继续下一步/ }).click()
+
+  // Step 4: Speaking with hint ladder + text mode
+  await page.getByRole('button', { name: /卡住了？看提示/ }).click()
+  await expect(page.getByText('关键词：aisle seat')).toBeVisible()
+  await page.getByRole('button', { name: /切换打字模式/ }).click()
+  await page.getByLabel('输入英文表达').fill('Could I have an aisle seat, please?')
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-day1-speak-390.png') })
+  await page.getByRole('button', { name: '提交打分' }).click()
+  await expect(page.getByText('85')).toBeVisible()
+  await page.getByRole('button', { name: /完成口语练习/ }).click()
+
+  // Step 5: Roleplay with 502 retry & task checkmarks
+  await page.getByRole('button', { name: /切换打字/ }).click()
+  await page.getByLabel('角色扮演回复输入').fill("I'd like to check in for London and have a window seat.")
+  await page.getByLabel('角色扮演回复输入').press('Enter')
+  await expect(page.getByText('AI 暂时没有回应，请重试')).toBeVisible()
+  await page.getByRole('button', { name: /重试这一轮/ }).click()
+  await expect(page.getByText(/对话通关/)).toBeVisible()
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-day1-roleplay-390.png') })
+  await page.getByRole('button', { name: /继续下一步/ }).click()
+
+  // Step 6: Checkin card
+  await page.getByRole('button', { name: /切换打字打卡/ }).click()
+  await page.getByLabel('打卡输出文本').fill("I'd like to check in and have a window seat at gate 12.")
+  await page.getByRole('button', { name: /提交打卡并生成卡片/ }).click()
+  await expect(page.getByText('🎉 Day 1 打卡成功')).toBeVisible()
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08-day1-checkin-390.png') })
+})
+
+test('5. Admin camp panel renders overview, students drawer and settings', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const url = new URL(route.request().url())
+    const p = url.pathname
+    const json = (data: unknown) => route.fulfill({ json: data })
+    if (p.endsWith('/ai/config')) return json({ provider: 'deepseek', api_key: '***' })
+    if (p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
+    if (p.endsWith('/users/new-summary')) return json({ new_count: 0 })
+    if (p.endsWith('/camp/overview')) {
+      return json({
+        funnel: [
+          { key: 'camp_ad_viewed', label: '广告曝光', count: 5 },
+          { key: 'enrolled', label: '报名成功', count: 2 },
+        ],
+        by_channel: { free: 1, redeem: 1, admin: 0 },
+        daily: [{ date: '2026-12-17', enrolls: 2, checkins: 1 }],
+        codes: { total: 10, used: 1 },
+        totals: { enrolled: 2, finished: 0, passed: 0, orders: 2 },
+      })
+    }
+    if (p.endsWith('/camp/students')) {
+      return json({
+        total: 1,
+        page: 1,
+        size: 50,
+        items: [{
+          openid: 'sms:13800008678',
+          openid_masked: 'sms:138****8678',
+          nickname: '旅行测试8678',
+          account_label: '138****8678',
+          account_type: 'sms',
+          channel: 'free',
+          enrolled_at: '2026-12-17T01:00:00Z',
+          destination: 'Tokyo',
+          level: 'basic',
+          status: 'active',
+          completed_days: 1,
+          current_day: 2,
+          unlock_all: false,
+          expires_on: '2026-12-26',
+          last_active_at: '2026-12-17T02:00:00Z',
+          baseline_score: 78,
+          final_score: null,
+          final_level: null,
+        }],
+      })
+    }
+    if (p.includes('/camp/students/')) {
+      return json({
+        user: { openid: 'sms:13800008678', openid_masked: 'sms:138****8678', nickname: '旅行测试8678', account_label: '138****8678', account_type: 'sms' },
+        enrollment: { id: 1, status: 'active', channel: 'free', destination: 'Tokyo', depart_window: '1m', level: 'basic', start_date: '2026-12-17', expires_on: '2026-12-26', makeup_used: false, unlock_all: false, baseline: null, final: null, finished_at: null, last_active_at: null, created_at: null },
+        days: [{ day: 1, title: '机场', steps: { learn: { done_at: '2026-12-17T01:10:00Z' } }, started_at: null, completed_at: '2026-12-17T01:20:00Z', score: 88 }],
+        attempts: [],
+        roleplays: [],
+        funnel_timeline: [{ event: 'camp_ad_viewed', at: '2026-12-17T01:00:00Z', metadata: {} }],
+      })
+    }
+    if (p.endsWith('/camp/settings')) {
+      return json({
+        enabled: true,
+        public: false,
+        allowlist: '8678',
+        slug: 'travel',
+        title: '出国旅行 7 天打卡营',
+        price_cents: 0,
+        original_price_cents: 990,
+        content_version: 'travel-v1',
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '训练营' }).click()
+  await expect(page.getByText('近 30 天转化漏斗')).toBeVisible()
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09-admin-overview.png') })
+
+  await page.getByRole('tab', { name: '学员' }).click()
+  await expect(page.getByText('旅行测试8678')).toBeVisible()
+  await page.getByText('旅行测试8678').click()
+  await expect(page.getByRole('button', { name: /解锁全部天数/ })).toBeVisible()
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, '10-admin-student-drawer.png') })
+  await page.getByRole('button', { name: '关闭详情' }).click()
+
+  await page.getByRole('tab', { name: '设置' }).click()
+  await expect(page.getByLabel(/白名单/)).toHaveValue('8678')
+})

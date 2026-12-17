@@ -576,6 +576,7 @@ export interface QuotaMe {
 export interface QuotaRedeemResult {
   balance_seconds: number
   added_seconds: number
+  camp_slug?: string | null
 }
 
 export type SessionEndResult = {
@@ -1210,4 +1211,431 @@ export interface ReminderPlanResponse {
   reward_seconds: number
   next_reward_seconds: number
   days: ReminderDayPreview[]
+}
+
+/* ===== 7-Day Travel Training Camp ===== */
+
+export type CampLevel = 'basic' | 'advanced'
+export type CampStatus = 'onboarding' | 'active' | 'finished' | 'expired'
+export type CampDayState = 'done' | 'today' | 'available' | 'locked'
+
+export interface CampBaselineSummary {
+  speak_avg: number
+  listen_pct: number
+  score: number
+  scenes_ready: number
+  scenes_total: number
+}
+
+export interface CampFinalSummary {
+  task: number
+  intel: number
+  resp: number
+  fluency: number
+  total: number
+  level: 'excellent' | 'pass' | 'retry'
+  scenes_ready: number
+  scenes_total: number
+  weak_items: Array<{ id: string; en: string; zh: string; day: number }>
+}
+
+export interface CampEnrollmentSummary {
+  status: CampStatus
+  channel: string
+  destination: string | null
+  depart_window: string | null
+  level: CampLevel
+  current_day: number
+  completed_days: number
+  start_date: string | null
+  expires_on: string | null
+  days_left: number | null
+  today_done: boolean
+  today_steps_done: string[]
+  makeup_used: boolean
+  makeup_available: boolean
+  unlock_all: boolean
+  baseline: CampBaselineSummary | null
+  final: CampFinalSummary | null
+  finished_at: string | null
+}
+
+export interface CampUserBrief {
+  slug: string
+  title: string
+  subtitle: string
+  price_cents: number
+  original_price_cents: number
+  enrollment: CampEnrollmentSummary | null
+}
+
+export interface CampMeResponse {
+  visible: boolean
+  camps: CampUserBrief[]
+}
+
+export interface CampSyllabusItem {
+  day: number
+  title: string
+  icon: string
+  subtitle: string
+  can_do: string
+}
+
+export interface CampStepOverview {
+  key: string
+  title: string
+  minutes: number
+  desc: string
+}
+
+export interface CampLandingResponse {
+  slug: string
+  title: string
+  subtitle: string
+  content_version: string
+  price_cents: number
+  original_price_cents: number
+  window_days: number
+  makeup_extend_days: number
+  syllabus: CampSyllabusItem[]
+  steps_overview: CampStepOverview[]
+  rules_zh: string[]
+  fit_zh: string[]
+  not_fit_zh: string[]
+  enrollment: CampEnrollmentSummary | null
+}
+
+export interface CampHomeDayItem {
+  day: number
+  title: string
+  icon: string
+  subtitle: string
+  can_do: string
+  state: CampDayState
+  steps_done: string[]
+  total_steps: number
+  score: number | null
+  completed_at: string | null
+}
+
+export interface CampHomeResponse {
+  enrollment: CampEnrollmentSummary
+  destinations: Array<{ key: string; label_zh: string }>
+  depart_windows: Array<{ key: string; label_zh: string }>
+  days: CampHomeDayItem[]
+  expires_on: string | null
+  days_left: number | null
+  makeup_available: boolean
+  rules_zh: string[]
+}
+
+export interface CampReviewItem {
+  id: string
+  en: string
+  zh: string
+  hint_zh: string
+}
+
+export interface CampExpressionItem {
+  id: string
+  en: string
+  zh: string
+  function_zh: string
+  slot: { token: string; options: string[] } | null
+  example: string
+  tip_zh: string
+  replies: Array<{ en: string; zh: string }>
+}
+
+export interface CampListeningItem {
+  id: string
+  audio_en: string
+  question_zh: string
+  options_zh: string[]
+  answer: number
+  explain_zh: string
+}
+
+export interface CampSpeakingItem {
+  id: string
+  kind?: string
+  scene_zh?: string
+  zh_prompt: string
+  intent: string
+  reference: string[]
+  hints?: string[]
+}
+
+export interface CampRoleplayTaskMeta {
+  id: string
+  label_zh: string
+  criteria_en?: string
+}
+
+export interface CampDayContent {
+  day: number
+  title: string
+  icon: string
+  subtitle: string
+  can_do: string
+  review_items?: CampReviewItem[]
+  lifesavers?: Array<{ id: string; en: string; zh: string; when_zh: string }>
+  baseline_speaking?: CampSpeakingItem[]
+  baseline_listening?: CampListeningItem[]
+  destinations?: Array<{ key: string; label_zh: string }>
+  depart_windows?: Array<{ key: string; label_zh: string }>
+  expressions?: CampExpressionItem[]
+  listening?: CampListeningItem[]
+  speaking?: CampSpeakingItem[]
+  roleplay?: {
+    ai_role: string
+    user_role: string
+    setting: string
+    opening_line: string
+    tasks: CampRoleplayTaskMeta[]
+    complication: { after_user_turn: number; instruction_en: string; label_zh: string }
+    lifesaver_hint: string
+  }
+  final_roleplay?: {
+    ai_role: string
+    user_role: string
+    setting: string
+    opening_line: string
+    tasks: CampRoleplayTaskMeta[]
+    lifesaver_hint: string
+  }
+  checkin_task?: {
+    prompt_zh: string
+    suggested: string[]
+  }
+}
+
+export interface CampAttemptRecord {
+  item_id: string
+  step: string
+  correct: boolean | null
+  score: number | null
+  hint_level: number
+  skipped: boolean
+  transcript: string | null
+  input_mode: string | null
+  feedback: SpeakingFeedback | null
+}
+
+export interface CampDayResponse {
+  enrollment: CampEnrollmentSummary
+  content: CampDayContent
+  progress: {
+    day: number
+    steps: Record<string, { done_at?: string; score?: number }>
+    steps_done: string[]
+    completed_at: string | null
+    score: number | null
+    attempts: Record<string, CampAttemptRecord>
+  }
+  retake_allowed: boolean
+}
+
+export interface CampSpeakResult {
+  attempt_id: number
+  day: number
+  step: string
+  item_id: string
+  score: number
+  hint_level: number
+  skipped: boolean
+  transcript: string
+  input_mode: string
+  feedback: (SpeakingFeedback & { raw_score?: number; hint_penalty?: number }) | { matched_keywords?: string[]; suggested_count?: number } | null
+}
+
+export interface CampRoleplayStartResponse {
+  session_id: string
+  day: number
+  opening: string
+  tasks: Array<{ id: string; label_zh: string }>
+  lifesaver_hint?: string | null
+  max_user_turns: number
+}
+
+export interface CampRoleplayTurnResponse {
+  reply: string
+  transcript: string
+  input_mode: string
+  tasks: Record<string, boolean>
+  complication_fired: boolean
+  complication_label: string | null
+  lifesaver_used: boolean
+  user_turns: number
+  ended: boolean
+}
+
+export interface CampRoleplayFinishResponse {
+  session_id: string
+  passed: boolean
+  tasks: Record<string, boolean>
+  score: number
+  corrections: Array<{ said: string; better: string; why_zh: string }>
+  rescue_zh: string
+  dims?: { task: number; intel: number; resp: number; fluency: number }
+}
+
+export interface CampCheckinResponse {
+  completed: boolean
+  finished: boolean
+  reward_seconds?: number
+  score: number
+  baseline?: CampBaselineSummary
+  final?: CampFinalSummary
+  enrollment: CampEnrollmentSummary
+}
+
+export interface CampReportResponse {
+  enrollment: CampEnrollmentSummary
+  baseline: CampBaselineSummary | null
+  final: CampFinalSummary | null
+  day_scores: Array<{ day: number; title: string; icon: string; score: number | null; completed: boolean }>
+  retake_allowed: boolean
+  reward_granted: boolean
+  certificate: {
+    nickname: string
+    date: string
+    level: 'excellent' | 'pass' | 'retry'
+    destination: string
+    destination_zh: string
+  }
+}
+
+export interface CampPhrasebookResponse {
+  destination: string
+  destination_zh: string
+  lifesavers: Array<{ id: string; en: string; zh: string; when_zh: string }>
+  emergency: Array<{ id: string; en: string; zh: string }>
+  days: Array<{
+    day: number
+    title: string
+    icon: string
+    expressions: Array<{ id: string; en: string; zh: string; tip_zh: string }>
+  }>
+}
+
+/* ===== Admin Camp ===== */
+
+export interface AdminCampSettings {
+  enabled: boolean
+  public: boolean
+  allowlist: string
+  slug: string
+  title: string
+  price_cents: number
+  original_price_cents: number
+  content_version: string
+}
+
+export interface AdminCampOverview {
+  funnel: Array<{ key: string; label: string; count: number }>
+  by_channel: { free: number; redeem: number; admin: number }
+  daily: Array<{ date: string; enrolls: number; checkins: number }>
+  codes: { total: number; used: number }
+  totals: { enrolled: number; finished: number; passed: number; orders: number }
+}
+
+export interface AdminCampOrderItem {
+  order_no: string
+  user: { openid: string; openid_masked: string; nickname: string; account_label: string; account_type: string }
+  channel: string
+  amount_cents: number
+  original_cents: number
+  redeem_code_masked: string | null
+  status: string
+  client_platform: string | null
+  created_at: string | null
+}
+
+export interface AdminCampStudentItem {
+  openid: string
+  openid_masked: string
+  nickname: string
+  account_label: string
+  account_type: string
+  channel: string
+  enrolled_at: string | null
+  destination: string | null
+  level: CampLevel
+  status: CampStatus
+  completed_days: number
+  current_day: number
+  unlock_all: boolean
+  expires_on: string | null
+  last_active_at: string | null
+  baseline_score: number | null
+  final_score: number | null
+  final_level: string | null
+}
+
+export interface AdminCampStudentDetail {
+  user: { openid: string; openid_masked: string; nickname: string; account_label: string; account_type: string }
+  enrollment: {
+    id: number
+    status: CampStatus
+    channel: string
+    destination: string | null
+    depart_window: string | null
+    level: CampLevel
+    start_date: string | null
+    expires_on: string | null
+    makeup_used: boolean
+    unlock_all: boolean
+    baseline: CampBaselineSummary | null
+    final: CampFinalSummary | null
+    finished_at: string | null
+    last_active_at: string | null
+    created_at: string | null
+  }
+  days: Array<{
+    day: number
+    title: string
+    steps: Record<string, { done_at?: string; score?: number }>
+    started_at: string | null
+    completed_at: string | null
+    score: number | null
+  }>
+  attempts: Array<{
+    id: number
+    day: number
+    step: string
+    item_id: string
+    correct: boolean | null
+    score: number | null
+    hint_level: number
+    skipped: boolean
+    transcript: string | null
+    input_mode: string | null
+    created_at: string | null
+  }>
+  roleplays: Array<{
+    id: string
+    day: number
+    status: string
+    turns: Array<{ role: 'ai' | 'user'; text: string; at: string; mode?: string }>
+    tasks: Record<string, boolean>
+    complication_fired: boolean
+    lifesaver_used: boolean
+    user_turns: number
+    passed: boolean | null
+    result: { score?: number; corrections?: Array<{ said: string; better: string; why_zh: string }>; rescue_zh?: string } | null
+    created_at: string | null
+    ended_at: string | null
+  }>
+  funnel_timeline: Array<{ event: string; at: string | null; metadata: Record<string, unknown> }>
+}
+
+export interface AdminCampRedeemCodeItem {
+  code_masked: string
+  batch: string | null
+  note: string | null
+  used_by: string | null
+  used_at: string | null
+  created_at: string | null
 }

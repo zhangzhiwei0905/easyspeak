@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Ticket, Zap } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
+import { invalidateCampMe } from '../lib/camp'
 import { toast } from '../lib/toast'
 import { formatQuotaClock, formatSignedClock, minutesText, quotaKindLabel } from '../lib/quota'
 import { formatDateTime } from '../lib/format'
@@ -16,6 +18,7 @@ const PACKAGES = [
 ]
 
 export default function Recharge() {
+  const navigate = useNavigate()
   const [quota, setQuota] = useState<QuotaMe | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -44,6 +47,13 @@ export default function Recharge() {
     setRedeemError(null)
     try {
       const result = await api.post<QuotaRedeemResult>('/quota/redeem', { code: trimmed })
+      if (result.camp_slug) {
+        toast('已解锁出国旅行 7 天打卡营')
+        invalidateCampMe()
+        setCode('')
+        navigate('/camp/travel')
+        return
+      }
       toast(`兑换成功，已到账 ${minutesText(result.added_seconds)} 分钟`)
       setCode('')
       load()

@@ -54,6 +54,13 @@ const Speaking = lazy(() => import('./pages/Speaking'))
 const SpeakingSessionPage = lazy(() =>
   import('./pages/Speaking').then((m) => ({ default: m.SpeakingSessionPage })),
 )
+const CampList = lazy(() => import('./pages/CampList'))
+const CampLanding = lazy(() => import('./pages/CampLanding'))
+const CampOnboarding = lazy(() => import('./pages/CampOnboarding'))
+const CampHome = lazy(() => import('./pages/CampHome'))
+const CampDay = lazy(() => import('./pages/CampDay'))
+const CampReport = lazy(() => import('./pages/CampReport'))
+const CampPhrasebook = lazy(() => import('./pages/CampPhrasebook'))
 
 function RouteFallback() {
   return (
@@ -253,10 +260,17 @@ function Shell() {
             {__CONVERSATION_ENABLED__ && <Route path="/recharge" element={<Recharge />} />}
             {__SPEAKING_ENABLED__ && <Route path="/practice/speaking" element={<Speaking />} />}
             {__SPEAKING_ENABLED__ && <Route path="/practice/speaking/:sessionId" element={<SpeakingSessionPage />} />}
+            <Route path="/practice/camp" element={<CampList />} />
           </Route>
           <Route path="/quiz-play" element={<QuizPlay />} />
           <Route path="/quiz-result" element={<QuizResult />} />
           <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
+          <Route path="/camp/travel" element={<CampLanding />} />
+          <Route path="/camp/travel/start" element={<CampOnboarding />} />
+          <Route path="/camp/travel/home" element={<CampHome />} />
+          <Route path="/camp/travel/day/:day" element={<CampDay />} />
+          <Route path="/camp/travel/report" element={<CampReport />} />
+          <Route path="/camp/travel/phrasebook" element={<CampPhrasebook />} />
           {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
           {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

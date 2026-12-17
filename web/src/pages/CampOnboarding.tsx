@@ -1,0 +1,298 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowRight, Volume2 } from 'lucide-react'
+import Navbar from '../components/Navbar'
+import { ErrorState, LoadingDots } from '../components/States'
+import CampUnavailable from '../components/camp/CampUnavailable'
+import ListeningStep from '../components/camp/ListeningStep'
+import SpeakStep from '../components/camp/SpeakStep'
+import { ApiError } from '../lib/api'
+import {
+  campApi,
+  getApiErrorMessage,
+  invalidateCampMe,
+  speakCampText,
+  trackCamp,
+} from '../lib/camp'
+import { toast } from '../lib/toast'
+import type { CampBaselineSummary, CampDayResponse, CampLevel } from '../types/api'
+
+const DEST_ZH: Record<string, string> = {
+  London: '伦敦',
+  Tokyo: '东京',
+  Paris: '巴黎',
+  'New York': '纽约',
+  Sydney: '悉尼',
+}
+
+export default function CampOnboarding() {
+  const navigate = useNavigate()
+  const [dayData, setDayData] = useState<CampDayResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const [stepIdx, setStepIdx] = useState(0) // 0:goal 1:baseline_speak 2:baseline_listen 3:lifesavers+checkin 4:report
+  const [destination, setDestination] = useState('London')
+  const [departWindow, setDepartWindow] = useState('1m')
+  const [level, setLevel] = useState<CampLevel>('basic')
+  const [saving, setSaving] = useState(false)
+  const [baselineResult, setBaselineResult] = useState<CampBaselineSummary | null>(null)
+
+  const load = () => {
+    setLoading(true)
+    setError(null)
+    setNotFound(false)
+    campApi
+      .getDay(0)
+      .then((res) => {
+        setDayData(res)
+        if (res.enrollment.destination) setDestination(res.enrollment.destination)
+        if (res.enrollment.depart_window) setDepartWindow(res.enrollment.depart_window)
+        if (res.enrollment.level) setLevel(res.enrollment.level)
+        if (res.enrollment.baseline) {
+          setBaselineResult(res.enrollment.baseline)
+        }
+        const done = new Set(res.progress.steps_done)
+        if (!done.has('goal')) setStepIdx(0)
+        else if (!done.has('baseline_speak')) setStepIdx(1)
+        else if (!done.has('baseline_listen')) setStepIdx(2)
+        else if (!done.has('lifesavers') || res.enrollment.status === 'onboarding') setStepIdx(3)
+        else setStepIdx(4)
+      })
+      .catch((caught: unknown) => {
+        if (caught instanceof ApiError && caught.status === 404) {
+          const code = typeof caught.detail === 'object' && caught.detail ? (caught.detail as { code?: string }).code : null
+          if (code === 'not_enrolled') {
+            navigate('/camp/travel', { replace: true })
+            return
+          }
+          setNotFound(true)
+        } else {
+          setError(getApiErrorMessage(caught, '加载开营信息失败'))
+        }
+      })
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (dayData) {
+      trackCamp('camp_onboarding_step', { camp_step: stepIdx })
+    }
+  }, [dayData, stepIdx])
+
+  if (notFound) return <CampUnavailable title="Day0 · 开营准备" />
+  if (loading) return <div className="camp-page"><Navbar title="Day0 · 开营" fallback="/camp/travel/home" /><LoadingDots /></div>
+  if (error || !dayData) return <div className="camp-page"><Navbar title="Day0 · 开营" fallback="/camp/travel/home" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+
+  const { content, progress } = dayData
+  const destinations = content.destinations ?? []
+  const departWindows = content.depart_windows ?? []
+  const lifesavers = content.lifesavers ?? []
+
+  const saveGoal = async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await campApi.saveOnboarding({ destination, depart_window: departWindow, level })
+      const refreshed = await campApi.getDay(0)
+      setDayData(refreshed)
+      setStepIdx(1)
+    } catch (caught) {
+      toast(getApiErrorMessage(caught, '保存目标失败'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const finishOnboarding = async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await campApi.submitStep(0, 'lifesavers', { viewed: lifesavers.map((l) => l.id) })
+      const chk = await campApi.checkinDay(0)
+      invalidateCampMe()
+      if (chk.baseline) setBaselineResult(chk.baseline)
+      setStepIdx(4)
+      toast('开营成功！Day1 已为你解锁')
+    } catch (caught) {
+      toast(getApiErrorMessage(caught, '开营完成失败，请重试'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="camp-page">
+      <Navbar title="Day0 · 开营与基线测评" fallback="/camp/travel/home" />
+
+      <div className="camp-entry__segs" style={{ marginTop: 0 }} aria-label={`开营进度 ${Math.min(4, stepIdx + 1)}/4`}>
+        {[0, 1, 2, 3].map((i) => (
+          <div className="camp-seg" key={i}>
+            <i style={{ width: i <= stepIdx ? '100%' : '0%' }} />
+          </div>
+        ))}
+      </div>
+
+      {stepIdx === 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div>
+            <h2 style={{ margin: '0 0 4px', fontSize: 20 }}>你要去哪里？</h2>
+            <p className="hint" style={{ margin: 0, fontSize: 13 }}>后续例句和角色扮演会带入你的目的地，更有代入感</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+              {destinations.map((d) => (
+                <button
+                  key={d.key}
+                  type="button"
+                  className={`camp-chip${destination === d.key ? ' is-active' : ''}`}
+                  onClick={() => setDestination(d.key)}
+                >
+                  {d.label_zh}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>计划什么时候出发？</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {departWindows.map((w) => (
+                <button
+                  key={w.key}
+                  type="button"
+                  className={`camp-chip${departWindow === w.key ? ' is-active' : ''}`}
+                  onClick={() => setDepartWindow(w.key)}
+                >
+                  {w.label_zh}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>选择难度</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {([
+                ['basic', '基础版', '句子更清晰，关键数字重复确认'],
+                ['advanced', '进阶版', '自然语速，句型更丰富'],
+              ] as const).map(([key, title, desc]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={level === key ? 'camp-card' : 'camp-card--flat'}
+                  style={{ textAlign: 'left', padding: 12 }}
+                  onClick={() => setLevel(key)}
+                >
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>{title}</div>
+                  <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>{desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="camp-btn camp-btn--primary camp-btn--block"
+            disabled={saving}
+            onClick={() => void saveGoal()}
+          >
+            {saving ? '保存中…' : '下一步：基线口语测评'} <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
+
+      {stepIdx === 1 && (
+        <SpeakStep
+          day={0}
+          stepName="baseline_speak"
+          items={content.baseline_speaking ?? []}
+          initialAttempts={progress.attempts}
+          onDone={() => setStepIdx(2)}
+        />
+      )}
+
+      {stepIdx === 2 && (
+        <ListeningStep
+          day={0}
+          stepName="baseline_listen"
+          items={content.baseline_listening ?? []}
+          onDone={() => setStepIdx(3)}
+        />
+      )}
+
+      {stepIdx === 3 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <h2 style={{ margin: '0 0 4px', fontSize: 20 }}>先记下 6 句救命句</h2>
+            <p className="hint" style={{ margin: 0, fontSize: 13 }}>全程反复出现，结营必考。听不懂或卡住时随时用</p>
+          </div>
+          {lifesavers.map((ls) => (
+            <div key={ls.id} className="camp-card--flat row" style={{ gap: 10, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="speak-btn"
+                aria-label={`播放 ${ls.en}`}
+                onClick={() => speakCampText(ls.en)}
+              >
+                <Volume2 size={15} />
+              </button>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{ls.en}</div>
+                <div className="hint" style={{ fontSize: 12 }}>{ls.zh} · {ls.when_zh}</div>
+              </div>
+            </div>
+          ))}
+
+          <div className="camp-card" style={{ background: 'var(--tint-success)' }}>
+            <div className="camp-eyebrow">MY TRAVEL GOAL</div>
+            <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4 }}>
+              🛫 {DEST_ZH[destination] || destination} · {departWindows.find((d) => d.key === departWindow)?.label_zh || ''}
+            </div>
+            <div style={{ fontSize: 12, marginTop: 4 }}>
+              目标：独立搞定 7 个旅行场景 · {level === 'advanced' ? '进阶版' : '基础版'}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="camp-btn camp-btn--primary camp-btn--block"
+            disabled={saving}
+            onClick={() => void finishOnboarding()}
+          >
+            {saving ? '开营中…' : '开营！查看起点报告'} <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
+
+      {stepIdx === 4 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="camp-card" style={{ textAlign: 'center', background: 'var(--tint-warning)' }}>
+            <div className="camp-eyebrow">你的 Day0 起点报告</div>
+            <div style={{ fontSize: 44, fontWeight: 800, lineHeight: 1.1, marginTop: 8 }}>
+              {baselineResult?.scenes_ready ?? 0}<span className="hint" style={{ fontSize: 20 }}>/7</span>
+            </div>
+            <div className="hint" style={{ fontSize: 13, marginTop: 4 }}>当前能独立完成的场景</div>
+            <div style={{ marginTop: 12, fontSize: 13 }}>
+              基线综合分：<strong>{baselineResult?.score ?? 0}</strong>（口语 {baselineResult?.speak_avg ?? 0} · 听力 {baselineResult?.listen_pct ?? 0}%）
+            </div>
+          </div>
+          <div className="camp-card--flat" style={{ fontSize: 13 }}>
+            7 天后结营时我们会用同一套标准对比你的进步。今天先从 <strong>Day 1 机场</strong> 开始吧！
+          </div>
+          <button
+            type="button"
+            className="camp-btn camp-btn--primary camp-btn--block"
+            onClick={() => navigate('/camp/travel/home', { replace: true })}
+          >
+            进入营地路线 <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

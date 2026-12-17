@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight,
   Copy, Download, FileClock, Image as ImageIcon, Loader2, LogOut, MessageSquare, Mic,
-  Pencil, Plus, Radio, RefreshCw, Sliders, Sparkles, Ticket, Trash2, Upload, Users, X, ZoomIn,
+  Pencil, Plus, Radio, RefreshCw, Sliders, Sparkles, Tent, Ticket, Trash2, Upload, Users, X, ZoomIn,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { Confirm } from '../components/Toast'
@@ -29,6 +29,7 @@ import AdminSpeakingWorkspace from '../components/AdminSpeakingWorkspace'
 import AdminUserExceptions from '../components/AdminUserExceptions'
 import AdminFeedbackPanel from '../components/AdminFeedbackPanel'
 import AdminAppReleasePanel from '../components/AdminAppReleasePanel'
+import AdminCampPanel from '../components/AdminCampPanel'
 import AdminUsersWorkspace from '../components/admin/AdminUsersWorkspace'
 import ChangelogList from '../components/ChangelogList'
 import { formatDateTime } from '../lib/format'
@@ -68,6 +69,7 @@ type AdminSection =
   | 'users'
   | 'feedback'
   | 'redeem'
+  | 'camp'
   | 'exceptions'
   | 'voice'
   | 'ai'
@@ -93,6 +95,7 @@ const NAV_GROUPS: Array<{
       { id: 'users', label: '用户管理', icon: Users },
       { id: 'feedback', label: '用户反馈', icon: MessageSquare },
       { id: 'redeem', label: '兑换码', icon: Ticket },
+      { id: 'camp', label: '训练营', icon: Tent },
       { id: 'exceptions', label: '异常监控', icon: AlertTriangle },
     ],
   },
@@ -295,6 +298,7 @@ export default function Admin() {
           {section === 'users' && <AdminUsersWorkspace onUsersSeen={() => setNewUsersCount(0)} />}
           {section === 'feedback' && <AdminFeedbackPanel onSummaryChange={setFeedbackSummary} />}
           {section === 'redeem' && <RedeemCodesPanel />}
+          {section === 'camp' && <AdminCampPanel />}
           {section === 'exceptions' && <AdminUserExceptions />}
           {section === 'voice' && <ConversationSettingsPanel />}
           {section === 'ai' && <AdminAISettingsPanel />}

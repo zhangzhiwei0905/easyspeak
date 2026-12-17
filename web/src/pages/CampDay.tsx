@@ -1,0 +1,272 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { X } from 'lucide-react'
+import Navbar from '../components/Navbar'
+import { ErrorState, LoadingDots } from '../components/States'
+import CampUnavailable from '../components/camp/CampUnavailable'
+import CheckinStep from '../components/camp/CheckinStep'
+import ExpressionStep from '../components/camp/ExpressionStep'
+import ListeningStep from '../components/camp/ListeningStep'
+import ReviewStep from '../components/camp/ReviewStep'
+import RoleplayStep from '../components/camp/RoleplayStep'
+import SpeakStep from '../components/camp/SpeakStep'
+import { ApiError } from '../lib/api'
+import { campApi, getApiErrorCode, getApiErrorMessage, trackCamp } from '../lib/camp'
+import type { CampDayResponse } from '../types/api'
+
+const STEP_META: Record<string, { label: string; minutes: number }> = {
+  review: { label: '复习昨日', minutes: 2 },
+  weak_review: { label: '弱项复习', minutes: 5 },
+  learn: { label: '学新表达', minutes: 5 },
+  listen: { label: '听力辨认', minutes: 3 },
+  speak: { label: '开口翻译', minutes: 3 },
+  roleplay: { label: 'AI 角色扮演', minutes: 3 },
+  final: { label: '全程模拟', minutes: 15 },
+  checkin: { label: '打卡输出', minutes: 1 },
+}
+
+export default function CampDay() {
+  const { day: dayParam = '1' } = useParams()
+  const dayNum = Number(dayParam)
+  const navigate = useNavigate()
+  const [data, setData] = useState<CampDayResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
+  const [lockedMsg, setLockedMsg] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [stepIdx, setStepIdx] = useState(0)
+  const [doneSet, setDoneSet] = useState<Set<string>>(() => new Set())
+  const completedRef = useRef(false)
+  const activeStepRef = useRef<string>('')
+
+  const stepOrder = dayNum === 7
+    ? ['weak_review', 'final', 'checkin']
+    : ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin']
+
+  const load = useCallback(() => {
+    if (!Number.isInteger(dayNum) || dayNum < 0 || dayNum > 7) {
+      setNotFound(true)
+      setLoading(false)
+      return
+    }
+    if (dayNum === 0) {
+      navigate('/camp/travel/start', { replace: true })
+      return
+    }
+    setLoading(true)
+    setError(null)
+    setNotFound(false)
+    setLockedMsg(null)
+    campApi
+      .getDay(dayNum)
+      .then((res) => {
+        setData(res)
+        const done = new Set(res.progress.steps_done)
+        setDoneSet(done)
+        completedRef.current = Boolean(res.progress.completed_at)
+        if (dayNum === 7 && res.retake_allowed) {
+          setStepIdx(1)
+        } else {
+          const firstPending = stepOrder.findIndex((s) => !done.has(s))
+          setStepIdx(firstPending >= 0 ? firstPending : 0)
+        }
+        trackCamp('camp_day_opened', { day: dayNum })
+      })
+      .catch((caught: unknown) => {
+        if (caught instanceof ApiError && caught.status === 404) {
+          const code = getApiErrorCode(caught)
+          if (code === 'not_enrolled') {
+            navigate('/camp/travel', { replace: true })
+            return
+          }
+          setNotFound(true)
+        } else if (caught instanceof ApiError && caught.status === 403) {
+          setLockedMsg(getApiErrorMessage(caught, '该天课程尚未解锁'))
+        } else {
+          setError(getApiErrorMessage(caught, '加载课程失败'))
+        }
+      })
+      .finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayNum])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const activeStep = stepOrder[stepIdx] ?? stepOrder[0]
+
+  useEffect(() => {
+    activeStepRef.current = activeStep
+    if (data && activeStep) {
+      trackCamp('camp_step_entered', { day: dayNum, camp_step: activeStep })
+    }
+  }, [activeStep, data, dayNum])
+
+  useEffect(() => () => {
+    if (data && !completedRef.current) {
+      trackCamp('camp_lesson_exited', { day: dayNum, camp_step: activeStepRef.current })
+    }
+  }, [data, dayNum])
+
+  if (notFound) return <CampUnavailable title={`Day ${dayNum}`} />
+  if (loading) return <div className="camp-page"><Navbar title={`Day ${dayNum}`} fallback="/camp/travel/home" /><LoadingDots /></div>
+  if (lockedMsg) {
+    return (
+      <div className="camp-page">
+        <Navbar title={`Day ${dayNum}`} fallback="/camp/travel/home" />
+        <div className="camp-card" style={{ textAlign: 'center', padding: 28, marginTop: 20 }}>
+          <div style={{ fontSize: 32, marginBottom: 8 }} aria-hidden>🔒</div>
+          <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>{lockedMsg}</h2>
+          <p className="hint" style={{ fontSize: 13, margin: '0 0 16px' }}>按开营日期每日自动解锁一课</p>
+          <button type="button" className="camp-btn camp-btn--primary" onClick={() => navigate('/camp/travel/home')}>
+            回到营地
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (error || !data) {
+    return <div className="camp-page"><Navbar title={`Day ${dayNum}`} fallback="/camp/travel/home" /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  }
+
+  const { content, progress, enrollment } = data
+  const meta = STEP_META[activeStep] ?? { label: activeStep, minutes: 3 }
+
+  const advanceAfterStep = (completedStep: string) => {
+    trackCamp('camp_step_completed', { day: dayNum, camp_step: completedStep })
+    setDoneSet((prev) => new Set(prev).add(completedStep))
+    if (stepIdx + 1 < stepOrder.length) {
+      setStepIdx(stepIdx + 1)
+      window.scrollTo(0, 0)
+    }
+  }
+
+  return (
+    <div className="camp-page">
+      <header className="camp-day-head">
+        <div className="row" style={{ alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="退出今日学习"
+            onClick={() => navigate('/camp/travel/home')}
+          >
+            <X size={18} />
+          </button>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Day {dayNum} · {content.title}
+            </div>
+            <div className="hint" style={{ fontSize: 11 }}>{meta.label} · 约 {meta.minutes} 分钟</div>
+          </div>
+          <span className="hint" style={{ fontSize: 12, fontWeight: 700 }}>
+            {stepIdx + 1}/{stepOrder.length}
+          </span>
+        </div>
+
+        <div className="camp-entry__segs" style={{ marginTop: 0 }}>
+          {stepOrder.map((key, idx) => {
+            const isDone = doneSet.has(key)
+            const isCurrent = idx === stepIdx
+            const canClick = isDone || idx <= stepIdx
+            return (
+              <button
+                key={key}
+                type="button"
+                className="camp-seg"
+                aria-label={STEP_META[key]?.label || key}
+                disabled={!canClick}
+                onClick={() => {
+                  if (canClick) setStepIdx(idx)
+                }}
+              >
+                <i style={{ width: isDone ? '100%' : isCurrent ? '40%' : '0%' }} />
+              </button>
+            )
+          })}
+        </div>
+      </header>
+
+      <div className="camp-card--flat" style={{ fontSize: 12 }}>
+        <strong>今日成果：</strong>{content.can_do}
+      </div>
+
+      {activeStep === 'review' && (
+        <ReviewStep
+          day={dayNum}
+          stepName="review"
+          items={content.review_items ?? []}
+          onDone={() => advanceAfterStep('review')}
+        />
+      )}
+
+      {activeStep === 'weak_review' && (
+        <ReviewStep
+          day={dayNum}
+          stepName="weak_review"
+          items={content.review_items ?? []}
+          onDone={() => advanceAfterStep('weak_review')}
+        />
+      )}
+
+      {activeStep === 'learn' && (
+        <ExpressionStep
+          day={dayNum}
+          expressions={content.expressions ?? []}
+          onDone={() => advanceAfterStep('learn')}
+        />
+      )}
+
+      {activeStep === 'listen' && (
+        <ListeningStep
+          day={dayNum}
+          stepName="listen"
+          items={content.listening ?? []}
+          onDone={() => advanceAfterStep('listen')}
+        />
+      )}
+
+      {activeStep === 'speak' && (
+        <SpeakStep
+          day={dayNum}
+          stepName="speak"
+          items={content.speaking ?? []}
+          initialAttempts={progress.attempts}
+          onDone={() => advanceAfterStep('speak')}
+        />
+      )}
+
+      {activeStep === 'roleplay' && (
+        <RoleplayStep
+          day={dayNum}
+          onDone={() => advanceAfterStep('roleplay')}
+        />
+      )}
+
+      {activeStep === 'final' && (
+        <RoleplayStep
+          day={dayNum}
+          immersiveMode
+          onDone={() => advanceAfterStep('final')}
+        />
+      )}
+
+      {activeStep === 'checkin' && (
+        <CheckinStep
+          day={dayNum}
+          dayTitle={content.title}
+          dayIcon={content.icon}
+          destination={enrollment.destination}
+          promptZh={content.checkin_task?.prompt_zh || '提交今日打卡'}
+          suggested={content.checkin_task?.suggested ?? []}
+          onDone={() => {
+            completedRef.current = true
+            trackCamp('camp_step_completed', { day: dayNum, camp_step: 'checkin' })
+            navigate(dayNum === 7 ? '/camp/travel/report' : '/camp/travel/home', { replace: true })
+          }}
+        />
+      )}
+    </div>
+  )
+}

@@ -36,14 +36,17 @@ Date: 2026-12-17 15:10:56 Asia/Shanghai
 - Database backup: `5901497` bytes, SHA-256 `710be91c1ffc2ce942d20c3a395334c782bbb269c97b90c5c8ad378f9f02fae9`
 - Re-linked `/home/zhangzhiwei/apps/easyspeak/web/downloads -> /home/zhangzhiwei/apps/easyspeak/downloads` immediately after `activate-web`.
 
-## Mobile OTA draft staging (`pending_ota`)
+## Mobile OTA draft staging (`pending_ota` only)
 
-Not staged in this run because `EASYSPEAK_ADMIN_KEY` was `UNSET` in the environment. Web/PWA serves `0.28.29` immediately; mobile OTA staging remains pending until the admin provides `EASYSPEAK_ADMIN_KEY` and runs:
+Per `.trellis/spec/backend/release-versioning.md`, the rebuilt Capacitor mobile bundle was uploaded, HTTPS SHA-256 verified, and staged into `pending_ota` **without** publishing live (live OTA remains `0.28.28`, published at `2026-12-17T06:11:55.298138+00:00`, until the administrator fills user-facing release notes and publishes `0.28.29` in Admin「系统设置 → 热更新发布」):
 
-```bash
-python3 deploy/publish_ota.py ota --version 0.28.29 --min-native-version 0.28.2 --min-native-build 8
-npm --prefix web run build
-```
+- Staged OTA bundle: `https://easyspeak.amazingzz.xyz/downloads/ota/easyspeak-ota-0.28.29.zip`
+- Upload via `EASYSPEAK_ADMIN_KEY=... python3 deploy/publish_ota.py ota --version 0.28.29 --min-native-version 0.28.2 --min-native-build 8`
+- Size: `4673942` bytes
+- SHA-256: `9ee80443a0c5acc279eabfebbb534544d2808bc4ed434b79a9d452ca67e964f0`
+- Compatibility baseline: `min_native_version = "0.28.2"`, `min_native_build = 8`, `mandatory = false`
+- Live OTA preserved untouched: `0.28.28` (`pending_ota.version = "0.28.29"`, `published_at = null`)
+- Restored local `web/dist` to Web/PWA build via `npm --prefix web run build` (`204` precache entries, `6978.01 KiB`).
 
 ## Artifact hashes
 
@@ -52,6 +55,7 @@ npm --prefix web run build
 - Release `manifest.json` (`24164` bytes) SHA-256: `287d616f0649de051481540d1133013d0807fe7388617cb01d0c505ac115e3f1`
 - Public `index.html` (`3052` bytes) SHA-256: `366f57e44a294550e9560287837e65bbc0ed1bc4de0995c13c1cc7c2bd88849d`
 - Public `sw.js` (`16314` bytes) SHA-256: `846c662b16fba6dfffa65de9953a9d4471ade93e74e43367d486302ede6c9410`
+- Staged OTA archive (`easyspeak-ota-0.28.29.zip`, `4673942` bytes) SHA-256: `9ee80443a0c5acc279eabfebbb534544d2808bc4ed434b79a9d452ca67e964f0`
 
 ## Verification
 
@@ -64,10 +68,12 @@ npm --prefix web run build
   - `GET /api/v1/health` -> `200 {"status":"ok","version":"0.28.29"}`
   - `GET /` (`3052` bytes) and `GET /sw.js` (`16314` bytes) -> `200`, SHA-256 matched local `web/dist`
   - `GET /api/v1/camp/me` -> `422` without `Authorization` header, `401` with invalid Bearer token (`Bearer invalid`).
+  - `GET /downloads/ota/easyspeak-ota-0.28.29.zip` -> `200`, `4673942` bytes, SHA-256 `9ee80443a0c5acc279eabfebbb534544d2808bc4ed434b79a9d452ca67e964f0` verified in `pending_ota`.
+  - `GET /api/v1/app/release-notes` -> `200`, `current_version = "0.28.28"` preserved untouched until admin publishes draft.
 
 ## Follow-up Admin Console action
 
-1. Provide `EASYSPEAK_ADMIN_KEY` if you want to stage the `0.28.29` mobile OTA draft package (`pending_ota`), then open **Admin → 系统设置 → 热更新发布** (`https://easyspeak.amazingzz.xyz/admin`), fill user-facing release notes, and click **正式发布热更新**.
+1. The `0.28.29` mobile OTA draft package is already staged in `pending_ota`. Open **Admin → 系统设置 → 热更新发布** (`https://easyspeak.amazingzz.xyz/admin`), fill user-facing release notes for `0.28.29`, preview the update dialog, and click **正式发布热更新** so mobile clients receive `0.28.29`.
 2. Verify in **Admin → 训练营 → 设置** that `allowlist` is `8678` and public toggle is OFF; generate `CAMP-*` codes in **兑换码** or update the allowlist whenever ready to widen internal testing.
 
 ## Rollback

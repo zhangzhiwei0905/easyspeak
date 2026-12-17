@@ -5,7 +5,7 @@ import { mockApp } from './fixtures'
 test('current release notes describe v0.28.29 staged rollout and analytics improvements', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
   expect(LATEST_CHANGELOG.version).toBe('0.28.29')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 15:05:00')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-17 15:10:56')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   for (const change of ['灰度功能开关', '运营埋点', '兑换码']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)

@@ -56,6 +56,12 @@ html[data-theme='dark'] .camp-card--dark {
   overflow: hidden;
   text-align: left;
 }
+.home-page > .camp-entry {
+  margin-bottom: 0;
+}
+.camp-entry__body {
+  min-width: 0;
+}
 .camp-entry--ad {
   background: linear-gradient(135deg, var(--color-hero) 0%, var(--color-surface) 75%);
 }
@@ -136,6 +142,170 @@ html[data-theme='dark'] .camp-card--dark {
   height: 100%;
   background: var(--color-primary);
   transition: width 0.25s ease;
+}
+
+@media (min-width: 768px) {
+  .home-page > .camp-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 16px 20px;
+  }
+  .home-page > .camp-entry.camp-entry--ad {
+    padding-right: 54px;
+  }
+  .home-page > .camp-entry .camp-entry__plane {
+    position: static;
+    font-size: 34px;
+    line-height: 1;
+    flex-shrink: 0;
+    opacity: 1;
+  }
+  .home-page > .camp-entry .camp-entry__body {
+    flex: 1;
+  }
+  .home-page > .camp-entry .camp-entry__title {
+    padding-right: 0;
+  }
+  .home-page > .camp-entry .camp-entry__price-row {
+    margin-top: 0;
+    flex-shrink: 0;
+    justify-content: flex-end;
+  }
+}
+
+/* Launch camp promo modal */
+.camp-promo-mask {
+  z-index: 92;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, var(--sat)) 16px max(16px, var(--sab));
+}
+.camp-promo-modal {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  display: grid;
+  gap: 14px;
+  padding: 18px 18px 20px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-outline);
+  border-radius: var(--r-card);
+  box-shadow: 6px 6px 0 var(--color-shadow);
+}
+html[data-theme='dark'] .camp-promo-modal {
+  box-shadow: none;
+}
+.camp-promo-modal__hero {
+  background: linear-gradient(135deg, var(--color-hero) 0%, var(--color-surface) 88%);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+.camp-promo-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.camp-promo-modal__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  border: 1px solid var(--color-border-strong);
+}
+.camp-promo-modal__close {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+}
+.camp-promo-modal__hero-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.camp-promo-modal__icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-outline);
+}
+.camp-promo-modal__title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+  margin: 0;
+}
+.camp-promo-modal__sub {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+  margin: 4px 0 0;
+}
+.camp-promo-modal__highlights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.camp-promo-modal__highlights li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--color-text-primary);
+}
+.camp-promo-modal__check {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+.camp-promo-modal__price-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--color-card);
+  border: 1.5px solid var(--color-border);
+}
+.camp-promo-modal__price-num {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.camp-promo-modal__actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 /* Primary/secondary Camp buttons */

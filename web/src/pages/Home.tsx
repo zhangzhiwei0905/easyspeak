@@ -286,6 +286,8 @@ export default function Home() {
         </div>
       )}
 
+      {isTodayView && <CampEntryCard />}
+
       {loading && !content && <HomeSkeleton />}
 
       {error && error !== '__AUTH__' && !content && <ErrorState message={error} onRetry={refresh} />}
@@ -337,7 +339,6 @@ export default function Home() {
           )}
           <div className="home-layout">
           <div className="home-main">
-            {isTodayView && <CampEntryCard />}
             <section className="push-card anim-in stagger-in" key={content.id}>
               <ThemeCover className="theme-cover" theme={content.theme_zh} category={content.category} imageUrl={content.image_url} />
               <div className="push-card__tier-bar">

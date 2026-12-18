@@ -5,6 +5,7 @@ import {
   dismissCampAd,
   formatCampYuan,
   isCampAdDismissed,
+  pickPrimaryCamp,
   trackCamp,
   trackCampAdViewedOnce,
   useCampMe,
@@ -51,10 +52,7 @@ export default function CampEntryCard() {
   const [dismissed, setDismissed] = useState(() => isCampAdDismissed(dateKey))
 
   const camps = me.visible ? me.camps : []
-  const camp =
-    camps.find((c) => c.enrollment && (c.enrollment.status === 'active' || c.enrollment.status === 'onboarding')) ??
-    camps.find((c) => !c.enrollment && !c.preview_only && c.can_enroll !== false) ??
-    camps.find((c) => Boolean(c.enrollment))
+  const camp = pickPrimaryCamp(camps)
   const enrollment = camp?.enrollment ?? null
 
   useEffect(() => {
@@ -88,9 +86,11 @@ export default function CampEntryCard() {
           <X size={14} />
         </button>
         <div className="camp-entry__plane" aria-hidden>{icon}</div>
-        <div className="camp-eyebrow">NEW · 第 {camp.episode ?? 1} 期 · 7 天打卡营</div>
-        <h2 className="camp-entry__title">{camp.title}</h2>
-        <p className="camp-entry__sub">{camp.subtitle}</p>
+        <div className="camp-entry__body">
+          <div className="camp-eyebrow">置顶活动 · 第 {camp.episode ?? 1} 期 · 7 天打卡营</div>
+          <h2 className="camp-entry__title">{camp.title}</h2>
+          <p className="camp-entry__sub">{camp.subtitle}</p>
+        </div>
         <div className="camp-entry__price-row">
           <button
             type="button"
@@ -115,9 +115,11 @@ export default function CampEntryCard() {
   if (enrollment.status === 'onboarding') {
     return (
       <section className="camp-card camp-card--hero camp-entry" aria-label={camp.title}>
-        <div className="camp-eyebrow">{eyebrow} · DAY 0</div>
-        <h2 className="camp-entry__title">已完成报名，准备开营吧</h2>
-        <p className="camp-entry__sub">5 分钟选定场景方向、做基线测评并学 6 句救命句</p>
+        <div className="camp-entry__body">
+          <div className="camp-eyebrow">{eyebrow} · DAY 0</div>
+          <h2 className="camp-entry__title">已完成报名，准备开营吧</h2>
+          <p className="camp-entry__sub">5 分钟选定场景方向、做基线测评并学 6 句救命句</p>
+        </div>
         <div className="camp-entry__price-row">
           <button
             type="button"
@@ -147,11 +149,13 @@ export default function CampEntryCard() {
         : '可免费重测'
     return (
       <section className="camp-card camp-entry" aria-label={`${camp.title}已结营`}>
-        <div className="camp-eyebrow">{eyebrow} · 已结营（{levelText}）</div>
-        <h2 className="camp-entry__title">独立搞定场景 {ready}/7 · 随身句卡已解锁</h2>
-        <p className="camp-entry__sub">
-          {camp.title} · {enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '已设目标'}
-        </p>
+        <div className="camp-entry__body">
+          <div className="camp-eyebrow">{eyebrow} · 已结营（{levelText}）</div>
+          <h2 className="camp-entry__title">独立搞定场景 {ready}/7 · 随身句卡已解锁</h2>
+          <p className="camp-entry__sub">
+            {camp.title} · {enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '已设目标'}
+          </p>
+        </div>
         <div className="camp-entry__price-row">
           <button
             type="button"
@@ -179,26 +183,28 @@ export default function CampEntryCard() {
 
   return (
     <section className="camp-card camp-card--hero camp-entry" aria-label={`${camp.title}任务`}>
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <span className="camp-eyebrow">{eyebrow} · DAY {enrollment.current_day}/7</span>
-        <span style={{ fontSize: 12, fontWeight: 700 }}>
-          {icon} {cityLabel}{enrollment.days_left !== null ? ` · 剩 ${enrollment.days_left} 天` : ''}
-        </span>
-      </div>
-      <h2 className="camp-entry__title">
-        {isExpired
-          ? '营期已结束，可使用补卡继续完成'
-          : enrollment.today_done
-            ? `Day ${enrollment.current_day} 今日已打卡`
-            : `Day ${enrollment.current_day} 今日任务待完成`}
-      </h2>
-      <p className="camp-entry__sub">{camp.title} · 已完成 {enrollment.completed_days}/7 天</p>
-      <div className="camp-entry__segs" aria-hidden>
-        {Array.from({ length: totalSegs }, (_, idx) => (
-          <div className="camp-seg" key={idx}>
-            <i style={{ width: enrollment.today_done || idx < doneCount ? '100%' : '0%' }} />
-          </div>
-        ))}
+      <div className="camp-entry__body">
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="camp-eyebrow">{eyebrow} · DAY {enrollment.current_day}/7</span>
+          <span style={{ fontSize: 12, fontWeight: 700 }}>
+            {icon} {cityLabel}{enrollment.days_left !== null ? ` · 剩 ${enrollment.days_left} 天` : ''}
+          </span>
+        </div>
+        <h2 className="camp-entry__title">
+          {isExpired
+            ? '营期已结束，可使用补卡继续完成'
+            : enrollment.today_done
+              ? `Day ${enrollment.current_day} 今日已打卡`
+              : `Day ${enrollment.current_day} 今日任务待完成`}
+        </h2>
+        <p className="camp-entry__sub">{camp.title} · 已完成 {enrollment.completed_days}/7 天</p>
+        <div className="camp-entry__segs" aria-hidden>
+          {Array.from({ length: totalSegs }, (_, idx) => (
+            <div className="camp-seg" key={idx}>
+              <i style={{ width: enrollment.today_done || idx < doneCount ? '100%' : '0%' }} />
+            </div>
+          ))}
+        </div>
       </div>
       <div className="camp-entry__price-row">
         <button

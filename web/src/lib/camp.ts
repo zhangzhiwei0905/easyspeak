@@ -18,16 +18,22 @@ import type {
   CampRoleplayStartResponse,
   CampRoleplayTurnResponse,
   CampSpeakResult,
+  CampUserBrief,
 } from '../types/api'
 
 const EMPTY_ME: CampMeResponse = { visible: false, camps: [] }
 const CACHE_TTL_MS = 60_000
 const AD_DISMISS_PREFIX = 'easyspeak_camp_ad_dismissed:'
 const AD_VIEWED_PREFIX = 'easyspeak_camp_ad_viewed:'
+const PROMO_DISMISS_PREFIX = 'easyspeak_camp_promo_dismissed:'
+const PROMO_VIEWED_PREFIX = 'easyspeak_camp_promo_viewed:'
+
+export type CampPromoVariant = 'invite' | 'onboarding'
 
 let cachedMe: CampMeResponse | null = null
 let cachedAt = 0
 let inflight: Promise<CampMeResponse> | null = null
+let promoHandledInSession = false
 const listeners = new Set<(val: CampMeResponse) => void>()
 
 function emitMe(val: CampMeResponse) {
@@ -72,6 +78,31 @@ export function resetCampMeCacheForTests(): void {
   cachedMe = null
   cachedAt = 0
   inflight = null
+  promoHandledInSession = false
+}
+
+export function pickPrimaryCamp(camps: CampUserBrief[]): CampUserBrief | undefined {
+  return (
+    camps.find((c) => c.enrollment && (c.enrollment.status === 'active' || c.enrollment.status === 'onboarding')) ??
+    camps.find((c) => !c.enrollment && !c.preview_only && c.can_enroll !== false) ??
+    camps.find((c) => Boolean(c.enrollment))
+  )
+}
+
+export function pickPromoCamp(
+  camps: CampUserBrief[],
+): { camp: CampUserBrief; variant: CampPromoVariant } | null {
+  const openUnenrolled = camps.find(
+    (c) => !c.enrollment && !c.preview_only && c.can_enroll !== false,
+  )
+  if (openUnenrolled) {
+    return { camp: openUnenrolled, variant: 'invite' }
+  }
+  const onboarding = camps.find((c) => c.enrollment?.status === 'onboarding')
+  if (onboarding) {
+    return { camp: onboarding, variant: 'onboarding' }
+  }
+  return null
 }
 
 export function useCampMe(): { me: CampMeResponse; loading: boolean; refresh: () => void } {
@@ -139,6 +170,48 @@ export function trackCampAdViewedOnce(dateKey: string, slug = 'travel'): void {
     const key = slug === 'travel' ? `${AD_VIEWED_PREFIX}${dateKey}` : `${AD_VIEWED_PREFIX}${slug}:${dateKey}`
     if (localStorage.getItem(key)) return
     if (trackCamp('camp_ad_viewed', { camp: slug, source: 'home' })) {
+      localStorage.setItem(key, '1')
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isCampPromoDismissed(
+  dateKey: string,
+  slug: string,
+  variant: CampPromoVariant,
+): boolean {
+  if (promoHandledInSession) return true
+  try {
+    return localStorage.getItem(`${PROMO_DISMISS_PREFIX}${slug}:${variant}:${dateKey}`) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function dismissCampPromo(
+  dateKey: string,
+  slug: string,
+  variant: CampPromoVariant,
+): void {
+  promoHandledInSession = true
+  try {
+    localStorage.setItem(`${PROMO_DISMISS_PREFIX}${slug}:${variant}:${dateKey}`, '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function trackCampPromoViewedOnce(
+  dateKey: string,
+  slug: string,
+  variant: CampPromoVariant,
+): void {
+  try {
+    const key = `${PROMO_VIEWED_PREFIX}${slug}:${variant}:${dateKey}`
+    if (localStorage.getItem(key)) return
+    if (trackCamp('camp_ad_viewed', { camp: slug, source: 'popup', variant })) {
       localStorage.setItem(key, '1')
     }
   } catch {

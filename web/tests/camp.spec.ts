@@ -379,16 +379,49 @@ test('1. invisible user sees no camp entry on Home and no tab in Practice', asyn
   await expect(page.locator('.practice-tabs')).not.toContainText('训练营')
 })
 
-test('2 & 6. allowlisted user sees ¥0 / ¥9.9 ad, enrolls into Day0, and emits funnel events', async ({ page }) => {
+test('2 & 6. allowlisted user sees launch promo modal, pinned-to-top ad, enrolls into Day0, and emits funnel events', async ({ page }) => {
   await mockApp(page)
   const { funnelEvents } = await setupCampMocks(page, { visible: true, enrolled: false })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
 
+  // Launch modal automatically pushes active camp on arrival
+  const promoModal = page.locator('.camp-promo-modal')
+  await expect(promoModal).toBeVisible()
+  await expect(promoModal).toContainText('出国旅行 7 天打卡营')
+  await expect(promoModal).toContainText('¥0')
+  await expect(promoModal).toContainText('¥9.9')
+  await expect(promoModal.getByRole('button', { name: /免费领取并参加/ })).toBeVisible()
+
+  // Dismissing popup leaves pinned card visible at the very top of Home (above WeeklyCheckIn & push-card)
+  await promoModal.getByRole('button', { name: '稍后再看' }).click()
+  await expect(promoModal).toHaveCount(0)
+
   const entry = page.locator('.camp-entry--ad')
   await expect(entry).toBeVisible()
   await expect(entry).toContainText('¥0')
   await expect(entry).toContainText('¥9.9')
+
+  const [entryBox, weeklyBox, pushBox] = await Promise.all([
+    entry.boundingBox(),
+    page.locator('.home-weekly').boundingBox(),
+    page.locator('.push-card').boundingBox(),
+  ])
+  expect(entryBox).not.toBeNull()
+  expect(weeklyBox).not.toBeNull()
+  expect(pushBox).not.toBeNull()
+  expect(entryBox!.y).toBeLessThan(weeklyBox!.y)
+  expect(entryBox!.y).toBeLessThan(pushBox!.y)
+
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect.poll(() => funnelEvents.map((e) => e.event)).toEqual(
+    expect.arrayContaining(['camp_ad_viewed', 'camp_ad_dismissed']),
+  )
+
+  // Reloading same day does not repeat popup, while pinned card stays at top
+  await page.reload()
+  await expect(page.locator('.camp-entry--ad')).toBeVisible()
+  await expect(page.locator('.camp-promo-modal')).toHaveCount(0)
   await entry.screenshot({ path: path.join(SCREENSHOT_DIR, '01-home-ad-390.png') })
 
   await entry.getByRole('button', { name: /免费领取/ }).click()
@@ -404,7 +437,7 @@ test('2 & 6. allowlisted user sees ¥0 / ¥9.9 ad, enrolls into Day0, and emits 
 
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
   await expect.poll(() => funnelEvents.map((e) => e.event)).toEqual(
-    expect.arrayContaining(['camp_ad_viewed', 'camp_ad_clicked', 'camp_landing_viewed', 'camp_enroll_clicked']),
+    expect.arrayContaining(['camp_ad_viewed', 'camp_ad_dismissed', 'camp_ad_clicked', 'camp_landing_viewed', 'camp_enroll_clicked']),
   )
 })
 
@@ -1023,4 +1056,65 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
     price_cents: 990,
     original_price_cents: 1990,
   })
+})
+
+test('11. desktop launch promo modal navigates to camp and keeps card pinned to top of Home', async ({ page }) => {
+  await mockApp(page)
+  const { funnelEvents } = await setupCampMocks(page, { visible: true, enrolled: false })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+
+  const promoModal = page.locator('.camp-promo-modal')
+  await expect(promoModal).toBeVisible()
+  await promoModal.getByRole('button', { name: /免费领取并参加/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\?source=popup/)
+
+  // Returning to Home keeps card pinned above push-card without repeating modal
+  await page.getByRole('button', { name: '返回' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('.camp-promo-modal')).toHaveCount(0)
+
+  const entry = page.locator('.camp-entry--ad')
+  await expect(entry).toBeVisible()
+  const [entryBox, pushBox] = await Promise.all([
+    entry.boundingBox(),
+    page.locator('.push-card').boundingBox(),
+  ])
+  expect(entryBox).not.toBeNull()
+  expect(pushBox).not.toBeNull()
+  expect(entryBox!.y).toBeLessThan(pushBox!.y)
+
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const popupEvents = funnelEvents.filter((e) => e.metadata?.source === 'popup').map((e) => e.event)
+  expect(popupEvents).toEqual(expect.arrayContaining(['camp_ad_viewed', 'camp_ad_clicked']))
+})
+
+test('12. onboarding camp status prompts completion modal and active camp stays pinned without modal', async ({ page }) => {
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, enrolled: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+
+  const promoModal = page.locator('.camp-promo-modal')
+  await expect(promoModal).toBeVisible()
+  await expect(promoModal).toContainText('还差一步，开启你的 7 天打卡营')
+  await promoModal.getByRole('button', { name: /立即完成开营/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/start/)
+
+  // Active Day 1 user: no popup on mobile or desktop, pinned above push-card
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+  for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(vp)
+    await page.goto('/')
+    await expect(page.locator('.camp-promo-modal')).toHaveCount(0)
+    const entry = page.locator('.camp-entry')
+    await expect(entry).toBeVisible()
+    const [entryBox, pushBox] = await Promise.all([
+      entry.boundingBox(),
+      page.locator('.push-card').boundingBox(),
+    ])
+    expect(entryBox).not.toBeNull()
+    expect(pushBox).not.toBeNull()
+    expect(entryBox!.y).toBeLessThan(pushBox!.y)
+  }
 })

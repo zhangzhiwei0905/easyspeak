@@ -13,6 +13,7 @@ import { isExplicitLoginPending, storage } from './lib/api'
 import { ensureFavoritesLoaded } from './lib/favorites'
 import { refreshFeedbackUnread } from './lib/feedbackNotifications'
 import AccessGate from './components/AccessGate'
+import CampPromoModal from './components/CampPromoModal'
 import FeedbackReplyBanner from './components/FeedbackReplyBanner'
 import NotificationGuideModal from './components/NotificationGuideModal'
 import OnboardingModal from './components/OnboardingModal'
@@ -110,6 +111,7 @@ function Shell() {
   const [gateNotice, setGateNotice] = useState<string | null>(() => getGateReason())
   const [needsOnboarding, setNeedsOnboarding] = useState(() => getAuthProfile().needsOnboarding)
   const [activeTrialTier, setActiveTrialTier] = useState<DifficultyTier | null>(null)
+  const [startupChecksDone, setStartupChecksDone] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const locationRef = useRef(location)
@@ -143,7 +145,10 @@ function Shell() {
     const unsubscribe = onGateChange((needed, authenticated) => {
       setGate(needed)
       setGateNotice(needed ? getGateReason() : null)
-      if (needed) setActiveTrialTier(null)
+      if (needed) {
+        setActiveTrialTier(null)
+        setStartupChecksDone(false)
+      }
       // A current explicit session retires an obsolete, possibly hanging startup check.
       if (authenticated) {
         setAuthReady(true)
@@ -167,20 +172,37 @@ function Shell() {
   }, [])
 
   useEffect(() => {
+    let active = true
     if (authReady && !authValidating && !gate) {
       void ensureFavoritesLoaded()
       void refreshFeedbackUnread(true)
       if (!locationRef.current.pathname.startsWith('/admin')) {
-        void syncReminderSchedule().then((plan) => {
-          if (
-            !needsOnboardingRef.current
-            && !activeTrialTierRef.current
-            && !locationRef.current.pathname.startsWith('/admin')
-          ) {
-            maybeOpenNotificationGuideOnLaunch(plan)
-          }
-        })
+        const fallbackTimer = window.setTimeout(() => {
+          if (active) setStartupChecksDone(true)
+        }, 2500)
+        void syncReminderSchedule()
+          .then((plan) => {
+            if (
+              !needsOnboardingRef.current
+              && !activeTrialTierRef.current
+              && !locationRef.current.pathname.startsWith('/admin')
+            ) {
+              maybeOpenNotificationGuideOnLaunch(plan)
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            window.clearTimeout(fallbackTimer)
+            if (active) setStartupChecksDone(true)
+          })
+      } else {
+        setStartupChecksDone(true)
       }
+    } else {
+      setStartupChecksDone(false)
+    }
+    return () => {
+      active = false
     }
   }, [authReady, authValidating, gate, needsOnboarding, activeTrialTier])
 
@@ -236,6 +258,7 @@ function Shell() {
         />
       )}
       {!needsOnboarding && !activeTrialTier && !isAdminPath && <NotificationGuideModal />}
+      {!needsOnboarding && !activeTrialTier && !isAdminPath && <CampPromoModal ready={startupChecksDone} />}
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route element={<TabLayout />}>

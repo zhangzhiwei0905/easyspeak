@@ -51,22 +51,32 @@ function isCheckinFeedback(fb: unknown): fb is CampCheckinFeedback {
 }
 
 export default function CheckinStep({
+  slug = 'travel',
   day,
   dayTitle,
   dayIcon,
   canDo = '',
   expressions = [],
   destination,
+  destinationLabel,
+  campTitle = '出国旅行 7 天打卡营',
+  eyebrowEn = 'TRAVEL CAMP',
+  contextLabel = '目的地',
   promptZh,
   suggested,
   onDone,
 }: {
+  slug?: string
   day: number
   dayTitle: string
   dayIcon: string
   canDo?: string
   expressions?: CampExpressionItem[]
   destination: string | null
+  destinationLabel?: string
+  campTitle?: string
+  eyebrowEn?: string
+  contextLabel?: string
   promptZh: string
   suggested: string[]
   onDone: (res: CampCheckinResponse) => void
@@ -92,6 +102,7 @@ export default function CheckinStep({
     setError(null)
     try {
       const speakRes = await campApi.submitSpeak({
+        slug,
         day,
         step: 'checkin',
         itemId: 'checkin',
@@ -126,7 +137,7 @@ export default function CheckinStep({
     } finally {
       setSubmitting(false)
     }
-  }, [day, submitting])
+  }, [day, slug, submitting])
 
   const confirmCheckin = useCallback(async () => {
     if (confirming) return
@@ -134,7 +145,7 @@ export default function CheckinStep({
     setConfirming(true)
     setError(null)
     try {
-      const chk = await campApi.checkinDay(day)
+      const chk = await campApi.checkinDay(day, slug)
       invalidateCampMe()
       void playSfx('completion')
       setResult(chk)
@@ -144,7 +155,7 @@ export default function CheckinStep({
     } finally {
       setConfirming(false)
     }
-  }, [confirming, day])
+  }, [confirming, day, slug])
 
   const submitFinalDay7 = async () => {
     if (submitting) return
@@ -152,7 +163,7 @@ export default function CheckinStep({
     setSubmitting(true)
     setError(null)
     try {
-      const chk = await campApi.checkinDay(7)
+      const chk = await campApi.checkinDay(7, slug)
       invalidateCampMe()
       void playSfx('completion')
       setResult(chk)
@@ -171,14 +182,14 @@ export default function CheckinStep({
     maxDurationMs: 45_000,
   })
 
-  const cityLabel = destination ? (DEST_ZH[destination] || destination) : '伦敦'
+  const cityLabel = destinationLabel || (destination ? (DEST_ZH[destination] || destination) : '默认')
 
   const copyCardText = async () => {
-    const shareText = `我在 EasySpeak 完成了出国旅行 7 天打卡营 Day ${day}「${dayTitle}」（目的地：${cityLabel}）！得分 ${result?.score ?? ''}。`
+    const shareText = `我在 EasySpeak 完成了${campTitle} Day ${day}「${dayTitle}」（${contextLabel}：${cityLabel}）！得分 ${result?.score ?? ''}。`
     try {
       await navigator.clipboard.writeText(shareText)
       setCopied(true)
-      trackCamp('camp_card_shared', { day })
+      trackCamp('camp_card_shared', { camp: slug, day })
       toast('已复制打卡文案，可以发到社群晒卡')
     } catch {
       toast('请手动截屏保存打卡卡片')
@@ -221,11 +232,11 @@ export default function CheckinStep({
 
         <div className="camp-share-card is-celebrating">
           <div className="camp-share-card__banner">
-            <div style={{ fontSize: 11, letterSpacing: '0.12em', opacity: 0.85 }}>EASYSPEAK · TRAVEL CAMP</div>
+            <div style={{ fontSize: 11, letterSpacing: '0.12em', opacity: 0.85 }}>EASYSPEAK · {eyebrowEn}</div>
             <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>
               Day {day} / 7 {dayIcon} {dayTitle}
             </div>
-            <div style={{ fontSize: 12, opacity: 0.9, marginTop: 2 }}>目的地：{cityLabel}</div>
+            <div style={{ fontSize: 12, opacity: 0.9, marginTop: 2 }}>{contextLabel}：{cityLabel}</div>
           </div>
           <div className="camp-share-card__body">
             <div className="row" style={{ justifyContent: 'space-between' }}>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, BookMarked, RotateCcw, Volume2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -13,9 +13,11 @@ const LEVEL_BADGE: Record<string, { label: string; bg: string }> = {
   excellent: { label: '优秀通关', bg: 'var(--tint-success)' },
   pass: { label: '顺利通关', bg: 'var(--tint-primary)' },
   retry: { label: '待重测冲刺', bg: 'var(--tint-warning)' },
+  in_progress: { label: '学习中', bg: 'var(--color-card)' },
 }
 
 export default function CampReport() {
+  const { slug = 'travel' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const [data, setData] = useState<CampReportResponse | null>(null)
@@ -28,15 +30,15 @@ export default function CampReport() {
     setError(null)
     setNotFound(false)
     campApi
-      .getReport()
+      .getReport(slug)
       .then((res) => {
         setData(res)
-        trackCamp('camp_report_viewed')
+        trackCamp('camp_report_viewed', { camp: slug })
       })
       .catch((caught: unknown) => {
         if (caught instanceof ApiError && caught.status === 404) {
           if (getApiErrorCode(caught) === 'not_enrolled') {
-            navigate('/camp/travel', { replace: true })
+            navigate(`/camp/${slug}`, { replace: true })
             return
           }
           setNotFound(true)
@@ -50,14 +52,14 @@ export default function CampReport() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [slug])
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
     backTo(
       navigate,
       location,
-      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : '/camp/travel/home',
+      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : `/camp/${slug}/home`,
     )
   }
 
@@ -65,8 +67,11 @@ export default function CampReport() {
   if (loading) return <div className="camp-page"><Navbar title="结营成绩单" onBack={goBack} /><LoadingDots /></div>
   if (error || !data) return <div className="camp-page"><Navbar title="结营成绩单" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
-  const { baseline, final, day_scores, retake_allowed, reward_granted, certificate } = data
-  const badge = LEVEL_BADGE[certificate.level] || LEVEL_BADGE.pass
+  const { baseline, final, day_scores, retake_allowed, reward_granted, certificate, camp } = data
+  const badge = LEVEL_BADGE[certificate.level] || LEVEL_BADGE.in_progress
+  const campTitle = certificate.camp_title || camp?.title || '7 天口语打卡营'
+  const contextLabel = certificate.context_label_zh || camp?.context_label_zh || '目的地'
+  const phrasebookTitle = camp?.phrasebook_title_zh || '随身句卡'
   const dims = final
     ? [
         { key: 'task', label: '任务完成', weight: '40%', val: final.task },
@@ -84,10 +89,10 @@ export default function CampReport() {
         <div style={{ fontSize: 38 }} aria-hidden>🏅</div>
         <div className="camp-eyebrow">CERTIFICATE · {badge.label}</div>
         <h1 style={{ fontSize: 20, fontWeight: 800, margin: '6px 0 2px' }}>
-          {certificate.nickname} · 出国旅行 7 天打卡营
+          {certificate.nickname} · {campTitle}
         </h1>
         <div className="hint" style={{ fontSize: 12 }}>
-          目的地：{certificate.destination_zh} · {certificate.date}
+          {contextLabel}：{certificate.destination_zh} · {certificate.date}
         </div>
 
         <div className="row" style={{ justifyContent: 'center', alignItems: 'flex-end', gap: 22, marginTop: 14 }}>
@@ -176,7 +181,7 @@ export default function CampReport() {
           <button
             type="button"
             className="camp-btn camp-btn--primary camp-btn--block"
-            onClick={() => navigate('/camp/travel/day/7')}
+            onClick={() => navigate(`/camp/${slug}/day/7`)}
           >
             <RotateCcw size={15} /> 3 天内免费重测一次
           </button>
@@ -184,11 +189,29 @@ export default function CampReport() {
         <button
           type="button"
           className="camp-btn camp-btn--ghost camp-btn--block"
-          onClick={() => navigate('/camp/travel/phrasebook')}
+          onClick={() => navigate(`/camp/${slug}/phrasebook`)}
         >
-          <BookMarked size={15} /> 打开旅行随身句卡 <ArrowRight size={14} />
+          <BookMarked size={15} /> 打开{phrasebookTitle} <ArrowRight size={14} />
         </button>
       </div>
+
+      {camp?.next_camp && (
+        <div className="camp-card--flat row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div>
+            <div className="camp-eyebrow">推荐下一期</div>
+            <div style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
+              {camp.next_camp.icon} 第 {camp.next_camp.episode} 期 · {camp.next_camp.title}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="camp-btn camp-btn--ghost"
+            onClick={() => navigate(`/camp/${camp.next_camp!.slug}`)}
+          >
+            {camp.next_camp.preview_only ? '预览课表' : '立即查看'} <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

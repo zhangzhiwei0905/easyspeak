@@ -45,10 +45,12 @@ function renderSlotZh(zh: string, activeZh: string | null) {
 }
 
 export default function ExpressionStep({
+  slug = 'travel',
   day,
   expressions,
   onDone,
 }: {
+  slug?: string
   day: number
   expressions: CampExpressionItem[]
   onDone: () => void
@@ -80,7 +82,7 @@ export default function ExpressionStep({
     }
     setSubmitting(true)
     try {
-      await campApi.submitStep(day, 'learn', { viewed: [...viewedIds] })
+      await campApi.submitStep(day, 'learn', { viewed: [...viewedIds] }, slug)
       onDone()
     } catch (caught) {
       setError(getApiErrorMessage(caught, '保存学习进度失败，请重试'))

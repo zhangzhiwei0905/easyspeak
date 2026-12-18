@@ -32,10 +32,12 @@ const NON_RETRYABLE_AUDIO_CODES = new Set([
 ])
 
 export default function RoleplayStep({
+  slug = 'travel',
   day,
   immersiveMode = false,
   onDone,
 }: {
+  slug?: string
   day: number
   immersiveMode?: boolean
   onDone: () => void
@@ -79,7 +81,7 @@ export default function RoleplayStep({
     setPendingVoice(false)
     setUserTurns(0)
     try {
-      const started = await campApi.roleplayStart(day)
+      const started = await campApi.roleplayStart(day, slug)
       setSession(started)
       const initTasks: Record<string, boolean> = {}
       started.tasks.forEach((t) => {
@@ -93,7 +95,7 @@ export default function RoleplayStep({
     } finally {
       setLoadingStart(false)
     }
-  }, [day, nextBubbleId])
+  }, [day, nextBubbleId, slug])
 
   useEffect(() => {
     void startNewSession()
@@ -103,14 +105,14 @@ export default function RoleplayStep({
     setFinishing(true)
     setError(null)
     try {
-      const res = await campApi.roleplayFinish(sid)
+      const res = await campApi.roleplayFinish(sid, slug)
       setFinishResult(res)
     } catch (caught) {
       setError(getApiErrorMessage(caught, '生成角色扮演点评失败，请重试'))
     } finally {
       setFinishing(false)
     }
-  }, [])
+  }, [slug])
 
   const sendTurn = useCallback(async (payload: {
     text?: string
@@ -151,6 +153,7 @@ export default function RoleplayStep({
       const res = await campApi.roleplayTurn(
         session.session_id,
         cleanText ? { text: cleanText } : { recording: payload.recording },
+        slug,
       )
       const aiBubbleId = nextBubbleId()
       setLog((prev) => [

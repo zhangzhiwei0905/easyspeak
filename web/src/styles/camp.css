@@ -606,6 +606,94 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   font-weight: 700;
 }
 
+/* Multi-camp catalog & Coming Soon */
+.camp-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.camp-ep-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1.5px solid var(--color-outline);
+  background: var(--tint-amber);
+  font-size: 11px;
+  font-weight: 800;
+}
+.camp-soon-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+.camp-soon-card {
+  background: var(--color-surface);
+  border: 2px dashed var(--color-border-strong);
+  border-radius: var(--r-card);
+  padding: 14px;
+}
+.camp-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.camp-highlight-pill {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+.camp-disclaimer-box {
+  background: var(--tint-warning);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.camp-culture-tip {
+  background: var(--tint-amber);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.camp-admin-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.camp-admin-catalog__card {
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-surface);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.camp-admin-catalog__card.is-active {
+  border-color: var(--color-outline);
+  background: var(--tint-primary);
+  box-shadow: 2px 2px 0 var(--color-outline);
+}
+
 /* Phrasebook print stylesheet */
 @media print {
   .camp-no-print {

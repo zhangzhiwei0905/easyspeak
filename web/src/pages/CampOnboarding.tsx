@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Volume2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -18,16 +18,8 @@ import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import { toast } from '../lib/toast'
 import type { CampBaselineSummary, CampDayResponse, CampLevel } from '../types/api'
 
-const DEST_ZH: Record<string, string> = {
-  London: '伦敦',
-  Tokyo: '东京',
-  Paris: '巴黎',
-  'New York': '纽约',
-  Sydney: '悉尼',
-  undecided: '还没确定',
-}
-
 export default function CampOnboarding() {
+  const { slug = 'travel' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const [dayData, setDayData] = useState<CampDayResponse | null>(null)
@@ -36,8 +28,8 @@ export default function CampOnboarding() {
   const [error, setError] = useState<string | null>(null)
 
   const [stepIdx, setStepIdx] = useState(0) // 0:goal 1:baseline_speak 2:baseline_listen 3:lifesavers+checkin 4:report
-  const [destination, setDestination] = useState('London')
-  const [departWindow, setDepartWindow] = useState('1m')
+  const [destination, setDestination] = useState('')
+  const [departWindow, setDepartWindow] = useState('')
   const [level, setLevel] = useState<CampLevel>('basic')
   const [saving, setSaving] = useState(false)
   const [baselineResult, setBaselineResult] = useState<CampBaselineSummary | null>(null)
@@ -47,11 +39,13 @@ export default function CampOnboarding() {
     setError(null)
     setNotFound(false)
     campApi
-      .getDay(0)
+      .getDay(0, slug)
       .then((res) => {
         setDayData(res)
-        if (res.enrollment.destination) setDestination(res.enrollment.destination)
-        if (res.enrollment.depart_window) setDepartWindow(res.enrollment.depart_window)
+        const destChoices = res.content.destinations ?? []
+        const winChoices = res.content.depart_windows ?? []
+        setDestination(res.enrollment.destination || destChoices[0]?.key || 'London')
+        setDepartWindow(res.enrollment.depart_window || winChoices[1]?.key || winChoices[0]?.key || '1m')
         if (res.enrollment.level) setLevel(res.enrollment.level)
         if (res.enrollment.baseline) {
           setBaselineResult(res.enrollment.baseline)
@@ -67,7 +61,7 @@ export default function CampOnboarding() {
         if (caught instanceof ApiError && caught.status === 404) {
           const code = typeof caught.detail === 'object' && caught.detail ? (caught.detail as { code?: string }).code : null
           if (code === 'not_enrolled') {
-            navigate('/camp/travel', { replace: true })
+            navigate(`/camp/${slug}`, { replace: true })
             return
           }
           setNotFound(true)
@@ -81,18 +75,18 @@ export default function CampOnboarding() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [slug])
 
   useEffect(() => {
     if (dayData) {
-      trackCamp('camp_onboarding_step', { camp_step: stepIdx })
+      trackCamp('camp_onboarding_step', { camp: slug, camp_step: stepIdx })
     }
-  }, [dayData, stepIdx])
+  }, [dayData, stepIdx, slug])
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
     if (dayData && dayData.enrollment.status !== 'onboarding') {
-      backTo(navigate, location, prev?.pathname === '/' ? '/' : '/camp/travel/home')
+      backTo(navigate, location, prev?.pathname === '/' ? '/' : `/camp/${slug}/home`)
       return
     }
     backTo(navigate, location, prev?.pathname === '/practice/camp' ? '/practice/camp' : '/')
@@ -102,17 +96,18 @@ export default function CampOnboarding() {
   if (loading) return <div className="camp-page"><Navbar title="Day0 · 开营" onBack={goBack} /><LoadingDots /></div>
   if (error || !dayData) return <div className="camp-page"><Navbar title="Day0 · 开营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
-  const { content, progress } = dayData
+  const { content, progress, camp } = dayData
   const destinations = content.destinations ?? []
   const departWindows = content.depart_windows ?? []
   const lifesavers = content.lifesavers ?? []
+  const destLabelZh = destinations.find((d) => d.key === destination)?.label_zh || destination
 
   const saveGoal = async () => {
     if (saving) return
     setSaving(true)
     try {
-      await campApi.saveOnboarding({ destination, depart_window: departWindow, level })
-      const refreshed = await campApi.getDay(0)
+      await campApi.saveOnboarding({ destination, depart_window: departWindow, level }, slug)
+      const refreshed = await campApi.getDay(0, slug)
       setDayData(refreshed)
       setStepIdx(1)
     } catch (caught) {
@@ -126,8 +121,8 @@ export default function CampOnboarding() {
     if (saving) return
     setSaving(true)
     try {
-      await campApi.submitStep(0, 'lifesavers', { viewed: lifesavers.map((l) => l.id) })
-      const chk = await campApi.checkinDay(0)
+      await campApi.submitStep(0, 'lifesavers', { viewed: lifesavers.map((l) => l.id) }, slug)
+      const chk = await campApi.checkinDay(0, slug)
       invalidateCampMe()
       if (chk.baseline) setBaselineResult(chk.baseline)
       setStepIdx(4)
@@ -141,7 +136,7 @@ export default function CampOnboarding() {
 
   return (
     <div className="camp-page">
-      <Navbar title="Day0 · 开营与基线测评" onBack={goBack} />
+      <Navbar title={`Day0 · ${camp?.short_title || '开营'}与基线测评`} onBack={goBack} />
 
       <div className="camp-entry__segs" style={{ marginTop: 0 }} aria-label={`开营进度 ${Math.min(4, stepIdx + 1)}/4`}>
         {[0, 1, 2, 3].map((i) => (
@@ -154,8 +149,10 @@ export default function CampOnboarding() {
       {stepIdx === 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <h2 style={{ margin: '0 0 4px', fontSize: 20 }}>你要去哪里？</h2>
-            <p className="hint" style={{ margin: 0, fontSize: 13 }}>后续例句和角色扮演会带入你的目的地，更有代入感</p>
+            <h2 style={{ margin: '0 0 4px', fontSize: 20 }}>{camp?.context_question_zh || '你要去哪里？'}</h2>
+            <p className="hint" style={{ margin: 0, fontSize: 13 }}>
+              {camp?.context_hint_zh || '后续例句和角色扮演会带入你的场景选择，更有代入感'}
+            </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
               {destinations.map((d) => (
                 <button
@@ -171,7 +168,7 @@ export default function CampOnboarding() {
           </div>
 
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>计划什么时候出发？</div>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>{camp?.window_question_zh || '计划什么时候出发？'}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {departWindows.map((w) => (
                 <button
@@ -220,6 +217,7 @@ export default function CampOnboarding() {
 
       {stepIdx === 1 && (
         <SpeakStep
+          slug={slug}
           day={0}
           stepName="baseline_speak"
           items={content.baseline_speaking ?? []}
@@ -230,6 +228,7 @@ export default function CampOnboarding() {
 
       {stepIdx === 2 && (
         <ListeningStep
+          slug={slug}
           day={0}
           stepName="baseline_listen"
           items={content.baseline_listening ?? []}
@@ -261,12 +260,12 @@ export default function CampOnboarding() {
           ))}
 
           <div className="camp-card" style={{ background: 'var(--tint-success)' }}>
-            <div className="camp-eyebrow">MY TRAVEL GOAL</div>
+            <div className="camp-eyebrow">MY {camp?.eyebrow_en || 'CAMP'} GOAL</div>
             <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4 }}>
-              🛫 {DEST_ZH[destination] || destination} · {departWindows.find((d) => d.key === departWindow)?.label_zh || ''}
+              {camp?.icon || '🛫'} {destLabelZh} · {departWindows.find((d) => d.key === departWindow)?.label_zh || ''}
             </div>
             <div style={{ fontSize: 12, marginTop: 4 }}>
-              目标：独立搞定 7 个旅行场景 · {level === 'advanced' ? '进阶版' : '基础版'}
+              目标：独立搞定 7 天关键场景 · {level === 'advanced' ? '进阶版' : '基础版'}
             </div>
           </div>
 
@@ -294,12 +293,12 @@ export default function CampOnboarding() {
             </div>
           </div>
           <div className="camp-card--flat" style={{ fontSize: 13 }}>
-            7 天后结营时我们会用同一套标准对比你的进步。今天先从 <strong>Day 1 机场</strong> 开始吧！
+            7 天后结营时我们会用同一套标准对比你的进步。今天先进入 <strong>Day 1</strong> 开始打卡吧！
           </div>
           <button
             type="button"
             className="camp-btn camp-btn--primary camp-btn--block"
-            onClick={() => navigate('/camp/travel/home', { replace: true })}
+            onClick={() => navigate(`/camp/${slug}/home`, { replace: true })}
           >
             进入营地路线 <ArrowRight size={15} />
           </button>

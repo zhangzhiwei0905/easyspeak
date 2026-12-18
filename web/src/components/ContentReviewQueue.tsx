@@ -12,6 +12,7 @@ import {
   Search,
   Sparkles,
   X,
+  ZoomIn,
 } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import {
@@ -34,7 +35,9 @@ import type {
   ContentRevision,
   ContentRevisionListResponse,
 } from '../types/admin'
+import AdminCoverPreviewModal, { type CoverPreviewTarget } from './AdminCoverPreviewModal'
 import DayReviewFocusModal from './DayReviewFocusModal'
+import ThemeCover from './ThemeCover'
 
 const PAGE_SIZE = 60
 
@@ -47,14 +50,12 @@ export default function ContentReviewQueue({
   onAuditDay,
   onReplaceTheme,
   refreshSignal = 0,
-  auditModalOpen = false,
   replaceModalOpen = false,
 }: {
   queueRef?: Ref<ContentReviewQueueHandle>
   onAuditDay?: (dateStr: string) => void
   onReplaceTheme?: (dateStr: string) => void
   refreshSignal?: number
-  auditModalOpen?: boolean
   replaceModalOpen?: boolean
 } = {}) {
   const [page, setPage] = useState(1)
@@ -67,6 +68,7 @@ export default function ContentReviewQueue({
   const [batchError, setBatchError] = useState<string | null>(null)
   const [batchBusy, setBatchBusy] = useState<'publish' | 'reject' | null>(null)
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null)
+  const [coverPreview, setCoverPreview] = useState<CoverPreviewTarget | null>(null)
   const [modalState, setModalState] = useState<{
     date: string
     tier: DifficultyTier | 'all'
@@ -283,6 +285,9 @@ export default function ContentReviewQueue({
                   : `共 ${filteredDayGroups.length} 日`}
               </span>
             )}
+          </div>
+
+          <div className="admin-review__head-actions">
             {hasTodayGroup && (
               <button
                 type="button"
@@ -295,33 +300,15 @@ export default function ContentReviewQueue({
                 <Eye size={14} />聚焦审核今日
               </button>
             )}
-          </div>
-
-          <div className="admin-review__controls">
-            <div className="admin-review__search">
-              <Search size={15} aria-hidden />
-              <input
-                type="text"
-                aria-label="按日期或主题筛选"
-                placeholder="按日期或主题筛选（如 2026-12-12 / 机场安检）"
-                value={searchQuery}
-                maxLength={100}
-                onChange={(event) => setSearchQuery(event.target.value)}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="清空日期或主题筛选"
-                  title="清空筛选"
-                  onClick={() => setSearchQuery('')}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-            <button className="icon-button" title="刷新审核列表" aria-label="刷新审核列表" onClick={list.refresh}>
-              <RefreshCw size={16} />
+            <button
+              type="button"
+              className="btn btn-outline btn-sm admin-review__refresh-btn"
+              title="刷新审核列表"
+              aria-label="刷新审核列表"
+              onClick={list.refresh}
+            >
+              <RefreshCw size={14} className={list.loading ? 'spin' : undefined} />
+              <span>刷新</span>
             </button>
           </div>
         </div>
@@ -344,16 +331,41 @@ export default function ContentReviewQueue({
             })}
           </div>
 
-          <select
-            aria-label="AI 评审筛选"
-            className="admin-input admin-review__ai-select"
-            value={auditState}
-            onChange={(event) => { setAuditState(event.target.value); setPage(1) }}
-          >
-            {AUDIT_FILTER_OPTIONS.map((opt) => (
-              <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
+          <div className="admin-review__toolbar-filters">
+            <div className="admin-review__search">
+              <Search size={15} aria-hidden />
+              <input
+                type="text"
+                aria-label="按日期或主题筛选"
+                placeholder="搜索日期或主题（如 12-18 / 机场）"
+                value={searchQuery}
+                maxLength={100}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="清空日期或主题筛选"
+                  title="清空筛选"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <select
+              aria-label="AI 评审筛选"
+              className="admin-input admin-review__ai-select"
+              value={auditState}
+              onChange={(event) => { setAuditState(event.target.value); setPage(1) }}
+            >
+              {AUDIT_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -462,6 +474,7 @@ export default function ContentReviewQueue({
         <div className="admin-review-board">
           <div className="admin-review-board__head" aria-hidden="true">
             <span />
+            <span>封面</span>
             <span>日期与主题</span>
             <span>内容生成</span>
             <span>AI 评审</span>
@@ -472,6 +485,8 @@ export default function ContentReviewQueue({
           <div className="admin-review-list">
             {filteredDayGroups.map((group) => {
               const lead = leadRevisionOfDay(group.items)
+              const coverItem = group.items.find((it) => it.cover_image_url) ?? lead
+              const resolvedCoverUrl = coverItem.cover_image_url ?? coverItem.effective_cover_url
               const dayTag = relativeDayTag(group.date)
               const datePendingIds = group.items.filter((it) => it.status === 'pending').map((it) => it.id)
               const selectedDayCount = datePendingIds.filter((id) => selectedIds.includes(id)).length
@@ -498,6 +513,32 @@ export default function ContentReviewQueue({
                       />
                     )}
                   </div>
+
+                  <button
+                    type="button"
+                    className="admin-day-row__cover-btn admin-cover-zoomable"
+                    aria-label={`查看大图：${group.date} ${lead.theme_zh || '封面'}`}
+                    title="点击查看大图"
+                    onClick={() => setCoverPreview({
+                      theme: lead.theme_zh || group.date,
+                      category: lead.category || 'daily',
+                      imageUrl: resolvedCoverUrl,
+                      title: `${group.date} · ${lead.theme_zh || '未命名主题'}`,
+                      subtitle: coverItem.cover_image_url ? '本日专属封面' : '大类默认封面',
+                    })}
+                  >
+                    <ThemeCover
+                      theme={lead.theme_zh || group.date}
+                      category={lead.category || 'daily'}
+                      imageUrl={resolvedCoverUrl}
+                      alt={`${group.date} ${lead.theme_zh || '封面'}`}
+                      className="admin-day-row__cover-img"
+                      loading="lazy"
+                    />
+                    <span className="admin-cover-zoomable__badge" aria-hidden>
+                      <ZoomIn size={11} />
+                    </span>
+                  </button>
 
                   <button
                     type="button"
@@ -567,13 +608,13 @@ export default function ContentReviewQueue({
                     {onAuditDay && (
                       <button
                         type="button"
-                        className="icon-button"
+                        className="btn btn-outline btn-sm admin-day-row__audit-btn"
                         aria-label={`AI 评审 ${group.date}`}
-                        title="AI 评审本日"
+                        title="AI 评审本日（三档联合）"
                         disabled={Boolean(batchBusy || quickBusyId)}
                         onClick={() => onAuditDay(group.date)}
                       >
-                        <Sparkles size={15} />
+                        <Sparkles size={14} />AI 评审
                       </button>
                     )}
                     {datePendingIds.length > 0 && (
@@ -637,19 +678,19 @@ export default function ContentReviewQueue({
         initialSubTab={modalState?.subTab}
         initialHighlightKey={modalState?.highlightKey ?? null}
         refreshSignal={refreshSignal}
-        auditModalOpen={auditModalOpen}
         replaceModalOpen={replaceModalOpen}
         onSelectDate={(nextDate) => {
           setModalState((prev) => (prev ? { date: nextDate, tier: 'all', subTab: undefined, highlightKey: null } : prev))
         }}
         onClose={() => setModalState(null)}
-        onAuditDay={onAuditDay}
         onReplaceTheme={onReplaceTheme}
         onMutated={list.refresh}
         onAuditReverted={() => {
           if (auditState === 'passed' || auditState === 'revised' || auditState === 'pass') setAuditState('')
         }}
       />
+
+      <AdminCoverPreviewModal preview={coverPreview} onClose={() => setCoverPreview(null)} />
     </section>
   )
 }

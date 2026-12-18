@@ -80,11 +80,11 @@ async def redeem_quota_code(
     normalized = (payload.code or "").strip().upper()
     if normalized.startswith("CAMP-"):
         try:
-            redeem_camp_code(
+            enrollment, _ = redeem_camp_code(
                 db,
                 user,
                 normalized,
-                slug=CAMP_SLUG,
+                slug=None,
                 client_platform=detect_client_platform(request),
             )
         except CampRedeemError as exc:
@@ -93,7 +93,7 @@ async def redeem_quota_code(
         return RedeemResponse(
             balance_seconds=quota.balance_seconds,
             added_seconds=0,
-            camp_slug=CAMP_SLUG,
+            camp_slug=enrollment.camp_slug,
         )
     try:
         quota, added = redeem_code(db, user.openid, payload.code)

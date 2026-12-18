@@ -10,8 +10,8 @@ class CampEnrollRequest(BaseModel):
 
 
 class CampOnboardingRequest(BaseModel):
-    destination: Literal["London", "Tokyo", "Paris", "New York", "Sydney", "undecided"]
-    depart_window: Literal["2w", "1m", "3m", "unknown"]
+    destination: str = Field(min_length=1, max_length=32)
+    depart_window: str = Field(min_length=1, max_length=16)
     level: Literal["basic", "advanced"] = "basic"
 
 
@@ -33,9 +33,15 @@ class CampRoleplayStartRequest(BaseModel):
 
 
 class AdminCampSettingsUpdate(BaseModel):
-    enabled: bool
-    public: bool
-    allowlist: str = ""
+    slug: Optional[str] = Field(default=None, max_length=32)
+    release_status: Optional[Literal["hidden", "coming_soon", "allowlist", "public"]] = None
+    enabled: Optional[bool] = None
+    public: Optional[bool] = None
+    coming_soon: Optional[bool] = None
+    allowlist: Optional[str] = None
+    price_cents: Optional[int] = Field(default=None, ge=0, le=999900)
+    original_price_cents: Optional[int] = Field(default=None, ge=0, le=999900)
+    price_configured: Optional[bool] = None
 
 
 class AdminCampStudentActionRequest(BaseModel):
@@ -44,16 +50,28 @@ class AdminCampStudentActionRequest(BaseModel):
 
 class AdminCampRedeemGenerateRequest(BaseModel):
     count: int = Field(ge=1, le=200)
+    slug: Optional[str] = Field(default=None, max_length=32)
     batch: Optional[str] = Field(default=None, max_length=64)
     note: Optional[str] = Field(default=None, max_length=500)
 
 
 class CampUserBrief(BaseModel):
     slug: str
+    episode: int = 1
+    icon: str = "✈️"
     title: str
+    short_title: str = ""
+    eyebrow_en: str = ""
     subtitle: str
+    level_tag: str = "A2–B1"
     price_cents: int
     original_price_cents: int
+    price_configured: bool = True
+    release_status: str = "allowlist"
+    can_enroll: bool = True
+    preview_only: bool = False
+    highlights_zh: list[str] = Field(default_factory=list)
+    disclaimer_zh: Optional[str] = None
     enrollment: Optional[dict[str, Any]] = None
 
 

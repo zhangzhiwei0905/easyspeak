@@ -134,16 +134,21 @@ export function dismissCampAd(dateKey: string): void {
   }
 }
 
-export function trackCampAdViewedOnce(dateKey: string): void {
+export function trackCampAdViewedOnce(dateKey: string, slug = 'travel'): void {
   try {
-    const key = `${AD_VIEWED_PREFIX}${dateKey}`
+    const key = slug === 'travel' ? `${AD_VIEWED_PREFIX}${dateKey}` : `${AD_VIEWED_PREFIX}${slug}:${dateKey}`
     if (localStorage.getItem(key)) return
-    if (trackCamp('camp_ad_viewed', { source: 'home' })) {
+    if (trackCamp('camp_ad_viewed', { camp: slug, source: 'home' })) {
       localStorage.setItem(key, '1')
     }
   } catch {
     /* ignore */
   }
+}
+
+export function formatCampYuan(cents: number): string {
+  const n = cents / 100
+  return Number.isInteger(n) ? String(n) : Number(n.toFixed(2)).toString()
 }
 
 export function getApiErrorCode(caught: unknown): string | null {
@@ -188,19 +193,22 @@ export function createClientAttemptId(): string {
 }
 
 export const campApi = {
-  getLanding: () => api.get<CampLandingResponse>('/camp/travel'),
-  enroll: (channel: 'free' | 'redeem', code?: string) =>
-    api.post<{ enrollment: CampEnrollmentSummary }>('/camp/travel/enroll', {
+  getLanding: (slug = 'travel') => api.get<CampLandingResponse>(`/camp/${slug}`),
+  enroll: (channel: 'free' | 'redeem', code?: string, slug = 'travel') =>
+    api.post<{ enrollment: CampEnrollmentSummary }>(`/camp/${slug}/enroll`, {
       channel,
       ...(code ? { code } : {}),
     }),
-  saveOnboarding: (payload: {
-    destination: string
-    depart_window: string
-    level: CampLevel
-  }) => api.post<{ enrollment: CampEnrollmentSummary }>('/camp/travel/onboarding', payload),
-  getHome: () => api.get<CampHomeResponse>('/camp/travel/home'),
-  getDay: (day: number) => api.get<CampDayResponse>(`/camp/travel/days/${day}`),
+  saveOnboarding: (
+    payload: {
+      destination: string
+      depart_window: string
+      level: CampLevel
+    },
+    slug = 'travel',
+  ) => api.post<{ enrollment: CampEnrollmentSummary }>(`/camp/${slug}/onboarding`, payload),
+  getHome: (slug = 'travel') => api.get<CampHomeResponse>(`/camp/${slug}/home`),
+  getDay: (day: number, slug = 'travel') => api.get<CampDayResponse>(`/camp/${slug}/days/${day}`),
   submitStep: (
     day: number,
     step: string,
@@ -209,8 +217,10 @@ export const campApi = {
       viewed?: string[]
       duration_sec?: number
     },
-  ) => api.post<{ day: number; step: string; steps_done: string[] }>(`/camp/travel/days/${day}/steps/${step}`, payload ?? {}),
+    slug = 'travel',
+  ) => api.post<{ day: number; step: string; steps_done: string[] }>(`/camp/${slug}/days/${day}/steps/${step}`, payload ?? {}),
   submitSpeak: (params: {
+    slug?: string
     day: number
     step: 'speak' | 'baseline_speak' | 'checkin'
     itemId: string
@@ -220,6 +230,7 @@ export const campApi = {
     text?: string
     recording?: SpeakingRecording
   }) => {
+    const campSlug = params.slug || 'travel'
     const form = new FormData()
     form.append('day', String(params.day))
     form.append('step', params.step)
@@ -232,18 +243,21 @@ export const campApi = {
       form.append('duration_ms', String(params.recording.durationMs))
       appendRecordingToForm(form, params.recording)
     }
-    return api.postForm<CampSpeakResult>('/camp/travel/speak', form)
+    return api.postForm<CampSpeakResult>(`/camp/${campSlug}/speak`, form)
   },
-  roleplayStart: (day: number) => api.post<CampRoleplayStartResponse>('/camp/travel/roleplay/start', { day }),
-  roleplayTurn: (sid: string, params: { text?: string; recording?: SpeakingRecording }) => {
+  roleplayStart: (day: number, slug = 'travel') =>
+    api.post<CampRoleplayStartResponse>(`/camp/${slug}/roleplay/start`, { day }),
+  roleplayTurn: (sid: string, params: { text?: string; recording?: SpeakingRecording }, slug = 'travel') => {
     const form = new FormData()
     if (params.text !== undefined) form.append('text', params.text)
     if (params.recording) appendRecordingToForm(form, params.recording)
-    return api.postForm<CampRoleplayTurnResponse>(`/camp/travel/roleplay/${sid}/turn`, form)
+    return api.postForm<CampRoleplayTurnResponse>(`/camp/${slug}/roleplay/${sid}/turn`, form)
   },
-  roleplayFinish: (sid: string) => api.post<CampRoleplayFinishResponse>(`/camp/travel/roleplay/${sid}/finish`, {}),
-  checkinDay: (day: number) => api.post<CampCheckinResponse>(`/camp/travel/days/${day}/checkin`, {}),
-  getReport: () => api.get<CampReportResponse>('/camp/travel/report'),
-  getPhrasebook: () => api.get<CampPhrasebookResponse>('/camp/travel/phrasebook'),
-  applyMakeup: () => api.post<{ enrollment: CampEnrollmentSummary; expires_on: string; days_left: number }>('/camp/travel/makeup', {}),
+  roleplayFinish: (sid: string, slug = 'travel') =>
+    api.post<CampRoleplayFinishResponse>(`/camp/${slug}/roleplay/${sid}/finish`, {}),
+  checkinDay: (day: number, slug = 'travel') => api.post<CampCheckinResponse>(`/camp/${slug}/days/${day}/checkin`, {}),
+  getReport: (slug = 'travel') => api.get<CampReportResponse>(`/camp/${slug}/report`),
+  getPhrasebook: (slug = 'travel') => api.get<CampPhrasebookResponse>(`/camp/${slug}/phrasebook`),
+  applyMakeup: (slug = 'travel') =>
+    api.post<{ enrollment: CampEnrollmentSummary; expires_on: string; days_left: number }>(`/camp/${slug}/makeup`, {}),
 }

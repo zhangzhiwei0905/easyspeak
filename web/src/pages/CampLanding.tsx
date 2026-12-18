@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Ticket, X } from 'lucide-react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowRight, Clock, Ticket, X } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import {
   campApi,
+  formatCampYuan,
   getApiErrorMessage,
   invalidateCampMe,
   trackCamp,
@@ -16,6 +17,7 @@ import { toast } from '../lib/toast'
 import type { CampLandingResponse } from '../types/api'
 
 export default function CampLanding() {
+  const { slug = 'travel' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
@@ -34,14 +36,14 @@ export default function CampLanding() {
     setError(null)
     setNotFound(false)
     campApi
-      .getLanding()
+      .getLanding(slug)
       .then((res) => {
         if (res.enrollment) {
-          navigate(res.enrollment.status === 'onboarding' ? '/camp/travel/start' : '/camp/travel/home', { replace: true })
+          navigate(res.enrollment.status === 'onboarding' ? `/camp/${slug}/start` : `/camp/${slug}/home`, { replace: true })
           return
         }
         setData(res)
-        trackCamp('camp_landing_viewed', { source })
+        trackCamp('camp_landing_viewed', { camp: slug, source })
       })
       .catch((caught: unknown) => {
         if (caught instanceof ApiError && caught.status === 404) setNotFound(true)
@@ -53,23 +55,23 @@ export default function CampLanding() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [slug])
 
   const goBack = () => backTo(navigate, location, source === 'practice' ? '/practice/camp' : '/')
 
-  if (notFound) return <CampUnavailable title="出国旅行 7 天打卡营" />
-  if (loading) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (notFound) return <CampUnavailable title="7 天口语打卡营" />
+  if (loading) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
   const handleFreeEnroll = async () => {
-    if (enrolling) return
+    if (enrolling || data.preview_only) return
     setEnrolling(true)
-    trackCamp('camp_enroll_clicked', { channel: 'free', source })
+    trackCamp('camp_enroll_clicked', { camp: slug, channel: 'free', source })
     try {
-      const res = await campApi.enroll('free')
+      const res = await campApi.enroll('free', undefined, slug)
       invalidateCampMe()
       toast('报名成功！开始 5 分钟开营吧')
-      navigate(res.enrollment.status === 'onboarding' ? '/camp/travel/start' : '/camp/travel/home', { replace: true })
+      navigate(res.enrollment.status === 'onboarding' ? `/camp/${slug}/start` : `/camp/${slug}/home`, { replace: true })
     } catch (caught) {
       toast(getApiErrorMessage(caught, '报名失败，请重试'))
     } finally {
@@ -79,16 +81,16 @@ export default function CampLanding() {
 
   const handleRedeemEnroll = async () => {
     const trimmed = code.trim().toUpperCase()
-    if (!trimmed || enrolling) return
+    if (!trimmed || enrolling || data.preview_only) return
     setEnrolling(true)
     setRedeemError(null)
-    trackCamp('camp_redeem_submitted', { channel: 'redeem', source })
+    trackCamp('camp_redeem_submitted', { camp: slug, channel: 'redeem', source })
     try {
-      const res = await campApi.enroll('redeem', trimmed)
+      const res = await campApi.enroll('redeem', trimmed, slug)
       invalidateCampMe()
       setRedeemOpen(false)
       toast('兑换成功！欢迎加入打卡营')
-      navigate(res.enrollment.status === 'onboarding' ? '/camp/travel/start' : '/camp/travel/home', { replace: true })
+      navigate(res.enrollment.status === 'onboarding' ? `/camp/${slug}/start` : `/camp/${slug}/home`, { replace: true })
     } catch (caught) {
       setRedeemError(getApiErrorMessage(caught, '兑换码无效或已被使用'))
     } finally {
@@ -96,17 +98,27 @@ export default function CampLanding() {
     }
   }
 
-  const priceYuan = (data.price_cents / 100).toFixed(data.price_cents % 100 === 0 ? 0 : 1)
-  const origYuan = (data.original_price_cents / 100).toFixed(data.original_price_cents % 100 === 0 ? 0 : 1)
+  const priceYuan = formatCampYuan(data.price_cents)
+  const origYuan = formatCampYuan(data.original_price_cents)
+  const isPreview = Boolean(data.preview_only || data.can_enroll === false)
+  const isPaid = !isPreview && data.price_cents > 0
 
   return (
     <div className="camp-page">
       <Navbar title={data.title} onBack={goBack} />
 
       <section className="camp-card camp-card--hero">
-        <div className="camp-eyebrow">7 DAYS · 15 MIN / DAY</div>
+        <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
+          <span className="camp-ep-badge">第 {data.episode ?? 1} 期</span>
+          {data.level_tag && <span className="camp-soon-pill">{data.level_tag}</span>}
+          {isPreview && (
+            <span className="camp-soon-pill" style={{ background: 'var(--tint-warning)' }}>
+              <Clock size={11} style={{ marginRight: 3 }} /> 敬请期待
+            </span>
+          )}
+        </div>
         <h1 style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.35, margin: '6px 0 8px' }}>
-          {data.subtitle}
+          {data.icon ? `${data.icon} ` : ''}{data.subtitle}
         </h1>
         <p className="hint" style={{ fontSize: 13, margin: 0 }}>
           结营测评：在没见过的新情境里把事办成，才算通关。
@@ -117,6 +129,12 @@ export default function CampLanding() {
           <div className="camp-stat-box"><strong>1</strong><span>随身句卡+证书</span></div>
         </div>
       </section>
+
+      {data.disclaimer_zh && (
+        <div className="camp-disclaimer-box" role="note">
+          {data.disclaimer_zh}
+        </div>
+      )}
 
       <section>
         <h2 style={{ fontSize: 16, fontWeight: 800, margin: '4px 0 8px' }}>7 天旅程课纲</h2>
@@ -161,31 +179,96 @@ export default function CampLanding() {
         </div>
       </section>
 
+      {data.next_camp && (
+        <section>
+          <div className="camp-card--flat row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div>
+              <div className="camp-eyebrow">下一期衔接主题</div>
+              <div style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
+                {data.next_camp.icon} 第 {data.next_camp.episode} 期 · {data.next_camp.title}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="camp-btn camp-btn--ghost"
+              onClick={() => navigate(`/camp/${data.next_camp!.slug}?source=${source}`)}
+            >
+              预览 <ArrowRight size={14} />
+            </button>
+          </div>
+        </section>
+      )}
+
       <div className="camp-sticky-foot">
         <div className="camp-sticky-foot__inner">
-          <div>
-            <div className="camp-entry__price" style={{ lineHeight: 1 }}>¥{priceYuan}</div>
-            <div className="camp-entry__strike" style={{ fontSize: 11 }}>原价 ¥{origYuan}</div>
-          </div>
-          <button
-            type="button"
-            className="camp-btn camp-btn--ghost"
-            onClick={() => {
-              setRedeemError(null)
-              setRedeemOpen(true)
-            }}
-          >
-            <Ticket size={15} /> 兑换码
-          </button>
-          <button
-            type="button"
-            className="camp-btn camp-btn--primary"
-            style={{ flex: 1 }}
-            disabled={enrolling}
-            onClick={() => void handleFreeEnroll()}
-          >
-            {enrolling ? '领取中…' : '免费领取'} <ArrowRight size={15} />
-          </button>
+          {isPreview ? (
+            <>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 800, fontSize: 14 }}>
+                  {data.price_configured ? `定档 ¥${priceYuan}` : '待管理员定价开放'}
+                  {data.price_configured && data.original_price_cents > data.price_cents && (
+                    <span className="camp-entry__strike" style={{ fontSize: 11, marginLeft: 6 }}>原价 ¥{origYuan}</span>
+                  )}
+                </div>
+                <div className="hint" style={{ fontSize: 11 }}>当前可完整浏览 7 天课表，暂未开启报名</div>
+              </div>
+              <button
+                type="button"
+                className="camp-btn camp-btn--ghost"
+                onClick={() => navigate('/practice/camp')}
+              >
+                敬请期待 · 返回列表
+              </button>
+            </>
+          ) : isPaid ? (
+            <>
+              <div>
+                <div className="camp-entry__price" style={{ lineHeight: 1 }}>¥{priceYuan}</div>
+                {data.original_price_cents > data.price_cents && (
+                  <div className="camp-entry__strike" style={{ fontSize: 11 }}>原价 ¥{origYuan}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="camp-btn camp-btn--primary"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setRedeemError(null)
+                  setRedeemOpen(true)
+                }}
+              >
+                <Ticket size={15} /> 使用兑换码加入 <ArrowRight size={15} />
+              </button>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className="camp-entry__price" style={{ lineHeight: 1 }}>¥{priceYuan}</div>
+                {data.original_price_cents > data.price_cents && (
+                  <div className="camp-entry__strike" style={{ fontSize: 11 }}>原价 ¥{origYuan}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="camp-btn camp-btn--ghost"
+                onClick={() => {
+                  setRedeemError(null)
+                  setRedeemOpen(true)
+                }}
+              >
+                <Ticket size={15} /> 兑换码
+              </button>
+              <button
+                type="button"
+                className="camp-btn camp-btn--primary"
+                style={{ flex: 1 }}
+                disabled={enrolling}
+                onClick={() => void handleFreeEnroll()}
+              >
+                {enrolling ? '领取中…' : '免费领取'} <ArrowRight size={15} />
+              </button>
+            </>
+          )}
         </div>
       </div>
 

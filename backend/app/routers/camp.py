@@ -10,7 +10,18 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.camp.travel_content import CITY_ZH, CONTENT_VERSION, TRAVEL_CAMP, get_day
+from app.camp.registry import (
+    CAMP_LIST,
+    DEFAULT_CAMP_SLUG,
+    camp_highlights,
+    display_context_zh,
+    get_camp,
+    get_camp_day,
+    get_camp_rendered,
+    has_camp,
+    resolve_context,
+)
+from app.camp.travel_content import CONTENT_VERSION
 from app.config import get_settings
 from app.database import get_db
 from app.models.camp import (
@@ -32,12 +43,15 @@ from app.utils import speaking_audio, speaking_evaluator
 from app.utils.ai_call_log import ai_call_scene
 from app.utils.camp import (
     CAMP_SLUG,
+    CampActionError,
     CampRedeemError,
     STEPS_BY_DAY,
     _strip_slots,
     build_review_items,
+    camp_can_enroll,
+    camp_can_preview,
+    camp_feature_visible,
     camp_today,
-    camp_visible,
     completed_days_count,
     compute_baseline_summary,
     compute_final_summary,
@@ -47,6 +61,7 @@ from app.utils.camp import (
     enroll_free,
     enrollment_summary,
     final_retake_allowed,
+    get_camp_settings,
     get_enrollment,
     get_or_create_day_progress,
     grant_camp_completion_reward,
@@ -120,20 +135,93 @@ async def _read_audio(audio: UploadFile) -> tuple[bytes, str, str]:
     return content, f"speech.{ext}", mime
 
 
-def _require_visible(db: Session, user: User) -> None:
-    if not camp_visible(db, user, CAMP_SLUG):
+def _require_camp(slug: str) -> dict[str, Any]:
+    if not has_camp(slug):
         raise HTTPException(status_code=404, detail="not found", headers={"Cache-Control": "no-store"})
+    return get_camp(slug)
 
 
-def _require_enrolled(db: Session, user: User) -> CampEnrollment:
-    _require_visible(db, user)
-    enrollment = get_enrollment(db, user.openid, CAMP_SLUG)
+def _require_preview(db: Session, user: User, slug: str) -> dict[str, Any]:
+    camp = _require_camp(slug)
+    if not camp_can_preview(db, user, slug):
+        raise HTTPException(status_code=404, detail="not found", headers={"Cache-Control": "no-store"})
+    return camp
+
+
+def _require_visible(db: Session, user: User, slug: str = CAMP_SLUG) -> dict[str, Any]:
+    camp = _require_camp(slug)
+    if camp_can_enroll(db, user, slug):
+        return camp
+    cfg = get_camp_settings(db, slug)
+    if cfg["release_status"] == "coming_soon" and camp_feature_visible(db, user):
+        raise _err(403, "camp_coming_soon", "该训练营即将开放，敬请期待")
+    raise HTTPException(status_code=404, detail="not found", headers={"Cache-Control": "no-store"})
+
+
+def _require_enrolled(db: Session, user: User, slug: str = CAMP_SLUG) -> tuple[dict[str, Any], CampEnrollment]:
+    camp = _require_visible(db, user, slug)
+    enrollment = get_enrollment(db, user.openid, slug)
     if enrollment is None:
         raise _err(404, "not_enrolled", "你还没有报名该训练营")
     refresh_enrollment_expiry(db, enrollment)
     enrollment.last_active_at = utc_now()
     db.commit()
-    return enrollment
+    return camp, enrollment
+
+
+def _next_camp_brief(db: Session, user: User, camp: dict[str, Any]) -> Optional[dict[str, Any]]:
+    next_slug = camp.get("next_camp_slug")
+    if not next_slug or not has_camp(next_slug):
+        return None
+    next_camp = get_camp(next_slug)
+    next_cfg = get_camp_settings(db, next_slug)
+    if not next_cfg["enabled"]:
+        return None
+    can_enroll_next = camp_can_enroll(db, user, next_slug)
+    if not can_enroll_next and next_cfg["release_status"] != "coming_soon":
+        return None
+    return {
+        "slug": next_camp["slug"],
+        "episode": next_camp["episode"],
+        "icon": next_camp["icon"],
+        "title": next_camp["title"],
+        "short_title": next_camp["short_title"],
+        "level_tag": next_camp["level_tag"],
+        "release_status": next_cfg["release_status"],
+        "can_enroll": can_enroll_next,
+        "preview_only": not can_enroll_next,
+    }
+
+
+def _camp_client_meta(db: Session, user: User, camp: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "slug": camp["slug"],
+        "episode": camp["episode"],
+        "icon": camp["icon"],
+        "title": camp["title"],
+        "short_title": camp["short_title"],
+        "eyebrow_en": camp["eyebrow_en"],
+        "level_tag": camp["level_tag"],
+        "price_cents": cfg["price_cents"],
+        "original_price_cents": cfg["original_price_cents"],
+        "price_configured": cfg["price_configured"],
+        "release_status": cfg["release_status"],
+        "context_label_zh": camp["context_label_zh"],
+        "context_question_zh": camp["context_question_zh"],
+        "context_hint_zh": camp["context_hint_zh"],
+        "window_question_zh": camp["window_question_zh"],
+        "destinations": camp["destinations"],
+        "depart_windows": camp["depart_windows"],
+        "disclaimer_zh": camp.get("disclaimer_zh"),
+        "phrasebook_title_zh": camp["phrasebook_title_zh"],
+        "emergency_eyebrow": camp["emergency_eyebrow"],
+        "emergency_title_zh": camp["emergency_title_zh"],
+        "emergency_sub_zh": camp.get("emergency_sub_zh"),
+        "emergency_note_label_zh": camp["emergency_note_label_zh"],
+        "emergency_note_default": camp["emergency_note_default"],
+        "emergency_privacy_tip_zh": camp.get("emergency_privacy_tip_zh"),
+        "next_camp": _next_camp_brief(db, user, camp),
+    }
 
 
 def _require_day_access(enrollment: CampEnrollment, day: int, *, allow_retake: bool = False) -> None:
@@ -165,38 +253,63 @@ def get_my_camps(
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    if not camp_visible(db, user, CAMP_SLUG):
+    if not camp_feature_visible(db, user):
         return {"visible": False, "camps": []}
-    enrollment = get_enrollment(db, user.openid, CAMP_SLUG)
-    summary = None
-    if enrollment is not None:
-        enrollment.last_active_at = utc_now()
-        summary = enrollment_summary(db, enrollment)
-        db.commit()
-    return {
-        "visible": True,
-        "camps": [
+    camps_out: list[dict[str, Any]] = []
+    dirty = False
+    now = utc_now()
+    for camp in CAMP_LIST:
+        slug = camp["slug"]
+        cfg = get_camp_settings(db, slug)
+        if not cfg["enabled"]:
+            continue
+        can_enroll = camp_can_enroll(db, user, slug)
+        if not can_enroll and cfg["release_status"] != "coming_soon":
+            continue
+        enrollment = get_enrollment(db, user.openid, slug)
+        summary = None
+        if enrollment is not None:
+            enrollment.last_active_at = now
+            dirty = True
+            summary = enrollment_summary(db, enrollment)
+        camps_out.append(
             {
-                "slug": TRAVEL_CAMP["slug"],
-                "title": TRAVEL_CAMP["title"],
-                "subtitle": TRAVEL_CAMP["subtitle"],
-                "price_cents": TRAVEL_CAMP["price_cents"],
-                "original_price_cents": TRAVEL_CAMP["original_price_cents"],
+                "slug": camp["slug"],
+                "episode": camp["episode"],
+                "icon": camp["icon"],
+                "title": camp["title"],
+                "short_title": camp["short_title"],
+                "eyebrow_en": camp["eyebrow_en"],
+                "subtitle": camp["subtitle"],
+                "level_tag": camp["level_tag"],
+                "price_cents": cfg["price_cents"],
+                "original_price_cents": cfg["original_price_cents"],
+                "price_configured": cfg["price_configured"],
+                "release_status": cfg["release_status"],
+                "can_enroll": can_enroll,
+                "preview_only": not can_enroll,
+                "highlights_zh": camp_highlights(camp),
+                "disclaimer_zh": camp.get("disclaimer_zh"),
                 "enrollment": summary,
             }
-        ],
-    }
+        )
+    if dirty:
+        db.commit()
+    return {"visible": True, "camps": camps_out}
 
 
-@router.get("/travel")
-def get_travel_landing(
+@router.get("/{slug}")
+def get_camp_landing(
+    slug: str,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    _require_visible(db, user)
-    enrollment = get_enrollment(db, user.openid, CAMP_SLUG)
+    camp = _require_preview(db, user, slug)
+    cfg = get_camp_settings(db, slug)
+    can_enroll = camp_can_enroll(db, user, slug)
+    enrollment = get_enrollment(db, user.openid, slug)
     summary = None
     if enrollment is not None:
         enrollment.last_active_at = utc_now()
@@ -206,56 +319,62 @@ def get_travel_landing(
     syllabus = [
         {
             "day": 0,
-            "title": TRAVEL_CAMP["day0"]["title"],
-            "icon": TRAVEL_CAMP["day0"]["icon"],
-            "subtitle": TRAVEL_CAMP["day0"]["subtitle"],
-            "can_do": TRAVEL_CAMP["day0"]["can_do"],
+            "title": camp["day0"]["title"],
+            "icon": camp["day0"]["icon"],
+            "subtitle": camp["day0"]["subtitle"],
+            "can_do": camp["day0"]["can_do"],
         },
         *[
             {
                 "day": d,
-                "title": TRAVEL_CAMP["days"][d]["title"],
-                "icon": TRAVEL_CAMP["days"][d]["icon"],
-                "subtitle": TRAVEL_CAMP["days"][d]["subtitle"],
-                "can_do": TRAVEL_CAMP["days"][d]["can_do"],
+                "title": camp["days"][d]["title"],
+                "icon": camp["days"][d]["icon"],
+                "subtitle": camp["days"][d]["subtitle"],
+                "can_do": camp["days"][d]["can_do"],
             }
             for d in range(1, 7)
         ],
         {
             "day": 7,
-            "title": TRAVEL_CAMP["day7"]["title"],
-            "icon": TRAVEL_CAMP["day7"]["icon"],
-            "subtitle": TRAVEL_CAMP["day7"]["subtitle"],
-            "can_do": TRAVEL_CAMP["day7"]["can_do"],
+            "title": camp["day7"]["title"],
+            "icon": camp["day7"]["icon"],
+            "subtitle": camp["day7"]["subtitle"],
+            "can_do": camp["day7"]["can_do"],
         },
     ]
     return {
-        "slug": TRAVEL_CAMP["slug"],
-        "title": TRAVEL_CAMP["title"],
-        "subtitle": TRAVEL_CAMP["subtitle"],
-        "content_version": CONTENT_VERSION,
-        "price_cents": TRAVEL_CAMP["price_cents"],
-        "original_price_cents": TRAVEL_CAMP["original_price_cents"],
-        "window_days": TRAVEL_CAMP["window_days"],
-        "makeup_extend_days": TRAVEL_CAMP["makeup_extend_days"],
+        "slug": camp["slug"],
+        "episode": camp["episode"],
+        "icon": camp["icon"],
+        "title": camp["title"],
+        "short_title": camp["short_title"],
+        "eyebrow_en": camp["eyebrow_en"],
+        "subtitle": camp["subtitle"],
+        "level_tag": camp["level_tag"],
+        "content_version": camp.get("content_version", CONTENT_VERSION),
+        "price_cents": cfg["price_cents"],
+        "original_price_cents": cfg["original_price_cents"],
+        "price_configured": cfg["price_configured"],
+        "suggested_price_zh": camp.get("suggested_price_zh"),
+        "release_status": cfg["release_status"],
+        "can_enroll": can_enroll,
+        "preview_only": not can_enroll,
+        "window_days": camp["window_days"],
+        "makeup_extend_days": camp["makeup_extend_days"],
+        "disclaimer_zh": camp.get("disclaimer_zh"),
+        "next_camp": _next_camp_brief(db, user, camp),
         "syllabus": syllabus,
-        "steps_overview": TRAVEL_CAMP["steps_overview"],
-        "rules_zh": TRAVEL_CAMP["rules_zh"],
-        "fit_zh": [
-            "未来 1–6 个月有出国计划，能读简单句但开口卡壳、听不懂对方回复",
-            "每天能拿出 15 分钟，愿意开口录音练习",
-        ],
-        "not_fit_zh": [
-            "零基础（连简单句都读不了）",
-            "已经能自由对话、希望拔高流利度",
-            "只想背单词、不愿开口录音",
-        ],
+        "steps_overview": camp["steps_overview"],
+        "rules_zh": camp["rules_zh"],
+        "fit_zh": camp.get("fit_zh") or [],
+        "not_fit_zh": camp.get("not_fit_zh") or [],
         "enrollment": summary,
     }
 
 
-@router.post("/travel/enroll")
-def enroll_travel_camp(
+@router.post("/{slug}/enroll")
+def enroll_camp(
+    slug: str,
     payload: CampEnrollRequest,
     request: Request,
     response: Response,
@@ -263,12 +382,15 @@ def enroll_travel_camp(
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    _require_visible(db, user)
+    _require_visible(db, user, slug)
     if rate_limited(f"camp-enroll:{user.openid}", 10, 60_000):
         raise _err(429, "rate_limited", "操作过于频繁，请稍后再试")
     platform = payload.client_platform or (request.headers.get("X-Client-Platform") or "").strip()[:16] or None
     if payload.channel == "free":
-        enrollment, _ = enroll_free(db, user, slug=CAMP_SLUG, client_platform=platform)
+        try:
+            enrollment, _ = enroll_free(db, user, slug=slug, client_platform=platform)
+        except CampActionError as exc:
+            raise _err(exc.status_code, exc.code, exc.message) from exc
     else:
         if not payload.code or not payload.code.strip():
             raise _err(400, "invalid_code", "请输入兑换码")
@@ -277,7 +399,7 @@ def enroll_travel_camp(
                 db,
                 user,
                 payload.code,
-                slug=CAMP_SLUG,
+                slug=slug,
                 client_platform=platform,
                 allow_idempotent_enrolled=True,
             )
@@ -286,15 +408,22 @@ def enroll_travel_camp(
     return {"enrollment": enrollment_summary(db, enrollment)}
 
 
-@router.post("/travel/onboarding")
-def save_travel_onboarding(
+@router.post("/{slug}/onboarding")
+def save_camp_onboarding(
+    slug: str,
     payload: CampOnboardingRequest,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
+    valid_destinations = {item["key"] for item in camp["destinations"]}
+    valid_windows = {item["key"] for item in camp["depart_windows"]}
+    if payload.destination not in valid_destinations:
+        raise _err(422, "invalid_destination", f"不支持的{camp['context_label_zh']}选项")
+    if payload.depart_window not in valid_windows:
+        raise _err(422, "invalid_depart_window", "不支持的时间窗口选项")
     enrollment.destination = payload.destination
     enrollment.depart_window = payload.depart_window
     enrollment.level = payload.level
@@ -304,22 +433,24 @@ def save_travel_onboarding(
     return {"enrollment": enrollment_summary(db, enrollment)}
 
 
-@router.get("/travel/home")
-def get_travel_home(
+@router.get("/{slug}/home")
+def get_camp_home(
+    slug: str,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
+    cfg = get_camp_settings(db, slug)
     today = camp_today()
     pmap = progress_map_for(db, enrollment.id)
     summary = enrollment_summary(db, enrollment, pmap, today)
-    city = enrollment.destination or "London"
+    city, _ = resolve_context(camp, enrollment.destination)
 
     days_list = []
     for d in range(0, 8):
-        content = get_day(d, city)
+        content = get_camp_day(slug, d, city)
         prog = pmap.get(d)
         steps = _load_steps(prog)
         days_list.append(
@@ -338,35 +469,38 @@ def get_travel_home(
         )
 
     return {
+        "camp": _camp_client_meta(db, user, camp, cfg),
         "enrollment": summary,
-        "destinations": TRAVEL_CAMP["destinations"],
-        "depart_windows": TRAVEL_CAMP["depart_windows"],
+        "destinations": camp["destinations"],
+        "depart_windows": camp["depart_windows"],
         "days": days_list,
         "expires_on": summary["expires_on"],
         "days_left": summary["days_left"],
         "makeup_available": makeup_available_for(enrollment, today),
-        "rules_zh": TRAVEL_CAMP["rules_zh"],
+        "rules_zh": camp["rules_zh"],
     }
 
 
-@router.get("/travel/days/{day}")
-def get_travel_day(
+@router.get("/{slug}/days/{day}")
+def get_camp_day_detail(
+    slug: str,
     day: int,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     _require_day_access(enrollment, day, allow_retake=True)
+    cfg = get_camp_settings(db, slug)
 
-    city = enrollment.destination or "London"
-    content = get_day(day, city)
+    city, _ = resolve_context(camp, enrollment.destination)
+    content = get_camp_day(slug, day, city)
     if 1 <= day <= 7:
         content["review_items"] = build_review_items(db, enrollment, day)
     if day == 0:
-        content["destinations"] = TRAVEL_CAMP["destinations"]
-        content["depart_windows"] = TRAVEL_CAMP["depart_windows"]
+        content["destinations"] = camp["destinations"]
+        content["depart_windows"] = camp["depart_windows"]
 
     prog = get_or_create_day_progress(db, enrollment.id, day)
     db.commit()
@@ -400,6 +534,7 @@ def get_travel_day(
         }
 
     return {
+        "camp": _camp_client_meta(db, user, camp, cfg),
         "enrollment": enrollment_summary(db, enrollment),
         "content": content,
         "progress": {
@@ -414,8 +549,9 @@ def get_travel_day(
     }
 
 
-@router.post("/travel/days/{day}/steps/{step}")
-def submit_travel_step(
+@router.post("/{slug}/days/{day}/steps/{step}")
+def submit_camp_step(
+    slug: str,
     day: int,
     step: str,
     response: Response,
@@ -424,7 +560,7 @@ def submit_travel_step(
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     _require_day_access(enrollment, day, allow_retake=(day == 7))
     if day not in STEPS_BY_DAY or step not in STEPS_BY_DAY[day]:
         raise _err(404, "step_not_found", "步骤不存在")
@@ -479,7 +615,7 @@ def submit_travel_step(
         meta = {"duration_sec": body.duration_sec} if body.duration_sec is not None else None
         prog = mark_step_done(db, enrollment.id, day, step, score=avg_score, meta=meta)
     elif step in ("speak", "baseline_speak"):
-        content = get_day(day, enrollment.destination)
+        content = get_camp_day(slug, day, enrollment.destination)
         expected_items = (
             content["baseline_speaking"] if day == 0 else content["speaking"]
         )
@@ -542,8 +678,9 @@ def _serialize_speak_attempt(att: CampAttempt) -> dict[str, Any]:
     }
 
 
-@router.post("/travel/speak")
-async def submit_travel_speak(
+@router.post("/{slug}/speak")
+async def submit_camp_speak(
+    slug: str,
     response: Response,
     day: int = Form(...),
     step: str = Form(...),
@@ -558,7 +695,7 @@ async def submit_travel_speak(
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     _require_day_access(enrollment, day)
     if rate_limited(f"camp-speak:{user.openid}", 30, 60_000):
         raise _err(429, "rate_limited", "提交太频繁，请稍后再试")
@@ -584,7 +721,7 @@ async def submit_travel_speak(
     if existing is not None:
         return _serialize_speak_attempt(existing)
 
-    content = get_day(day, enrollment.destination)
+    content = get_camp_day(slug, day, enrollment.destination)
     prompt_item: Optional[dict[str, Any]] = None
     if step == "baseline_speak":
         for idx, item in enumerate(content["baseline_speaking"], start=1):
@@ -670,7 +807,7 @@ async def submit_travel_speak(
         suggested = content["checkin_task"].get("suggested") or []
         lower_text = transcript.lower()
         matched = [kw for kw in suggested if kw.lower() in lower_text]
-        city = enrollment.destination if enrollment.destination in CITY_ZH else "London"
+        city, _ = resolve_context(camp, enrollment.destination)
         try:
             eval_res = await evaluate_checkin(
                 db,
@@ -678,6 +815,9 @@ async def submit_travel_speak(
                 day_content=content,
                 city=city,
                 transcript=transcript,
+                camp_title=camp["title"],
+                context_label=camp["context_label_zh"],
+                extra_rules=camp.get("ai_extra_rules_zh"),
             )
         except CampAIError as exc:
             raise _err(502, "checkin_eval_failed", "AI 评分暂时不可用，请重试") from exc
@@ -691,11 +831,12 @@ async def submit_travel_speak(
         assert prompt_item is not None
         day_title = prompt_item.get("scene_zh") or content["title"]
         can_do = content.get("can_do") or day_title
+        speak_register = camp.get("speak_register_zh") or "日常礼貌口语"
         scene = {
-            "category_title": f"出国旅行·{day_title}",
+            "category_title": f"{camp['short_title']}·{day_title}",
             "category_description": can_do,
             "communicative_goal": can_do,
-            "register": "旅行服务场景礼貌口语",
+            "register": speak_register,
         }
         prompt_payload = {
             "sequence": prompt_item["sequence"],
@@ -749,15 +890,16 @@ async def submit_travel_speak(
     return _serialize_speak_attempt(att)
 
 
-@router.post("/travel/roleplay/start")
+@router.post("/{slug}/roleplay/start")
 def start_roleplay(
+    slug: str,
     payload: CampRoleplayStartRequest,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     _require_day_access(enrollment, payload.day, allow_retake=True)
 
     today = camp_today()
@@ -787,7 +929,7 @@ def start_roleplay(
         row.status = "abandoned"
         row.ended_at = now
 
-    content = get_day(payload.day, enrollment.destination)
+    content = get_camp_day(slug, payload.day, enrollment.destination)
     roleplay = content["final_roleplay"] if payload.day == 7 else content["roleplay"]
     opening = roleplay["opening_line"]
     tasks_dict = {t["id"]: False for t in roleplay["tasks"]}
@@ -824,8 +966,9 @@ def start_roleplay(
     }
 
 
-@router.post("/travel/roleplay/{sid}/turn")
+@router.post("/{slug}/roleplay/{sid}/turn")
 async def roleplay_user_turn(
+    slug: str,
     sid: str,
     response: Response,
     text: Optional[str] = Form(None),
@@ -834,7 +977,7 @@ async def roleplay_user_turn(
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     session = (
         db.query(CampRoleplaySession)
         .filter(
@@ -880,7 +1023,8 @@ async def roleplay_user_turn(
 
     turns = json.loads(session.turns_json or "[]")
     tasks_state, meta = parse_tasks_payload(session.tasks_json)
-    content = get_day(session.day, enrollment.destination)
+    content = get_camp_day(slug, session.day, enrollment.destination)
+    city, _ = resolve_context(camp, enrollment.destination)
 
     complication_due: Optional[dict[str, str]] = None
     next_user_turn = session.user_turns + 1
@@ -901,13 +1045,16 @@ async def roleplay_user_turn(
             db,
             day=session.day,
             day_content=content,
-            city=enrollment.destination if enrollment.destination in CITY_ZH else "London",
+            city=city,
             level=enrollment.level,
             turns=turns,
             user_text=user_text,
             tasks_state=tasks_state,
             complication_due=complication_due,
             user_turns=session.user_turns,
+            camp_title=camp["title"],
+            context_label=camp["context_label_zh"],
+            extra_rules=camp.get("ai_extra_rules_zh"),
         )
     except CampAIError as exc:
         raise _err(502, exc.code, exc.message) from exc
@@ -953,15 +1100,16 @@ async def roleplay_user_turn(
     }
 
 
-@router.post("/travel/roleplay/{sid}/finish")
+@router.post("/{slug}/roleplay/{sid}/finish")
 async def finish_roleplay(
+    slug: str,
     sid: str,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     session = (
         db.query(CampRoleplaySession)
         .filter(
@@ -979,7 +1127,7 @@ async def finish_roleplay(
         return {"session_id": session.id, "passed": bool(session.passed), "tasks": tasks_state, **cached}
 
     turns = json.loads(session.turns_json or "[]")
-    content = get_day(session.day, enrollment.destination)
+    content = get_camp_day(slug, session.day, enrollment.destination)
     eval_result = await roleplay_evaluate(
         db,
         day=session.day,
@@ -987,6 +1135,8 @@ async def finish_roleplay(
         turns=turns,
         tasks_state=tasks_state,
         lifesaver_used=session.lifesaver_used,
+        camp_title=camp["title"],
+        extra_rules=camp.get("ai_extra_rules_zh"),
     )
 
     passed = all(tasks_state.values()) if tasks_state else False
@@ -1017,15 +1167,16 @@ async def finish_roleplay(
     return {"session_id": session.id, "passed": passed, "tasks": tasks_state, **eval_result}
 
 
-@router.post("/travel/days/{day}/checkin")
-def checkin_travel_day(
+@router.post("/{slug}/days/{day}/checkin")
+def checkin_camp_day(
+    slug: str,
     day: int,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     _require_day_access(enrollment, day)
     prog = get_or_create_day_progress(db, enrollment.id, day)
     steps = _load_steps(prog)
@@ -1043,7 +1194,7 @@ def checkin_travel_day(
             enrollment.status = "active"
             enrollment.start_date = enrollment.start_date or today
             enrollment.expires_on = enrollment.expires_on or (
-                enrollment.start_date + timedelta(days=int(TRAVEL_CAMP["window_days"]) - 1)
+                enrollment.start_date + timedelta(days=int(camp["window_days"]) - 1)
             )
         prog.completed_at = prog.completed_at or utc_now()
         prog.score = baseline["score"]
@@ -1101,7 +1252,7 @@ def checkin_travel_day(
                     checkin_feedback = parsed_fb
             except (TypeError, ValueError):
                 pass
-        day_content = get_day(day, enrollment.destination)
+        day_content = get_camp_day(slug, day, enrollment.destination)
         core_expressions = [
             {
                 "id": e["id"],
@@ -1189,21 +1340,23 @@ def checkin_travel_day(
     }
 
 
-@router.get("/travel/report")
-def get_travel_report(
+@router.get("/{slug}/report")
+def get_camp_report(
+    slug: str,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
+    cfg = get_camp_settings(db, slug)
     pmap = progress_map_for(db, enrollment.id)
     summary = enrollment_summary(db, enrollment, pmap)
     day_scores = [
         {
             "day": d,
-            "title": get_day(d, enrollment.destination)["title"],
-            "icon": get_day(d, enrollment.destination)["icon"],
+            "title": get_camp_day(slug, d, enrollment.destination)["title"],
+            "icon": get_camp_day(slug, d, enrollment.destination)["icon"],
             "score": pmap[d].score if d in pmap else None,
             "completed": d in pmap and pmap[d].completed_at is not None,
         }
@@ -1211,8 +1364,9 @@ def get_travel_report(
     ]
     final_data = summary.get("final") or {}
     raw_dest = enrollment.destination
-    city = raw_dest if raw_dest in CITY_ZH else "London"
+    ctx, _ = resolve_context(camp, raw_dest)
     return {
+        "camp": _camp_client_meta(db, user, camp, cfg),
         "enrollment": summary,
         "baseline": summary.get("baseline"),
         "final": summary.get("final"),
@@ -1222,27 +1376,32 @@ def get_travel_report(
         "certificate": {
             "nickname": user.nickname or "EasySpeak 学员",
             "date": (enrollment.finished_at.date().isoformat() if enrollment.finished_at else camp_today().isoformat()),
-            "level": final_data.get("level", "pass"),
-            "destination": raw_dest or "London",
-            "destination_zh": "还没确定" if raw_dest == "undecided" else CITY_ZH.get(city, city),
+            "level": final_data.get("level") or "in_progress",
+            "destination": raw_dest or ctx,
+            "destination_zh": display_context_zh(camp, raw_dest),
+            "context_label_zh": camp["context_label_zh"],
+            "camp_title": camp["title"],
         },
     }
 
 
-@router.get("/travel/phrasebook")
-def get_travel_phrasebook(
+@router.get("/{slug}/phrasebook")
+def get_camp_phrasebook(
+    slug: str,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
+    cfg = get_camp_settings(db, slug)
+    rendered_camp = get_camp_rendered(slug, enrollment.destination)
     raw_dest = enrollment.destination
-    city = raw_dest if raw_dest in CITY_ZH else "London"
-    day0 = get_day(0, city)
+    ctx, _ = resolve_context(camp, raw_dest)
+    day0 = get_camp_day(slug, 0, ctx)
     days = []
     for d in range(1, 7):
-        day_data = get_day(d, city)
+        day_data = get_camp_day(slug, d, ctx)
         days.append(
             {
                 "day": d,
@@ -1260,29 +1419,31 @@ def get_travel_phrasebook(
             }
         )
     return {
-        "destination": raw_dest or "London",
-        "destination_zh": "出国旅行" if raw_dest == "undecided" else CITY_ZH.get(city, city),
+        "camp": _camp_client_meta(db, user, camp, cfg),
+        "destination": raw_dest or ctx,
+        "destination_zh": display_context_zh(camp, raw_dest, for_phrasebook=True),
         "lifesavers": day0["lifesavers"],
-        "emergency": TRAVEL_CAMP["emergency"],
+        "emergency": rendered_camp["emergency"],
         "days": days,
     }
 
 
-@router.post("/travel/makeup")
+@router.post("/{slug}/makeup")
 def apply_camp_makeup(
+    slug: str,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
-    enrollment = _require_enrolled(db, user)
+    camp, enrollment = _require_enrolled(db, user, slug)
     today = camp_today()
     if not makeup_available_for(enrollment, today):
         raise _err(409, "makeup_unavailable", "当前不可使用补卡")
     base_date = enrollment.expires_on or today
-    extended = base_date + timedelta(days=TRAVEL_CAMP["makeup_extend_days"])
+    extended = base_date + timedelta(days=int(camp["makeup_extend_days"]))
     if extended < today:
-        extended = today + timedelta(days=TRAVEL_CAMP["makeup_extend_days"] - 1)
+        extended = today + timedelta(days=int(camp["makeup_extend_days"]) - 1)
     enrollment.expires_on = extended
     enrollment.makeup_used = True
     if enrollment.status == "expired":

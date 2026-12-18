@@ -7,13 +7,17 @@ import { Confirm } from './Toast'
 import { ErrorState, LoadingDots } from './States'
 import AdminEChart, { type AdminChartOption, type AdminChartPalette } from './admin/AdminEChart'
 import type {
+  AdminCampCatalogItem,
+  AdminCampCatalogResponse,
   AdminCampOrderItem,
   AdminCampOverview,
   AdminCampRedeemCodeItem,
   AdminCampSettings,
   AdminCampStudentDetail,
   AdminCampStudentItem,
+  CampReleaseStatus,
 } from '../types/api'
+import { formatCampYuan } from '../lib/camp'
 
 type SubTab = 'overview' | 'students' | 'orders' | 'codes' | 'settings'
 type DrawerTab = 'days' | 'attempts' | 'roleplays' | 'funnel'
@@ -25,12 +29,29 @@ const STATUS_LABELS: Record<string, string> = {
   expired: '已过期',
 }
 
+const RELEASE_STATUS_META: Record<CampReleaseStatus, { label: string; desc: string }> = {
+  coming_soon: { label: '敬请期待', desc: '仅向已有训练营入口权限的用户预览 7 天课表，暂不可报名' },
+  allowlist: { label: '白名单灰度', desc: '仅白名单内用户与已报名/持兑换码用户可见并参与' },
+  public: { label: '全量开放', desc: '所有注册用户均可在首页与练习中心看到并参与本期' },
+  hidden: { label: '已隐藏', desc: '对所有前端用户隐藏（仅已报名学员后台可见记录）' },
+}
+
+function deriveReleaseStatus(s: Pick<AdminCampSettings, 'enabled' | 'public' | 'coming_soon' | 'release_status'>): CampReleaseStatus {
+  if (s.release_status) return s.release_status
+  if (!s.enabled) return 'hidden'
+  if (s.public) return 'public'
+  if (s.coming_soon) return 'coming_soon'
+  return 'allowlist'
+}
+
 function fmtTime(raw: string | null) {
   if (!raw) return '—'
   return formatDateTime(raw).slice(0, 16)
 }
 
 export default function AdminCampPanel() {
+  const [catalog, setCatalog] = useState<AdminCampCatalogItem[]>([])
+  const [activeSlug, setActiveSlug] = useState<string>('travel')
   const [tab, setTab] = useState<SubTab>('overview')
   const [overview, setOverview] = useState<AdminCampOverview | null>(null)
   const [students, setStudents] = useState<{ items: AdminCampStudentItem[]; total: number } | null>(null)
@@ -43,11 +64,11 @@ export default function AdminCampPanel() {
   const [error, setError] = useState<string | null>(null)
 
   // Settings draft
-  const [enabledDraft, setEnabledDraft] = useState(true)
-  const [publicDraft, setPublicDraft] = useState(false)
+  const [releaseDraft, setReleaseDraft] = useState<CampReleaseStatus>('allowlist')
   const [allowlistDraft, setAllowlistDraft] = useState('')
+  const [priceYuanDraft, setPriceYuanDraft] = useState('0')
+  const [origYuanDraft, setOrigYuanDraft] = useState('9.9')
   const [savingSettings, setSavingSettings] = useState(false)
-  const [confirmPublic, setConfirmPublic] = useState(false)
 
   // Code generation
   const [genCount, setGenCount] = useState('10')
@@ -65,32 +86,54 @@ export default function AdminCampPanel() {
   const [actionBusy, setActionBusy] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
 
+  const loadCatalog = useCallback(async () => {
+    try {
+      const res = await adminApi.get<Partial<AdminCampCatalogResponse>>('/admin/camp/catalog')
+      if (Array.isArray(res?.items) && res.items.length > 0) {
+        setCatalog(res.items)
+      }
+    } catch {
+      /* Legacy environments or mocks without /catalog fallback smoothly to travel */
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadCatalog()
+  }, [loadCatalog])
+
+  const slugQuery = `slug=${encodeURIComponent(activeSlug)}`
+
+  const applySettingsToDraft = (res: AdminCampSettings) => {
+    setSettings(res)
+    setReleaseDraft(deriveReleaseStatus(res))
+    setAllowlistDraft(res.allowlist)
+    setPriceYuanDraft(formatCampYuan(res.price_cents))
+    setOrigYuanDraft(formatCampYuan(res.original_price_cents))
+  }
+
   const loadTab = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
       if (tab === 'overview') {
-        setOverview(await adminApi.get<AdminCampOverview>('/admin/camp/overview?days=30'))
+        setOverview(await adminApi.get<AdminCampOverview>(`/admin/camp/overview?days=30&${slugQuery}`))
       } else if (tab === 'students') {
         const q = statusFilter !== 'all' ? `&status=${statusFilter}` : ''
-        setStudents(await adminApi.get(`/admin/camp/students?page=1&size=50${q}`))
+        setStudents(await adminApi.get(`/admin/camp/students?page=1&size=50${q}&${slugQuery}`))
       } else if (tab === 'orders') {
-        setOrders(await adminApi.get('/admin/camp/orders?page=1&size=50'))
+        setOrders(await adminApi.get(`/admin/camp/orders?page=1&size=50&${slugQuery}`))
       } else if (tab === 'codes') {
-        setCodes(await adminApi.get(`/admin/camp/redeem-codes?page=1&size=50&status=${codeFilter}`))
+        setCodes(await adminApi.get(`/admin/camp/redeem-codes?page=1&size=50&status=${codeFilter}&${slugQuery}`))
       } else {
-        const res = await adminApi.get<AdminCampSettings>('/admin/camp/settings')
-        setSettings(res)
-        setEnabledDraft(res.enabled)
-        setPublicDraft(res.public)
-        setAllowlistDraft(res.allowlist)
+        const res = await adminApi.get<AdminCampSettings>(`/admin/camp/settings?${slugQuery}`)
+        applySettingsToDraft(res)
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '加载失败')
     } finally {
       setLoading(false)
     }
-  }, [codeFilter, statusFilter, tab])
+  }, [codeFilter, slugQuery, statusFilter, tab])
 
   useEffect(() => {
     void loadTab()
@@ -101,7 +144,7 @@ export default function AdminCampPanel() {
     setDrawerTab('days')
     setDetailLoading(true)
     try {
-      setDetail(await adminApi.get<AdminCampStudentDetail>(`/admin/camp/students/${encodeURIComponent(openid)}`))
+      setDetail(await adminApi.get<AdminCampStudentDetail>(`/admin/camp/students/${encodeURIComponent(openid)}?${slugQuery}`))
     } catch (caught) {
       toast(caught instanceof Error ? caught.message : '加载学员详情失败')
       setSelectedOpenid(null)
@@ -114,7 +157,7 @@ export default function AdminCampPanel() {
     if (!selectedOpenid || actionBusy) return
     setActionBusy(true)
     try {
-      await adminApi.post(`/admin/camp/students/${encodeURIComponent(selectedOpenid)}/actions`, { action })
+      await adminApi.post(`/admin/camp/students/${encodeURIComponent(selectedOpenid)}/actions?${slugQuery}`, { action })
       toast('操作已生效')
       setConfirmReset(false)
       if (action === 'reset') {
@@ -123,7 +166,7 @@ export default function AdminCampPanel() {
       } else {
         await openStudent(selectedOpenid)
       }
-      await loadTab()
+      await Promise.all([loadTab(), loadCatalog()])
     } catch (caught) {
       toast(caught instanceof Error ? caught.message : '操作失败')
     } finally {
@@ -131,20 +174,34 @@ export default function AdminCampPanel() {
     }
   }
 
-  const commitSettings = async (nextPublic = publicDraft) => {
+  const commitSettings = async () => {
     if (savingSettings) return
+    const parsedPrice = Number(priceYuanDraft.trim())
+    const parsedOrig = Number(origYuanDraft.trim())
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || !Number.isFinite(parsedOrig) || parsedOrig < 0) {
+      toast('请输入合法的价格数字（单位：元）')
+      return
+    }
+    const priceCents = Math.round(parsedPrice * 100)
+    const origCents = Math.round(parsedOrig * 100)
+    if (origCents < priceCents) {
+      toast('原价不能低于当前售价')
+      return
+    }
     setSavingSettings(true)
     try {
-      const updated = await adminApi.put<AdminCampSettings>('/admin/camp/settings', {
-        enabled: enabledDraft,
-        public: nextPublic,
+      const updated = await adminApi.put<AdminCampSettings>(`/admin/camp/settings?${slugQuery}`, {
+        slug: activeSlug,
+        release_status: releaseDraft,
+        enabled: releaseDraft !== 'hidden',
+        public: releaseDraft === 'public',
+        coming_soon: releaseDraft === 'coming_soon',
         allowlist: allowlistDraft,
+        price_cents: priceCents,
+        original_price_cents: origCents,
       })
-      setSettings(updated)
-      setEnabledDraft(updated.enabled)
-      setPublicDraft(updated.public)
-      setAllowlistDraft(updated.allowlist)
-      setConfirmPublic(false)
+      applySettingsToDraft(updated)
+      await loadCatalog()
       toast('训练营设置已保存')
     } catch (caught) {
       toast(caught instanceof Error ? caught.message : '保存失败')
@@ -162,13 +219,13 @@ export default function AdminCampPanel() {
     setGenerating(true)
     try {
       const res = await adminApi.post<{ count: number; codes: Array<{ code: string; batch: string | null }> }>(
-        '/admin/camp/redeem-codes',
-        { count, batch: genBatch.trim() || null, note: genNote.trim() || null },
+        `/admin/camp/redeem-codes?${slugQuery}`,
+        { slug: activeSlug, count, batch: genBatch.trim() || null, note: genNote.trim() || null },
       )
       setGeneratedCodes(res.codes)
       setCopiedAll(false)
       toast(`已生成 ${res.count} 个训练营兑换码`)
-      await loadTab()
+      await Promise.all([loadTab(), loadCatalog()])
     } catch (caught) {
       toast(caught instanceof Error ? caught.message : '生成失败')
     } finally {
@@ -225,18 +282,70 @@ export default function AdminCampPanel() {
     }
   }, [overview])
 
+  const activeCatalogItem = catalog.find((c) => c.slug === activeSlug) ?? null
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <section className="admin-panel">
         <div className="admin-panel__head">
           <div>
-            <h2 className="admin-panel__title">训练营运营与灰度管理</h2>
-            <p className="admin-panel__sub">查看出国旅行 7 天打卡营购买转化、学习进度、兑换码与白名单配置</p>
+            <h2 className="admin-panel__title">
+              训练营运营与定价放量{activeCatalogItem ? ` · 第 ${activeCatalogItem.episode} 期 ${activeCatalogItem.short_title}` : ''}
+            </h2>
+            <p className="admin-panel__sub">
+              {activeCatalogItem?.subtitle || '查看 7 天打卡营购买转化、学习进度、兑换码、定价与发布状态配置'}
+            </p>
           </div>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => void loadTab()}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              void loadCatalog()
+              void loadTab()
+            }}
+          >
             <RefreshCw size={14} /> 刷新
           </button>
         </div>
+
+        {catalog.length > 0 && (
+          <div className="camp-admin-catalog" role="listbox" aria-label="选择训练营期数">
+            {catalog.map((item) => {
+              const stLabel = RELEASE_STATUS_META[item.settings.release_status]?.label || item.settings.release_status
+              const priceLabel = item.settings.price_configured
+                ? `¥${formatCampYuan(item.settings.price_cents)}`
+                : '待定价'
+              return (
+                <button
+                  key={item.slug}
+                  type="button"
+                  role="option"
+                  aria-selected={activeSlug === item.slug}
+                  className={`camp-admin-catalog__card${activeSlug === item.slug ? ' is-active' : ''}`}
+                  onClick={() => {
+                    if (activeSlug !== item.slug) {
+                      setActiveSlug(item.slug)
+                      setSelectedOpenid(null)
+                      setDetail(null)
+                      setGeneratedCodes(null)
+                    }
+                  }}
+                >
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                    <span style={{ fontWeight: 800 }}>第 {item.episode} 期 · {item.level_tag}</span>
+                    <span className="camp-soon-pill">{stLabel}</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>
+                    {item.icon} {item.short_title}
+                  </div>
+                  <div className="hint" style={{ fontSize: 11 }}>
+                    {priceLabel} · 学员 {item.stats.students_total} · 码 {item.stats.codes_unused}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="训练营管理分区">
           {([
@@ -354,7 +463,7 @@ export default function AdminCampPanel() {
                       <tr>
                         <th>用户</th>
                         <th>渠道</th>
-                        <th>目的地 / 难度</th>
+                        <th>场景方向 / 难度</th>
                         <th>状态</th>
                         <th>进度</th>
                         <th>基线 / 结营</th>
@@ -369,7 +478,7 @@ export default function AdminCampPanel() {
                             <div className="hint mono" style={{ fontSize: 11 }}>{st.account_label}</div>
                           </td>
                           <td>{st.channel === 'redeem' ? '兑换码' : '0元领取'}</td>
-                          <td>{st.destination === 'undecided' ? '还没确定' : (st.destination || '—')} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
+                          <td>{st.destination_zh || (st.destination === 'undecided' ? '还没确定' : (st.destination || '—'))} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
                           <td>{STATUS_LABELS[st.status] || st.status}{st.unlock_all ? ' (全解锁)' : ''}</td>
                           <td>{st.completed_days}/7 · Day{st.current_day}</td>
                           <td>{st.baseline_score ?? '—'} / {st.final_score ?? '—'}</td>
@@ -426,7 +535,9 @@ export default function AdminCampPanel() {
           {tab === 'codes' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="admin-panel admin-form">
-                <div className="admin-form__head"><span>生成训练营兑换码（CAMP- 开头）</span></div>
+                <div className="admin-form__head">
+                  <span>生成训练营兑换码（CAMP- 开头 · {activeCatalogItem ? activeCatalogItem.title : activeSlug}）</span>
+                </div>
                 <div className="admin-redeem__form">
                   <label className="admin-field">
                     <span className="admin-field__label">数量（1–200）</span>
@@ -515,36 +626,83 @@ export default function AdminCampPanel() {
 
           {tab === 'settings' && settings && (
             <div className="admin-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <div>
-                  <strong>训练营总开关（enabled）</strong>
-                  <div className="hint" style={{ fontSize: 12 }}>关闭后所有用户及接口均隐藏训练营</div>
+                  <strong style={{ fontSize: 15 }}>
+                    {settings.icon ? `${settings.icon} ` : ''}{settings.title}
+                  </strong>
+                  <div className="hint" style={{ fontSize: 12 }}>
+                    内容版本：{settings.content_version}
+                    {settings.suggested_price_zh ? ` · 建议定价：${settings.suggested_price_zh}` : ''}
+                    {settings.price_configured === false ? ' · 当前状态：待管理员定价' : ''}
+                  </div>
                 </div>
-                <input
-                  type="checkbox"
-                  aria-label="训练营总开关"
-                  checked={enabledDraft}
-                  onChange={(e) => setEnabledDraft(e.target.checked)}
-                />
               </div>
 
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <strong>全员开放（public）</strong>
-                  <div className="hint" style={{ fontSize: 12 }}>打开后将对所有注册用户展示训练营入口</div>
+              <div>
+                <div className="admin-field__label" style={{ marginBottom: 6 }}>发布状态（release_status）</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+                  {(['coming_soon', 'allowlist', 'public', 'hidden'] as const).map((statusKey) => {
+                    const meta = RELEASE_STATUS_META[statusKey]
+                    const checked = releaseDraft === statusKey
+                    return (
+                      <div
+                        key={statusKey}
+                        className="camp-card--flat"
+                        style={{
+                          padding: 10,
+                          cursor: 'pointer',
+                          borderColor: checked ? 'var(--color-primary)' : undefined,
+                          background: checked ? 'var(--tint-primary)' : undefined,
+                        }}
+                        onClick={() => setReleaseDraft(statusKey)}
+                      >
+                        <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                          <input
+                            type="radio"
+                            name="camp_release_status"
+                            value={statusKey}
+                            aria-label={`发布状态 ${statusKey}`}
+                            checked={checked}
+                            onChange={() => setReleaseDraft(statusKey)}
+                          />
+                          <strong style={{ fontSize: 13 }}>{meta.label}</strong>
+                        </div>
+                        <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>{meta.desc}</div>
+                      </div>
+                    )
+                  })}
                 </div>
-                <input
-                  type="checkbox"
-                  aria-label="全员开放"
-                  checked={publicDraft}
-                  onChange={(e) => {
-                    if (e.target.checked && !publicDraft) {
-                      setConfirmPublic(true)
-                    } else {
-                      setPublicDraft(e.target.checked)
-                    }
-                  }}
-                />
+                {releaseDraft === 'public' && (
+                  <div className="hint" style={{ fontSize: 12, marginTop: 6, color: 'var(--color-warning, #b45309)' }}>
+                    提示：点击「保存设置」后，所有注册用户都能在首页和练习中心看到并参与本期训练营。
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                <label className="admin-field">
+                  <span className="admin-field__label">当前售价（元，0 表示免费）</span>
+                  <input
+                    className="admin-input"
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={priceYuanDraft}
+                    onChange={(e) => setPriceYuanDraft(e.target.value)}
+                  />
+                </label>
+                <label className="admin-field">
+                  <span className="admin-field__label">划线原价（元）</span>
+                  <input
+                    className="admin-input"
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={origYuanDraft}
+                    onChange={(e) => setOrigYuanDraft(e.target.value)}
+                  />
+                </label>
               </div>
 
               <label className="admin-field">
@@ -557,9 +715,9 @@ export default function AdminCampPanel() {
                 />
               </label>
 
-              <div className="hint" style={{ fontSize: 12 }}>
-                价格配置：现价 ¥{(settings.price_cents / 100).toFixed(1)}（原价 ¥{(settings.original_price_cents / 100).toFixed(1)}） · 内容版本：{settings.content_version}
-              </div>
+              {settings.disclaimer_zh && (
+                <div className="camp-disclaimer-box">{settings.disclaimer_zh}</div>
+              )}
 
               <div>
                 <button
@@ -596,7 +754,7 @@ export default function AdminCampPanel() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="camp-card--flat" style={{ fontSize: 12 }}>
                   <div>账号：{detail.user.account_label} · 渠道：{detail.enrollment.channel} · 状态：{STATUS_LABELS[detail.enrollment.status]}</div>
-                  <div>目的地：{detail.enrollment.destination === 'undecided' ? '还没确定' : (detail.enrollment.destination || '—')} · 营期至：{detail.enrollment.expires_on || '—'}</div>
+                  <div>{detail.camp?.context_label_zh || '目的地'}：{detail.enrollment.destination_zh || (detail.enrollment.destination === 'undecided' ? '还没确定' : (detail.enrollment.destination || '—'))} · 营期至：{detail.enrollment.expires_on || '—'}</div>
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -700,19 +858,6 @@ export default function AdminCampPanel() {
             )}
           </div>
         </div>
-      )}
-
-      {confirmPublic && (
-        <Confirm
-          title="确定全员开放训练营？"
-          desc="打开后，所有注册用户都能在首页和练习中心看到出国旅行 7 天打卡营。"
-          confirmText="确认开放"
-          onConfirm={() => {
-            setPublicDraft(true)
-            void commitSettings(true)
-          }}
-          onCancel={() => setConfirmPublic(false)}
-        />
       )}
 
       {confirmReset && (

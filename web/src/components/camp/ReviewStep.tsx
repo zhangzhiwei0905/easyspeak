@@ -4,11 +4,13 @@ import { campApi, getApiErrorMessage, speakCampText } from '../../lib/camp'
 import type { CampReviewItem } from '../../types/api'
 
 export default function ReviewStep({
+  slug = 'travel',
   day,
   stepName,
   items,
   onDone,
 }: {
+  slug?: string
   day: number
   stepName: 'review' | 'weak_review'
   items: CampReviewItem[]
@@ -50,7 +52,7 @@ export default function ReviewStep({
     }
     setSubmitting(true)
     try {
-      await campApi.submitStep(day, stepName, { items: nextGrades })
+      await campApi.submitStep(day, stepName, { items: nextGrades }, slug)
       onDone()
     } catch (caught) {
       setError(getApiErrorMessage(caught, '保存复习记录失败，请重试'))

@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app.models  # noqa: F401
+from app.camp.registry import CAMP_LIST, all_camp_expressions, get_camp_day, get_camp_rendered
 from app.camp.travel_content import CITY_ZH, TRAVEL_CAMP, all_expressions, get_day
 from app.database import Base, get_db
 from app.models.camp import CampAttempt, CampEnrollment, CampOrder, CampRedeemCode, CampRoleplaySession
@@ -852,6 +853,161 @@ class CampTests(CampTestBase):
         self.assertIn("Learner: Here you go.", msgs[1]["content"])
         self.assertIn("Which gate is it?", msgs[1]["content"])
         self.assertTrue(call_args.kwargs.get("json_mode"))
+
+    def test_all_8_camps_content_integrity(self):
+        expected_slugs = ["travel", "living", "social", "interview", "meeting", "medical", "study", "business"]
+        self.assertEqual([c["slug"] for c in CAMP_LIST], expected_slugs)
+        for idx, camp_obj in enumerate(CAMP_LIST, start=1):
+            slug = camp_obj["slug"]
+            self.assertEqual(camp_obj["episode"], idx)
+            rendered_meta = get_camp_rendered(slug, None)
+            for ph in ("{ctx}", "{ctx_zh}", "{city}", "{city_zh}"):
+                self.assertNotIn(ph, str(rendered_meta["emergency"]))
+            day0 = get_camp_day(slug, 0, None)
+            self.assertEqual(len(day0["lifesavers"]), 6)
+            self.assertEqual(len(day0["baseline_speaking"]), 6)
+            self.assertEqual(len(day0["baseline_listening"]), 6)
+            for d in range(1, 7):
+                day_data = get_camp_day(slug, d, None)
+                self.assertEqual(len(day_data["expressions"]), 8)
+                self.assertEqual(len(day_data["listening"]), 6)
+                self.assertEqual(len(day_data["speaking"]), 6)
+                self.assertGreaterEqual(len(day_data["roleplay"]["tasks"]), 3)
+                for ex in day_data["expressions"]:
+                    m_en = re.findall(r"\[\[([^\]]+)\]\]", ex["en"])
+                    m_zh = re.findall(r"\[\[([^\]]+)\]\]", ex["zh"])
+                    self.assertEqual(len(m_en), 1, f"{slug} {ex['id']} en")
+                    self.assertEqual(len(m_zh), 1, f"{slug} {ex['id']} zh")
+                    slot = ex["slot"]
+                    self.assertGreaterEqual(len(slot["options"]), 3)
+                    self.assertEqual(len(slot["options"]), len(slot["options_zh"]))
+                    self.assertEqual(m_en[0], slot["token"])
+                    self.assertEqual(slot["options"].index(m_en[0]), slot["options_zh"].index(m_zh[0]))
+            day7 = get_camp_day(slug, 7, None)
+            self.assertGreaterEqual(len(day7["final_roleplay"]["tasks"]), 5)
+            self.assertGreaterEqual(len(day7["final_roleplay"]["complication_pool"]), 3)
+            self.assertEqual(len(all_camp_expressions(slug)), 48)
+
+    def test_coming_soon_preview_and_enroll_gate(self):
+        me = self.client.get("/api/v1/camp/me")
+        self.assertEqual(me.status_code, 200)
+        body = me.json()
+        self.assertTrue(body["visible"])
+        self.assertEqual(len(body["camps"]), 8)
+        by_slug = {c["slug"]: c for c in body["camps"]}
+        self.assertTrue(by_slug["travel"]["can_enroll"])
+        self.assertFalse(by_slug["travel"]["preview_only"])
+        self.assertEqual(by_slug["living"]["release_status"], "coming_soon")
+        self.assertFalse(by_slug["living"]["can_enroll"])
+        self.assertTrue(by_slug["living"]["preview_only"])
+        self.assertFalse(by_slug["living"]["price_configured"])
+
+        landing = self.client.get("/api/v1/camp/living")
+        self.assertEqual(landing.status_code, 200)
+        ldata = landing.json()
+        self.assertTrue(ldata["preview_only"])
+        self.assertFalse(ldata["can_enroll"])
+        self.assertEqual(len(ldata["syllabus"]), 8)
+        self.assertTrue(bool(ldata["disclaimer_zh"]))
+
+        blocked = self.client.post("/api/v1/camp/living/enroll", json={"channel": "free"})
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(blocked.json()["detail"]["code"], "camp_coming_soon")
+
+        self.current_openid = OPENID_OTHER
+        hidden_me = self.client.get("/api/v1/camp/me").json()
+        self.assertFalse(hidden_me["visible"])
+        self.assertEqual(hidden_me["camps"], [])
+        self.assertEqual(self.client.get("/api/v1/camp/living").status_code, 404)
+
+    def test_admin_catalog_pricing_and_release_flow(self):
+        cat = self.client.get("/api/v1/admin/camp/catalog", headers=ADMIN_HEADERS)
+        self.assertEqual(cat.status_code, 200)
+        items = cat.json()["items"]
+        self.assertEqual(len(items), 8)
+        self.assertEqual([i["slug"] for i in items][1], "living")
+
+        bad_price = self.client.put(
+            "/api/v1/admin/camp/settings",
+            headers=ADMIN_HEADERS,
+            json={"slug": "living", "release_status": "public", "price_cents": 2990, "original_price_cents": 990},
+        )
+        self.assertEqual(bad_price.status_code, 400)
+
+        ok_pub = self.client.put(
+            "/api/v1/admin/camp/settings",
+            headers=ADMIN_HEADERS,
+            json={"slug": "living", "release_status": "public", "price_cents": 990, "original_price_cents": 1990},
+        )
+        self.assertEqual(ok_pub.status_code, 200)
+        sdata = ok_pub.json()
+        self.assertEqual(sdata["release_status"], "public")
+        self.assertEqual(sdata["price_cents"], 990)
+        self.assertEqual(sdata["original_price_cents"], 1990)
+        self.assertTrue(sdata["price_configured"])
+
+        pay_req = self.client.post("/api/v1/camp/living/enroll", json={"channel": "free"})
+        self.assertEqual(pay_req.status_code, 402)
+
+        gen = self.client.post(
+            "/api/v1/admin/camp/redeem-codes",
+            headers=ADMIN_HEADERS,
+            json={"slug": "living", "count": 1, "batch": "living-launch"},
+        )
+        self.assertEqual(gen.status_code, 200)
+        code = gen.json()["codes"][0]["code"]
+
+        enr = self.client.post("/api/v1/camp/living/enroll", json={"channel": "redeem", "code": code})
+        self.assertEqual(enr.status_code, 200)
+
+        onb = self.client.post(
+            "/api/v1/camp/living/onboarding",
+            json={"destination": "Toronto", "depart_window": "1m", "level": "basic"},
+        )
+        self.assertEqual(onb.status_code, 200)
+
+        home = self.client.get("/api/v1/camp/living/home")
+        self.assertEqual(home.status_code, 200)
+        self.assertEqual(home.json()["camp"]["context_label_zh"], "安家城市")
+
+        report = self.client.get("/api/v1/camp/living/report")
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.json()["certificate"]["level"], "in_progress")
+        self.assertEqual(report.json()["certificate"]["destination_zh"], "多伦多")
+
+        pb = self.client.get("/api/v1/camp/living/phrasebook")
+        self.assertEqual(pb.status_code, 200)
+        self.assertEqual(pb.json()["destination_zh"], "多伦多")
+        self.assertEqual(pb.json()["camp"]["phrasebook_title_zh"], "安家随身句卡")
+
+    def test_quota_redeem_resolves_multi_camp_slug(self):
+        # Codes for a coming_soon camp are rejected for unallowlisted users.
+        gen_soon = self.client.post(
+            "/api/v1/admin/camp/redeem-codes",
+            headers=ADMIN_HEADERS,
+            json={"slug": "living", "count": 1},
+        )
+        soon_code = gen_soon.json()["codes"][0]["code"]
+        self.current_openid = OPENID_OTHER
+        fail_soon = self.client.post("/api/v1/quota/redeem", json={"code": soon_code})
+        self.assertEqual(fail_soon.status_code, 400)
+
+        # Switching social to allowlist lets anyone with a code redeem directly.
+        self.client.put(
+            "/api/v1/admin/camp/settings",
+            headers=ADMIN_HEADERS,
+            json={"slug": "social", "release_status": "allowlist", "allowlist": "8678", "price_cents": 990, "original_price_cents": 1990},
+        )
+        gen_social = self.client.post(
+            "/api/v1/admin/camp/redeem-codes",
+            headers=ADMIN_HEADERS,
+            json={"slug": "social", "count": 1},
+        )
+        social_code = gen_social.json()["codes"][0]["code"]
+        ok_redeem = self.client.post("/api/v1/quota/redeem", json={"code": social_code})
+        self.assertEqual(ok_redeem.status_code, 200, ok_redeem.text)
+        self.assertEqual(ok_redeem.json()["camp_slug"], "social")
+        self.assertEqual(self.client.get("/api/v1/camp/social/home").status_code, 200)
 
 
 if __name__ == "__main__":

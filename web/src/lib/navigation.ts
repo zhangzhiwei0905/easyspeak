@@ -93,7 +93,9 @@ export function shouldAvoidPopTarget(current: Pick<Location, 'pathname' | 'searc
   if (prev.pathname === current.pathname && prev.search === current.search) return true
   if (!current.pathname.startsWith('/learn/') && prev.pathname.startsWith('/learn/')) return true
   if (!current.pathname.startsWith('/quiz-play') && prev.pathname === '/quiz-play') return true
-  if (!current.pathname.startsWith('/camp/travel/day/') && prev.pathname.startsWith('/camp/travel/day/')) return true
+  const isCampDay = /^\/camp\/[^/]+\/day\//.test(current.pathname)
+  const prevIsCampDay = /^\/camp\/[^/]+\/day\//.test(prev.pathname)
+  if (!isCampDay && prevIsCampDay) return true
   return false
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, Eye, Loader2, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, Eye, Loader2, RefreshCw, RotateCcw, X } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { difficultyMeta, type DifficultyTier } from '../lib/difficulty'
 import { useAdminApi } from '../hooks/useAdminApi'
@@ -90,8 +90,8 @@ export default function AdminContentWorkspace({ onPick }: {
     }, { replace: true })
   }
 
-  const openDayAudit = (dateStr?: string) => {
-    setAuditModalDate(dateStr ?? null)
+  const openDayAudit = (dateStr: string) => {
+    setAuditModalDate(dateStr)
     setAuditOpen(true)
   }
 
@@ -107,16 +107,7 @@ export default function AdminContentWorkspace({ onPick }: {
           <h1>每日课程</h1>
           <p className="muted">批量审核待发布草稿、管理已入库课程与自动补货任务</p>
         </div>
-        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => openDayAudit()}
-          >
-            <Sparkles size={15} />AI 按日分析
-          </button>
-          <AutofillControl />
-        </div>
+        <AutofillControl />
       </header>
 
       {failedCount > 0 && view !== 'issues' && (
@@ -153,7 +144,6 @@ export default function AdminContentWorkspace({ onPick }: {
           onAuditDay={openDayAudit}
           onReplaceTheme={openReplaceTheme}
           refreshSignal={refreshSignal}
-          auditModalOpen={auditOpen}
           replaceModalOpen={replaceOpen}
         />
       )}

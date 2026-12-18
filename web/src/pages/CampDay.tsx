@@ -27,11 +27,11 @@ const STEP_META: Record<string, { label: string; minutes: number }> = {
 }
 
 export default function CampDay() {
-  const { day: dayParam = '1' } = useParams()
+  const { slug = 'travel', day: dayParam = '1' } = useParams()
   const dayNum = Number(dayParam)
   const navigate = useNavigate()
   const location = useLocation()
-  const exitDay = () => backTo(navigate, location, '/camp/travel/home')
+  const exitDay = () => backTo(navigate, location, `/camp/${slug}/home`)
   const [data, setData] = useState<CampDayResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -53,7 +53,7 @@ export default function CampDay() {
       return
     }
     if (dayNum === 0) {
-      navigate('/camp/travel/start', { replace: true })
+      navigate(`/camp/${slug}/start`, { replace: true })
       return
     }
     setLoading(true)
@@ -61,7 +61,7 @@ export default function CampDay() {
     setNotFound(false)
     setLockedMsg(null)
     campApi
-      .getDay(dayNum)
+      .getDay(dayNum, slug)
       .then((res) => {
         setData(res)
         const done = new Set(res.progress.steps_done)
@@ -73,13 +73,13 @@ export default function CampDay() {
           const firstPending = stepOrder.findIndex((s) => !done.has(s))
           setStepIdx(firstPending >= 0 ? firstPending : 0)
         }
-        trackCamp('camp_day_opened', { day: dayNum })
+        trackCamp('camp_day_opened', { camp: slug, day: dayNum })
       })
       .catch((caught: unknown) => {
         if (caught instanceof ApiError && caught.status === 404) {
           const code = getApiErrorCode(caught)
           if (code === 'not_enrolled') {
-            navigate('/camp/travel', { replace: true })
+            navigate(`/camp/${slug}`, { replace: true })
             return
           }
           setNotFound(true)
@@ -91,7 +91,7 @@ export default function CampDay() {
       })
       .finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dayNum])
+  }, [dayNum, slug])
 
   useEffect(() => {
     load()
@@ -102,15 +102,15 @@ export default function CampDay() {
   useEffect(() => {
     activeStepRef.current = activeStep
     if (data && activeStep) {
-      trackCamp('camp_step_entered', { day: dayNum, camp_step: activeStep })
+      trackCamp('camp_step_entered', { camp: slug, day: dayNum, camp_step: activeStep })
     }
-  }, [activeStep, data, dayNum])
+  }, [activeStep, data, dayNum, slug])
 
   useEffect(() => () => {
     if (data && !completedRef.current) {
-      trackCamp('camp_lesson_exited', { day: dayNum, camp_step: activeStepRef.current })
+      trackCamp('camp_lesson_exited', { camp: slug, day: dayNum, camp_step: activeStepRef.current })
     }
-  }, [data, dayNum])
+  }, [data, dayNum, slug])
 
   if (notFound) return <CampUnavailable title={`Day ${dayNum}`} />
   if (loading) return <div className="camp-page"><Navbar title={`Day ${dayNum}`} onBack={exitDay} /><LoadingDots /></div>
@@ -133,11 +133,14 @@ export default function CampDay() {
     return <div className="camp-page"><Navbar title={`Day ${dayNum}`} onBack={exitDay} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
   }
 
-  const { content, progress, enrollment } = data
+  const { content, progress, enrollment, camp } = data
   const meta = STEP_META[activeStep] ?? { label: activeStep, minutes: 3 }
+  const destLabel = camp?.destinations?.find((d) => d.key === enrollment.destination)?.label_zh
+    || enrollment.destination
+    || undefined
 
   const advanceAfterStep = (completedStep: string) => {
-    trackCamp('camp_step_completed', { day: dayNum, camp_step: completedStep })
+    trackCamp('camp_step_completed', { camp: slug, day: dayNum, camp_step: completedStep })
     setDoneSet((prev) => new Set(prev).add(completedStep))
     if (stepIdx + 1 < stepOrder.length) {
       setStepIdx(stepIdx + 1)
@@ -195,8 +198,15 @@ export default function CampDay() {
         <strong>今日成果：</strong>{content.can_do}
       </div>
 
+      {content.culture_tip_zh && (
+        <div className="camp-culture-tip" role="note">
+          <strong>🌍 跨文化提示：</strong>{content.culture_tip_zh}
+        </div>
+      )}
+
       {activeStep === 'review' && (
         <ReviewStep
+          slug={slug}
           day={dayNum}
           stepName="review"
           items={content.review_items ?? []}
@@ -206,6 +216,7 @@ export default function CampDay() {
 
       {activeStep === 'weak_review' && (
         <ReviewStep
+          slug={slug}
           day={dayNum}
           stepName="weak_review"
           items={content.review_items ?? []}
@@ -215,6 +226,7 @@ export default function CampDay() {
 
       {activeStep === 'learn' && (
         <ExpressionStep
+          slug={slug}
           day={dayNum}
           expressions={content.expressions ?? []}
           onDone={() => advanceAfterStep('learn')}
@@ -223,6 +235,7 @@ export default function CampDay() {
 
       {activeStep === 'listen' && (
         <ListeningStep
+          slug={slug}
           day={dayNum}
           stepName="listen"
           items={content.listening ?? []}
@@ -232,6 +245,7 @@ export default function CampDay() {
 
       {activeStep === 'speak' && (
         <SpeakStep
+          slug={slug}
           day={dayNum}
           stepName="speak"
           items={content.speaking ?? []}
@@ -242,6 +256,7 @@ export default function CampDay() {
 
       {activeStep === 'roleplay' && (
         <RoleplayStep
+          slug={slug}
           day={dayNum}
           onDone={() => advanceAfterStep('roleplay')}
         />
@@ -249,6 +264,7 @@ export default function CampDay() {
 
       {activeStep === 'final' && (
         <RoleplayStep
+          slug={slug}
           day={dayNum}
           immersiveMode
           onDone={() => advanceAfterStep('final')}
@@ -257,18 +273,23 @@ export default function CampDay() {
 
       {activeStep === 'checkin' && (
         <CheckinStep
+          slug={slug}
           day={dayNum}
           dayTitle={content.title}
           dayIcon={content.icon}
           canDo={content.can_do}
           expressions={content.expressions ?? []}
           destination={enrollment.destination}
+          destinationLabel={destLabel}
+          campTitle={camp?.title}
+          eyebrowEn={camp?.eyebrow_en}
+          contextLabel={camp?.context_label_zh}
           promptZh={content.checkin_task?.prompt_zh || '提交今日打卡'}
           suggested={content.checkin_task?.suggested ?? []}
           onDone={() => {
             completedRef.current = true
-            trackCamp('camp_step_completed', { day: dayNum, camp_step: 'checkin' })
-            navigate(dayNum === 7 ? '/camp/travel/report' : '/camp/travel/home', { replace: true })
+            trackCamp('camp_step_completed', { camp: slug, day: dayNum, camp_step: 'checkin' })
+            navigate(dayNum === 7 ? `/camp/${slug}/report` : `/camp/${slug}/home`, { replace: true })
           }}
         />
       )}

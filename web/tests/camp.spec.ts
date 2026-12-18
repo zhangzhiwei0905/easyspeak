@@ -746,3 +746,281 @@ test('7. Admin AI call logs panel displays summary, status-specific errors and d
   await expect(page.getByRole('dialog').getByText('调用成功，无错误日志。')).toBeVisible()
   await expect(page.getByRole('dialog').getByText('Window seat please.')).toBeVisible()
 })
+
+test('8. CampList renders Coming Soon episodes and Ep2 landing preview without enroll action', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/camp/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname.replace('/api/v1/camp', '')
+    const json = (data: unknown) => route.fulfill({ json: data })
+    if (pathname === '/me') {
+      return json({
+        visible: true,
+        camps: [
+          {
+            slug: 'travel',
+            episode: 1,
+            icon: '✈️',
+            title: '出国旅行 7 天打卡营',
+            short_title: '出国旅行',
+            eyebrow_en: 'TRAVEL CAMP',
+            subtitle: '7 天搞定出国旅行关键场景',
+            level_tag: 'A2–B1',
+            price_cents: 0,
+            original_price_cents: 990,
+            price_configured: true,
+            release_status: 'public',
+            can_enroll: true,
+            preview_only: false,
+            highlights_zh: ['Day 1 机场值机'],
+            enrollment: null,
+          },
+          {
+            slug: 'living',
+            episode: 2,
+            icon: '🏠',
+            title: '海外生活安家 7 天打卡营',
+            short_title: '海外生活安家',
+            eyebrow_en: 'LIVING CAMP',
+            subtitle: '落地第一周搞定租房、开户、办事与报修',
+            level_tag: 'A2–B1',
+            price_cents: 990,
+            original_price_cents: 1990,
+            price_configured: false,
+            release_status: 'coming_soon',
+            can_enroll: false,
+            preview_only: true,
+            highlights_zh: ['Day 1 看房租房：约看与问条件', 'Day 2 签约入住：条款与交接'],
+            enrollment: null,
+          },
+        ],
+      })
+    }
+    if (pathname === '/living') {
+      return json({
+        slug: 'living',
+        episode: 2,
+        icon: '🏠',
+        title: '海外生活安家 7 天打卡营',
+        short_title: '海外生活安家',
+        eyebrow_en: 'LIVING CAMP',
+        subtitle: '落地第一周搞定租房、开户、办事与报修',
+        level_tag: 'A2–B1',
+        content_version: 'living-v1',
+        price_cents: 990,
+        original_price_cents: 1990,
+        price_configured: false,
+        release_status: 'coming_soon',
+        can_enroll: false,
+        preview_only: true,
+        window_days: 7,
+        makeup_extend_days: 3,
+        disclaimer_zh: '合规提示：本营仅训练英文沟通表达，不提供法律或移民建议。',
+        next_camp: {
+          slug: 'social',
+          episode: 3,
+          icon: '💬',
+          title: '日常社交破冰 7 天打卡营',
+          short_title: '日常社交破冰',
+          level_tag: 'A2–B1',
+          release_status: 'coming_soon',
+          can_enroll: false,
+          preview_only: true,
+        },
+        syllabus: [
+          { day: 0, title: '开营', icon: '📦', subtitle: '安家目标卡 · 基线测评', can_do: '' },
+          { day: 1, title: '看房租房：约看与问条件', icon: '🔑', subtitle: '约看房 · 押金与材料', can_do: '' },
+        ],
+        steps_overview: [{ key: 'learn', title: '学新表达', minutes: 5, desc: '' }],
+        rules_zh: ['7 天内完成全部任务即可结营'],
+        fit_zh: ['即将赴海外长住的学员'],
+        not_fit_zh: ['零基础学员'],
+        enrollment: null,
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/practice/camp')
+  const soonSection = page.getByRole('region', { name: '敬请期待训练营' })
+  await expect(soonSection).toBeVisible()
+  await expect(soonSection).toContainText('海外生活安家 7 天打卡营')
+  await expect(soonSection).toContainText('待定价')
+
+  await soonSection.getByRole('button', { name: /查看 7 天课表/ }).click()
+  await expect(page).toHaveURL(/\/camp\/living/)
+  await expect(page.getByText('合规提示：本营仅训练英文沟通表达')).toBeVisible()
+  await expect(page.getByRole('button', { name: /敬请期待 · 返回列表/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /免费领取/ })).toHaveCount(0)
+})
+
+test('9. Paid open camp landing displays configured Yuan pricing and opens redeem modal', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/camp/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname.replace('/api/v1/camp', '')
+    const json = (data: unknown) => route.fulfill({ json: data })
+    if (pathname === '/me') return json({ visible: true, camps: [] })
+    if (pathname === '/living') {
+      return json({
+        slug: 'living',
+        episode: 2,
+        icon: '🏠',
+        title: '海外生活安家 7 天打卡营',
+        short_title: '海外生活安家',
+        eyebrow_en: 'LIVING CAMP',
+        subtitle: '落地第一周搞定租房、开户、办事与报修',
+        level_tag: 'A2–B1',
+        content_version: 'living-v1',
+        price_cents: 990,
+        original_price_cents: 1990,
+        price_configured: true,
+        release_status: 'public',
+        can_enroll: true,
+        preview_only: false,
+        window_days: 7,
+        makeup_extend_days: 3,
+        syllabus: [{ day: 0, title: '开营', icon: '📦', subtitle: '安家目标卡', can_do: '' }],
+        steps_overview: [{ key: 'learn', title: '学新表达', minutes: 5, desc: '' }],
+        rules_zh: ['7 天完成即可结营'],
+        fit_zh: ['准备长住海外的学员'],
+        not_fit_zh: ['零基础'],
+        enrollment: null,
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/camp/living')
+  await expect(page.locator('.camp-sticky-foot')).toContainText('¥9.9')
+  await expect(page.locator('.camp-sticky-foot')).toContainText('原价 ¥19.9')
+  await page.getByRole('button', { name: /使用兑换码加入/ }).click()
+  await expect(page.getByText('使用训练营兑换码')).toBeVisible()
+})
+
+test('10. Admin camp panel switches episodes and saves pricing + release status', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
+  let savedSettingsPayload: Record<string, unknown> | null = null
+  let livingPriceCents = 990
+  let livingOrigCents = 1990
+  let livingRelease = 'coming_soon'
+
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const p = url.pathname
+    const slug = url.searchParams.get('slug') || 'travel'
+    const json = (data: unknown) => route.fulfill({ json: data })
+    if (p.endsWith('/ai/config')) return json({ provider: 'deepseek', api_key: '***' })
+    if (p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
+    if (p.endsWith('/users/new-summary')) return json({ new_count: 0 })
+    if (p.endsWith('/camp/catalog')) {
+      return json({
+        items: [
+          {
+            slug: 'travel',
+            episode: 1,
+            icon: '✈️',
+            title: '出国旅行 7 天打卡营',
+            short_title: '出国旅行',
+            subtitle: '出国旅行 7 场景',
+            level_tag: 'A2–B1',
+            suggested_price_zh: '0 元',
+            content_version: 'travel-v1',
+            settings: { slug: 'travel', enabled: true, public: true, coming_soon: false, release_status: 'public', allowlist: '8678', price_cents: 0, original_price_cents: 990, price_configured: true },
+            stats: { students_total: 2, active_students: 2, finished_students: 0, orders_total: 2, codes_total: 10, codes_used: 1, codes_unused: 9 },
+          },
+          {
+            slug: 'living',
+            episode: 2,
+            icon: '🏠',
+            title: '海外生活安家 7 天打卡营',
+            short_title: '海外生活安家',
+            subtitle: '租房开户报修',
+            level_tag: 'A2–B1',
+            suggested_price_zh: '9.9–19.9 元',
+            disclaimer_zh: '仅训练语言沟通，不提供法律建议。',
+            content_version: 'living-v1',
+            settings: { slug: 'living', enabled: true, public: livingRelease === 'public', coming_soon: livingRelease === 'coming_soon', release_status: livingRelease, allowlist: '', price_cents: livingPriceCents, original_price_cents: livingOrigCents, price_configured: true },
+            stats: { students_total: 0, active_students: 0, finished_students: 0, orders_total: 0, codes_total: 0, codes_used: 0, codes_unused: 0 },
+          },
+        ],
+      })
+    }
+    if (p.endsWith('/camp/overview')) {
+      return json({
+        slug,
+        funnel: [{ key: 'camp_ad_viewed', label: '广告曝光', count: slug === 'travel' ? 5 : 0 }],
+        by_channel: { free: 0, redeem: 0, admin: 0 },
+        daily: [],
+        codes: { total: 0, used: 0 },
+        totals: { enrolled: 0, finished: 0, passed: 0, orders: 0 },
+      })
+    }
+    if (p.endsWith('/camp/settings')) {
+      if (req.method() === 'PUT') {
+        const body = JSON.parse(req.postData() || '{}') as Record<string, unknown>
+        savedSettingsPayload = body
+        livingPriceCents = Number(body.price_cents ?? livingPriceCents)
+        livingOrigCents = Number(body.original_price_cents ?? livingOrigCents)
+        livingRelease = String(body.release_status ?? livingRelease)
+        return json({
+          slug: 'living',
+          episode: 2,
+          icon: '🏠',
+          title: '海外生活安家 7 天打卡营',
+          short_title: '海外生活安家',
+          suggested_price_zh: '9.9–19.9 元',
+          enabled: livingRelease !== 'hidden',
+          public: livingRelease === 'public',
+          coming_soon: livingRelease === 'coming_soon',
+          release_status: livingRelease,
+          allowlist: String(body.allowlist || ''),
+          price_cents: livingPriceCents,
+          original_price_cents: livingOrigCents,
+          price_configured: true,
+          content_version: 'living-v1',
+        })
+      }
+      return json({
+        slug,
+        episode: slug === 'living' ? 2 : 1,
+        icon: slug === 'living' ? '🏠' : '✈️',
+        title: slug === 'living' ? '海外生活安家 7 天打卡营' : '出国旅行 7 天打卡营',
+        suggested_price_zh: '9.9–19.9 元',
+        enabled: true,
+        public: slug === 'travel' || livingRelease === 'public',
+        coming_soon: slug === 'living' && livingRelease === 'coming_soon',
+        release_status: slug === 'living' ? livingRelease : 'public',
+        allowlist: slug === 'travel' ? '8678' : '',
+        price_cents: slug === 'living' ? livingPriceCents : 0,
+        original_price_cents: slug === 'living' ? livingOrigCents : 990,
+        price_configured: true,
+        content_version: slug === 'living' ? 'living-v1' : 'travel-v1',
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '训练营' }).click()
+  const ep2Card = page.getByRole('option', { name: /海外生活安家/ })
+  await expect(ep2Card).toBeVisible()
+  await ep2Card.click()
+
+  await page.getByRole('tab', { name: '设置' }).click()
+  await expect(page.getByText('建议定价：9.9–19.9 元')).toBeVisible()
+  await page.getByLabel(/当前售价/).fill('9.9')
+  await page.getByLabel(/划线原价/).fill('19.9')
+  await page.locator('input[name="camp_release_status"][value="public"]').check()
+  await page.getByRole('button', { name: '保存设置' }).click()
+
+  await expect.poll(() => savedSettingsPayload).toMatchObject({
+    slug: 'living',
+    release_status: 'public',
+    price_cents: 990,
+    original_price_cents: 1990,
+  })
+})

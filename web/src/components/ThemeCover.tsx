@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { legacyThemeImage, themeImage } from '../lib/themeImage'
 
 export default function ThemeCover({
-  theme, category, imageUrl, className, loading,
+  theme, category, imageUrl, alt = '', className, loading,
 }: {
   theme: string
   category: string
   imageUrl?: string | null
+  alt?: string
   className?: string
   loading?: 'lazy' | 'eager'
 }) {
@@ -22,7 +23,7 @@ export default function ThemeCover({
     <img
       className={className}
       src={sources[index]}
-      alt=""
+      alt={alt}
       loading={loading}
       onError={() => {
         if (index < sources.length - 1) setFailed({ identity, count: index + 1 })

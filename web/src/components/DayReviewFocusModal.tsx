@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Sparkles,
   X,
+  ZoomIn,
 } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import {
@@ -45,6 +46,7 @@ import {
   currentTimestampMs,
   pollGenJob,
 } from '../lib/aiJobProgress'
+import AdminCoverPreviewModal, { type CoverPreviewTarget } from './AdminCoverPreviewModal'
 import { AIJobProgressCard } from './AIJobProgress'
 import ThemeCover from './ThemeCover'
 
@@ -56,11 +58,9 @@ export default function DayReviewFocusModal({
   initialSubTab,
   initialHighlightKey = null,
   refreshSignal,
-  auditModalOpen = false,
   replaceModalOpen = false,
   onSelectDate,
   onClose,
-  onAuditDay,
   onReplaceTheme,
   onMutated,
   onAuditReverted,
@@ -72,11 +72,9 @@ export default function DayReviewFocusModal({
   initialSubTab?: ReviewDrawerTab
   initialHighlightKey?: string | null
   refreshSignal: number
-  auditModalOpen?: boolean
   replaceModalOpen?: boolean
   onSelectDate: (dateStr: string) => void
   onClose: () => void
-  onAuditDay?: (dateStr: string) => void
   onReplaceTheme?: (dateStr: string) => void
   onMutated: () => void
   onAuditReverted: () => void
@@ -109,6 +107,7 @@ export default function DayReviewFocusModal({
   const [coverNowMs, setCoverNowMs] = useState(() => Date.now())
   const coverAbortRef = useRef<AbortController | null>(null)
   const [revertBusy, setRevertBusy] = useState(false)
+  const [coverPreview, setCoverPreview] = useState<CoverPreviewTarget | null>(null)
 
   useEffect(() => {
     if (!coverJob || coverJob.job.status !== 'running') return
@@ -121,11 +120,13 @@ export default function DayReviewFocusModal({
   useEffect(() => {
     if (!open) {
       lastGroupRef.current = null
+      setCoverPreview(null)
       return
     }
     setActiveTier(initialTier)
     setHighlightKey(initialHighlightKey ?? null)
     setReason('')
+    setCoverPreview(null)
     if (initialSubTab && group) {
       const targetItem = initialTier !== 'all'
         ? group.items.find((it) => (it.difficulty ?? 'intermediate') === initialTier)
@@ -191,13 +192,13 @@ export default function DayReviewFocusModal({
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (auditModalOpen || replaceModalOpen || hasActiveMutation) return
+      if (replaceModalOpen || Boolean(coverPreview) || hasActiveMutation) return
       event.preventDefault()
       onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, auditModalOpen, replaceModalOpen, hasActiveMutation, onClose])
+  }, [open, replaceModalOpen, coverPreview, hasActiveMutation, onClose])
 
   useEffect(() => {
     if (!open || !bodyRef.current || highlightKey) return
@@ -414,16 +415,32 @@ export default function DayReviewFocusModal({
         <header className="admin-day-focus__header">
           <div className="admin-day-focus__header-top">
             <div className="admin-day-group__lead">
-              <div className="admin-review__thumb admin-day-group__cover">
+              <button
+                type="button"
+                className="admin-review__thumb admin-day-group__cover admin-cover-zoomable"
+                aria-label={`查看大图：${group.date} ${lead.theme_zh || '封面'}`}
+                title="点击查看大图"
+                onClick={() => setCoverPreview({
+                  theme: lead.theme_zh || group.date,
+                  category: lead.category || 'daily',
+                  imageUrl: coverItem.cover_image_url ?? coverItem.effective_cover_url,
+                  title: `${group.date} · ${lead.theme_zh || '未命名主题'}`,
+                  subtitle: coverItem.cover_image_url ? '本日专属封面' : '大类默认封面',
+                })}
+              >
                 <ThemeCover
                   theme={lead.theme_zh || group.date}
                   category={lead.category || 'daily'}
                   imageUrl={coverItem.cover_image_url ?? coverItem.effective_cover_url}
+                  alt={`${group.date} ${lead.theme_zh || '封面'}`}
                   className="admin-review__thumb-img"
                 />
+                <span className="admin-cover-zoomable__badge" aria-hidden>
+                  <ZoomIn size={11} />
+                </span>
                 {dayCoverFailed && <span className="admin-review__thumb-flag is-error">封面失败</span>}
                 {!dayCoverFailed && dayCoverRunning && <span className="admin-review__thumb-flag">配图中</span>}
-              </div>
+              </button>
 
               <div className="admin-day-group__heading">
                 <div className="admin-day-group__title-row">
@@ -502,17 +519,6 @@ export default function DayReviewFocusModal({
                   onClick={() => onReplaceTheme(group.date)}
                 >
                   <Repeat2 size={14} />替换主题
-                </button>
-              )}
-
-              {onAuditDay && (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={hasActiveMutation}
-                  onClick={() => onAuditDay(group.date)}
-                >
-                  <Sparkles size={14} />AI 审核本日
                 </button>
               )}
 
@@ -799,19 +805,8 @@ export default function DayReviewFocusModal({
                       ) : (
                         <div className="admin-review__ai-pending">
                           <p style={{ margin: 0 }}>
-                            尚未触发跨模型自动审计（每天 09:00 / 18:00 自动巡检）；你也可立即三档并发分析，或结合左侧最终内容直接通过。
+                            尚未触发跨模型自动审计（每天 09:00 / 18:00 自动巡检）；可在内容审核列表行末点击「AI 评审」立即三档并发分析，或结合左侧最终内容直接通过。
                           </p>
-                          {onAuditDay && (
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              style={{ alignSelf: 'flex-start', marginTop: 8 }}
-                              disabled={hasActiveMutation}
-                              onClick={() => onAuditDay(item.date)}
-                            >
-                              <Sparkles size={14} />立即 AI 审核本日
-                            </button>
-                          )}
                         </div>
                       )}
                     </div>
@@ -827,14 +822,30 @@ export default function DayReviewFocusModal({
             <div className="admin-day-focus__detail">
               <div className="admin-day-focus__tier-hero">
                 <div className="admin-day-focus__cover-card">
-                  <div className="admin-day-focus__cover-wrap">
+                  <button
+                    type="button"
+                    className="admin-day-focus__cover-wrap admin-cover-zoomable"
+                    aria-label={`查看大图：${heroItem.date} ${heroItem.theme_zh || '封面'}`}
+                    title="点击查看大图"
+                    onClick={() => setCoverPreview({
+                      theme: heroItem.theme_zh || heroItem.date,
+                      category: heroItem.category || 'daily',
+                      imageUrl: heroItem.cover_image_url ?? heroItem.effective_cover_url,
+                      title: `${heroItem.date} · ${heroItem.theme_zh || '未命名主题'}`,
+                      subtitle: heroItem.cover_image_url ? '本日专属封面' : '大类默认封面',
+                    })}
+                  >
                     <ThemeCover
                       theme={heroItem.theme_zh || heroItem.date}
                       category={heroItem.category || 'daily'}
                       imageUrl={heroItem.cover_image_url ?? heroItem.effective_cover_url}
+                      alt={`${heroItem.date} ${heroItem.theme_zh || '封面'}`}
                       className="admin-day-focus__cover-img"
                     />
-                  </div>
+                    <span className="admin-cover-zoomable__badge" aria-hidden>
+                      <ZoomIn size={13} />
+                    </span>
+                  </button>
                   <div className="admin-day-focus__cover-info">
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <span className={`admin-difficulty-pill is-${difficultyMeta(heroItem.difficulty, heroItem.cefr_level).tier}`}>
@@ -967,19 +978,8 @@ export default function DayReviewFocusModal({
                 ) : (
                   <div className="admin-review__ai-pending">
                     <p style={{ margin: 0 }}>
-                      尚未触发跨模型自动审计（每天 09:00 / 18:00 自动巡检）；你也可立即三档并发分析，或直接审校下方完整词条。
+                      尚未触发跨模型自动审计（每天 09:00 / 18:00 自动巡检）；可在内容审核列表行末点击「AI 评审」立即三档并发分析，或直接审校下方完整词条。
                     </p>
-                    {onAuditDay && (
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        style={{ alignSelf: 'flex-start', marginTop: 8 }}
-                        disabled={hasActiveMutation}
-                        onClick={() => onAuditDay(heroItem.date)}
-                      >
-                        <Sparkles size={14} />立即 AI 审核本日
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -1376,6 +1376,8 @@ export default function DayReviewFocusModal({
           ) : null}
         </footer>
       </div>
+
+      <AdminCoverPreviewModal preview={coverPreview} onClose={() => setCoverPreview(null)} />
     </div>
   )
 }

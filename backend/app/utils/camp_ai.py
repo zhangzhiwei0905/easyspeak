@@ -187,14 +187,19 @@ def _build_turn_system_prompt(
     tasks_state: dict[str, bool],
     complication_due: Optional[dict[str, str]],
     user_turns: int,
+    camp_title: str = "出国旅行 7 天打卡营",
+    context_label: str = "目的地",
+    extra_rules: Optional[str] = None,
 ) -> str:
     roleplay = day_content["final_roleplay"] if day == 7 else day_content["roleplay"]
+    station_count = max(1, len(roleplay["tasks"]))
+    max_turns_hint = max(10, station_count * 2)
     tasks_lines = "\n".join(
         f"- {t['id']} (已完成={bool(tasks_state.get(t['id']))}): {t['criteria_en']}"
         for t in roleplay["tasks"]
     )
     diff_guide = (
-        "难度 basic：请用短而清晰的日常简单句，关键数字、时间、登机口或价格用清楚方式重复确认一次。"
+        "难度 basic：请用短而清晰的日常简单句，关键数字、时间、金额或确认细节用清楚方式重复确认一次。"
         if level == "basic"
         else "难度 advanced：请用自然地道语速与较完整表达，不刻意简化。"
     )
@@ -204,15 +209,16 @@ def _build_turn_system_prompt(
         else "本轮无需引入新的突发状况，complication_triggered 设为 false。"
     )
     station_guide = (
-        "你是全程考官，请按 Station 1→6 顺序自然推进（当前用户第 "
-        f"{user_turns + 1} 轮，最多约 12 轮内完成 6 站）；当当前站目标达成时立即口头切换到下一站。"
+        f"你是全程考官，请按 Station 1→{station_count} 顺序自然推进（当前用户第 "
+        f"{user_turns + 1} 轮，最多约 {max_turns_hint} 轮内完成 {station_count} 站）；当当前站目标达成时立即口头切换到下一站。"
         "结营模拟是沉浸模式，不要纠错。"
         if day == 7
         else "不要中途纠错或打断学员，只在完全听不懂意思时礼貌请学员换种方式或重复。"
     )
-    return f"""你在英语口语训练营中扮演角色：{roleplay['ai_role']}。
+    extra_rule_line = f"\n6. 营地专项准则：{extra_rules}" if extra_rules else ""
+    return f"""你在「{camp_title}」中扮演角色：{roleplay['ai_role']}。
 学员角色：{roleplay['user_role']}。
-场景：{roleplay['setting']}（城市：{city}）。
+场景：{roleplay['setting']}（{context_label}：{city}）。
 {diff_guide}
 {station_guide}
 
@@ -222,7 +228,7 @@ def _build_turn_system_prompt(
 {tasks_lines}
 3. {complication_block}
 4. 如果学员使用救命句（如 say that again / speak more slowly / write it down / how do you say），请配合放慢或重复/拼写清楚，并把 lifesaver_used 设为 true。
-5. 当所有任务都达成时，在回复中礼貌收尾祝旅途顺利，并把 should_end 设为 true；否则设为 false。
+5. 当所有任务都达成时，在回复中礼貌收尾并祝贺完成本次演练，并把 should_end 设为 true；否则设为 false。{extra_rule_line}
 
 只返回合法 JSON 对象，字段如下：
 {{
@@ -246,6 +252,9 @@ async def roleplay_turn(
     tasks_state: dict[str, bool],
     complication_due: Optional[dict[str, str]],
     user_turns: int,
+    camp_title: str = "出国旅行 7 天打卡营",
+    context_label: str = "目的地",
+    extra_rules: Optional[str] = None,
 ) -> dict[str, Any]:
     system_prompt = _build_turn_system_prompt(
         day=day,
@@ -255,6 +264,9 @@ async def roleplay_turn(
         tasks_state=tasks_state,
         complication_due=complication_due,
         user_turns=user_turns,
+        camp_title=camp_title,
+        context_label=context_label,
+        extra_rules=extra_rules,
     )
     history_lines: list[str] = []
     for turn in turns:
@@ -312,6 +324,8 @@ async def roleplay_evaluate(
     turns: list[dict[str, Any]],
     tasks_state: dict[str, bool],
     lifesaver_used: bool,
+    camp_title: str = "出国旅行 7 天打卡营",
+    extra_rules: Optional[str] = None,
 ) -> dict[str, Any]:
     roleplay = day_content["final_roleplay"] if day == 7 else day_content["roleplay"]
     total_tasks = max(1, len(tasks_state))
@@ -329,10 +343,11 @@ async def roleplay_evaluate(
         if day == 7
         else ""
     )
-    system_prompt = f"""你是英语口语教练，请对学员刚完成的旅行场景角色扮演做简明复盘点评。
+    extra_line = f"\n补充要求：{extra_rules}" if extra_rules else ""
+    system_prompt = f"""你是英语口语教练，请对学员刚完成的「{camp_title}」场景角色扮演做简明复盘点评。
 场景：{roleplay['setting']}
 任务完成情况：{done_tasks}/{total_tasks}（任务完成度 {task_pct}%）
-是否使用了救命句：{lifesaver_used}
+是否使用了救命句：{lifesaver_used}{extra_line}
 
 请返回合法 JSON：
 {{
@@ -420,6 +435,9 @@ async def evaluate_checkin(
     day_content: dict[str, Any],
     city: str,
     transcript: str,
+    camp_title: str = "出国旅行 7 天打卡营",
+    context_label: str = "目的地",
+    extra_rules: Optional[str] = None,
 ) -> dict[str, Any]:
     """Evaluate Step 6 daily check-in spoken/written sentence and return corrected + model expression."""
     checkin_task = day_content.get("checkin_task") or {}
@@ -429,9 +447,10 @@ async def evaluate_checkin(
         for e in exprs[:8]
     )
     suggested = ", ".join(checkin_task.get("suggested") or [])
-    system_prompt = f"""你是英语口语教练。学员正在完成「出国旅行 7 天打卡营」第 {day} 天（{day_content.get('title', '')}，目的地：{city}）的最后一步「每日语音打卡」。
+    extra_line = f"\n营地规范：{extra_rules}" if extra_rules else ""
+    system_prompt = f"""你是英语口语教练。学员正在完成「{camp_title}」第 {day} 天（{day_content.get('title', '')}，{context_label}：{city}）的最后一步「每日语音打卡」。
 本课核心目标：{day_content.get('can_do', '')}
-打卡任务要求：{checkin_task.get('prompt_zh', '')}
+打卡任务要求：{checkin_task.get('prompt_zh', '')}{extra_line}
 参考关键词：{suggested or '无'}
 今日核心表达：
 {expr_lines}

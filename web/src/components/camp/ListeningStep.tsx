@@ -21,11 +21,13 @@ function shuffleWithSeed<T>(arr: T[], seed: number): T[] {
 }
 
 export default function ListeningStep({
+  slug = 'travel',
   day,
   stepName,
   items,
   onDone,
 }: {
+  slug?: string
   day: number
   stepName: 'listen' | 'baseline_listen'
   items: CampListeningItem[]
@@ -78,7 +80,7 @@ export default function ListeningStep({
     }
     setSubmitting(true)
     try {
-      await campApi.submitStep(day, stepName, { items: answers })
+      await campApi.submitStep(day, stepName, { items: answers }, slug)
       onDone()
     } catch (caught) {
       setError(getApiErrorMessage(caught, '保存听力结果失败，请重试'))

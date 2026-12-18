@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, BookMarked, Medal, Sparkles } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -10,16 +10,8 @@ import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import { toast } from '../lib/toast'
 import type { CampHomeResponse } from '../types/api'
 
-const DEST_ZH: Record<string, string> = {
-  London: '伦敦',
-  Tokyo: '东京',
-  Paris: '巴黎',
-  'New York': '纽约',
-  Sydney: '悉尼',
-  undecided: '还没确定',
-}
-
 export default function CampHome() {
+  const { slug = 'travel' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const [data, setData] = useState<CampHomeResponse | null>(null)
@@ -33,10 +25,10 @@ export default function CampHome() {
     setError(null)
     setNotFound(false)
     campApi
-      .getHome()
+      .getHome(slug)
       .then((res) => {
         if (res.enrollment.status === 'onboarding') {
-          navigate('/camp/travel/start', { replace: true })
+          navigate(`/camp/${slug}/start`, { replace: true })
           return
         }
         setData(res)
@@ -45,7 +37,7 @@ export default function CampHome() {
         if (caught instanceof ApiError && caught.status === 404) {
           const code = typeof caught.detail === 'object' && caught.detail ? (caught.detail as { code?: string }).code : null
           if (code === 'not_enrolled') {
-            navigate('/camp/travel', { replace: true })
+            navigate(`/camp/${slug}`, { replace: true })
             return
           }
           setNotFound(true)
@@ -59,25 +51,30 @@ export default function CampHome() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [slug])
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
     backTo(navigate, location, prev?.pathname === '/practice/camp' ? '/practice/camp' : '/')
   }
 
-  if (notFound) return <CampUnavailable title="出国旅行 7 天打卡营" />
-  if (loading) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="出国旅行 7 天打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (notFound) return <CampUnavailable title="7 天口语打卡营" />
+  if (loading) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
-  const { enrollment, days, days_left, makeup_available } = data
-  const cityLabel = enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '伦敦'
+  const { enrollment, days, days_left, makeup_available, destinations, camp } = data
+  const campTitle = camp?.title || '7 天口语打卡营'
+  const contextLabel = camp?.context_label_zh || '目的地'
+  const destLabel = destinations.find((d) => d.key === enrollment.destination)?.label_zh
+    || enrollment.destination
+    || destinations[0]?.label_zh
+    || '默认'
 
   const handleMakeup = async () => {
     if (makingUp) return
     setMakingUp(true)
     try {
-      await campApi.applyMakeup()
+      await campApi.applyMakeup(slug)
       invalidateCampMe()
       toast('已使用补卡，营期延长 3 天！')
       load()
@@ -90,11 +87,11 @@ export default function CampHome() {
 
   return (
     <div className="camp-page">
-      <Navbar title="出国旅行 7 天打卡营" onBack={goBack} />
+      <Navbar title={campTitle} onBack={goBack} />
 
       <section className="camp-card camp-card--dark">
         <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, opacity: 0.85 }}>
-          <span>🛫 目的地：{cityLabel} · {enrollment.level === 'advanced' ? '进阶版' : '基础版'}</span>
+          <span>{camp?.icon || '🛫'} {contextLabel}：{destLabel} · {enrollment.level === 'advanced' ? '进阶版' : '基础版'}</span>
           <span>
             {enrollment.status === 'finished'
               ? '已结营'
@@ -167,14 +164,14 @@ export default function CampHome() {
                   className={`${d.state === 'today' ? 'camp-card' : 'camp-card--flat'} camp-route__btn${d.state === 'locked' ? ' is-locked' : ''}`}
                   onClick={() => {
                     if (d.day === 0) {
-                      navigate('/camp/travel/start')
+                      navigate(`/camp/${slug}/start`)
                       return
                     }
                     if (d.state === 'locked') {
                       toast('按天解锁 · 届时自动开放')
                       return
                     }
-                    navigate(`/camp/travel/day/${d.day}`)
+                    navigate(`/camp/${slug}/day/${d.day}`)
                   }}
                 >
                   <span style={{ fontSize: 22 }} aria-hidden>{d.icon}</span>
@@ -194,18 +191,24 @@ export default function CampHome() {
         <strong>打卡判定：</strong>每日 6 步全部完成 + AI 角色扮演任务清单全部达成，只看卡片不算打卡。
       </div>
 
+      {camp?.disclaimer_zh && (
+        <div className="camp-disclaimer-box" role="note">
+          {camp.disclaimer_zh}
+        </div>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <button
           type="button"
           className="camp-btn camp-btn--ghost"
-          onClick={() => navigate('/camp/travel/phrasebook')}
+          onClick={() => navigate(`/camp/${slug}/phrasebook`)}
         >
           <BookMarked size={15} /> 随身句卡
         </button>
         <button
           type="button"
           className="camp-btn camp-btn--ghost"
-          onClick={() => navigate('/camp/travel/report')}
+          onClick={() => navigate(`/camp/${slug}/report`)}
         >
           <Medal size={15} /> 成绩单 <ArrowRight size={14} />
         </button>

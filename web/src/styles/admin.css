@@ -586,10 +586,22 @@
 .admin-cover-preview::backdrop { background: rgb(8 11 15 / 82%); }
 .admin-cover-preview__content { display: flex; flex-direction: column; gap: 12px; max-height: calc(100dvh - 40px); padding: 14px; border: 1px solid rgb(255 255 255 / 18%); border-radius: 8px; background: var(--color-surface); box-shadow: 0 24px 80px rgb(0 0 0 / 45%); }
 .admin-cover-preview__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; }
+.admin-cover-preview__title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .admin-cover-preview__head h2 { margin: 0; font-size: 16px; line-height: 1.4; }
+.admin-cover-preview__sub { font-size: 11.5px; }
 .admin-cover-preview__close { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-bg); color: inherit; cursor: pointer; }
 .admin-cover-preview__close:hover { background: var(--tint-primary); }
-.admin-cover-preview img { display: block; width: auto; max-width: 100%; height: auto; max-height: calc(100dvh - 128px); margin: auto; object-fit: contain; border-radius: 6px; }
+.admin-cover-preview img,
+.admin-cover-preview__img { display: block; width: auto; max-width: 100%; height: auto; max-height: calc(100dvh - 128px); margin: auto; object-fit: contain; border-radius: 6px; }
+.admin-cover-zoomable { position: relative; display: block; padding: 0; font: inherit; color: inherit; cursor: zoom-in; transition: border-color 0.14s ease, transform 0.14s ease; }
+.admin-cover-zoomable img { transition: transform 0.16s ease; }
+.admin-cover-zoomable:hover { border-color: var(--color-primary); }
+.admin-cover-zoomable:hover img,
+.admin-cover-zoomable:focus-visible img { transform: scale(1.04); }
+.admin-cover-zoomable:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.admin-cover-zoomable__badge { position: absolute; top: 4px; right: 4px; z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: rgb(17 20 24 / 68%); color: #fff; opacity: 0.78; pointer-events: none; transition: opacity 0.14s ease; }
+.admin-cover-zoomable:hover .admin-cover-zoomable__badge,
+.admin-cover-zoomable:focus-visible .admin-cover-zoomable__badge { opacity: 1; }
 .admin-day__cover-link { position: relative; display: inline-block; margin-top: 10px; }
 .admin-day__cover-tag { position: absolute; left: 8px; bottom: 8px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(17, 20, 24, .72); color: #fff; }
 .admin-day__cover { margin-top: 0; }
@@ -2201,6 +2213,34 @@
 .admin-review__title-group h2 {
   margin: 0;
   font-size: 18px;
+}
+
+.admin-review__head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-review__refresh-btn {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  gap: 5px;
+}
+
+.admin-review__toolbar-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .admin-review__controls {
@@ -5422,10 +5462,11 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 220px;
-  min-width: 0;
-  max-width: 300px;
+  flex: 1 1 210px;
+  min-width: 160px;
+  max-width: 320px;
   min-height: 36px;
+  height: 36px;
   padding: 0 4px 0 10px;
   border-radius: var(--r-sm);
   border: 1px solid var(--color-border-strong);
@@ -5814,9 +5855,23 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
 }
 
 @media (max-width: 640px) {
+  .admin-review__head-actions {
+    width: 100%;
+  }
+
+  .admin-review__toolbar-filters {
+    flex: 1 1 100%;
+    justify-content: stretch;
+  }
+
   .admin-review__search {
     flex: 1 1 100%;
     max-width: 100%;
+  }
+
+  .admin-review__ai-select {
+    width: 100%;
+    flex: 1 1 100%;
   }
 
   .admin-day-card {
@@ -7902,10 +7957,12 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-review__ai-select {
   width: auto;
-  min-width: 150px;
+  min-width: 144px;
   max-width: 100%;
   min-height: 36px;
+  height: 36px;
   font-size: 13px;
+  flex: 0 0 auto;
 }
 
 .admin-review-board {
@@ -7918,7 +7975,7 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-review-board__head {
   display: grid;
-  grid-template-columns: 22px minmax(180px, 1.8fr) 108px 138px 112px 182px;
+  grid-template-columns: 22px 56px minmax(150px, 1.6fr) 104px 136px 108px 252px;
   gap: 8px 10px;
   align-items: center;
   padding: 2px 14px 6px;
@@ -7933,11 +7990,28 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-day-card.admin-day-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 182px;
+  grid-template-columns: 22px 56px minmax(0, 1fr) 252px;
   gap: 8px 10px;
   align-items: center;
   padding: 11px 14px;
   border-radius: 12px;
+}
+
+.admin-day-row__cover-btn {
+  width: 56px;
+  height: 38px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  flex-shrink: 0;
+}
+
+.admin-day-row__cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .admin-day-row__check {
@@ -7956,7 +8030,7 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
 
 .admin-day-card__title-btn.admin-day-row__main {
   display: grid;
-  grid-template-columns: minmax(180px, 1.8fr) 108px 138px 112px;
+  grid-template-columns: minmax(150px, 1.6fr) 104px 136px 108px;
   gap: 8px 10px;
   align-items: center;
   margin: 0;
@@ -8080,13 +8154,18 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
   color: var(--color-text-secondary);
 }
 
+.admin-day-row__audit-btn {
+  color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 38%, var(--color-border-strong));
+}
+
 @media (max-width: 1180px) {
   .admin-review-board__head {
     display: none;
   }
 
   .admin-day-card.admin-day-row {
-    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-columns: 22px 56px minmax(0, 1fr);
     align-items: start;
     gap: 8px 10px;
     padding: 12px;
@@ -8110,6 +8189,7 @@ html[data-theme='dark'] .au-cohort-cell.lvl-3 {
   .admin-day-row__actions {
     grid-column: 1 / -1;
     justify-content: flex-end;
+    flex-wrap: wrap;
     padding-top: 6px;
     border-top: 1px dashed var(--color-border);
   }

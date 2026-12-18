@@ -10,7 +10,15 @@ from typing import Any, Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.camp.travel_content import TRAVEL_CAMP, all_expressions, get_day
+from app.camp.registry import (
+    CAMP_LIST,
+    DEFAULT_CAMP_SLUG,
+    all_camp_expressions,
+    get_camp,
+    get_camp_day,
+    has_camp,
+    resolve_context,
+)
 from app.models.camp import (
     CampAttempt,
     CampDayProgress,
@@ -30,7 +38,7 @@ SETTING_ENABLED = "camp.travel.enabled"
 SETTING_PUBLIC = "camp.travel.public"
 SETTING_ALLOWLIST = "camp.travel.allowlist"
 DEFAULT_ALLOWLIST = "8678"
-CAMP_SLUG = "travel"
+CAMP_SLUG = DEFAULT_CAMP_SLUG
 COMPLETE_REWARD_SECONDS = 600
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -73,21 +81,106 @@ def _parse_bool(raw: Optional[str], default: bool) -> bool:
     return default
 
 
-def get_camp_settings(db: Session) -> dict[str, Any]:
-    enabled = _parse_bool(get_setting(db, SETTING_ENABLED), True)
-    public = _parse_bool(get_setting(db, SETTING_PUBLIC), False)
-    allowlist = get_setting(db, SETTING_ALLOWLIST)
+def _setting_key(slug: str, field: str) -> str:
+    return f"camp.{slug}.{field}"
+
+
+def _parse_int(raw: Optional[str], default: int) -> int:
+    if raw is None:
+        return default
+    try:
+        return max(0, int(raw.strip()))
+    except (TypeError, ValueError):
+        return default
+
+
+def derive_release_status(enabled: bool, public: bool, coming_soon: bool) -> str:
+    if not enabled:
+        return "hidden"
+    if public:
+        return "public"
+    if coming_soon:
+        return "coming_soon"
+    return "allowlist"
+
+
+def get_camp_settings(db: Session, slug: str = CAMP_SLUG) -> dict[str, Any]:
+    camp = get_camp(slug)
+    default_status = str(camp.get("default_release_status") or ("allowlist" if slug == CAMP_SLUG else "coming_soon"))
+    enabled = _parse_bool(get_setting(db, _setting_key(slug, "enabled")), default_status != "hidden")
+    public = _parse_bool(get_setting(db, _setting_key(slug, "public")), default_status == "public")
+    coming_soon = _parse_bool(get_setting(db, _setting_key(slug, "coming_soon")), default_status == "coming_soon")
+    allowlist = get_setting(db, _setting_key(slug, "allowlist"))
     if allowlist is None:
-        allowlist = DEFAULT_ALLOWLIST
-    return {"enabled": enabled, "public": public, "allowlist": allowlist}
+        allowlist = DEFAULT_ALLOWLIST if slug == CAMP_SLUG else ""
+    raw_price = get_setting(db, _setting_key(slug, "price_cents"))
+    raw_orig = get_setting(db, _setting_key(slug, "original_price_cents"))
+    price_cents = _parse_int(raw_price, int(camp.get("price_cents", 0)))
+    original_price_cents = _parse_int(raw_orig, int(camp.get("original_price_cents", price_cents)))
+    raw_configured = get_setting(db, _setting_key(slug, "price_configured"))
+    price_configured = _parse_bool(raw_configured, (raw_price is not None) or (slug == CAMP_SLUG))
+    release_status = derive_release_status(enabled, public, coming_soon)
+    return {
+        "slug": slug,
+        "enabled": enabled,
+        "public": public,
+        "coming_soon": coming_soon,
+        "release_status": release_status,
+        "allowlist": allowlist,
+        "price_cents": price_cents,
+        "original_price_cents": original_price_cents,
+        "price_configured": price_configured,
+    }
 
 
-def save_camp_settings(db: Session, *, enabled: bool, public: bool, allowlist: str) -> dict[str, Any]:
-    set_setting(db, SETTING_ENABLED, "true" if enabled else "false")
-    set_setting(db, SETTING_PUBLIC, "true" if public else "false")
-    set_setting(db, SETTING_ALLOWLIST, (allowlist or "").strip())
+def save_camp_settings(
+    db: Session,
+    *,
+    slug: str = CAMP_SLUG,
+    enabled: Optional[bool] = None,
+    public: Optional[bool] = None,
+    coming_soon: Optional[bool] = None,
+    release_status: Optional[str] = None,
+    allowlist: Optional[str] = None,
+    price_cents: Optional[int] = None,
+    original_price_cents: Optional[int] = None,
+    price_configured: Optional[bool] = None,
+) -> dict[str, Any]:
+    cur = get_camp_settings(db, slug)
+    if release_status is not None:
+        if release_status == "hidden":
+            next_enabled, next_public, next_coming_soon = False, False, False
+        elif release_status == "coming_soon":
+            next_enabled, next_public, next_coming_soon = True, False, True
+        elif release_status == "public":
+            next_enabled, next_public, next_coming_soon = True, True, False
+        else:
+            next_enabled, next_public, next_coming_soon = True, False, False
+    else:
+        next_enabled = cur["enabled"] if enabled is None else enabled
+        next_public = cur["public"] if public is None else public
+        next_coming_soon = (
+            cur["coming_soon"]
+            if coming_soon is None and enabled is None and public is None
+            else bool(coming_soon) if coming_soon is not None else False
+        )
+    set_setting(db, _setting_key(slug, "enabled"), "true" if next_enabled else "false")
+    set_setting(db, _setting_key(slug, "public"), "true" if next_public else "false")
+    set_setting(db, _setting_key(slug, "coming_soon"), "true" if next_coming_soon else "false")
+    if allowlist is not None:
+        set_setting(db, _setting_key(slug, "allowlist"), allowlist.strip())
+    if price_cents is not None or original_price_cents is not None:
+        next_price = cur["price_cents"] if price_cents is None else int(price_cents)
+        next_orig = cur["original_price_cents"] if original_price_cents is None else int(original_price_cents)
+        if next_orig < next_price:
+            raise CampActionError(400, "invalid_pricing", "原价不能低于当前售价")
+        set_setting(db, _setting_key(slug, "price_cents"), str(next_price))
+        set_setting(db, _setting_key(slug, "original_price_cents"), str(next_orig))
+        set_setting(db, _setting_key(slug, "price_configured"), "true")
+    elif price_configured is not None:
+        set_setting(db, _setting_key(slug, "price_configured"), "true" if price_configured else "false")
     db.commit()
-    return get_camp_settings(db)
+    return get_camp_settings(db, slug)
 
 
 def is_allowlisted(user: User, raw_allowlist: Optional[str]) -> bool:
@@ -118,13 +211,36 @@ def get_enrollment(db: Session, openid: str, slug: str = CAMP_SLUG) -> Optional[
     )
 
 
-def camp_visible(db: Session, user: User, slug: str = CAMP_SLUG) -> bool:
-    cfg = get_camp_settings(db)
+def camp_can_enroll(db: Session, user: User, slug: str = CAMP_SLUG) -> bool:
+    if not has_camp(slug):
+        return False
+    cfg = get_camp_settings(db, slug)
     if not cfg["enabled"]:
         return False
-    if cfg["public"] or is_allowlisted(user, cfg["allowlist"]):
+    if get_enrollment(db, user.openid, slug) is not None:
         return True
-    return get_enrollment(db, user.openid, slug) is not None
+    if cfg["public"]:
+        return True
+    if cfg["release_status"] in ("allowlist", "coming_soon"):
+        return is_allowlisted(user, cfg["allowlist"])
+    return False
+
+
+def camp_feature_visible(db: Session, user: User) -> bool:
+    return any(camp_can_enroll(db, user, camp["slug"]) for camp in CAMP_LIST)
+
+
+def camp_can_preview(db: Session, user: User, slug: str) -> bool:
+    if not has_camp(slug):
+        return False
+    if camp_can_enroll(db, user, slug):
+        return True
+    cfg = get_camp_settings(db, slug)
+    return cfg["release_status"] == "coming_soon" and camp_feature_visible(db, user)
+
+
+def camp_visible(db: Session, user: User, slug: str = CAMP_SLUG) -> bool:
+    return camp_can_enroll(db, user, slug)
 
 
 def _load_json(raw: Optional[str], fallback: Any) -> Any:
@@ -214,7 +330,7 @@ def days_left_for(enrollment: CampEnrollment, today: Optional[date] = None) -> O
 
 def normalize_legacy_camp_window(db: Session) -> int:
     """Migrate unextended 10-day camp enrollments (+9d) to the 7-day window (+6d)."""
-    target_offset = timedelta(days=int(TRAVEL_CAMP["window_days"]) - 1)
+    target_offset = timedelta(days=int(get_camp(CAMP_SLUG)["window_days"]) - 1)
     legacy_offset = timedelta(days=9)
     rows = (
         db.query(CampEnrollment)
@@ -345,15 +461,16 @@ def enroll_free(
     existing = get_enrollment(db, user.openid, slug)
     if existing is not None:
         return existing, False
-    if TRAVEL_CAMP["price_cents"] != 0:
-        raise CampActionError(402, "payment_required", "该训练营当前不可免费领取")
+    cfg = get_camp_settings(db, slug)
+    if cfg["price_cents"] != 0:
+        raise CampActionError(402, "payment_required", "该训练营需先配置免费活动或凭兑换码加入")
     order = CampOrder(
         order_no=generate_order_no(),
         openid=user.openid,
         camp_slug=slug,
         channel="free",
         amount_cents=0,
-        original_cents=TRAVEL_CAMP["original_price_cents"],
+        original_cents=cfg["original_price_cents"],
         status="paid",
         client_platform=client_platform,
     )
@@ -385,16 +502,17 @@ def redeem_camp_code(
     user: User,
     raw_code: str,
     *,
-    slug: str = CAMP_SLUG,
+    slug: Optional[str] = CAMP_SLUG,
     client_platform: Optional[str] = None,
     allow_idempotent_enrolled: bool = False,
 ) -> tuple[CampEnrollment, bool]:
     code = (raw_code or "").strip().upper()
-    existing = get_enrollment(db, user.openid, slug)
-    if existing is not None:
-        if allow_idempotent_enrolled:
-            return existing, False
-        raise CampRedeemError("你已报名过该训练营，无需重复兑换")
+    if slug is not None:
+        existing = get_enrollment(db, user.openid, slug)
+        if existing is not None:
+            if allow_idempotent_enrolled:
+                return existing, False
+            raise CampRedeemError("你已报名过该训练营，无需重复兑换")
 
     row = (
         db.query(CampRedeemCode)
@@ -402,8 +520,23 @@ def redeem_camp_code(
         .with_for_update()
         .first()
     )
-    if row is None or row.used_by is not None or row.camp_slug != slug:
+    if row is None or row.used_by is not None or not has_camp(row.camp_slug):
         raise CampRedeemError("兑换码无效或已被使用")
+    if slug is not None and row.camp_slug != slug:
+        raise CampRedeemError("兑换码无效或已被使用")
+
+    target_slug = row.camp_slug
+    existing = get_enrollment(db, user.openid, target_slug)
+    if existing is not None:
+        if allow_idempotent_enrolled:
+            return existing, False
+        raise CampRedeemError("你已报名过该训练营，无需重复兑换")
+
+    cfg = get_camp_settings(db, target_slug)
+    if not cfg["enabled"]:
+        raise CampRedeemError("该训练营暂未开放兑换")
+    if cfg["release_status"] == "coming_soon" and not is_allowlisted(user, cfg["allowlist"]):
+        raise CampRedeemError("该训练营尚未正式开放，敬请期待")
 
     now = utc_now()
     row.used_by = user.openid
@@ -411,10 +544,10 @@ def redeem_camp_code(
     order = CampOrder(
         order_no=generate_order_no(),
         openid=user.openid,
-        camp_slug=slug,
+        camp_slug=target_slug,
         channel="redeem",
         amount_cents=0,
-        original_cents=TRAVEL_CAMP["original_price_cents"],
+        original_cents=cfg["original_price_cents"],
         redeem_code=code,
         status="paid",
         client_platform=client_platform,
@@ -423,7 +556,7 @@ def redeem_camp_code(
     db.flush()
     enrollment = CampEnrollment(
         openid=user.openid,
-        camp_slug=slug,
+        camp_slug=target_slug,
         status="onboarding",
         channel="redeem",
         order_id=order.id,
@@ -434,7 +567,7 @@ def redeem_camp_code(
         db.commit()
     except IntegrityError:
         db.rollback()
-        existing = get_enrollment(db, user.openid, slug)
+        existing = get_enrollment(db, user.openid, target_slug)
         if existing is not None and allow_idempotent_enrolled:
             return existing, False
         raise CampRedeemError("兑换码无效或已被使用")
@@ -498,9 +631,11 @@ def _strip_slots(text: str) -> str:
 
 
 def build_review_items(db: Session, enrollment: CampEnrollment, day: int) -> list[dict[str, Any]]:
-    city = enrollment.destination or "London"
+    slug = enrollment.camp_slug or CAMP_SLUG
+    camp = get_camp(slug)
+    city, _ = resolve_context(camp, enrollment.destination)
     if day == 1:
-        day0 = get_day(0, city)
+        day0 = get_camp_day(slug, 0, city)
         return [
             {
                 "id": ls["id"],
@@ -512,7 +647,7 @@ def build_review_items(db: Session, enrollment: CampEnrollment, day: int) -> lis
         ]
 
     if 2 <= day <= 6:
-        prev_day = get_day(day - 1, city)
+        prev_day = get_camp_day(slug, day - 1, city)
         exprs = prev_day["expressions"]
         attempts = (
             db.query(CampAttempt)
@@ -560,7 +695,7 @@ def build_review_items(db: Session, enrollment: CampEnrollment, day: int) -> lis
         ]
 
     if day == 7:
-        expr_list = all_expressions(city)
+        expr_list = all_camp_expressions(slug, city)
         expr_by_id = {e["id"]: e for e in expr_list}
         day_exprs: dict[int, list[dict[str, Any]]] = {}
         for e in expr_list:
@@ -619,7 +754,10 @@ def build_review_items(db: Session, enrollment: CampEnrollment, day: int) -> lis
 
 
 def compute_baseline_summary(db: Session, enrollment: CampEnrollment) -> dict[str, Any]:
-    day0 = get_day(0, enrollment.destination)
+    slug = enrollment.camp_slug or CAMP_SLUG
+    camp = get_camp(slug)
+    city, _ = resolve_context(camp, enrollment.destination)
+    day0 = get_camp_day(slug, 0, city)
     speak_ids = [item["id"] for item in day0["baseline_speaking"]]
     listen_ids = [item["id"] for item in day0["baseline_listening"]]
 
@@ -678,8 +816,10 @@ def compute_final_summary(
     }
     scenes_ready = len(passed_days) + (1 if level != "retry" else 0)
 
-    city = enrollment.destination or "London"
-    exprs = all_expressions(city)
+    slug = enrollment.camp_slug or CAMP_SLUG
+    camp = get_camp(slug)
+    city, _ = resolve_context(camp, enrollment.destination)
+    exprs = all_camp_expressions(slug, city)
     expr_by_id = {e["id"]: e for e in exprs}
     day_exprs: dict[int, list[dict[str, Any]]] = {}
     for e in exprs:
@@ -756,7 +896,7 @@ def grant_camp_completion_reward(db: Session, enrollment: CampEnrollment) -> int
             kind="grant",
             amount_seconds=COMPLETE_REWARD_SECONDS,
             balance_after=quota.balance_seconds,
-            note="camp:travel:complete",
+            note=f"camp:{enrollment.camp_slug or CAMP_SLUG}:complete",
         )
     )
     enrollment.reward_granted_at = utc_now()

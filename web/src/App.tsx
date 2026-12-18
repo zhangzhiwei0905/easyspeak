@@ -265,12 +265,13 @@ function Shell() {
           <Route path="/quiz-play" element={<QuizPlay />} />
           <Route path="/quiz-result" element={<QuizResult />} />
           <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
-          <Route path="/camp/travel" element={<CampLanding />} />
-          <Route path="/camp/travel/start" element={<CampOnboarding />} />
-          <Route path="/camp/travel/home" element={<CampHome />} />
-          <Route path="/camp/travel/day/:day" element={<CampDay />} />
-          <Route path="/camp/travel/report" element={<CampReport />} />
-          <Route path="/camp/travel/phrasebook" element={<CampPhrasebook />} />
+          <Route path="/camp/:slug" element={<CampLanding />} />
+          <Route path="/camp/:slug/start" element={<CampOnboarding />} />
+          <Route path="/camp/:slug/onboarding" element={<CampOnboarding />} />
+          <Route path="/camp/:slug/home" element={<CampHome />} />
+          <Route path="/camp/:slug/day/:day" element={<CampDay />} />
+          <Route path="/camp/:slug/report" element={<CampReport />} />
+          <Route path="/camp/:slug/phrasebook" element={<CampPhrasebook />} />
           {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
           {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

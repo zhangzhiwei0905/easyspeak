@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Printer, Volume2 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -10,28 +10,32 @@ import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import type { CampPhrasebookResponse } from '../types/api'
 
 export default function CampPhrasebook() {
+  const { slug = 'travel' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const [data, setData] = useState<CampPhrasebookResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [allergyNote, setAllergyNote] = useState('peanuts / nuts')
+  const [customNote, setCustomNote] = useState('peanuts / nuts')
 
   const load = () => {
     setLoading(true)
     setError(null)
     setNotFound(false)
     campApi
-      .getPhrasebook()
+      .getPhrasebook(slug)
       .then((res) => {
         setData(res)
-        trackCamp('camp_phrasebook_viewed')
+        if (res.camp?.emergency_note_default) {
+          setCustomNote(res.camp.emergency_note_default)
+        }
+        trackCamp('camp_phrasebook_viewed', { camp: slug })
       })
       .catch((caught: unknown) => {
         if (caught instanceof ApiError && caught.status === 404) {
           if (getApiErrorCode(caught) === 'not_enrolled') {
-            navigate('/camp/travel', { replace: true })
+            navigate(`/camp/${slug}`, { replace: true })
             return
           }
           setNotFound(true)
@@ -45,31 +49,36 @@ export default function CampPhrasebook() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [slug])
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
     backTo(
       navigate,
       location,
-      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : '/camp/travel/home',
+      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : `/camp/${slug}/home`,
     )
   }
 
-  if (notFound) return <CampUnavailable title="旅行随身句卡" />
-  if (loading) return <div className="camp-page"><Navbar title="旅行随身句卡" onBack={goBack} /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="旅行随身句卡" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (notFound) return <CampUnavailable title="随身句卡" />
+  if (loading) return <div className="camp-page"><Navbar title="随身句卡" onBack={goBack} /><LoadingDots /></div>
+  if (error || !data) return <div className="camp-page"><Navbar title="随身句卡" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+
+  const camp = data.camp
+  const bookTitle = camp?.phrasebook_title_zh || '随身句卡'
 
   return (
     <div className="camp-page">
       <div className="camp-no-print">
-        <Navbar title="旅行随身句卡" onBack={goBack} />
+        <Navbar title={bookTitle} onBack={goBack} />
       </div>
 
       <div className="row camp-no-print" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <div>
-          <div style={{ fontWeight: 800, fontSize: 18 }}>🛫 {data.destination_zh}随身句卡</div>
-          <div className="hint" style={{ fontSize: 12 }}>48 条核心表达 + 6 救命句 + 红色紧急卡</div>
+          <div style={{ fontWeight: 800, fontSize: 18 }}>
+            {camp?.icon || '🛫'} {data.destination_zh} · {bookTitle}
+          </div>
+          <div className="hint" style={{ fontSize: 12 }}>48 条核心表达 + 6 救命句 + 应急沟通卡</div>
         </div>
         <button
           type="button"
@@ -80,35 +89,54 @@ export default function CampPhrasebook() {
         </button>
       </div>
 
+      {camp?.disclaimer_zh && (
+        <div className="camp-disclaimer-box" role="note">
+          {camp.disclaimer_zh}
+        </div>
+      )}
+
       <section className="camp-card" style={{ background: 'var(--tint-error)' }}>
-        <div className="camp-eyebrow" style={{ color: 'var(--color-error)' }}>EMERGENCY CARD · 红色紧急卡</div>
-        <div style={{ fontWeight: 800, fontSize: 16, margin: '4px 0 8px' }}>遇急直接指给工作人员看</div>
+        <div className="camp-eyebrow" style={{ color: 'var(--color-error)' }}>
+          {camp?.emergency_eyebrow || 'EMERGENCY CARD · 红色紧急卡'}
+        </div>
+        <div style={{ fontWeight: 800, fontSize: 16, margin: '4px 0 8px' }}>
+          {camp?.emergency_title_zh || '遇急直接指给工作人员看'}
+        </div>
+        {camp?.emergency_sub_zh && (
+          <div className="hint" style={{ fontSize: 12, marginBottom: 8 }}>{camp.emergency_sub_zh}</div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {data.emergency.map((item) => (
-            <div key={item.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="speak-btn camp-no-print"
-                aria-label={`播放 ${item.en}`}
-                onClick={() => speakCampText(item.en)}
-              >
-                <Volume2 size={14} />
-              </button>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>
-                  {item.id === 'em4' ? `I'm allergic to ${allergyNote || '___'}.` : item.en}
+          {data.emergency.map((item) => {
+            const usesNote = Boolean(item.use_note || item.id === 'em4')
+            const resolvedEn = usesNote && item.en.includes('___')
+              ? item.en.replace('___', customNote || '___')
+              : item.en
+            return (
+              <div key={item.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="speak-btn camp-no-print"
+                  aria-label={`播放 ${resolvedEn}`}
+                  onClick={() => speakCampText(resolvedEn)}
+                >
+                  <Volume2 size={14} />
+                </button>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 800, fontSize: 15 }}>
+                    {resolvedEn}
+                  </div>
+                  <div className="hint" style={{ fontSize: 12 }}>{item.zh}</div>
                 </div>
-                <div className="hint" style={{ fontSize: 12 }}>{item.zh}</div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
         <label className="camp-no-print" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>
-          我的过敏原（自动填入上方句子）：
+          {camp?.emergency_note_label_zh || '我的应急备注（自动填入上方句子）：'}
           <input
             type="text"
-            value={allergyNote}
-            onChange={(e) => setAllergyNote(e.target.value)}
+            value={customNote}
+            onChange={(e) => setCustomNote(e.target.value)}
             style={{
               width: '100%',
               marginTop: 4,
@@ -119,6 +147,11 @@ export default function CampPhrasebook() {
             }}
           />
         </label>
+        {camp?.emergency_privacy_tip_zh && (
+          <div className="hint camp-no-print" style={{ fontSize: 11, marginTop: 6 }}>
+            {camp.emergency_privacy_tip_zh}
+          </div>
+        )}
       </section>
 
       <section className="camp-card--flat">

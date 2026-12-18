@@ -1218,6 +1218,48 @@ export interface ReminderPlanResponse {
 export type CampLevel = 'basic' | 'advanced'
 export type CampStatus = 'onboarding' | 'active' | 'finished' | 'expired'
 export type CampDayState = 'done' | 'today' | 'available' | 'locked'
+export type CampReleaseStatus = 'hidden' | 'coming_soon' | 'allowlist' | 'public'
+
+export interface CampNextBrief {
+  slug: string
+  episode: number
+  icon: string
+  title: string
+  short_title: string
+  level_tag: string
+  release_status: CampReleaseStatus
+  can_enroll: boolean
+  preview_only: boolean
+}
+
+export interface CampClientMeta {
+  slug: string
+  episode: number
+  icon: string
+  title: string
+  short_title: string
+  eyebrow_en: string
+  level_tag: string
+  price_cents: number
+  original_price_cents: number
+  price_configured: boolean
+  release_status: CampReleaseStatus
+  context_label_zh: string
+  context_question_zh: string
+  context_hint_zh: string
+  window_question_zh: string
+  destinations: Array<{ key: string; label_zh: string }>
+  depart_windows: Array<{ key: string; label_zh: string }>
+  disclaimer_zh?: string | null
+  phrasebook_title_zh: string
+  emergency_eyebrow: string
+  emergency_title_zh: string
+  emergency_sub_zh?: string | null
+  emergency_note_label_zh: string
+  emergency_note_default: string
+  emergency_privacy_tip_zh?: string | null
+  next_camp?: CampNextBrief | null
+}
 
 export interface CampBaselineSummary {
   speak_avg: number
@@ -1262,10 +1304,21 @@ export interface CampEnrollmentSummary {
 
 export interface CampUserBrief {
   slug: string
+  episode?: number
+  icon?: string
   title: string
+  short_title?: string
+  eyebrow_en?: string
   subtitle: string
+  level_tag?: string
   price_cents: number
   original_price_cents: number
+  price_configured?: boolean
+  release_status?: CampReleaseStatus
+  can_enroll?: boolean
+  preview_only?: boolean
+  highlights_zh?: string[]
+  disclaimer_zh?: string | null
   enrollment: CampEnrollmentSummary | null
 }
 
@@ -1291,13 +1344,25 @@ export interface CampStepOverview {
 
 export interface CampLandingResponse {
   slug: string
+  episode?: number
+  icon?: string
   title: string
+  short_title?: string
+  eyebrow_en?: string
   subtitle: string
+  level_tag?: string
   content_version: string
   price_cents: number
   original_price_cents: number
+  price_configured?: boolean
+  suggested_price_zh?: string | null
+  release_status?: CampReleaseStatus
+  can_enroll?: boolean
+  preview_only?: boolean
   window_days: number
   makeup_extend_days: number
+  disclaimer_zh?: string | null
+  next_camp?: CampNextBrief | null
   syllabus: CampSyllabusItem[]
   steps_overview: CampStepOverview[]
   rules_zh: string[]
@@ -1320,6 +1385,7 @@ export interface CampHomeDayItem {
 }
 
 export interface CampHomeResponse {
+  camp?: CampClientMeta
   enrollment: CampEnrollmentSummary
   destinations: Array<{ key: string; label_zh: string }>
   depart_windows: Array<{ key: string; label_zh: string }>
@@ -1379,6 +1445,7 @@ export interface CampDayContent {
   icon: string
   subtitle: string
   can_do: string
+  culture_tip_zh?: string | null
   review_items?: CampReviewItem[]
   lifesavers?: Array<{ id: string; en: string; zh: string; when_zh: string }>
   baseline_speaking?: CampSpeakingItem[]
@@ -1424,6 +1491,7 @@ export interface CampAttemptRecord {
 }
 
 export interface CampDayResponse {
+  camp?: CampClientMeta
   enrollment: CampEnrollmentSummary
   content: CampDayContent
   progress: {
@@ -1517,6 +1585,7 @@ export interface CampCheckinResponse {
 }
 
 export interface CampReportResponse {
+  camp?: CampClientMeta
   enrollment: CampEnrollmentSummary
   baseline: CampBaselineSummary | null
   final: CampFinalSummary | null
@@ -1526,17 +1595,20 @@ export interface CampReportResponse {
   certificate: {
     nickname: string
     date: string
-    level: 'excellent' | 'pass' | 'retry'
+    level: 'excellent' | 'pass' | 'retry' | 'in_progress'
     destination: string
     destination_zh: string
+    context_label_zh?: string
+    camp_title?: string
   }
 }
 
 export interface CampPhrasebookResponse {
+  camp?: CampClientMeta
   destination: string
   destination_zh: string
   lifesavers: Array<{ id: string; en: string; zh: string; when_zh: string }>
-  emergency: Array<{ id: string; en: string; zh: string }>
+  emergency: Array<{ id: string; en: string; zh: string; use_note?: boolean }>
   days: Array<{
     day: number
     title: string
@@ -1550,12 +1622,60 @@ export interface CampPhrasebookResponse {
 export interface AdminCampSettings {
   enabled: boolean
   public: boolean
+  coming_soon?: boolean
+  release_status?: CampReleaseStatus
   allowlist: string
   slug: string
+  episode?: number
+  icon?: string
   title: string
+  short_title?: string
+  level_tag?: string
+  suggested_price_zh?: string | null
+  disclaimer_zh?: string | null
+  next_camp_slug?: string | null
   price_cents: number
   original_price_cents: number
+  price_configured?: boolean
   content_version: string
+}
+
+export interface AdminCampCatalogItem {
+  slug: string
+  episode: number
+  icon: string
+  title: string
+  short_title: string
+  subtitle: string
+  level_tag: string
+  suggested_price_zh?: string | null
+  disclaimer_zh?: string | null
+  next_camp_slug?: string | null
+  content_version: string
+  settings: {
+    slug: string
+    enabled: boolean
+    public: boolean
+    coming_soon: boolean
+    release_status: CampReleaseStatus
+    allowlist: string
+    price_cents: number
+    original_price_cents: number
+    price_configured: boolean
+  }
+  stats: {
+    students_total: number
+    active_students: number
+    finished_students: number
+    orders_total: number
+    codes_total: number
+    codes_used: number
+    codes_unused: number
+  }
+}
+
+export interface AdminCampCatalogResponse {
+  items: AdminCampCatalogItem[]
 }
 
 export interface AdminCampOverview {
@@ -1587,6 +1707,8 @@ export interface AdminCampStudentItem {
   channel: string
   enrolled_at: string | null
   destination: string | null
+  destination_zh?: string | null
+  context_label_zh?: string
   level: CampLevel
   status: CampStatus
   completed_days: number
@@ -1601,11 +1723,13 @@ export interface AdminCampStudentItem {
 
 export interface AdminCampStudentDetail {
   user: { openid: string; openid_masked: string; nickname: string; account_label: string; account_type: string }
+  camp?: { slug: string; title: string; context_label_zh: string }
   enrollment: {
     id: number
     status: CampStatus
     channel: string
     destination: string | null
+    destination_zh?: string | null
     depart_window: string | null
     level: CampLevel
     start_date: string | null

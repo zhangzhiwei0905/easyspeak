@@ -48,10 +48,10 @@ export default function Recharge() {
     try {
       const result = await api.post<QuotaRedeemResult>('/quota/redeem', { code: trimmed })
       if (result.camp_slug) {
-        toast('已解锁出国旅行 7 天打卡营')
+        toast('已解锁 7 天打卡训练营')
         invalidateCampMe()
         setCode('')
-        navigate('/camp/travel')
+        navigate(`/camp/${result.camp_slug}`)
         return
       }
       toast(`兑换成功，已到账 ${minutesText(result.added_seconds)} 分钟`)

@@ -564,8 +564,8 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await page.goto('/admin')
   await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
     '每日课程', '口语题库', '大类封面',
-    '用户管理', '用户反馈', '兑换码', '异常监控',
-    '语音对话', 'AI 模型与提示词', 'Bark 通知', '热更新发布', '版本日志',
+    '用户管理', '用户反馈', '兑换码', '训练营', '异常监控',
+    '语音对话', 'AI 模型与提示词', 'AI 调用记录', 'Bark 通知', '热更新发布', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
 
@@ -1644,6 +1644,9 @@ test('admin daily review focuses 3-tier final push content with AI scores, dedup
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin')
 
+  // Top header no longer shows duplicate "AI 按日分析" button; unified per-row AI 评审 trigger is used instead
+  await expect(page.getByRole('button', { name: 'AI 按日分析' })).toHaveCount(0)
+
   // Outer list shows conclusion-first compact date rows without inline preview walls or tier chips
   const dayCards = page.locator('.admin-day-card')
   await expect(dayCards).toHaveCount(2)
@@ -1654,6 +1657,14 @@ test('admin daily review focuses 3-tier final push content with AI scores, dedup
   await expect(targetCard).toContainText('待评审')
   await expect(targetCard).not.toContainText('最终推送内容')
   await expect(targetCard.locator('.admin-day-tier-chip')).toHaveCount(0)
+
+  // Outer cover thumbnail opens large cover preview modal
+  await targetCard.getByRole('button', { name: /查看大图/ }).click()
+  const outerCoverPreview = page.locator('dialog.admin-cover-preview[open]')
+  await expect(outerCoverPreview).toBeVisible()
+  await expect(outerCoverPreview.locator('img')).toBeVisible()
+  await outerCoverPreview.getByRole('button', { name: '关闭封面预览' }).click()
+  await expect(outerCoverPreview).toBeHidden()
 
   // Outer date-theme search filters by theme or date and clears back
   const searchInput = page.getByLabel('按日期或主题筛选')
@@ -1693,12 +1704,22 @@ test('admin daily review focuses 3-tier final push content with AI scores, dedup
   await focusDialog.getByRole('button', { name: '上一日课程' }).click()
   await expect(focusDialog).toContainText('机场安检')
 
-  // Trigger AI day audit from inside focus modal -> opens AdminDayAuditModal stacked on top
-  await focusDialog.getByRole('button', { name: 'AI 审核本日' }).click()
+  // Focus modal has no duplicate AI audit buttons, and its cover zooms above the modal with Escape isolation
+  await expect(focusDialog.getByRole('button', { name: 'AI 审核本日' })).toHaveCount(0)
+  await expect(focusDialog.getByRole('button', { name: '立即 AI 审核本日' })).toHaveCount(0)
+  await focusDialog.getByRole('button', { name: /查看大图/ }).click()
+  const modalCoverPreview = page.locator('dialog.admin-cover-preview[open]')
+  await expect(modalCoverPreview).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(modalCoverPreview).toBeHidden()
+  await expect(focusDialog).toBeVisible()
+  await focusDialog.getByRole('button', { name: '关闭内容审核弹框' }).click()
+  await expect(focusDialog).toBeHidden()
+
+  // Trigger unified AI day audit directly from the row action button
+  await targetCard.getByRole('button', { name: `AI 评审 ${targetDate}` }).click()
   const auditDialog = page.getByRole('dialog', { name: 'AI 按日联合审计' })
   await expect(auditDialog).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(focusDialog).toBeVisible()
   await auditDialog.getByRole('button', { name: '开始三档联合 AI 审核' }).click()
   await expect(auditDialog).toContainText('第 3/4 步 · 并发生成五维评分与低质词条精修方案（已完成 1/3 档）')
   await expect(auditDialog).toContainText('深度推理与跨档比对中')

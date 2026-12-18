@@ -1811,7 +1811,7 @@ export default function AdminAISettingsPanel() {
 
                     {p.key === 'prompt.content_audit' && (
                       <p className="hint" style={{ fontSize: 12, marginTop: 8 }}>
-                        说明：此模型绑定仅用于管理后台「每日课程 → AI 按日分析」，不影响本地 Antigravity 定时任务使用的模型。
+                        说明：此模型绑定仅用于管理后台「每日课程 → 内容审核 / 内容库」中的「AI 评审」，不影响本地 Antigravity 定时任务使用的模型。
                       </p>
                     )}
                   </div>

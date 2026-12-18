@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, X } from 'lucide-react'
 import {
   dismissCampAd,
+  formatCampYuan,
   isCampAdDismissed,
   trackCamp,
   trackCampAdViewedOnce,
@@ -16,6 +17,30 @@ const DEST_ZH: Record<string, string> = {
   Paris: '巴黎',
   'New York': '纽约',
   Sydney: '悉尼',
+  Toronto: '多伦多',
+  Singapore: '新加坡',
+  Seattle: '西雅图',
+  'San Francisco': '旧金山',
+  tech: '互联网科技',
+  finance: '金融风控',
+  marketing: '市场运营',
+  operations: '供应链运营',
+  engineering: '研发架构',
+  us_clinic: '北美诊所/医院',
+  uk_nhs: '英国 NHS',
+  canada_clinic: '加拿大诊所',
+  au_clinic: '澳洲诊所',
+  sg_clinic: '新加坡诊所',
+  US: '美国',
+  UK: '英国',
+  Canada: '加拿大',
+  Australia: '澳洲',
+  export_mfg: '外贸制造业',
+  saas: 'B2B 科技软件',
+  consumer: '消费品/零售',
+  supply: '供应链/物流',
+  general: '跨文化沟通',
+  social_mix: '多国混合社交',
   undecided: '还没确定',
 }
 
@@ -25,21 +50,31 @@ export default function CampEntryCard() {
   const dateKey = todayStr()
   const [dismissed, setDismissed] = useState(() => isCampAdDismissed(dateKey))
 
-  const camp = me.visible ? me.camps[0] : undefined
+  const camps = me.visible ? me.camps : []
+  const camp =
+    camps.find((c) => c.enrollment && (c.enrollment.status === 'active' || c.enrollment.status === 'onboarding')) ??
+    camps.find((c) => !c.enrollment && !c.preview_only && c.can_enroll !== false) ??
+    camps.find((c) => Boolean(c.enrollment))
   const enrollment = camp?.enrollment ?? null
 
   useEffect(() => {
     if (me.visible && camp && !enrollment && !dismissed) {
-      trackCampAdViewedOnce(dateKey)
+      trackCampAdViewedOnce(dateKey, camp.slug)
     }
   }, [me.visible, camp, enrollment, dismissed, dateKey])
 
   if (!me.visible || !camp) return null
 
+  const slug = camp.slug || 'travel'
+  const icon = camp.icon || '✈️'
+  const eyebrow = camp.eyebrow_en || 'TRAVEL CAMP'
+
   if (!enrollment) {
     if (dismissed) return null
+    const priceYuan = formatCampYuan(camp.price_cents)
+    const origYuan = formatCampYuan(camp.original_price_cents)
     return (
-      <section className="camp-card camp-entry camp-entry--ad" aria-label="7 天旅行训练营推荐">
+      <section className="camp-card camp-entry camp-entry--ad" aria-label={camp.title}>
         <button
           type="button"
           className="camp-entry__close"
@@ -47,28 +82,30 @@ export default function CampEntryCard() {
           onClick={() => {
             dismissCampAd(dateKey)
             setDismissed(true)
-            trackCamp('camp_ad_dismissed', { source: 'home' })
+            trackCamp('camp_ad_dismissed', { camp: slug, source: 'home' })
           }}
         >
           <X size={14} />
         </button>
-        <div className="camp-entry__plane" aria-hidden>✈️</div>
-        <div className="camp-eyebrow">NEW · 7 天打卡营</div>
-        <h2 className="camp-entry__title">出国旅行英语 · 7 天搞定 7 个关键场景</h2>
-        <p className="camp-entry__sub">每天 15 分钟 · 槽位替换 · AI 角色扮演 · 随身句卡</p>
+        <div className="camp-entry__plane" aria-hidden>{icon}</div>
+        <div className="camp-eyebrow">NEW · 第 {camp.episode ?? 1} 期 · 7 天打卡营</div>
+        <h2 className="camp-entry__title">{camp.title}</h2>
+        <p className="camp-entry__sub">{camp.subtitle}</p>
         <div className="camp-entry__price-row">
           <button
             type="button"
             className="camp-btn camp-btn--primary"
             onClick={() => {
-              trackCamp('camp_ad_clicked', { source: 'home' })
-              navigate('/camp/travel?source=home')
+              trackCamp('camp_ad_clicked', { camp: slug, source: 'home' })
+              navigate(`/camp/${slug}?source=home`)
             }}
           >
-            免费领取 <ArrowRight size={15} />
+            {camp.price_cents === 0 ? '免费领取' : '立即查看'} <ArrowRight size={15} />
           </button>
-          <span className="camp-entry__price">¥0</span>
-          <span className="camp-entry__strike">原价 ¥9.9</span>
+          <span className="camp-entry__price">¥{priceYuan}</span>
+          {camp.original_price_cents > camp.price_cents && (
+            <span className="camp-entry__strike">原价 ¥{origYuan}</span>
+          )}
           <span className="camp-entry__tag">内测折扣</span>
         </div>
       </section>
@@ -77,22 +114,22 @@ export default function CampEntryCard() {
 
   if (enrollment.status === 'onboarding') {
     return (
-      <section className="camp-card camp-card--hero camp-entry" aria-label="出国旅行 7 天打卡营">
-        <div className="camp-eyebrow">TRAVEL CAMP · DAY 0</div>
+      <section className="camp-card camp-card--hero camp-entry" aria-label={camp.title}>
+        <div className="camp-eyebrow">{eyebrow} · DAY 0</div>
         <h2 className="camp-entry__title">已完成报名，准备开营吧</h2>
-        <p className="camp-entry__sub">5 分钟选定目的地、做基线测评并学 6 句救命句</p>
+        <p className="camp-entry__sub">5 分钟选定场景方向、做基线测评并学 6 句救命句</p>
         <div className="camp-entry__price-row">
           <button
             type="button"
             className="camp-btn camp-btn--primary"
-            onClick={() => navigate('/camp/travel/start')}
+            onClick={() => navigate(`/camp/${slug}/start`)}
           >
             完成开营 <ArrowRight size={15} />
           </button>
           <button
             type="button"
             className="camp-btn camp-btn--ghost"
-            onClick={() => navigate('/camp/travel/home')}
+            onClick={() => navigate(`/camp/${slug}/home`)}
           >
             查看路线
           </button>
@@ -109,24 +146,24 @@ export default function CampEntryCard() {
         ? '已通关'
         : '可免费重测'
     return (
-      <section className="camp-card camp-entry" aria-label="出国旅行 7 天打卡营已结营">
-        <div className="camp-eyebrow">TRAVEL CAMP · 已结营（{levelText}）</div>
+      <section className="camp-card camp-entry" aria-label={`${camp.title}已结营`}>
+        <div className="camp-eyebrow">{eyebrow} · 已结营（{levelText}）</div>
         <h2 className="camp-entry__title">独立搞定场景 {ready}/7 · 随身句卡已解锁</h2>
         <p className="camp-entry__sub">
-          目的地：{enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '伦敦'}
+          {camp.title} · {enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '已设目标'}
         </p>
         <div className="camp-entry__price-row">
           <button
             type="button"
             className="camp-btn camp-btn--primary"
-            onClick={() => navigate('/camp/travel/report')}
+            onClick={() => navigate(`/camp/${slug}/report`)}
           >
             查看成绩单 <ArrowRight size={15} />
           </button>
           <button
             type="button"
             className="camp-btn camp-btn--ghost"
-            onClick={() => navigate('/camp/travel/phrasebook')}
+            onClick={() => navigate(`/camp/${slug}/phrasebook`)}
           >
             随身句卡
           </button>
@@ -137,15 +174,15 @@ export default function CampEntryCard() {
 
   const totalSegs = enrollment.current_day === 7 ? 3 : 6
   const doneCount = enrollment.today_steps_done.length
-  const cityLabel = enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '伦敦'
+  const cityLabel = enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : camp.short_title || camp.title
   const isExpired = enrollment.status === 'expired'
 
   return (
-    <section className="camp-card camp-card--hero camp-entry" aria-label="出国旅行 7 天打卡营任务">
+    <section className="camp-card camp-card--hero camp-entry" aria-label={`${camp.title}任务`}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <span className="camp-eyebrow">TRAVEL CAMP · DAY {enrollment.current_day}/7</span>
+        <span className="camp-eyebrow">{eyebrow} · DAY {enrollment.current_day}/7</span>
         <span style={{ fontSize: 12, fontWeight: 700 }}>
-          🛫 {cityLabel}{enrollment.days_left !== null ? ` · 剩 ${enrollment.days_left} 天` : ''}
+          {icon} {cityLabel}{enrollment.days_left !== null ? ` · 剩 ${enrollment.days_left} 天` : ''}
         </span>
       </div>
       <h2 className="camp-entry__title">
@@ -155,7 +192,7 @@ export default function CampEntryCard() {
             ? `Day ${enrollment.current_day} 今日已打卡`
             : `Day ${enrollment.current_day} 今日任务待完成`}
       </h2>
-      <p className="camp-entry__sub">已完成 {enrollment.completed_days}/7 天 · 约 15 分钟</p>
+      <p className="camp-entry__sub">{camp.title} · 已完成 {enrollment.completed_days}/7 天</p>
       <div className="camp-entry__segs" aria-hidden>
         {Array.from({ length: totalSegs }, (_, idx) => (
           <div className="camp-seg" key={idx}>
@@ -170,8 +207,8 @@ export default function CampEntryCard() {
           onClick={() =>
             navigate(
               enrollment.today_done || isExpired
-                ? '/camp/travel/home'
-                : `/camp/travel/day/${enrollment.current_day}`,
+                ? `/camp/${slug}/home`
+                : `/camp/${slug}/day/${enrollment.current_day}`,
             )
           }
         >
@@ -182,7 +219,7 @@ export default function CampEntryCard() {
           <button
             type="button"
             className="camp-btn camp-btn--ghost"
-            onClick={() => navigate('/camp/travel/home')}
+            onClick={() => navigate(`/camp/${slug}/home`)}
           >
             营地路线
           </button>

@@ -17,12 +17,14 @@ function isSpeakingFeedback(fb: unknown): fb is SpeakingFeedback {
 }
 
 export default function SpeakStep({
+  slug = 'travel',
   day,
   stepName,
   items,
   initialAttempts,
   onDone,
 }: {
+  slug?: string
   day: number
   stepName: 'speak' | 'baseline_speak'
   items: CampSpeakingItem[]
@@ -57,6 +59,7 @@ export default function SpeakStep({
     const attemptId = opts.attemptId ?? opts.recording?.clientAttemptId ?? createClientAttemptId()
     try {
       const res = await campApi.submitSpeak({
+        slug,
         day,
         step: stepName,
         itemId: item.id,
@@ -126,7 +129,7 @@ export default function SpeakStep({
     }
     setCompletingStep(true)
     try {
-      await campApi.submitStep(day, stepName)
+      await campApi.submitStep(day, stepName, {}, slug)
       onDone()
     } catch (caught) {
       setError(getApiErrorMessage(caught, '还有题目未完成，请检查后重试'))

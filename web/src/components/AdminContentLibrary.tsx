@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, Loader2, Pencil, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Loader2, Pencil, RefreshCw, Search, Sparkles, X, ZoomIn } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { relativeDayTag } from '../lib/contentReview'
 import { DIFFICULTY_OPTIONS, difficultyMeta, type DifficultyTier } from '../lib/difficulty'
@@ -12,6 +12,7 @@ import type {
   AdminLibraryTierPreviewPhrase,
   AdminLibraryTierPreviewWord,
 } from '../types/admin'
+import AdminCoverPreviewModal, { type CoverPreviewTarget } from './AdminCoverPreviewModal'
 import AdminPager from './AdminPager'
 import { ErrorState } from './States'
 import ThemeCover from './ThemeCover'
@@ -101,6 +102,7 @@ export default function AdminContentLibrary({
 
   const [selectedTiers, setSelectedTiers] = useState<Record<string, DifficultyTier>>({})
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({})
+  const [coverPreview, setCoverPreview] = useState<CoverPreviewTarget | null>(null)
 
   useEffect(() => {
     setSelectedTiers({})
@@ -151,7 +153,7 @@ export default function AdminContentLibrary({
           )}
         </div>
         <button className="icon-button" title="刷新内容库" aria-label="刷新内容库" onClick={data.refresh}>
-          <RefreshCw size={17} />
+          <RefreshCw size={17} className={data.loading ? 'spin' : undefined} />
         </button>
       </div>
 
@@ -226,15 +228,31 @@ export default function AdminContentLibrary({
                   <article key={day.date} data-date={day.date} className="admin-lib-day">
                     <div className="admin-lib-day__head">
                       <div className="admin-lib-day__lead">
-                        <div className="admin-lib-day__cover">
+                        <button
+                          type="button"
+                          className="admin-lib-day__cover admin-cover-zoomable"
+                          aria-label={`查看大图：${day.date} ${day.theme_zh || '封面'}`}
+                          title="点击查看大图"
+                          onClick={() => setCoverPreview({
+                            theme: day.theme_zh || day.date,
+                            category: day.category || 'daily',
+                            imageUrl: day.image_url ?? day.effective_image_url,
+                            title: `${day.date} · ${day.theme_zh || '未命名主题'}`,
+                            subtitle: day.image_url ? '本日专属封面' : '大类默认封面',
+                          })}
+                        >
                           <ThemeCover
                             theme={day.theme_zh || day.date}
                             category={day.category || 'daily'}
                             imageUrl={day.image_url ?? day.effective_image_url}
+                            alt={`${day.date} ${day.theme_zh || '封面'}`}
                             className="admin-lib-day__cover-img"
                             loading="lazy"
                           />
-                        </div>
+                          <span className="admin-cover-zoomable__badge" aria-hidden>
+                            <ZoomIn size={12} />
+                          </span>
+                        </button>
                         <div className="admin-lib-day__meta">
                           <div className="admin-lib-day__title-row">
                             <strong className="mono admin-day-group__date">{day.date}</strong>
@@ -261,11 +279,11 @@ export default function AdminContentLibrary({
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
-                            aria-label={`AI 审核 ${day.date} 三档`}
-                            title="AI 审核该日（三档联合）"
+                            aria-label={`AI 评审 ${day.date} 三档`}
+                            title="AI 评审该日（三档联合）"
                             onClick={() => onAuditDay(day.date)}
                           >
-                            <Sparkles size={14} />AI 审核
+                            <Sparkles size={14} />AI 评审
                           </button>
                         )}
                         <button
@@ -448,6 +466,8 @@ export default function AdminContentLibrary({
           </div>
         </>
       )}
+
+      <AdminCoverPreviewModal preview={coverPreview} onClose={() => setCoverPreview(null)} />
     </section>
   )
 }

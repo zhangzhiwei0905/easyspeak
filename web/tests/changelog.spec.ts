@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.33 AI thinking switch, httpx pooling, and scene routing', () => {
+test('current release notes describe v0.28.34 Gemini/OpenAI image generation and JSON mode hardening', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.33')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-18 09:05:52')
+  expect(LATEST_CHANGELOG.version).toBe('0.28.34')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-18 10:44:54')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['深度思考', 'thinkingBudget', 'httpx', '长连接池', '场景模型路由', 'glm-5.3-flash']) {
+  for (const change of ['gemini-nano-banana-3', 'gpt-image-2.5-sunburst', 'json_mode', 'glm-5.3-flash']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.33 release notes describe v0.28.33 AI thinking switch, httpx pooling, and scene routing', () => {
+  const v02833 = APP_CHANGELOG.find((entry) => entry.version === '0.28.33')
+  expect(v02833?.date).toBe('2026-12-18 09:05:52')
+  expect(v02833?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['深度思考', 'thinkingBudget', 'httpx', '长连接池', '场景模型路由', 'glm-5.3-flash']) {
+    expect(v02833?.summary).toContain(change)
   }
 })
 

@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.34',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-18 10:44:54',
+    summary: '生图双引擎支持与结构化输出稳定性加固：1. 新增 Gemini 原生生图协议（支持 gemini-nano-banana-3 / imagen 系列）并自动复用 Gemini 代理，同时修复独立生图配置与 NewAPI（gpt-image-2.5-sunburst）在后台测试时的覆盖问题与长耗时超时；2. 对训练营情景对话、打卡评分、口语评估及实时对话辅助统一开启结构化 json_mode 并提供 400 自动降级，提升 glm-5.3-flash 的 JSON 一次解析成功率。',
+  },
+  {
     version: '0.28.33',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-18 09:05:52',

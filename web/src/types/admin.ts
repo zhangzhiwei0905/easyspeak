@@ -349,6 +349,7 @@ export interface AIImageConfig {
   sources: Record<string, string>
   provider_id?: string | null
   provider_name?: string
+  protocol?: string
 }
 
 export interface AIConfig {

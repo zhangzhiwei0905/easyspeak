@@ -51,6 +51,7 @@ from app.utils.provider import (  # noqa: E402
     iter_sse_pieces,
     resolve_image_provider,
     resolve_provider,
+    set_setting,
 )
 from app.utils.publication import review_revision, stage_content  # noqa: E402
 
@@ -1453,6 +1454,86 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         self.assertIsNone(hints_route["binding"])
         with self.SessionLocal() as db:
             self.assertEqual(resolve_provider(db, scene_key="conversation_hints").model, "gemini-3.8-flash")
+
+    def test_image_test_protocol_and_json_mode_fallback(self):
+        import asyncio
+
+        gem = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Gemini",
+            "protocol": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "api_key": "gk-secret-img",
+            "models": ["gemini-3.8-flash", "gemini-nano-banana-3"],
+            "default_model": "gemini-3.8-flash",
+            "is_default": True,
+        }).json()
+
+        with patch("app.routers.admin.generate_image", new=AsyncMock(return_value=(b"img", "image/webp"))) as mock_gen:
+            res = self.client.post("/api/v1/admin/ai/image-test", headers=ADMIN_KEY, json={
+                "provider_id": gem["id"],
+                "model": "gemini-nano-banana-3",
+            })
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["protocol"], "gemini")
+        gem_img_cfg = mock_gen.await_args.args[1]
+        self.assertEqual(gem_img_cfg.protocol, "gemini")
+        self.assertEqual(gem_img_cfg.provider_id, gem["id"])
+        self.assertEqual(gem_img_cfg.provider_name, "Gemini")
+
+        # Standalone DB image config works even when default text provider is Gemini
+        with self.SessionLocal() as db:
+            set_setting(db, "image.base_url", "https://newapi.amazingzz.xyz/v1")
+            set_setting(db, "image.api_key", "sk-standalone-img")
+            set_setting(db, "image.model", "gpt-image-2.5-sunburst")
+            set_setting(db, "image.enabled", "true")
+            db.commit()
+
+        with patch("app.routers.admin.generate_image", new=AsyncMock(return_value=(b"img", "image/webp"))) as mock_gen2:
+            res2 = self.client.post("/api/v1/admin/ai/image-test", headers=ADMIN_KEY, json={
+                "model": "gpt-image-2.5-sunburst",
+            })
+        self.assertEqual(res2.status_code, 200)
+        self.assertEqual(res2.json()["protocol"], "openai_compatible")
+        standalone_cfg = mock_gen2.await_args.args[1]
+        self.assertEqual(standalone_cfg.base_url, "https://newapi.amazingzz.xyz/v1")
+        self.assertEqual(standalone_cfg.protocol, "openai_compatible")
+
+        # json_mode payload & 400 fallback
+        _, _, oai_body = _build_protocol_request(
+            ProviderConfig(base_url="https://open.bigmodel.cn/api/coding/paas/v4", api_key="k", model="glm-5.3-flash", temperature=0.2, protocol="openai_compatible", thinking_enabled=False),
+            [{"role": "user", "content": "hi"}],
+            max_tokens=100, temperature=0.2, stream=False, json_mode=True,
+        )
+        self.assertEqual(oai_body["response_format"], {"type": "json_object"})
+        _, _, gem_body = _build_protocol_request(
+            ProviderConfig(base_url="https://generativelanguage.googleapis.com/v1beta", api_key="k", model="gemini-3.8-flash", temperature=0.2, protocol="gemini", thinking_enabled=False),
+            [{"role": "user", "content": "hi"}],
+            max_tokens=100, temperature=0.2, stream=False, json_mode=True,
+        )
+        self.assertEqual(gem_body["generationConfig"]["responseMimeType"], "application/json")
+
+        seen_payloads = []
+
+        async def fake_post(*args, **kwargs):
+            seen_payloads.append(kwargs.get("json"))
+            if len(seen_payloads) == 1:
+                return SimpleNamespace(status_code=400, text="unsupported response_format parameter")
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]},
+            )
+
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post)
+            out = asyncio.run(chat_completion(
+                ProviderConfig(base_url="https://mock.example/v1", api_key="k", model="m", temperature=0.2, protocol="openai_compatible"),
+                [{"role": "user", "content": "return json"}],
+                json_mode=True,
+            ))
+        self.assertEqual(out, '{"ok": true}')
+        self.assertEqual(len(seen_payloads), 2)
+        self.assertEqual(seen_payloads[0]["response_format"], {"type": "json_object"})
+        self.assertNotIn("response_format", seen_payloads[1])
 
 
 if __name__ == "__main__":

@@ -535,6 +535,49 @@ class SpeakingApiTest(unittest.TestCase):
         with self.assertRaises(Exception):
             EvaluationPayload.model_validate(bad)
 
+        from app.utils import speaking_evaluator
+
+        noisy_payload = payload_for(modal=False).model_dump()
+        noisy_payload["score"] = 99
+        noisy_payload["verdict"] = "excellent"
+        noisy_payload["dimension_scores"]["semantic_accuracy"] = 27.6
+        noisy_payload["alternative_versions"] = ["Alt one.", "", "Alt two.", "Alt three."]
+        noisy_payload["diagnoses"] = [
+            {"original": "a", "issue_type": "other", "problem_zh": "p1", "contrast": {}},
+            {"original": "b", "issue_type": "grammar", "problem_zh": "p2", "contrast": None},
+            {"original": "c", "issue_type": "word_choice", "problem_zh": "p3", "contrast": None},
+            {"original": "d", "issue_type": "structure", "problem_zh": "p4", "contrast": None},
+        ]
+        parsed_noisy = speaking_evaluator._parse_payload(json.dumps(noisy_payload, ensure_ascii=False))
+        self.assertEqual(parsed_noisy.dimension_scores.semantic_accuracy, 28)
+        self.assertEqual(parsed_noisy.alternative_versions, ["Alt one.", "Alt two."])
+        self.assertEqual(len(parsed_noisy.diagnoses), 3)
+        self.assertIsNone(parsed_noisy.diagnoses[0].contrast)
+
+        audio_claim = payload_for().model_dump()
+        audio_claim["overall_comment_zh"] = "你的发音和语速都很棒。"
+        with self.assertRaises(speaking_evaluator.SpeakingEvaluatorError):
+            speaking_evaluator._parse_payload(json.dumps(audio_claim, ensure_ascii=False))
+
+        bad_first = json.dumps(payload_for(modal=False).model_dump() | {
+            "diagnoses": [{"original": "I can go", "issue_type": "modal_verb", "problem_zh": "错误"}],
+        }, ensure_ascii=False)
+        good_second = json.dumps(payload_for(modal=True).model_dump(), ensure_ascii=False)
+        mock_cfg = SimpleNamespace(api_key="k", model="glm-5.3-flash", protocol="openai_compatible")
+        with self.Session() as db, \
+             patch.object(speaking_evaluator, "resolve_provider", return_value=mock_cfg), \
+             patch.object(speaking_evaluator, "chat_completion", AsyncMock(side_effect=[bad_first, good_second])) as eval_chat:
+            fb, _ = asyncio.run(speaking_evaluator.evaluate_transcript(
+                db,
+                {"category_title": "旅行", "category_description": "机场", "communicative_goal": "问路"},
+                {"sequence": 1, "chinese_text": "请问怎么去登机口", "communicative_intent": "问路", "reference_answers": ["Where is the gate?"]},
+                "Where is the gate?",
+            ))
+        self.assertGreater(fb["score"], 0)
+        self.assertTrue(eval_chat.call_args_list[0].kwargs.get("json_mode"))
+        self.assertTrue(eval_chat.call_args_list[1].kwargs.get("json_mode"))
+        self.assertIn("校验失败原因", eval_chat.call_args_list[1].args[1][-1]["content"])
+
     def test_summary_can_choose_any_two_or_three_practice_sequences(self):
         attempts = {
             sequence: SimpleNamespace(

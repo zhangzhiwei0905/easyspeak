@@ -85,6 +85,7 @@ async def _call_json_llm(
                     temperature=temperature,
                     max_tokens=max_tokens,
                     timeout=timeout,
+                    json_mode=True,
                 )
             except ProviderError as first_exc:
                 logger.warning(
@@ -101,6 +102,7 @@ async def _call_json_llm(
                     temperature=min(temperature, 0.2),
                     max_tokens=safe_budget,
                     timeout=timeout,
+                    json_mode=True,
                 )
 
             first_log_id = get_last_ai_call_log_id()
@@ -134,6 +136,7 @@ async def _call_json_llm(
                 temperature=0.0,
                 max_tokens=safe_budget,
                 timeout=timeout,
+                json_mode=True,
             )
             repaired_log_id = get_last_ai_call_log_id()
             parsed = _extract_json_dict(repaired)
@@ -253,13 +256,25 @@ async def roleplay_turn(
         complication_due=complication_due,
         user_turns=user_turns,
     )
-    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    history_lines: list[str] = []
     for turn in turns:
-        role = "assistant" if turn.get("role") == "ai" else "user"
         text = str(turn.get("text") or "").strip()
-        if text:
-            messages.append({"role": role, "content": text})
-    messages.append({"role": "user", "content": user_text})
+        if not text:
+            continue
+        speaker = "AI" if turn.get("role") == "ai" else "Learner"
+        history_lines.append(f"{speaker}: {text}")
+    if history_lines:
+        user_content = (
+            "以下是截至目前的对话记录：\n"
+            + "\n".join(history_lines)
+            + f"\n\n学员本轮最新发言：\n{user_text}\n\n请只返回合法 JSON 对象。"
+        )
+    else:
+        user_content = f"学员本轮最新发言：\n{user_text}\n\n请只返回合法 JSON 对象。"
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_content},
+    ]
 
     # 思考/推理模型与可见回复共用 maxOutputTokens 预算，过小会截断 JSON
     raw = await _call_json_llm(

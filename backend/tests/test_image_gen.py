@@ -5,6 +5,7 @@ No real paid call is made: the provider transport is mocked throughout.
 import asyncio
 import base64
 import io
+import json
 import os
 import sys
 import tempfile
@@ -49,6 +50,7 @@ def _settings(tempdir: str, **overrides) -> SimpleNamespace:
         DEEPSEEK_API_KEY="", DEEPSEEK_API_URL="https://api.deepseek.com/v1",
         IMAGE_API_BASE="", IMAGE_API_KEY="", IMAGE_MODEL="wan2.7-image-pro",
         IMAGE_SIZE="", IMAGE_ENABLED=False,
+        GEMINI_PROXY="",
         DAILY_IMAGE_DIR=tempdir,
         OSS_BUCKET="", OSS_ENDPOINT="", OSS_ACCESS_KEY_ID="", OSS_ACCESS_KEY_SECRET="",
     )
@@ -666,6 +668,119 @@ class ImageGenerationTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(row.image_path)
         finally:
             engine.dispose()
+
+    async def test_gemini_native_image_gen_proxy_and_openai_isolation(self):
+        from app.models.ai_provider import AIProvider
+
+        self.settings.GEMINI_PROXY = "http://proxy.local:8080"
+        self.db.add(AIProvider(
+            id="gem-p",
+            name="Gemini",
+            protocol="gemini",
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api_key="gem-key-1234",
+            models_json='["gemini-3.8-flash", "gemini-nano-banana-3"]',
+            default_model="gemini-3.8-flash",
+            is_default=True,
+            enabled=True,
+        ))
+        self.db.commit()
+        inherited = resolve_image_provider(self.db)
+        self.assertEqual(inherited.protocol, "gemini")
+        self.assertEqual(inherited.base_url, "https://generativelanguage.googleapis.com/v1beta")
+
+        # 1. Gemini nano-banana-3: generateContent, GEMINI_PROXY, thought skip, aspectRatio
+        seen = []
+        logged = []
+        thought_b64 = base64.b64encode(b"not-real-image").decode("ascii")
+
+        def gem_handle(request):
+            seen.append({"url": str(request.url), "headers": dict(request.headers), "body": json.loads(request.read())})
+            return httpx.Response(200, json={
+                "candidates": [{
+                    "finishReason": "STOP",
+                    "content": {
+                        "parts": [
+                            {"thought": True, "inlineData": {"mimeType": "image/png", "data": thought_b64}},
+                            {"inlineData": {"mimeType": "image/png", "data": PNG_B64}},
+                        ],
+                    },
+                }],
+            })
+
+        gem_cfg = image_gen.ImageProviderConfig(
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api_key="gem-key-1234",
+            model="gemini-nano-banana-3",
+            size="1792x1024",
+            enabled=True,
+            protocol="gemini",
+            provider_id="gem-p",
+            provider_name="Gemini",
+        )
+        factory = httpx.AsyncClient
+        def _mock_client(handler, collector):
+            def _make(**kw):
+                collector.append({"kw": dict(kw)})
+                clean_kw = {k: v for k, v in kw.items() if k != "proxy"}
+                return factory(transport=httpx.MockTransport(handler), **clean_kw)
+            return _make
+
+        with patch.object(image_gen.httpx, "AsyncClient", side_effect=_mock_client(gem_handle, seen)), \
+             patch.object(image_gen, "record_ai_call", side_effect=lambda **kw: logged.append(kw)):
+            data, media_type = await image_gen.generate_image("coffee", gem_cfg)
+        self.assertEqual((data, media_type), (PNG, "image/png"))
+        self.assertEqual(seen[0]["kw"].get("proxy"), "http://proxy.local:8080")
+        req = seen[1]
+        self.assertEqual(req["url"], "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent")
+        self.assertEqual(req["headers"].get("x-goog-api-key"), "gem-key-1234")
+        self.assertEqual(req["body"]["generationConfig"]["responseModalities"], ["TEXT", "IMAGE"])
+        self.assertEqual(req["body"]["generationConfig"]["imageConfig"]["aspectRatio"], "16:9")
+        self.assertEqual(logged[0]["protocol"], "image_gemini")
+
+        # 2. Gemini Imagen 3: predict endpoint + bytesBase64Encoded
+        img_seen = []
+        img_client_seen = []
+
+        def imagen_handle(request):
+            img_seen.append({"url": str(request.url), "body": json.loads(request.read())})
+            return httpx.Response(200, json={"predictions": [{"bytesBase64Encoded": PNG_B64}]})
+
+        imagen_cfg = image_gen.ImageProviderConfig(
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api_key="gem-key-1234",
+            model="imagen-3.0-generate-002",
+            size="3:2",
+            enabled=True,
+            protocol="gemini",
+        )
+        with patch.object(image_gen.httpx, "AsyncClient", side_effect=_mock_client(imagen_handle, img_client_seen)):
+            data2, media2 = await image_gen.generate_image("coffee", imagen_cfg)
+        self.assertEqual((data2, media2), (PNG, "image/png"))
+        self.assertEqual(img_client_seen[0]["kw"].get("proxy"), "http://proxy.local:8080")
+        self.assertTrue(img_seen[0]["url"].endswith("/models/imagen-3.0-generate-002:predict"))
+        self.assertEqual(img_seen[0]["body"]["parameters"]["aspectRatio"], "3:2")
+
+        # 3. OpenAI-compat newapi: no GEMINI_PROXY, calls /images/generations
+        oai_kw = []
+
+        def oai_handle(request):
+            self.assertTrue(str(request.url).endswith("/v1/images/generations"))
+            return httpx.Response(200, json={"data": [{"b64_json": PNG_B64}]})
+
+        oai_cfg = image_gen.ImageProviderConfig(
+            base_url="https://newapi.amazingzz.xyz/v1",
+            api_key="sk-newapi",
+            model="gpt-image-2.5-sunburst",
+            size="",
+            enabled=True,
+            protocol="openai_compatible",
+        )
+        with patch.object(image_gen.httpx, "AsyncClient",
+                          side_effect=lambda **kw: (oai_kw.append(kw) or factory(transport=httpx.MockTransport(oai_handle), **kw))):
+            data3, media3 = await image_gen.generate_image("coffee", oai_cfg)
+        self.assertEqual((data3, media3), (PNG, "image/png"))
+        self.assertNotIn("proxy", oai_kw[0])
 
 
 if __name__ == "__main__":

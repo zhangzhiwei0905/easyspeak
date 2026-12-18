@@ -82,7 +82,7 @@ const CONTENT_PROMPT_KEYS = new Set([
   'prompt.difficulty.advanced',
 ])
 
-const IMAGE_MODEL_HINT_RE = /wan|image|dall|flux|cogview|imagen|seedream|kolors|gpt-image/i
+const IMAGE_MODEL_HINT_RE = /wan|image|dall|flux|cogview|imagen|seedream|kolors|gpt-image|banana/i
 
 interface SettingsDraft {
   text_provider_id?: string
@@ -316,9 +316,13 @@ export default function AdminAISettingsPanel() {
   const selectedImageProviderId = draft.image_provider_id !== undefined
     ? draft.image_provider_id
     : serverImagePid
+  const hasStandaloneImageConfig =
+    !serverImagePid &&
+    (cfg?.image?.sources?.base_url === 'db' || cfg?.image?.sources?.base_url === 'env')
+  const usingStandaloneImage = hasStandaloneImageConfig && draft.image_provider_id === undefined
   const effectiveImageProvider = selectedImageProviderId
     ? enabledProviders.find((p) => p.id === selectedImageProviderId)
-    : selectedTextProvider
+    : (usingStandaloneImage ? undefined : selectedTextProvider)
   const imageProviderModels = effectiveImageProvider?.models ?? []
   const imgModel = draft.image_model ?? cfg?.image?.model ?? ''
   const imgSize = draft.image_size ?? cfg?.image?.size ?? ''
@@ -473,7 +477,9 @@ export default function AdminAISettingsPanel() {
     setImgTesting(true)
     setImgTestResult(null)
     try {
-      const targetProviderId = selectedImageProviderId || selectedTextProviderId || undefined
+      const targetProviderId = selectedImageProviderId
+        ? selectedImageProviderId
+        : (usingStandaloneImage ? undefined : (selectedTextProviderId || undefined))
       setImgTestResult(await adminApi.post<AITestResult>('/admin/ai/image-test', {
         provider_id: targetProviderId,
         model: imgModel.trim() || undefined,
@@ -511,7 +517,7 @@ export default function AdminAISettingsPanel() {
         payload.temperature = Number(temperature) || 0.8
         if (apiKey.trim()) payload.api_key = apiKey.trim()
       }
-      if (enabledProviders.length > 0 || draft.image_provider_id !== undefined || cfg.image?.provider_id) {
+      if (!usingStandaloneImage && (enabledProviders.length > 0 || draft.image_provider_id !== undefined || cfg.image?.provider_id)) {
         payload.image_provider_id = selectedImageProviderId
       }
       if (draft.prompts && Object.keys(draft.prompts).length > 0) {
@@ -1338,8 +1344,9 @@ export default function AdminAISettingsPanel() {
                       ? enabledProviders.find((p) => p.id === nextPid)
                       : selectedTextProvider
                     const suggestedModel = nextProv?.models.find((m) => IMAGE_MODEL_HINT_RE.test(m))
+                    const keepExistingImageModel = IMAGE_MODEL_HINT_RE.test(imgModel) ? imgModel : ''
                     const nextModel = nextPid
-                      ? (suggestedModel ?? (nextProv?.models.includes(imgModel) ? imgModel : (nextProv?.models[0] ?? imgModel)))
+                      ? (suggestedModel ?? (nextProv?.models.includes(imgModel) ? imgModel : (keepExistingImageModel || nextProv?.models[0] || imgModel)))
                       : (suggestedModel ?? imgModel)
                     setImageCustomMode(false)
                     setDraft((prev) => ({
@@ -1351,7 +1358,9 @@ export default function AdminAISettingsPanel() {
                   }}
                 >
                   <option value="">
-                    跟随默认文本供应商{selectedTextProvider ? `（${selectedTextProvider.name}）` : ''}
+                    {usingStandaloneImage
+                      ? `当前独立生图配置（${cfg?.image?.base_url || '自定义'}）`
+                      : `跟随默认文本供应商${selectedTextProvider ? `（${selectedTextProvider.name}）` : ''}`}
                   </option>
                   {enabledProviders.map((prov) => (
                     <option key={prov.id} value={prov.id}>
@@ -1391,7 +1400,7 @@ export default function AdminAISettingsPanel() {
                       <input
                         className="admin-input"
                         aria-label="自定义图像模型名"
-                        placeholder="如 wan2.7-image-pro、gpt-image-1"
+                        placeholder="如 gemini-nano-banana-3、gpt-image-2.5-sunburst"
                         value={imgModel}
                         onChange={(e) => setDraft((prev) => ({ ...prev, image_model: e.target.value }))}
                       />
@@ -1401,7 +1410,7 @@ export default function AdminAISettingsPanel() {
                   <input
                     className="admin-input"
                     aria-label="图像模型"
-                    placeholder="如 wan2.7-image-pro、cogview-4"
+                    placeholder="如 gemini-nano-banana-3、gpt-image-2.5-sunburst"
                     value={imgModel}
                     onChange={(e) => setDraft((prev) => ({ ...prev, image_model: e.target.value }))}
                   />
@@ -1410,7 +1419,7 @@ export default function AdminAISettingsPanel() {
 
               <label className="admin-field">
                 <span className="admin-field__label">
-                  尺寸（当前 {cfg.image.size || '模型默认'}；宽幅封面可填 1792x1024）
+                  尺寸（当前 {cfg.image.size || '模型默认'}；宽幅封面可填 3:2 或 1792x1024）
                 </span>
                 <input
                   className="admin-input"

@@ -131,6 +131,7 @@ class AIImageConfigOut(BaseModel):
     sources: dict[str, str]
     provider_id: Optional[str] = None
     provider_name: str = ""
+    protocol: str = "openai_compatible"
 
 
 class AIConfigOut(BaseModel):

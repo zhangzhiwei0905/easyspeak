@@ -814,6 +814,45 @@ class CampTests(CampTestBase):
         parsed = speaking_evaluator._parse_payload(fenced_eval)
         self.assertEqual(parsed.corrected_translation, "Could I have an aisle seat, please?")
 
+    def test_camp_roleplay_turn_flattens_history_into_user_message_and_uses_json_mode(self):
+        mock_cfg = SimpleNamespace(
+            api_key="k",
+            model="glm-5.3-flash",
+            protocol="openai_compatible",
+            base_url="https://open.bigmodel.cn/api/coding/paas/v4",
+            provider_name="智谱 coding plan",
+        )
+        with patch.object(camp_ai, "resolve_provider", return_value=mock_cfg), patch.object(
+            camp_ai,
+            "chat_completion",
+            AsyncMock(return_value='{"reply": "Sure, gate 8.", "tasks_completed": ["t1"], "should_end": false}'),
+        ) as mock_chat:
+            res = asyncio.run(
+                camp_ai.roleplay_turn(
+                    self.db,
+                    day=1,
+                    day_content=get_day(1, "London"),
+                    city="London",
+                    level="basic",
+                    turns=[
+                        {"role": "ai", "text": "May I see your passport?"},
+                        {"role": "user", "text": "Here you go."},
+                    ],
+                    user_text="Which gate is it?",
+                    tasks_state={"t1": False},
+                    complication_due=None,
+                    user_turns=1,
+                )
+            )
+        self.assertEqual(res["reply"], "Sure, gate 8.")
+        call_args = mock_chat.call_args
+        msgs = call_args.args[1]
+        self.assertEqual([m["role"] for m in msgs], ["system", "user"])
+        self.assertIn("AI: May I see your passport?", msgs[1]["content"])
+        self.assertIn("Learner: Here you go.", msgs[1]["content"])
+        self.assertIn("Which gate is it?", msgs[1]["content"])
+        self.assertTrue(call_args.kwargs.get("json_mode"))
+
 
 if __name__ == "__main__":
     unittest.main()

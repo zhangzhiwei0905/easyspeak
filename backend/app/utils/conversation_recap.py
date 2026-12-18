@@ -636,7 +636,7 @@ async def process_recap_row(session_id, *, session_factory=None):
             {"role": "user", "content": json.dumps(prompt_data, ensure_ascii=False)},
         ]
         with ai_call_scene("conversation_recap"):
-            content = await chat_completion(cfg, messages_for_model, max_tokens=1800, temperature=0.3, timeout=25.0)
+            content = await chat_completion(cfg, messages_for_model, max_tokens=1800, temperature=0.3, timeout=25.0, json_mode=True)
             parsed = _parse_model_json(content)
         with factory() as db:
             session_view = db.query(ConversationSession).filter_by(session_id=session_id).first()
@@ -667,6 +667,7 @@ async def process_recap_row(session_id, *, session_factory=None):
                     max_tokens=1800,
                     temperature=0.2,
                     timeout=25.0,
+                    json_mode=True,
                 )
             repaired = _parse_model_json(repaired_raw)
             with factory() as db:

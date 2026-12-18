@@ -3,6 +3,7 @@ from collections import Counter
 from contextlib import nullcontext
 import json
 import logging
+import re
 from types import SimpleNamespace
 from typing import Any, Optional
 
@@ -87,9 +88,10 @@ EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口
 
 
 class SpeakingEvaluatorError(RuntimeError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, detail: str = ""):
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
@@ -120,6 +122,50 @@ def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
 
 用户英文转写：
 {transcript}"""
+
+
+def _normalize_evaluation_raw(raw: dict) -> dict:
+    """无损归一化：剔除额外总结字段、截断超长列表与数值取整，严格保留音频禁止与对比校验。"""
+    data = dict(raw)
+    data.pop("score", None)
+    data.pop("verdict", None)
+
+    dims = data.get("dimension_scores")
+    if isinstance(dims, dict):
+        norm_dims = dict(dims)
+        for k, v in dims.items():
+            if isinstance(v, float) and not isinstance(v, bool):
+                norm_dims[k] = round(v)
+            elif isinstance(v, str) and re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*", v):
+                norm_dims[k] = round(float(v))
+        data["dimension_scores"] = norm_dims
+
+    alts = data.get("alternative_versions")
+    if isinstance(alts, list):
+        cleaned_alts = []
+        for x in alts:
+            if isinstance(x, str):
+                s = x.strip()
+                if s:
+                    cleaned_alts.append(s)
+            else:
+                cleaned_alts.append(x)
+        data["alternative_versions"] = cleaned_alts[:2]
+
+    diags = data.get("diagnoses")
+    if isinstance(diags, list):
+        norm_diags = []
+        for item in diags[:3]:
+            if isinstance(item, dict):
+                copy_item = dict(item)
+                if copy_item.get("contrast") == {}:
+                    copy_item["contrast"] = None
+                norm_diags.append(copy_item)
+            else:
+                norm_diags.append(item)
+        data["diagnoses"] = norm_diags
+
+    return data
 
 
 def _parse_payload(content: str) -> EvaluationPayload:
@@ -154,9 +200,13 @@ def _parse_payload(content: str) -> EvaluationPayload:
     if not isinstance(raw, dict):
         raise SpeakingEvaluatorError("evaluator_invalid_json")
     try:
-        return EvaluationPayload.model_validate(raw)
+        return EvaluationPayload.model_validate(_normalize_evaluation_raw(raw))
     except ValidationError as exc:
-        raise SpeakingEvaluatorError("evaluator_invalid_output") from exc
+        detail = "; ".join(
+            f"{'.'.join(str(p) for p in err.get('loc', ()))}: {err.get('msg', '')}"
+            for err in exc.errors()[:3]
+        )
+        raise SpeakingEvaluatorError("evaluator_invalid_output", detail=detail) from exc
 
 
 def verdict_for(score: int) -> str:
@@ -197,34 +247,37 @@ async def evaluate_transcript(
     ]
     try:
         with nullcontext() if current_ai_call_scene() else ai_call_scene("speaking_eval"):
-            raw = await chat_completion(cfg, messages, temperature=0.2, max_tokens=2400, timeout=50.0)
+            raw = await chat_completion(cfg, messages, temperature=0.2, max_tokens=2400, timeout=50.0, json_mode=True)
             first_log_id = get_last_ai_call_log_id()
             try:
                 payload = _parse_payload(raw)
             except SpeakingEvaluatorError as first_parse_exc:
+                detail_suffix = f": {first_parse_exc.detail[:240]}" if first_parse_exc.detail else ""
                 mark_ai_call_error(
                     first_log_id,
-                    f"Speaking payload parse/validation failed ({first_parse_exc.code})",
+                    f"Speaking payload parse/validation failed ({first_parse_exc.code}{detail_suffix})",
                     secrets=[cfg.api_key],
                 )
                 clear_last_ai_call_log_id()
+                err_hint = f"校验失败原因：{first_parse_exc.detail[:400]}\n" if first_parse_exc.detail else ""
                 repair_messages = messages + [
                     {"role": "assistant", "content": raw},
                     {"role": "user", "content": (
-                        "上一个输出未通过 JSON 结构或字段校验。请严格按同一结构重新返回合法 JSON，"
+                        f"{err_hint}上一个输出未通过 JSON 结构或字段校验。请严格按同一结构重新返回合法 JSON，"
                         "不要添加 Markdown 或解释。"
                     )},
                 ]
                 repaired = await chat_completion(
-                    cfg, repair_messages, temperature=0.0, max_tokens=2400, timeout=50.0,
+                    cfg, repair_messages, temperature=0.0, max_tokens=2400, timeout=50.0, json_mode=True,
                 )
                 repaired_log_id = get_last_ai_call_log_id()
                 try:
                     payload = _parse_payload(repaired)
                 except SpeakingEvaluatorError as second_parse_exc:
+                    second_suffix = f": {second_parse_exc.detail[:240]}" if second_parse_exc.detail else ""
                     mark_ai_call_error(
                         repaired_log_id,
-                        f"Speaking repair parse/validation failed ({second_parse_exc.code})",
+                        f"Speaking repair parse/validation failed ({second_parse_exc.code}{second_suffix})",
                         secrets=[cfg.api_key],
                     )
                     raise
@@ -406,6 +459,7 @@ async def generate_summary(
                 temperature=0.2,
                 max_tokens=1200,
                 timeout=40.0,
+                json_mode=True,
             )
             try:
                 payload = SummaryPayload.model_validate(json.loads(raw))

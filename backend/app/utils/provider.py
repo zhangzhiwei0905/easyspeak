@@ -153,6 +153,7 @@ class ImageProviderConfig:
     sources: dict = field(default_factory=dict)
     provider_id: Optional[str] = None
     provider_name: str = ""
+    protocol: str = "openai_compatible"
 
 
 def get_setting(db: Optional[Session], key: str) -> Optional[str]:
@@ -857,12 +858,14 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
         return default, default_source
 
     provider_id: Optional[str] = None
-    provider_name = ""
+    provider_name: str = ""
+    protocol: str = "openai_compatible"
     bound_pid = (stored.get(IMAGE_PROVIDER_ID_KEY) or "").strip()
     bound_row = db.get(AIProvider, bound_pid) if (bound_pid and db is not None) else None
 
     if bound_row is not None and bound_row.enabled:
-        base_url = normalize_base_url(bound_row.base_url, "openai_compatible").rstrip("/")
+        protocol = bound_row.protocol if bound_row.protocol in SUPPORTED_PROTOCOLS else "openai_compatible"
+        base_url = normalize_base_url(bound_row.base_url, protocol).rstrip("/")
         base_src = "provider"
         api_key = (bound_row.api_key or "").strip()
         key_src = "provider"
@@ -870,12 +873,16 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
         provider_name = bound_row.name
     else:
         chat = resolve_provider(db)
-        if chat.protocol != "openai_compatible":
+        if chat.protocol not in ("openai_compatible", "gemini"):
             chat = _resolve_legacy_provider(db)
         base_url, base_src = pick(IMAGE_BASE_URL_KEY, env.IMAGE_API_BASE, chat.base_url, "inherit")
         api_key, key_src = pick(IMAGE_API_KEY_KEY, env.IMAGE_API_KEY, chat.api_key, "inherit")
-        if base_src == "inherit" and chat.provider_id not in (None, "default"):
-            provider_name = f"跟随默认（{chat.provider_name}）"
+        if base_src == "inherit":
+            protocol = chat.protocol
+            if chat.provider_id not in (None, "default"):
+                provider_name = f"跟随默认（{chat.provider_name}）"
+        else:
+            protocol = "gemini" if "generativelanguage.googleapis.com" in base_url.lower() else "openai_compatible"
 
     model, model_src = pick(IMAGE_MODEL_KEY, env.IMAGE_MODEL, DEFAULT_IMAGE_MODEL, "default")
     size, size_src = pick(IMAGE_SIZE_KEY, env.IMAGE_SIZE, "", "default")
@@ -894,7 +901,7 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
         enabled_src = "env"
 
     return ImageProviderConfig(
-        base_url=normalize_base_url(base_url).rstrip("/"),
+        base_url=normalize_base_url(base_url, protocol).rstrip("/"),
         api_key=api_key,
         model=model,
         size=size,
@@ -908,6 +915,7 @@ def resolve_image_provider(db: Optional[Session] = None) -> ImageProviderConfig:
         },
         provider_id=provider_id,
         provider_name=provider_name,
+        protocol=protocol,
     )
 
 
@@ -1237,6 +1245,7 @@ def _build_protocol_request(
     max_tokens: Optional[int],
     temperature: Optional[float],
     stream: bool,
+    json_mode: bool = False,
 ) -> tuple[str, dict[str, str], dict]:
     protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
     temp = cfg.temperature if temperature is None else temperature
@@ -1254,6 +1263,8 @@ def _build_protocol_request(
             payload["stream"] = True
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
         if not thinking_enabled:
             lower_url = base_url.lower()
             lower_model = (cfg.model or "").strip().lower()
@@ -1333,6 +1344,8 @@ def _build_protocol_request(
             gen_cfg["maxOutputTokens"] = max_tokens
         if not thinking_enabled:
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+        if json_mode:
+            gen_cfg["responseMimeType"] = "application/json"
         payload = {
             "contents": contents,
             "generationConfig": gen_cfg,
@@ -1357,6 +1370,7 @@ async def chat_completion(
     timeout: float = 180.0,
     client: Optional[httpx.AsyncClient] = None,
     scene: Optional[str] = None,
+    json_mode: bool = False,
 ) -> str:
     """按供应商协议调用非流式文本接口，返回生成的文本。失败抛 ProviderError。"""
     clear_last_ai_call_log_id()
@@ -1398,12 +1412,25 @@ async def chat_completion(
             max_tokens=max_tokens,
             temperature=temperature,
             stream=False,
+            json_mode=json_mode,
         )
         proxy = _resolve_request_proxy(url)
         try:
             client_ctx = _build_async_client(timeout, proxy, client)
             async with client_ctx as active_client:
                 resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
+                if json_mode and resp.status_code == 400:
+                    err_lower = (getattr(resp, "text", "") or "").lower()
+                    if any(k in err_lower for k in ("response_format", "responsemimetype", "json_object")):
+                        url, headers, payload = _build_protocol_request(
+                            cfg,
+                            messages,
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            stream=False,
+                            json_mode=False,
+                        )
+                        resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
         except httpx.HTTPError as exc:
             raise ProviderError(_redact_sensitive(f"连接失败：{_format_http_error(exc)}", api_key=api_key, proxy=proxy)) from exc
 

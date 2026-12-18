@@ -17,7 +17,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from PIL import Image
@@ -28,7 +28,14 @@ from app.models.content_revision import ContentRevision
 from app.models.daily import DailyContent
 from app.utils import oss
 from app.utils.ai_call_log import record_ai_call
-from app.utils.provider import ImageProviderConfig, resolve_image_provider
+from app.utils.provider import (
+    ImageProviderConfig,
+    _format_http_error,
+    _gemini_base_url,
+    _redact_sensitive,
+    _resolve_request_proxy,
+    resolve_image_provider,
+)
 
 logger = logging.getLogger("easyspeak.image_gen")
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -120,6 +127,46 @@ def _is_dashscope(base_url: str) -> bool:
     return "dashscope.aliyuncs.com" in base_url
 
 
+def _is_gemini(cfg: ImageProviderConfig) -> bool:
+    if (getattr(cfg, "protocol", "") or "").strip().lower() == "gemini":
+        return True
+    host = (urlsplit(cfg.base_url).hostname or "").strip().lower()
+    return host == "generativelanguage.googleapis.com"
+
+
+_GEMINI_ASPECT_RATIOS: tuple[tuple[str, float], ...] = (
+    ("1:1", 1.0),
+    ("3:2", 3 / 2),
+    ("2:3", 2 / 3),
+    ("4:3", 4 / 3),
+    ("3:4", 3 / 4),
+    ("4:5", 4 / 5),
+    ("5:4", 5 / 4),
+    ("16:9", 16 / 9),
+    ("9:16", 9 / 16),
+    ("21:9", 21 / 9),
+)
+
+
+def _gemini_image_config(size: str) -> dict:
+    cleaned = (size or "").strip()
+    if not cleaned:
+        return {}
+    if re.fullmatch(r"(?:0\.5|1|2|4)k", cleaned, flags=re.IGNORECASE):
+        return {"imageSize": cleaned.upper()}
+    for ratio, _ in _GEMINI_ASPECT_RATIOS:
+        if cleaned == ratio:
+            return {"aspectRatio": ratio}
+    match = re.fullmatch(r"(\d+)\s*[xX*]\s*(\d+)", cleaned)
+    if match:
+        w, h = int(match.group(1)), int(match.group(2))
+        if w > 0 and h > 0:
+            target = w / h
+            best = min(_GEMINI_ASPECT_RATIOS, key=lambda item: abs(target - item[1]))[0]
+            return {"aspectRatio": best}
+    return {}
+
+
 def _first_image_url_or_b64(item: dict) -> tuple[Optional[str], Optional[str]]:
     url = item.get("url") if isinstance(item.get("url"), str) else None
     b64 = item.get("b64_json") if isinstance(item.get("b64_json"), str) else None
@@ -140,7 +187,7 @@ async def _generate_openai(client: httpx.AsyncClient, cfg: ImageProviderConfig, 
         # 401/402/403 的响应体可能回显凭证，只给脱敏信息
         if resp.status_code in (401, 402, 403):
             raise ImageGenerationError("图像服务拒绝该请求（额度/权限），请检查 API Key 与模型权限")
-        raise ImageGenerationError(f"图像服务返回 {resp.status_code}：{resp.text[:200]}")
+        raise ImageGenerationError(_redact_sensitive(f"图像服务返回 {resp.status_code}：{resp.text[:200]}", api_key=cfg.api_key))
     try:
         data = resp.json()
     except ValueError:
@@ -176,7 +223,7 @@ async def _generate_dashscope(client: httpx.AsyncClient, cfg: ImageProviderConfi
     if resp.status_code != 200:
         if resp.status_code in (401, 402, 403):
             raise ImageGenerationError("图像服务拒绝该请求（额度/权限），请检查 API Key 与模型权限")
-        raise ImageGenerationError(f"图像服务返回 {resp.status_code}：{resp.text[:200]}")
+        raise ImageGenerationError(_redact_sensitive(f"图像服务返回 {resp.status_code}：{resp.text[:200]}", api_key=cfg.api_key))
     try:
         data = resp.json()
     except ValueError:
@@ -204,24 +251,137 @@ def _decode_b64(b64: str) -> tuple[bytes, str]:
     return raw, media_type
 
 
+async def _generate_gemini(
+    client: httpx.AsyncClient,
+    cfg: ImageProviderConfig,
+    prompt: str,
+    *,
+    proxy: Optional[str] = None,
+) -> tuple[bytes, str]:
+    """Google Gemini 原生生图：nano-banana / gemini-*-image 走 generateContent，imagen-* 走 predict。"""
+    gem_base = _gemini_base_url(cfg.base_url)
+    model_name = (cfg.model or "").strip()
+    headers = {"x-goog-api-key": cfg.api_key, "Content-Type": "application/json"}
+    image_cfg = _gemini_image_config(cfg.size)
+
+    if model_name.lower().startswith("imagen"):
+        url = f"{gem_base}/models/{quote(model_name, safe='')}:predict"
+        params: dict = {"sampleCount": 1}
+        if image_cfg.get("aspectRatio"):
+            params["aspectRatio"] = image_cfg["aspectRatio"]
+        resp = await client.post(
+            url,
+            headers=headers,
+            json={"instances": [{"prompt": prompt}], "parameters": params},
+        )
+        if resp.status_code != 200:
+            if resp.status_code in (401, 402, 403):
+                raise ImageGenerationError("图像服务拒绝该请求（额度/权限），请检查 API Key 与模型权限")
+            raise ImageGenerationError(_redact_sensitive(f"图像服务返回 {resp.status_code}：{resp.text[:200]}", api_key=cfg.api_key, proxy=proxy))
+        try:
+            data = resp.json()
+        except ValueError:
+            raise ImageGenerationError("Gemini Imagen 响应不是 JSON") from None
+        preds = data.get("predictions") if isinstance(data, dict) else None
+        if not isinstance(preds, list) or not preds or not isinstance(preds[0], dict):
+            raise ImageGenerationError(f"Gemini Imagen 响应缺少 predictions：{str(data)[:200]}")
+        b64 = preds[0].get("bytesBase64Encoded")
+        if not isinstance(b64, str) or not b64:
+            raise ImageGenerationError("Gemini Imagen 响应缺少 bytesBase64Encoded")
+        return _decode_b64(b64)
+
+    url = f"{gem_base}/models/{quote(model_name, safe='')}:generateContent"
+    gen_cfg: dict = {"responseModalities": ["TEXT", "IMAGE"]}
+    if image_cfg:
+        gen_cfg["imageConfig"] = image_cfg
+    resp = await client.post(
+        url,
+        headers=headers,
+        json={
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": gen_cfg,
+        },
+    )
+    if resp.status_code != 200:
+        if resp.status_code in (401, 402, 403):
+            raise ImageGenerationError("图像服务拒绝该请求（额度/权限），请检查 API Key 与模型权限")
+        raise ImageGenerationError(_redact_sensitive(f"图像服务返回 {resp.status_code}：{resp.text[:200]}", api_key=cfg.api_key, proxy=proxy))
+    try:
+        data = resp.json()
+    except ValueError:
+        raise ImageGenerationError("Gemini 生图响应不是 JSON") from None
+    if not isinstance(data, dict):
+        raise ImageGenerationError(f"Gemini 生图响应结构异常：{str(data)[:200]}")
+    if data.get("error"):
+        err = data["error"]
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise ImageGenerationError(_redact_sensitive(f"Gemini 生图错误：{msg}", api_key=cfg.api_key, proxy=proxy))
+    cands = data.get("candidates")
+    if not isinstance(cands, list) or not cands or not isinstance(cands[0], dict):
+        raise ImageGenerationError(f"Gemini 生图响应缺少 candidates：{str(data)[:200]}")
+
+    cand = cands[0]
+    parts = (cand.get("content") or {}).get("parts") or []
+    preferred_b64: Optional[str] = None
+    fallback_b64: Optional[str] = None
+    text_snippets: list[str] = []
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        is_thought = part.get("thought") is True
+        inline = part.get("inlineData") or part.get("inline_data")
+        if isinstance(inline, dict):
+            raw_b64 = inline.get("data")
+            if isinstance(raw_b64, str) and raw_b64.strip():
+                if not is_thought and preferred_b64 is None:
+                    preferred_b64 = raw_b64
+                    break
+                if fallback_b64 is None:
+                    fallback_b64 = raw_b64
+        txt = part.get("text")
+        if not is_thought and isinstance(txt, str) and txt.strip():
+            text_snippets.append(txt.strip())
+
+    chosen_b64 = preferred_b64 or fallback_b64
+    if chosen_b64:
+        return _decode_b64(chosen_b64)
+    finish_reason = cand.get("finishReason") or "未知"
+    snippet = " ".join(text_snippets)[:160]
+    raise ImageGenerationError(f"Gemini 响应未包含图片（finishReason={finish_reason}）：{snippet}")
+
+
 async def _generate(cfg: ImageProviderConfig, prompt: str) -> tuple[bytes, str]:
-    async with httpx.AsyncClient(timeout=120.0, follow_redirects=False) as client:
+    proxy = _resolve_request_proxy(cfg.base_url)
+    client_kwargs: dict = {
+        "timeout": httpx.Timeout(120.0, connect=15.0),
+        "follow_redirects": False,
+    }
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
         if _is_dashscope(cfg.base_url):
             return await _generate_dashscope(client, cfg, prompt)
+        if _is_gemini(cfg):
+            return await _generate_gemini(client, cfg, prompt, proxy=proxy)
         return await _generate_openai(client, cfg, prompt)
 
 
 async def generate_image(prompt: str, cfg: Optional[ImageProviderConfig] = None) -> tuple[bytes, str]:
-    """生成一张图，返回 (bytes, media_type)。按 base_url 自动选择协议：
-    dashscope.aliyuncs.com → 百炼原生 multimodal-generation；其余 → OpenAI 兼容
-    /images/generations。单次请求、不自动重试（付费操作）；URL 结果立即下载转存。
+    """生成一张图，返回 (bytes, media_type)。按 base_url/protocol 自动选择协议：
+    dashscope → 百炼原生；gemini / generativelanguage.googleapis.com → Gemini 原生；
+    其余 → OpenAI 兼容 /images/generations。单次请求、不自动重试（付费操作）。
     """
     started = time.monotonic()
     if cfg is None:
         cfg = resolve_image_provider()
     api_key = getattr(cfg, "api_key", "") or ""
-    protocol = "image_dashscope" if _is_dashscope(cfg.base_url) else "image_openai"
-    secrets = [api_key] if api_key else []
+    protocol = (
+        "image_dashscope"
+        if _is_dashscope(cfg.base_url)
+        else ("image_gemini" if _is_gemini(cfg) else "image_openai")
+    )
+    proxy = _resolve_request_proxy(cfg.base_url)
+    secrets = [s for s in (api_key, proxy) if s]
 
     def _log(status: str, error_log: Optional[str] = None) -> None:
         record_ai_call(
@@ -245,14 +405,22 @@ async def generate_image(prompt: str, cfg: Optional[ImageProviderConfig] = None)
     try:
         result = await asyncio.wait_for(_generate(cfg, prompt), timeout=GENERATION_TIMEOUT)
     except ImageGenerationError as exc:
-        _log("error", f"{type(exc).__name__}: {exc}")
+        _log("error", _redact_sensitive(f"{type(exc).__name__}: {exc}", api_key=api_key, proxy=proxy))
         raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         message = "图像服务拒绝该请求（额度/权限）" if status in (401, 402, 403) else f"Image provider rejected the request (HTTP {status})."
         _log("error", f"HTTPStatusError {status}: {message}")
         raise ImageGenerationError(message) from None
-    except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
+    except (asyncio.TimeoutError, httpx.TimeoutException) as exc:
+        detail = _format_http_error(exc) if isinstance(exc, httpx.HTTPError) else type(exc).__name__
+        _log("error", _redact_sensitive(detail, api_key=api_key, proxy=proxy))
+        raise ImageGenerationError("Image provider timed out.") from None
+    except (httpx.HTTPError, ValueError) as exc:
+        if isinstance(exc, httpx.HTTPError):
+            detail = _format_http_error(exc)
+            _log("error", _redact_sensitive(detail, api_key=api_key, proxy=proxy))
+            raise ImageGenerationError(_redact_sensitive(f"图像服务连接失败：{detail}", api_key=api_key, proxy=proxy)) from None
         _log("error", f"{type(exc).__name__}: {exc}")
         raise ImageGenerationError("Image provider returned invalid data or timed out.") from None
     _log("success", None)

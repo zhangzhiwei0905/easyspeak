@@ -656,6 +656,7 @@ def get_ai_config(
             sources=img.sources,
             provider_id=img.provider_id,
             provider_name=img.provider_name,
+            protocol=img.protocol,
         ),
         providers=providers,
         scene_routes=scene_routes,
@@ -1093,10 +1094,17 @@ async def test_image_connection(
                 model=(payload.model or saved.model or "").strip(),
                 error="指定的生图供应商不存在",
             )
+    if selected_row is not None:
+        protocol = selected_row.protocol if selected_row.protocol in SUPPORTED_PROTOCOLS else "openai_compatible"
+    elif payload.base_url:
+        protocol = "gemini" if "generativelanguage.googleapis.com" in payload.base_url.lower() else "openai_compatible"
+    else:
+        protocol = getattr(saved, "protocol", None) or "openai_compatible"
     cfg = ImageProviderConfig(
         base_url=normalize_base_url(
             payload.base_url
-            or (selected_row.base_url if selected_row is not None else saved.base_url)
+            or (selected_row.base_url if selected_row is not None else saved.base_url),
+            protocol,
         ),
         api_key=(
             (payload.api_key or "").strip()
@@ -1105,6 +1113,9 @@ async def test_image_connection(
         model=(payload.model or saved.model).strip(),
         size=(payload.size if payload.size is not None else saved.size).replace("*", "x"),
         enabled=True,
+        protocol=protocol,
+        provider_id=selected_row.id if selected_row is not None else getattr(saved, "provider_id", None),
+        provider_name=selected_row.name if selected_row is not None else (getattr(saved, "provider_name", "") or ""),
     )
     started = datetime.now()
     try:
@@ -1115,9 +1126,9 @@ async def test_image_connection(
         )
     except Exception as exc:  # noqa: BLE001 — 测试接口把错误原样带给管理页
         return AITestResult(ok=False, latency_ms=int((datetime.now() - started).total_seconds() * 1000),
-                            model=cfg.model, error=str(exc))
+                            model=cfg.model, protocol=protocol, error=str(exc))
     return AITestResult(ok=True, latency_ms=int((datetime.now() - started).total_seconds() * 1000),
-                        model=cfg.model, reply=f"{len(data) // 1024}KB {media_type}")
+                        model=cfg.model, protocol=protocol, reply=f"{len(data) // 1024}KB {media_type}")
 
 
 @router.post("/ai/test", response_model=AITestResult)

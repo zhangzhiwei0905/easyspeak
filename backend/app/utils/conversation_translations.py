@@ -131,6 +131,7 @@ async def translate_items(db, session, target_lang: str, items: list[dict]):
                 max_tokens=1200,
                 temperature=0.2,
                 timeout=10.0,
+                json_mode=True,
             )
         translated = _parse_translations(content, {str(i) for i in range(len(missing))})
         if not translated:

@@ -21,6 +21,29 @@ class PromptModelBindingOut(BaseModel):
     model: str = ""
 
 
+class SceneModelBindingIn(BaseModel):
+    provider_id: str = ""
+    model: str = ""
+    thinking_enabled: Optional[bool] = None
+
+
+class SceneModelBindingOut(BaseModel):
+    provider_id: str
+    provider_name: str = ""
+    protocol: str = "openai_compatible"
+    model: str = ""
+    thinking_enabled: Optional[bool] = None
+
+
+class SceneRouteOut(BaseModel):
+    scene_key: str
+    label: str
+    group: str = "efficiency"
+    recommended_fast: bool = True
+    description: str = ""
+    binding: Optional[SceneModelBindingOut] = None
+
+
 class PromptOut(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
@@ -39,6 +62,7 @@ class AIProviderCreate(BaseModel):
     models: list[str] = Field(default_factory=list)
     default_model: str = Field("", max_length=120)
     temperature: float = Field(0.8, ge=0.0, le=2.0)
+    thinking_enabled: bool = True
     enabled: bool = True
     is_default: bool = False
 
@@ -51,6 +75,7 @@ class AIProviderUpdate(BaseModel):
     models: Optional[list[str]] = None
     default_model: Optional[str] = Field(None, max_length=120)
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
+    thinking_enabled: Optional[bool] = None
     enabled: Optional[bool] = None
     is_default: Optional[bool] = None
 
@@ -63,6 +88,7 @@ class AIProviderOut(BaseModel):
     models: list[str] = Field(default_factory=list)
     default_model: str = ""
     temperature: float = 0.8
+    thinking_enabled: bool = True
     enabled: bool = True
     is_default: bool = False
     api_key_set: bool = False
@@ -78,6 +104,7 @@ class AIProviderTestRequest(BaseModel):
     api_key: Optional[str] = None
     model: Optional[str] = None
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
+    thinking_enabled: Optional[bool] = None
 
 
 class AIProviderModelsRequest(BaseModel):
@@ -116,6 +143,7 @@ class AIConfigOut(BaseModel):
     prompts: list[PromptOut]
     image: AIImageConfigOut
     providers: list[AIProviderOut] = Field(default_factory=list)
+    scene_routes: list[SceneRouteOut] = Field(default_factory=list)
     default_provider_id: Optional[str] = None
     default_provider_name: str = ""
 
@@ -129,6 +157,7 @@ class AIConfigUpdate(BaseModel):
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
     prompts: Optional[dict[str, str]] = None  # key → 模板；空串 = 恢复默认
     prompt_models: Optional[dict[str, Optional[PromptModelBindingIn]]] = None
+    scene_models: Optional[dict[str, Optional[SceneModelBindingIn]]] = None
     # 图像生成（OpenAI 兼容 images/generations）；支持直接选供应商或回退继承文本模型
     image_provider_id: Optional[str] = None
     image_base_url: Optional[str] = None

@@ -55,6 +55,22 @@ def _ensure_daily_image_column():
             raise
 
 
+def _ensure_ai_provider_thinking_column():
+    inspector = inspect(engine)
+    if "ai_providers" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("ai_providers")}
+    if "thinking_enabled" in existing:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE ai_providers ADD COLUMN thinking_enabled BOOLEAN NOT NULL DEFAULT TRUE"))
+    except SQLAlchemyError:
+        refreshed = {col["name"] for col in inspect(engine).get_columns("ai_providers")}
+        if "thinking_enabled" not in refreshed:
+            raise
+
+
 def _ensure_generation_revision_column():
     inspector = inspect(engine)
     if "generation_jobs" not in inspector.get_table_names():
@@ -351,6 +367,7 @@ async def lifespan(app: FastAPI):
     ensure_memory_schema(engine)
     _ensure_word_enrichment_columns()
     _ensure_daily_image_column()
+    _ensure_ai_provider_thinking_column()
     _ensure_generation_revision_column()
     _ensure_revision_image_column()
     _ensure_user_email_and_preference_columns()
@@ -412,6 +429,8 @@ async def lifespan(app: FastAPI):
         await drain_transcript_writes()
         await drain_recap_tasks()
         await stop_user_exception_worker()
+        from app.utils.provider import close_pooled_clients
+        await close_pooled_clients()
         await asyncio.gather(
             autofill_task,
             recovery_task,

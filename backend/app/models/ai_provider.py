@@ -17,6 +17,7 @@ class AIProvider(Base):
     models_json = Column(Text, nullable=False, default="[]")
     default_model = Column(String(120), nullable=False, default="")
     temperature = Column(Float, nullable=False, default=0.8)
+    thinking_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     enabled = Column(Boolean, nullable=False, default=True)
     is_default = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

@@ -7,6 +7,7 @@
 4. 历史单供应商配置：DB（app_settings ai.*）> .env > 内置默认
 """
 
+import asyncio
 import contextlib
 import json
 import re
@@ -14,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 from urllib.parse import quote, urlsplit
+from weakref import WeakKeyDictionary
 
 import httpx
 from sqlalchemy.orm import Session
@@ -32,6 +34,76 @@ API_KEY_KEY = "ai.api_key"
 MODEL_KEY = "ai.model"
 TEMPERATURE_KEY = "ai.temperature"
 PROMPT_MODELS_KEY = "ai.prompt_models"
+SCENE_MODELS_KEY = "ai.scene_models"
+
+SCENE_ROUTING_SPECS: tuple[dict, ...] = (
+    {
+        "scene_key": "conversation_hints",
+        "label": "实时对话 · 回复提示",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "通话中点击提示词卡时实时生成下一句回复建议，对首包速度最敏感",
+    },
+    {
+        "scene_key": "conversation_translation",
+        "label": "实时对话 · AI 译文",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "对话气泡按需翻译成中文",
+    },
+    {
+        "scene_key": "camp_roleplay_turn",
+        "label": "训练营 · 情景对话回复",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "7 天训练营第 5 步 NPC 多轮回复，直接决定每句话等待时长",
+    },
+    {
+        "scene_key": "camp_checkin_eval",
+        "label": "训练营 · 打卡造句评分",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "7 天训练营第 6 步提交完整造句后的 AI 打分与地道改写",
+    },
+    {
+        "scene_key": "camp_roleplay_eval",
+        "label": "训练营 · 情景对话结算",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "7 天训练营情景对话完成后的过关判定与点评",
+    },
+    {
+        "scene_key": "speaking_eval",
+        "label": "口语翻译 / 训练营 · 表达评分",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "看中文说英文单句提交后的即时打分与纠正",
+    },
+    {
+        "scene_key": "speaking_summary",
+        "label": "口语练习 · 整组总结",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "完成整组口语题后的总结报告",
+    },
+    {
+        "scene_key": "conversation_recap",
+        "label": "实时对话 · 结束复盘卡",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "通话结束后后台生成复盘卡片与地道升级",
+    },
+    {
+        "scene_key": "speaking_question_gen",
+        "label": "口语题库 · 批量出题",
+        "group": "quality",
+        "recommended_fast": False,
+        "description": "后台异步补货生成口语场景新题，建议保留高智商或开启思考的模型",
+    },
+)
+
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
+_POOLED_CLIENTS: WeakKeyDictionary = WeakKeyDictionary()
 
 # 图像生成（OpenAI 兼容 images/generations）：默认继承文本模型，也可绑定已配置供应商
 IMAGE_PROVIDER_ID_KEY = "image.provider_id"
@@ -67,6 +139,7 @@ class ProviderConfig:
     protocol: str = "openai_compatible"
     provider_id: Optional[str] = None
     provider_name: str = ""
+    thinking_enabled: bool = True
 
 
 @dataclass
@@ -198,6 +271,7 @@ def serialize_ai_provider(row: AIProvider) -> dict:
         "models": models,
         "default_model": default_model,
         "temperature": float(row.temperature if row.temperature is not None else 0.8),
+        "thinking_enabled": bool(True if getattr(row, "thinking_enabled", None) is None else row.thinking_enabled),
         "enabled": bool(row.enabled),
         "is_default": bool(row.is_default),
         "api_key_set": bool((row.api_key or "").strip()),
@@ -301,9 +375,107 @@ def remove_provider_from_prompt_bindings(db: Session, provider_id: str) -> None:
             set_setting(db, PROMPT_MODELS_KEY, None)
 
 
+def known_scene_keys() -> set[str]:
+    return {item["scene_key"] for item in SCENE_ROUTING_SPECS}
+
+
+def get_scene_model_bindings(db: Optional[Session]) -> dict[str, dict]:
+    """Load scene_key -> {provider_id, model, thinking_enabled} map from app_settings."""
+    raw = get_setting(db, SCENE_MODELS_KEY)
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    cleaned: dict[str, dict] = {}
+    for key, val in parsed.items():
+        if not isinstance(key, str) or not isinstance(val, dict):
+            continue
+        provider_id = str(val.get("provider_id") or "").strip()
+        model = str(val.get("model") or "").strip()
+        raw_thinking = val.get("thinking_enabled")
+        thinking_enabled = raw_thinking if isinstance(raw_thinking, bool) else None
+        if provider_id or model or thinking_enabled is not None:
+            entry: dict = {"provider_id": provider_id or "default", "model": model}
+            if thinking_enabled is not None:
+                entry["thinking_enabled"] = thinking_enabled
+            else:
+                entry["thinking_enabled"] = None
+            cleaned[key] = entry
+    return cleaned
+
+
+def save_scene_model_bindings(
+    db: Session,
+    updates: dict[str, Optional[dict]],
+) -> dict[str, dict]:
+    """Validate and merge updates to ai.scene_models."""
+    known = known_scene_keys()
+    current = get_scene_model_bindings(db)
+    provider_ids = {row.id for row in list_ai_providers(db)}
+
+    for key, entry in updates.items():
+        if key not in known:
+            raise ValueError(f"未知场景 key：{key}")
+        if entry is None:
+            current.pop(key, None)
+            continue
+        provider_id = str(entry.get("provider_id") or "").strip()
+        model = str(entry.get("model") or "").strip()
+        raw_thinking = entry.get("thinking_enabled")
+        thinking_enabled = raw_thinking if isinstance(raw_thinking, bool) else None
+        if not provider_id and not model and thinking_enabled is None:
+            current.pop(key, None)
+            continue
+        pid = provider_id or "default"
+        if pid != "default" and pid not in provider_ids:
+            raise ValueError(f"未知模型供应商 ID：{pid}")
+        saved_entry: dict = {"provider_id": pid, "model": model}
+        if thinking_enabled is not None:
+            saved_entry["thinking_enabled"] = thinking_enabled
+        current[key] = saved_entry
+
+    serializable: dict[str, dict] = {}
+    for k, v in current.items():
+        item = {"provider_id": v.get("provider_id") or "default", "model": v.get("model") or ""}
+        if isinstance(v.get("thinking_enabled"), bool):
+            item["thinking_enabled"] = v["thinking_enabled"]
+        serializable[k] = item
+
+    if serializable:
+        set_setting(db, SCENE_MODELS_KEY, json.dumps(serializable, ensure_ascii=False))
+    else:
+        set_setting(db, SCENE_MODELS_KEY, None)
+    return get_scene_model_bindings(db)
+
+
+def remove_provider_from_scene_bindings(db: Session, provider_id: str) -> None:
+    """Remove deleted provider references from ai.scene_models."""
+    current = get_scene_model_bindings(db)
+    changed = False
+    for key in [k for k, v in current.items() if v.get("provider_id") == provider_id]:
+        current.pop(key, None)
+        changed = True
+    if changed:
+        serializable: dict[str, dict] = {}
+        for k, v in current.items():
+            item = {"provider_id": v.get("provider_id") or "default", "model": v.get("model") or ""}
+            if isinstance(v.get("thinking_enabled"), bool):
+                item["thinking_enabled"] = v["thinking_enabled"]
+            serializable[k] = item
+        if serializable:
+            set_setting(db, SCENE_MODELS_KEY, json.dumps(serializable, ensure_ascii=False))
+        else:
+            set_setting(db, SCENE_MODELS_KEY, None)
+
+
 def cleanup_provider_references(db: Session, provider_id: str) -> None:
-    """Remove deleted provider references from prompt bindings and image provider binding."""
+    """Remove deleted provider references from prompt bindings, scene routes, and image provider binding."""
     remove_provider_from_prompt_bindings(db, provider_id)
+    remove_provider_from_scene_bindings(db, provider_id)
     if (get_setting(db, IMAGE_PROVIDER_ID_KEY) or "").strip() == provider_id:
         set_setting(db, IMAGE_PROVIDER_ID_KEY, None)
 
@@ -422,6 +594,7 @@ def _config_from_provider_row(
     *,
     model_override: Optional[str] = None,
     source_tag: str = "provider",
+    thinking_override: Optional[bool] = None,
 ) -> ProviderConfig:
     protocol = row.protocol if row.protocol in SUPPORTED_PROTOCOLS else "openai_compatible"
     models = parse_provider_models(row.models_json)
@@ -430,6 +603,8 @@ def _config_from_provider_row(
         or (row.default_model or "").strip()
         or (models[0] if models else "")
     )
+    row_thinking = True if getattr(row, "thinking_enabled", None) is None else bool(row.thinking_enabled)
+    effective_thinking = thinking_override if isinstance(thinking_override, bool) else row_thinking
     return ProviderConfig(
         base_url=normalize_base_url(row.base_url, protocol).rstrip("/"),
         api_key=(row.api_key or "").strip(),
@@ -444,7 +619,56 @@ def _config_from_provider_row(
         protocol=protocol,
         provider_id=row.id,
         provider_name=row.name,
+        thinking_enabled=effective_thinking,
     )
+
+
+def resolve_scene_binding_info(db: Optional[Session], scene_key: str) -> Optional[dict]:
+    """Return UI-friendly binding info for SceneRouteOut.binding, or None if unbound."""
+    if db is None:
+        return None
+    bindings = get_scene_model_bindings(db)
+    entry = bindings.get(scene_key)
+    if not entry:
+        return None
+    pid = (entry.get("provider_id") or "default").strip()
+    model = (entry.get("model") or "").strip()
+    thinking_override = entry.get("thinking_enabled")
+    thinking_enabled = thinking_override if isinstance(thinking_override, bool) else None
+    if pid == "default":
+        default_row = (
+            db.query(AIProvider)
+            .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+            .first()
+        )
+        if default_row is not None:
+            cfg = _config_from_provider_row(default_row, model_override=model or None)
+            return {
+                "provider_id": "default",
+                "provider_name": f"全局默认（{default_row.name}）",
+                "protocol": cfg.protocol,
+                "model": cfg.model,
+                "thinking_enabled": thinking_enabled,
+            }
+        legacy = _resolve_legacy_provider(db, model=model or None)
+        return {
+            "provider_id": "default",
+            "provider_name": "全局默认（默认配置）",
+            "protocol": legacy.protocol,
+            "model": legacy.model,
+            "thinking_enabled": thinking_enabled,
+        }
+    row = db.get(AIProvider, pid)
+    if row is None:
+        return None
+    cfg = _config_from_provider_row(row, model_override=model or None)
+    return {
+        "provider_id": row.id,
+        "provider_name": row.name,
+        "protocol": cfg.protocol,
+        "model": cfg.model,
+        "thinking_enabled": thinking_enabled,
+    }
 
 
 def resolve_prompt_binding_info(db: Optional[Session], prompt_key: str) -> Optional[dict]:
@@ -493,12 +717,13 @@ def resolve_prompt_binding_info(db: Optional[Session], prompt_key: str) -> Optio
 def resolve_provider(
     db: Optional[Session] = None,
     *,
+    scene_key: Optional[str] = None,
     prompt_key: Optional[str] = None,
     fallback_prompt_key: Optional[str] = None,
     provider_id: Optional[str] = None,
     model: Optional[str] = None,
 ) -> ProviderConfig:
-    """合并显式指定 / 提示词绑定 / 默认供应商 / 历史默认，得到可直接调用的供应商配置。"""
+    """合并显式指定 / 场景路由 / 提示词绑定 / 默认供应商 / 历史默认，得到可直接调用的供应商配置。"""
     clean_model = (model or "").strip() or None
     clean_pid = (provider_id or "").strip() or None
 
@@ -523,7 +748,44 @@ def resolve_provider(
             raise ProviderError(f"模型供应商「{row.name}」已停用")
         return _config_from_provider_row(row, model_override=clean_model)
 
-    # 2. Per-prompt model binding
+    # 2. Per-scene routing binding (highest automatic runtime priority)
+    if db is not None and scene_key:
+        scene_bindings = get_scene_model_bindings(db)
+        entry = scene_bindings.get(scene_key)
+        if entry:
+            bound_pid = (entry.get("provider_id") or "default").strip()
+            bound_model = clean_model or (entry.get("model") or "").strip() or None
+            raw_thinking = entry.get("thinking_enabled")
+            bound_thinking = raw_thinking if isinstance(raw_thinking, bool) else None
+            source_tag = f"scene:{scene_key}"
+            if bound_pid == "default":
+                default_row = (
+                    db.query(AIProvider)
+                    .filter(AIProvider.is_default.is_(True), AIProvider.enabled.is_(True))
+                    .first()
+                )
+                if default_row is not None:
+                    return _config_from_provider_row(
+                        default_row,
+                        model_override=bound_model,
+                        source_tag=source_tag,
+                        thinking_override=bound_thinking,
+                    )
+                cfg = _resolve_legacy_provider(db, model=bound_model)
+                if bound_thinking is not None:
+                    cfg.thinking_enabled = bound_thinking
+                cfg.sources["model"] = source_tag
+                return cfg
+            row = db.get(AIProvider, bound_pid)
+            if row is not None and row.enabled:
+                return _config_from_provider_row(
+                    row,
+                    model_override=bound_model,
+                    source_tag=source_tag,
+                    thinking_override=bound_thinking,
+                )
+
+    # 3. Per-prompt model binding
     if db is not None and (prompt_key or fallback_prompt_key):
         bindings = get_prompt_model_bindings(db)
         for candidate_key in (prompt_key, fallback_prompt_key):
@@ -765,6 +1027,11 @@ class _AsyncNullContext:
         return False
 
 
+def _format_http_error(exc: httpx.HTTPError) -> str:
+    detail = str(exc).strip()
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+
+
 def _build_async_client(
     timeout: float,
     proxy: Optional[str],
@@ -772,10 +1039,50 @@ def _build_async_client(
 ):
     if client is not None:
         return _AsyncNullContext(client)
-    kwargs: dict = {"timeout": timeout}
-    if proxy:
-        kwargs["proxy"] = proxy
-    return httpx.AsyncClient(**kwargs)
+    if httpx.AsyncClient is not _REAL_ASYNC_CLIENT:
+        kwargs: dict = {"timeout": timeout}
+        if proxy:
+            kwargs["proxy"] = proxy
+        return httpx.AsyncClient(**kwargs)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        kwargs = {"timeout": timeout}
+        if proxy:
+            kwargs["proxy"] = proxy
+        return _REAL_ASYNC_CLIENT(**kwargs)
+    loop_pool = _POOLED_CLIENTS.get(loop)
+    if loop_pool is None:
+        loop_pool = {}
+        _POOLED_CLIENTS[loop] = loop_pool
+    pooled = loop_pool.get(proxy)
+    if pooled is None or pooled.is_closed:
+        kwargs = {
+            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=60.0),
+            "timeout": httpx.Timeout(180.0, connect=15.0),
+        }
+        if proxy:
+            kwargs["proxy"] = proxy
+        pooled = _REAL_ASYNC_CLIENT(**kwargs)
+        loop_pool[proxy] = pooled
+    return _AsyncNullContext(pooled)
+
+
+async def close_pooled_clients() -> None:
+    """Close and clear pooled httpx.AsyncClient instances for the active event loop."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    loop_pool = _POOLED_CLIENTS.pop(loop, None)
+    if not loop_pool:
+        return
+    for pooled in loop_pool.values():
+        try:
+            if not pooled.is_closed:
+                await pooled.aclose()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 async def fetch_provider_models(
@@ -822,7 +1129,7 @@ async def fetch_provider_models(
             ):
                 resp = await active_client.get(f"{clean_url}/v1/models", headers=headers, timeout=timeout)
     except httpx.HTTPError as exc:
-        raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=clean_key, proxy=proxy)) from exc
+        raise ProviderError(_redact_sensitive(f"连接失败：{_format_http_error(exc)}", api_key=clean_key, proxy=proxy)) from exc
 
     if resp.status_code != 200:
         raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{resp.text[:200]}", api_key=clean_key, proxy=proxy))
@@ -935,6 +1242,8 @@ def _build_protocol_request(
     temp = cfg.temperature if temperature is None else temperature
     base_url = normalize_base_url(cfg.base_url, protocol).rstrip("/")
 
+    thinking_enabled = getattr(cfg, "thinking_enabled", True) is not False
+
     if protocol == "openai_compatible":
         payload: dict = {
             "model": cfg.model,
@@ -945,6 +1254,13 @@ def _build_protocol_request(
             payload["stream"] = True
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
+        if not thinking_enabled:
+            lower_url = base_url.lower()
+            lower_model = (cfg.model or "").strip().lower()
+            if "bigmodel.cn" in lower_url or lower_model.startswith("glm"):
+                payload["thinking"] = {"type": "disabled"}
+            elif "dashscope" in lower_url or lower_model.startswith("qwen"):
+                payload["enable_thinking"] = False
         headers = {
             "Authorization": f"Bearer {cfg.api_key}",
             "Content-Type": "application/json",
@@ -1015,6 +1331,8 @@ def _build_protocol_request(
         gen_cfg: dict = {"temperature": float(temp)}
         if max_tokens is not None:
             gen_cfg["maxOutputTokens"] = max_tokens
+        if not thinking_enabled:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
         payload = {
             "contents": contents,
             "generationConfig": gen_cfg,
@@ -1087,7 +1405,7 @@ async def chat_completion(
             async with client_ctx as active_client:
                 resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
         except httpx.HTTPError as exc:
-            raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=api_key, proxy=proxy)) from exc
+            raise ProviderError(_redact_sensitive(f"连接失败：{_format_http_error(exc)}", api_key=api_key, proxy=proxy)) from exc
 
         if resp.status_code != 200:
             raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{resp.text[:200]}", api_key=api_key, proxy=proxy))
@@ -1394,7 +1712,7 @@ async def chat_completion_stream(
         except ProviderError:
             raise
         except httpx.HTTPError as exc:
-            raise ProviderError(_redact_sensitive(f"连接失败：{exc}", api_key=api_key, proxy=proxy)) from exc
+            raise ProviderError(_redact_sensitive(f"连接失败：{_format_http_error(exc)}", api_key=api_key, proxy=proxy)) from exc
 
         text = "".join(chunks).strip()
         if not text:

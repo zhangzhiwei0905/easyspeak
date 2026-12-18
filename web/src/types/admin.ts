@@ -297,6 +297,23 @@ export interface PromptModelBinding {
   model: string
 }
 
+export interface SceneModelBinding {
+  provider_id: string
+  provider_name: string
+  protocol: AIProtocol | string
+  model: string
+  thinking_enabled?: boolean | null
+}
+
+export interface SceneRouteInfo {
+  scene_key: string
+  label: string
+  group: 'efficiency' | 'quality' | string
+  recommended_fast: boolean
+  description: string
+  binding?: SceneModelBinding | null
+}
+
 export interface AIProviderItem {
   id: string
   name: string
@@ -305,6 +322,7 @@ export interface AIProviderItem {
   models: string[]
   default_model: string
   temperature: number
+  thinking_enabled?: boolean
   enabled: boolean
   is_default: boolean
   api_key_set: boolean
@@ -343,6 +361,7 @@ export interface AIConfig {
   prompts: PromptInfo[]
   image: AIImageConfig
   providers?: AIProviderItem[]
+  scene_routes?: SceneRouteInfo[]
   default_provider_id?: string | null
   default_provider_name?: string
 }

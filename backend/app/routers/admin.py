@@ -53,6 +53,7 @@ from app.schemas.admin import (
     AIProviderTestRequest, AIProviderUpdate,
     AutofillUpdate, DayAIAuditRequest, DayApplyRequest,
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptModelBindingOut, PromptOut,
+    SceneModelBindingOut, SceneRouteOut,
     WordCreate, WordUpdate,
     AdminActivityBreakdown, AdminDailyMetricPoint, AdminQuotaBuckets, AdminRetentionCohortRow,
     AdminStreakBreakdown, AdminSurveySummary, AdminUserList, AdminUserNotificationItem,
@@ -70,7 +71,8 @@ from app.utils.provider import (
     fetch_provider_models, list_ai_providers, mask_secret, normalize_base_url,
     normalize_models_list, parse_provider_models, prompt_defaults,
     resolve_image_provider, resolve_prompt_binding_info, resolve_provider,
-    save_prompt_model_bindings, serialize_ai_provider, set_setting,
+    resolve_scene_binding_info, SCENE_ROUTING_SPECS,
+    save_prompt_model_bindings, save_scene_model_bindings, serialize_ai_provider, set_setting,
     API_KEY_KEY, BASE_URL_KEY, MODEL_KEY, TEMPERATURE_KEY,
     IMAGE_API_KEY_KEY, IMAGE_BASE_URL_KEY, IMAGE_ENABLED_KEY, IMAGE_MODEL_KEY,
     IMAGE_PROVIDER_ID_KEY, IMAGE_SIZE_KEY,
@@ -622,6 +624,17 @@ def get_ai_config(
             model_binding=PromptModelBindingOut(**binding) if binding else None,
         ))
     providers = [AIProviderOut(**serialize_ai_provider(row)) for row in list_ai_providers(db)]
+    scene_routes = []
+    for spec in SCENE_ROUTING_SPECS:
+        s_binding = resolve_scene_binding_info(db, spec["scene_key"])
+        scene_routes.append(SceneRouteOut(
+            scene_key=spec["scene_key"],
+            label=spec["label"],
+            group=spec["group"],
+            recommended_fast=spec["recommended_fast"],
+            description=spec["description"],
+            binding=SceneModelBindingOut(**s_binding) if s_binding else None,
+        ))
     default_provider = next((p for p in providers if p.is_default and p.enabled), None)
     default_provider_id = default_provider.id if default_provider else None
     default_provider_name = default_provider.name if default_provider else (cfg.provider_name or "")
@@ -645,6 +658,7 @@ def get_ai_config(
             provider_name=img.provider_name,
         ),
         providers=providers,
+        scene_routes=scene_routes,
         default_provider_id=default_provider_id,
         default_provider_name=default_provider_name,
     )
@@ -744,6 +758,15 @@ def update_ai_config(
             save_prompt_model_bindings(db, updates)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload.scene_models is not None:
+        scene_updates = {
+            key: (binding.model_dump() if binding is not None else None)
+            for key, binding in payload.scene_models.items()
+        }
+        try:
+            save_scene_model_bindings(db, scene_updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.commit()
     reset_config_cache()
     return get_ai_config(db=db, _=_)
@@ -785,6 +808,7 @@ def create_admin_ai_provider(
         models_json=json.dumps(models, ensure_ascii=False),
         default_model=default_model,
         temperature=payload.temperature,
+        thinking_enabled=payload.thinking_enabled,
         enabled=payload.enabled,
         is_default=effective_is_default,
         created_at=now,
@@ -837,6 +861,8 @@ def update_admin_ai_provider(
 
     if payload.temperature is not None:
         row.temperature = payload.temperature
+    if payload.thinking_enabled is not None:
+        row.thinking_enabled = payload.thinking_enabled
     if payload.enabled is not None:
         row.enabled = payload.enabled
     if payload.is_default is True:
@@ -1000,6 +1026,12 @@ async def test_admin_ai_provider(
     api_key = (payload.api_key or "").strip() or fallback_key
     model = (payload.model or fallback_model).strip()
     temperature = payload.temperature if payload.temperature is not None else fallback_temp
+    fallback_thinking = (
+        (True if getattr(saved_row, "thinking_enabled", None) is None else bool(saved_row.thinking_enabled))
+        if saved_row
+        else (getattr(base_cfg, "thinking_enabled", True) if base_cfg else True)
+    )
+    thinking_enabled = payload.thinking_enabled if payload.thinking_enabled is not None else fallback_thinking
     if not base_url:
         return AITestResult(ok=False, latency_ms=0, model=model, protocol=protocol, error="请填写 Base URL")
     if not api_key:
@@ -1013,6 +1045,7 @@ async def test_admin_ai_provider(
         model=model,
         temperature=temperature,
         protocol=protocol,
+        thinking_enabled=thinking_enabled,
     )
     started = datetime.now()
     try:
@@ -1117,6 +1150,7 @@ async def test_ai_connection(
         model=model,
         temperature=saved.temperature,
         protocol=protocol,
+        thinking_enabled=getattr(saved, "thinking_enabled", True),
     )
     started = datetime.now()
     try:

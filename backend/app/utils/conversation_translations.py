@@ -115,7 +115,7 @@ async def translate_items(db, session, target_lang: str, items: list[dict]):
     try:
         from app.utils.ai_call_log import ai_call_scene
         from app.utils.provider import chat_completion, resolve_provider
-        cfg = resolve_provider(db)
+        cfg = resolve_provider(db, scene_key="conversation_translation")
         provider_name = getattr(cfg, "provider_name", None) or "default"
         if not cfg.api_key or not cfg.model:
             raise RuntimeError("provider_unavailable")
@@ -130,7 +130,7 @@ async def translate_items(db, session, target_lang: str, items: list[dict]):
                  {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
                 max_tokens=1200,
                 temperature=0.2,
-                timeout=6.0,
+                timeout=10.0,
             )
         translated = _parse_translations(content, {str(i) for i in range(len(missing))})
         if not translated:

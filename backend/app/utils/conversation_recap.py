@@ -627,7 +627,7 @@ async def process_recap_row(session_id, *, session_factory=None):
         from app.utils.ai_call_log import ai_call_scene
         from app.utils.provider import chat_completion, resolve_provider
         with factory() as db:
-            cfg = resolve_provider(db)
+            cfg = resolve_provider(db, scene_key="conversation_recap")
         provider_name = getattr(cfg, "provider_name", None) or "default"
         if not cfg.api_key or not cfg.model:
             raise RuntimeError("provider_unavailable")

@@ -2754,3 +2754,168 @@ test('admin Bark notification settings panel supports config save, toggles, and 
   await expect(panel.getByRole('button', { name: '清除已存地址' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
+
+test('admin AI provider card/modal thinking switches and scene routing fast preset work cleanly', async ({ page }) => {
+  await mockApp(page)
+  await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'test-admin-key'))
+
+  const providersState = [
+    {
+      id: 'prov-gem',
+      name: 'Gemini',
+      protocol: 'gemini',
+      base_url: 'https://generativelanguage.googleapis.com/v1beta',
+      models: ['gemini-3.8-flash'],
+      default_model: 'gemini-3.8-flash',
+      temperature: 0.8,
+      thinking_enabled: true,
+      enabled: true,
+      is_default: true,
+      api_key_set: true,
+      api_key_preview: 'AIza****1234',
+      created_at: '2026-12-17T00:00:00Z',
+      updated_at: '2026-12-17T00:00:00Z',
+    },
+    {
+      id: 'prov-zp',
+      name: '智谱 coding plan',
+      protocol: 'openai_compatible',
+      base_url: 'https://open.bigmodel.cn/api/coding/paas/v4',
+      models: ['glm-5.4'],
+      default_model: 'glm-5.4',
+      temperature: 0.7,
+      thinking_enabled: true,
+      enabled: true,
+      is_default: false,
+      api_key_set: true,
+      api_key_preview: 'zk-1****9999',
+      created_at: '2026-12-17T00:00:00Z',
+      updated_at: '2026-12-17T00:00:00Z',
+    },
+  ]
+  const sceneRoutesState = [
+    {
+      scene_key: 'conversation_hints',
+      label: '实时对话 · 回复提示',
+      group: 'efficiency',
+      recommended_fast: true,
+      description: '通话中实时生成下一句回复建议',
+      binding: null as null | { provider_id: string; provider_name: string; protocol: string; model: string; thinking_enabled?: boolean | null },
+    },
+    {
+      scene_key: 'camp_roleplay_turn',
+      label: '训练营 · 情景对话回复',
+      group: 'efficiency',
+      recommended_fast: true,
+      description: '7 天训练营 NPC 多轮回复',
+      binding: null as null | { provider_id: string; provider_name: string; protocol: string; model: string; thinking_enabled?: boolean | null },
+    },
+    {
+      scene_key: 'speaking_question_gen',
+      label: '口语题库 · 批量出题',
+      group: 'quality',
+      recommended_fast: false,
+      description: '后台批量生成场景新题',
+      binding: null as null | { provider_id: string; provider_name: string; protocol: string; model: string; thinking_enabled?: boolean | null },
+    },
+  ]
+
+  const providerPutPayloads: Array<{ id: string; body: Record<string, unknown> }> = []
+  const configPutPayloads: Array<Record<string, unknown>> = []
+
+  await page.route('**/api/v1/admin/**', (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (path.endsWith('/users/new-summary')) return route.fulfill({ json: { new_count: 0 } })
+    if (path.endsWith('/feedback/summary')) return route.fulfill({ json: { pending_count: 0, unread_admin_count: 0 } })
+    if (path.endsWith('/autofill')) return route.fulfill({ json: { enabled: true, running: false, runway_days: 7, missing_count: 0, last_run: null, last_result: null } })
+    if (path.endsWith('/generate/issues')) return route.fulfill({ json: { items: [], total: 0, page: 1, pages: 1, size: 1, failed_count: 0, running_count: 0 } })
+    if (path.endsWith('/content/categories')) return route.fulfill({ json: [{ key: 'life', label: '生活场景' }] })
+    if (path.endsWith('/content/library/days')) return route.fulfill({ json: { items: [], total: 0, total_items: 0, page: 1, size: 10, pages: 1 } })
+    if (path.endsWith('/ai/config')) {
+      if (req.method() === 'PUT') {
+        const body = req.postDataJSON() as Record<string, unknown>
+        configPutPayloads.push(body)
+        const sm = (body.scene_models ?? {}) as Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null } | null>
+        for (const [k, v] of Object.entries(sm)) {
+          const item = sceneRoutesState.find((r) => r.scene_key === k)
+          if (!item) continue
+          if (v === null) {
+            item.binding = null
+          } else {
+            const p = providersState.find((pr) => pr.id === v.provider_id)
+            item.binding = {
+              provider_id: v.provider_id,
+              provider_name: p?.name ?? '',
+              protocol: p?.protocol ?? 'openai_compatible',
+              model: v.model,
+              thinking_enabled: v.thinking_enabled ?? null,
+            }
+          }
+        }
+      }
+      const def = providersState.find((p) => p.is_default) ?? providersState[0]
+      return route.fulfill({
+        json: {
+          base_url: def.base_url,
+          model: def.default_model,
+          temperature: def.temperature,
+          api_key_set: true,
+          api_key_preview: def.api_key_preview,
+          sources: { model: 'default_provider' },
+          prompts: [],
+          providers: providersState,
+          scene_routes: sceneRoutesState,
+          default_provider_id: def.id,
+          default_provider_name: def.name,
+          image: { base_url: '', model: '', size: '', api_key_set: false, api_key_preview: '', enabled: false, sources: {} },
+        },
+      })
+    }
+    if (path.includes('/ai/providers/') && req.method() === 'PUT') {
+      const id = path.split('/').pop() ?? ''
+      const body = req.postDataJSON() as Record<string, unknown>
+      providerPutPayloads.push({ id, body })
+      const row = providersState.find((p) => p.id === id)
+      if (row && typeof body.thinking_enabled === 'boolean') {
+        row.thinking_enabled = body.thinking_enabled
+      }
+      return route.fulfill({ json: row ?? {} })
+    }
+    return route.fulfill({ json: { items: [], total: 0, page: 1 } })
+  })
+
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: 'AI 模型与提示词' }).click()
+
+  const gemCard = page.locator('.admin-provider-card').filter({ hasText: 'Gemini' })
+  await expect(gemCard).toContainText('深度思考：开')
+
+  const gemThinkSwitch = page.getByRole('switch', { name: '深度思考 Gemini' })
+  await gemThinkSwitch.click()
+  await expect.poll(() => providerPutPayloads.some((p) => p.id === 'prov-gem' && p.body.thinking_enabled === false)).toBe(true)
+  await expect(gemCard).toContainText('深度思考：关')
+
+  await page.getByRole('button', { name: '编辑 Gemini' }).click()
+  const modal = page.getByRole('dialog', { name: '编辑模型供应商' })
+  const modalThinkSwitch = modal.getByRole('switch', { name: '开启深度思考' })
+  await expect(modalThinkSwitch).toHaveAttribute('aria-checked', 'false')
+  await modalThinkSwitch.click()
+  await expect(modalThinkSwitch).toHaveAttribute('aria-checked', 'true')
+  await modal.getByRole('button', { name: '保存供应商' }).click()
+  await expect(modal).toBeHidden()
+  await expect.poll(() => providerPutPayloads.some((p) => p.id === 'prov-gem' && p.body.thinking_enabled === true)).toBe(true)
+
+  await page.getByRole('tab', { name: '场景模型路由 (3)' }).click()
+  await page.getByRole('button', { name: /效率场景一键套用国内极速/ }).click()
+  await expect(page.getByLabel('实时对话 · 回复提示 模型名')).toHaveValue('glm-5.3-flash')
+  await expect(page.getByLabel('实时对话 · 回复提示 思考开关')).toHaveValue('false')
+  await expect(page.getByLabel('口语题库 · 批量出题 供应商')).toHaveValue('')
+
+  await page.getByRole('button', { name: '保存路由修改' }).click()
+  await expect.poll(() => configPutPayloads.length).toBe(1)
+  expect(configPutPayloads[0].scene_models).toEqual({
+    conversation_hints: { provider_id: 'prov-zp', model: 'glm-5.3-flash', thinking_enabled: false },
+    camp_roleplay_turn: { provider_id: 'prov-zp', model: 'glm-5.3-flash', thinking_enabled: false },
+  })
+})

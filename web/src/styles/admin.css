@@ -4425,6 +4425,61 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   font-size: 13px;
 }
 
+.admin-provider-card__thinking {
+  padding-top: 2px;
+}
+
+.admin-scene-routing {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-scene-route-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-scene-route-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-scene-route-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-scene-route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+}
+
+.admin-scene-route-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-scene-route-row__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(130px, 0.75fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
 .admin-model-picker {
   display: flex;
   flex-direction: column;
@@ -5352,6 +5407,7 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   .admin-provider-modal__row,
   .admin-prompt-binding-box__fields,
   .admin-prompt-model-combo,
+  .admin-scene-route-row__controls,
   .admin-day-audit__controls,
   .admin-day-audit__tiers,
   .admin-day-audit__live-tiers,

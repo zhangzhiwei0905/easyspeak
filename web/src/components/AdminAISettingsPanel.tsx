@@ -23,6 +23,7 @@ import type {
   AIProviderModelsResult,
   AITestResult,
   PromptModelBinding,
+  SceneModelBinding,
 } from '../types/admin'
 
 const PROTOCOL_OPTIONS: Array<{
@@ -92,6 +93,7 @@ interface SettingsDraft {
   api_key?: string
   prompts?: Record<string, string>
   prompt_models?: Record<string, { provider_id: string; model: string } | null>
+  scene_models?: Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null } | null>
   image_provider_id?: string
   image_model?: string
   image_size?: string
@@ -112,6 +114,7 @@ interface ProviderFormDraft {
   customModelInput: string
   default_model: string
   temperature: string
+  thinking_enabled: boolean
   enabled: boolean
   is_default: boolean
 }
@@ -184,6 +187,7 @@ function emptyProviderDraft(isFirst: boolean): ProviderFormDraft {
     customModelInput: '',
     default_model: '',
     temperature: '0.8',
+    thinking_enabled: true,
     enabled: true,
     is_default: isFirst,
   }
@@ -209,6 +213,7 @@ function draftFromProvider(p: AIProviderItem): ProviderFormDraft {
     customModelInput: '',
     default_model: defaultModel,
     temperature: String(p.temperature),
+    thinking_enabled: p.thinking_enabled ?? true,
     enabled: p.enabled,
     is_default: p.is_default,
   }
@@ -247,7 +252,7 @@ export default function AdminAISettingsPanel() {
     () => adminApi.get('/admin/ai/config'),
     [],
   )
-  const [subTab, setSubTab] = useState<'providers' | 'prompts'>('providers')
+  const [subTab, setSubTab] = useState<'providers' | 'scenes' | 'prompts'>('providers')
   const [draft, setDraft] = useState<SettingsDraft>({})
   const [saving, setSaving] = useState(false)
   const [clearingOverrides, setClearingOverrides] = useState(false)
@@ -272,10 +277,12 @@ export default function AdminAISettingsPanel() {
   const [cardTestingId, setCardTestingId] = useState<string | null>(null)
   const [cardTestResults, setCardTestResults] = useState<Record<string, AITestResult>>({})
   const [togglingProviderId, setTogglingProviderId] = useState<string | null>(null)
+  const [togglingThinkingId, setTogglingThinkingId] = useState<string | null>(null)
   const [settingDefaultModelId, setSettingDefaultModelId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AIProviderItem | null>(null)
 
   const providers = cfg?.providers ?? []
+  const sceneRoutes = cfg?.scene_routes ?? []
   const enabledProviders = providers.filter((p) => p.enabled)
 
   // Resolved text provider & model selection
@@ -339,6 +346,62 @@ export default function AdminAISettingsPanel() {
         [key]: next,
       },
     }))
+  }
+
+  const effectiveSceneBinding = (
+    sceneKey: string,
+    serverBinding?: SceneModelBinding | null,
+  ): { provider_id: string; model: string; thinking_enabled?: boolean | null } | null => {
+    if (draft.scene_models && sceneKey in draft.scene_models) {
+      return draft.scene_models[sceneKey] ?? null
+    }
+    if (!serverBinding) return null
+    return {
+      provider_id: serverBinding.provider_id,
+      model: serverBinding.model,
+      thinking_enabled: serverBinding.thinking_enabled ?? null,
+    }
+  }
+
+  const updateSceneBinding = (
+    sceneKey: string,
+    next: { provider_id: string; model: string; thinking_enabled?: boolean | null } | null,
+  ) => {
+    setDraft((prev) => ({
+      ...prev,
+      scene_models: {
+        ...(prev.scene_models ?? {}),
+        [sceneKey]: next,
+      },
+    }))
+  }
+
+  const applyDomesticFastPreset = () => {
+    const zhipu = enabledProviders.find(
+      (p) => p.base_url.toLowerCase().includes('bigmodel.cn') || p.name.includes('智谱'),
+    )
+    if (!zhipu) {
+      showToast('未找到已启用的智谱供应商，请先添加或开启智谱（bigmodel.cn）供应商')
+      return
+    }
+    const fastRoutes = sceneRoutes.filter((item) => item.recommended_fast)
+    if (fastRoutes.length === 0) return
+    const nextMap: Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null }> = {}
+    for (const item of fastRoutes) {
+      nextMap[item.scene_key] = {
+        provider_id: zhipu.id,
+        model: 'glm-5.3-flash',
+        thinking_enabled: false,
+      }
+    }
+    setDraft((prev) => ({
+      ...prev,
+      scene_models: {
+        ...(prev.scene_models ?? {}),
+        ...nextMap,
+      },
+    }))
+    showToast(`已将 ${fastRoutes.length} 个效率场景设为「${zhipu.name} · glm-5.3-flash · 关思考」，点击右上角「保存全部配置」生效`)
   }
 
   const overridingContentPrompts = (cfg?.prompts ?? []).filter((p) => {
@@ -462,6 +525,9 @@ export default function AdminAISettingsPanel() {
       if (draft.prompt_models && Object.keys(draft.prompt_models).length > 0) {
         payload.prompt_models = draft.prompt_models
       }
+      if (draft.scene_models && Object.keys(draft.scene_models).length > 0) {
+        payload.scene_models = draft.scene_models
+      }
 
       await adminApi.put('/admin/ai/config', payload)
       showToast('已保存，立即生效')
@@ -484,6 +550,7 @@ export default function AdminAISettingsPanel() {
       const res = await adminApi.post<AITestResult>('/admin/ai/providers/test', {
         provider_id: provider.id,
         model: chosenModel || undefined,
+        thinking_enabled: provider.thinking_enabled ?? true,
       })
       setCardTestResults((prev) => ({ ...prev, [provider.id]: res }))
     } catch (e) {
@@ -520,6 +587,20 @@ export default function AdminAISettingsPanel() {
       showToast(e instanceof Error ? e.message : '切换供应商状态失败')
     } finally {
       setTogglingProviderId(null)
+    }
+  }
+
+  const toggleProviderThinking = async (provider: AIProviderItem, nextThinking: boolean) => {
+    if (togglingThinkingId) return
+    setTogglingThinkingId(provider.id)
+    try {
+      await adminApi.put(`/admin/ai/providers/${provider.id}`, { thinking_enabled: nextThinking })
+      showToast(`已为「${provider.name}」${nextThinking ? '开启' : '关闭'}深度思考`)
+      refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '切换深度思考失败')
+    } finally {
+      setTogglingThinkingId(null)
     }
   }
 
@@ -679,6 +760,7 @@ export default function AdminAISettingsPanel() {
         api_key: providerModal.api_key.trim() || undefined,
         model: testModel,
         temperature: Number(providerModal.temperature) || 0.8,
+        thinking_enabled: providerModal.thinking_enabled,
       })
       setModalTestResult(res)
     } catch (e) {
@@ -715,6 +797,7 @@ export default function AdminAISettingsPanel() {
       models,
       default_model: defaultModel,
       temperature: Number(providerModal.temperature) || 0.8,
+      thinking_enabled: providerModal.thinking_enabled,
       enabled: providerModal.enabled,
       is_default: providerModal.is_default,
     }
@@ -801,6 +884,15 @@ export default function AdminAISettingsPanel() {
         <button
           type="button"
           role="tab"
+          aria-selected={subTab === 'scenes'}
+          className={`admin-segment__btn${subTab === 'scenes' ? ' is-active' : ''}`}
+          onClick={() => setSubTab('scenes')}
+        >
+          场景模型路由 ({sceneRoutes.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={subTab === 'prompts'}
           className={`admin-segment__btn${subTab === 'prompts' ? ' is-active' : ''}`}
           onClick={() => setSubTab('prompts')}
@@ -860,6 +952,9 @@ export default function AdminAISettingsPanel() {
                           {provider.is_default && provider.enabled && (
                             <span className="admin-pill is-published">默认供应商</span>
                           )}
+                          <span className={`admin-pill ${(provider.thinking_enabled ?? true) ? 'is-neutral' : 'is-approved'}`}>
+                            {(provider.thinking_enabled ?? true) ? '深度思考：开' : '深度思考：关'}
+                          </span>
                           {!provider.enabled && (
                             <span className="admin-pill is-rejected">已停用</span>
                           )}
@@ -912,6 +1007,19 @@ export default function AdminAISettingsPanel() {
                         <span>
                           Key：{provider.api_key_set ? provider.api_key_preview : '未配置'} · 温度 {provider.temperature}
                         </span>
+                      </div>
+
+                      <div className="admin-provider-card__thinking">
+                        <div className="admin-provider-switch-row">
+                          <IOSSwitch
+                            size="sm"
+                            checked={provider.thinking_enabled ?? true}
+                            disabled={togglingThinkingId === provider.id}
+                            label={`深度思考 ${provider.name}`}
+                            onChange={(next) => void toggleProviderThinking(provider, next)}
+                          />
+                          <span>开启深度思考（关闭可大幅降低等待时长）</span>
+                        </div>
                       </div>
 
                       {provider.models.length > 0 && (
@@ -1357,6 +1465,216 @@ export default function AdminAISettingsPanel() {
         </>
       )}
 
+      {subTab === 'scenes' && (
+        <section className="admin-panel admin-scene-routing" aria-label="场景模型路由">
+          <div className="admin-section-head">
+            <div>
+              <h3 style={{ fontSize: 16 }}>按场景分流模型与思考开关</h3>
+              <p className="hint" style={{ fontSize: 12.5 }}>
+                优先级高于默认供应商：实时对话与打卡评分等高频交互可指定国内极速模型（如 glm-5.3-flash + 关思考），后台出题保留高智商模型
+              </p>
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={applyDomesticFastPreset}
+              >
+                <Zap size={14} />
+                效率场景一键套用国内极速（glm-5.3-flash · 关思考）
+              </button>
+              {draft.scene_models && Object.keys(draft.scene_models).length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={saving}
+                  onClick={() => void saveAllConfig()}
+                >
+                  {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                  保存路由修改
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(['efficiency', 'quality'] as const).map((groupKey) => {
+            const groupItems = sceneRoutes.filter((item) => (
+              groupKey === 'efficiency' ? item.group === 'efficiency' : item.group !== 'efficiency'
+            ))
+            if (groupItems.length === 0) return null
+            return (
+              <div key={groupKey} className="admin-scene-route-group">
+                <div className="admin-scene-route-group__head">
+                  <strong>
+                    {groupKey === 'efficiency' ? '效率优先（实时交互 · 建议国内极速模型 + 关思考）' : '质量优先（后台异步生成）'}
+                  </strong>
+                  <span className="hint" style={{ fontSize: 12 }}>{groupItems.length} 个场景</span>
+                </div>
+                <div className="admin-scene-route-list">
+                  {groupItems.map((route) => {
+                    const binding = effectiveSceneBinding(route.scene_key, route.binding)
+                    const selectedProvider = binding
+                      ? providers.find((item) => item.id === binding.provider_id)
+                      : undefined
+                    const providerModels = selectedProvider?.models ?? []
+                    const thinkVal = binding?.thinking_enabled === false
+                      ? 'false'
+                      : binding?.thinking_enabled === true
+                        ? 'true'
+                        : ''
+                    const badgeText = binding
+                      ? `${
+                        binding.provider_id === 'default'
+                          ? '全局默认'
+                          : (selectedProvider?.name ?? route.binding?.provider_name ?? '已指定')
+                      } · ${binding.model || selectedProvider?.default_model || cfg.model}${
+                        binding.thinking_enabled === false
+                          ? ' · 关思考'
+                          : binding.thinking_enabled === true
+                            ? ' · 开思考'
+                            : ''
+                      }`
+                      : '跟随全局默认'
+
+                    return (
+                      <div key={route.scene_key} className="admin-scene-route-card">
+                        <div className="admin-scene-route-card__top">
+                          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                            <strong>{route.label}</strong>
+                            <span className="admin-pill is-neutral mono">{route.scene_key}</span>
+                          </div>
+                          <span className={`admin-pill ${binding ? 'is-approved' : 'is-neutral'}`}>
+                            {badgeText}
+                          </span>
+                        </div>
+                        {route.description && (
+                          <p className="hint" style={{ fontSize: 12, margin: 0 }}>{route.description}</p>
+                        )}
+                        <div className="admin-scene-route-row__controls">
+                          <label className="admin-field">
+                            <span className="admin-field__label">执行供应商</span>
+                            <select
+                              className="admin-input"
+                              aria-label={`${route.label} 供应商`}
+                              value={binding?.provider_id ?? ''}
+                              onChange={(e) => {
+                                const nextPid = e.target.value
+                                if (!nextPid) {
+                                  updateSceneBinding(route.scene_key, null)
+                                  return
+                                }
+                                const prov = providers.find((item) => item.id === nextPid)
+                                const nextModel = nextPid === 'default'
+                                  ? (binding?.model || cfg.model)
+                                  : (prov?.default_model || prov?.models[0] || '')
+                                updateSceneBinding(route.scene_key, {
+                                  provider_id: nextPid,
+                                  model: nextModel,
+                                  thinking_enabled: binding?.thinking_enabled ?? null,
+                                })
+                              }}
+                            >
+                              <option value="">跟随全局默认（不单独指定）</option>
+                              <option value="default">跟随当前默认配置</option>
+                              {enabledProviders.map((prov) => (
+                                <option key={prov.id} value={prov.id}>
+                                  {prov.name}（{PROTOCOL_LABELS[prov.protocol] ?? prov.protocol}）
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <label className="admin-field">
+                            <span className="admin-field__label">指定模型</span>
+                            {providerModels.length > 0 ? (
+                              <div className="admin-prompt-model-combo">
+                                <select
+                                  className="admin-input"
+                                  aria-label={`${route.label} 预设模型`}
+                                  value={providerModels.includes(binding?.model ?? '') ? (binding?.model ?? '') : '__custom__'}
+                                  disabled={!binding}
+                                  onChange={(e) => {
+                                    if (!binding) return
+                                    if (e.target.value !== '__custom__') {
+                                      updateSceneBinding(route.scene_key, { ...binding, model: e.target.value })
+                                    }
+                                  }}
+                                >
+                                  {providerModels.map((m) => (
+                                    <option key={m} value={m}>{m}</option>
+                                  ))}
+                                  <option value="__custom__">自定义输入…</option>
+                                </select>
+                                <input
+                                  className="admin-input"
+                                  aria-label={`${route.label} 模型名`}
+                                  disabled={!binding}
+                                  value={binding?.model ?? ''}
+                                  placeholder="输入模型名，如 glm-5.3-flash"
+                                  onChange={(e) => {
+                                    if (!binding) return
+                                    updateSceneBinding(route.scene_key, { ...binding, model: e.target.value })
+                                  }}
+                                />
+                              </div>
+                            ) : (
+                              <input
+                                className="admin-input"
+                                aria-label={`${route.label} 模型名`}
+                                disabled={!binding}
+                                value={binding?.model ?? ''}
+                                placeholder={binding ? '输入该供应商下的模型名，如 glm-5.3-flash' : '跟随全局默认模型'}
+                                onChange={(e) => {
+                                  if (!binding) return
+                                  updateSceneBinding(route.scene_key, { ...binding, model: e.target.value })
+                                }}
+                              />
+                            )}
+                          </label>
+
+                          <label className="admin-field">
+                            <span className="admin-field__label">思考开关</span>
+                            <select
+                              className="admin-input"
+                              aria-label={`${route.label} 思考开关`}
+                              disabled={!binding}
+                              value={thinkVal}
+                              onChange={(e) => {
+                                if (!binding) return
+                                const v = e.target.value
+                                updateSceneBinding(route.scene_key, {
+                                  ...binding,
+                                  thinking_enabled: v === 'false' ? false : v === 'true' ? true : null,
+                                })
+                              }}
+                            >
+                              <option value="">跟随供应商</option>
+                              <option value="false">关闭思考（极速）</option>
+                              <option value="true">开启思考</option>
+                            </select>
+                          </label>
+
+                          {binding && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{ alignSelf: 'end' }}
+                              onClick={() => updateSceneBinding(route.scene_key, null)}
+                            >
+                              清除
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
       {subTab === 'prompts' && (
         <div className="admin-prompt-list">
           {cfg.prompts.map((p) => {
@@ -1790,7 +2108,19 @@ export default function AdminAISettingsPanel() {
                   />
                   <span>设为全局默认供应商</span>
                 </div>
+                <div className="admin-provider-switch-row">
+                  <IOSSwitch
+                    size="sm"
+                    checked={providerModal.thinking_enabled}
+                    label="开启深度思考"
+                    onChange={(next) => setProviderModal({ ...providerModal, thinking_enabled: next })}
+                  />
+                  <span>开启深度思考</span>
+                </div>
               </div>
+              <p className="hint" style={{ fontSize: 12, margin: 0 }}>
+                关闭后对 Gemini 注入 thinkingBudget=0、对智谱 GLM 注入 thinking=disabled、对百炼 Qwen 关闭思考，显著降低响应耗时
+              </p>
 
               {modalTestResult && (
                 <div className={`admin-test-result${modalTestResult.ok ? ' is-ok' : ' is-bad'}`}>

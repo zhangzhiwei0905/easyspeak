@@ -67,7 +67,7 @@ async def _call_json_llm(
     timeout: float = 40.0,
     scene: Optional[str] = None,
 ) -> dict[str, Any]:
-    cfg = resolve_provider(db)
+    cfg = resolve_provider(db, scene_key=scene)
     if not cfg.api_key:
         raise CampAIError("ai_unavailable", "AI 服务未配置")
     # Never hold an open read transaction across an upstream network request.

@@ -186,7 +186,7 @@ async def evaluate_transcript(
     prompt: dict,
     transcript: str,
 ) -> tuple[dict, dict]:
-    cfg = resolve_provider(db)
+    cfg = resolve_provider(db, scene_key="speaking_eval")
     if not cfg.api_key:
         raise SpeakingEvaluatorError("evaluator_unavailable")
     db.rollback()
@@ -386,7 +386,7 @@ async def generate_summary(
     deterministic: dict,
     attempts_by_sequence: dict[int, Any],
 ) -> tuple[dict, str]:
-    cfg = resolve_provider(db)
+    cfg = resolve_provider(db, scene_key="speaking_summary")
     if not cfg.api_key:
         raise SpeakingEvaluatorError("evaluator_unavailable")
     prompt = build_summary_prompt(scene, deterministic, attempts_by_sequence)

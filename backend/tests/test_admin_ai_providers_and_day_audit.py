@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -41,6 +42,8 @@ from app.utils.provider import (  # noqa: E402
     _extract_sse_thinking_piece,
     chat_completion,
     chat_completion_stream,
+    close_pooled_clients,
+    _build_async_client,
     fetch_provider_models,
     iter_anthropic_sse_pieces,
     iter_gemini_sse_pieces,
@@ -477,6 +480,91 @@ class MultiProtocolUnitTest(unittest.IsolatedAsyncioTestCase):
                     out = await chat_completion(gem_cfg, [{"role": "user", "content": "hi"}])
                 self.assertEqual(out, "pong")
                 self.assertNotIn("proxy", client_cls.call_args.kwargs)
+
+    async def test_thinking_disabled_wire_parameters_by_protocol(self):
+        msgs = [{"role": "user", "content": "hi"}]
+
+        gem_off = ProviderConfig(
+            "https://generativelanguage.googleapis.com/v1beta",
+            "gk-1",
+            "gemini-3.8-flash",
+            0.4,
+            protocol="gemini",
+            thinking_enabled=False,
+        )
+        _, _, p_gem_off = _build_protocol_request(gem_off, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertEqual(p_gem_off["generationConfig"].get("thinkingConfig"), {"thinkingBudget": 0})
+
+        gem_on = ProviderConfig(
+            "https://generativelanguage.googleapis.com/v1beta",
+            "gk-1",
+            "gemini-3.8-flash",
+            0.4,
+            protocol="gemini",
+            thinking_enabled=True,
+        )
+        _, _, p_gem_on = _build_protocol_request(gem_on, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertNotIn("thinkingConfig", p_gem_on["generationConfig"])
+
+        zp_off = ProviderConfig(
+            "https://open.bigmodel.cn/api/coding/paas/v4",
+            "zk-1",
+            "glm-5.3-flash",
+            0.4,
+            protocol="openai_compatible",
+            thinking_enabled=False,
+        )
+        _, _, p_zp_off = _build_protocol_request(zp_off, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertEqual(p_zp_off.get("thinking"), {"type": "disabled"})
+
+        qwen_off = ProviderConfig(
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qk-1",
+            "qwen-plus",
+            0.4,
+            protocol="openai_compatible",
+            thinking_enabled=False,
+        )
+        _, _, p_qwen_off = _build_protocol_request(qwen_off, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertIs(p_qwen_off.get("enable_thinking"), False)
+
+        other_off = ProviderConfig(
+            "https://newapi.example.com/v1",
+            "ok-1",
+            "gpt-4o",
+            0.4,
+            protocol="openai_compatible",
+            thinking_enabled=False,
+        )
+        _, _, p_other_off = _build_protocol_request(other_off, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertNotIn("thinking", p_other_off)
+        self.assertNotIn("enable_thinking", p_other_off)
+
+    async def test_pooled_async_client_reuse_close_and_empty_timeout_error(self):
+        try:
+            async with _build_async_client(10.0, None) as c1:
+                async with _build_async_client(10.0, None) as c2:
+                    self.assertIs(c1, c2)
+                async with _build_async_client(10.0, "http://127.0.0.1:7890") as c3:
+                    self.assertIsNot(c1, c3)
+                    async with _build_async_client(10.0, "http://127.0.0.1:7890") as c4:
+                        self.assertIs(c3, c4)
+            await close_pooled_clients()
+            self.assertTrue(c1.is_closed)
+            self.assertTrue(c3.is_closed)
+            async with _build_async_client(10.0, None) as c5:
+                self.assertIsNot(c1, c5)
+        finally:
+            await close_pooled_clients()
+
+        cfg = ProviderConfig("https://example.com/v1", "key-1", "m1", 0.5, protocol="openai_compatible")
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.post = AsyncMock(
+                side_effect=httpx.ReadTimeout("")
+            )
+            with self.assertRaises(ProviderError) as ctx:
+                await chat_completion(cfg, [{"role": "user", "content": "hi"}])
+        self.assertIn("ReadTimeout", str(ctx.exception))
 
 
 class AdminProvidersAndDayAuditTest(unittest.TestCase):
@@ -1261,6 +1349,110 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
             done_pw = wait_thread_and_get(pw_job["id"], "prewarm-99")
         self.assertEqual(done_pw["status"], "done", done_pw)
         self.assertEqual(done_pw["progress"], 100)
+
+    def test_provider_thinking_toggle_scene_routing_priority_and_cleanup(self):
+        gem = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "Gemini",
+            "protocol": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "api_key": "gk-secret-1",
+            "models": ["gemini-3.8-flash"],
+            "default_model": "gemini-3.8-flash",
+            "thinking_enabled": False,
+            "is_default": True,
+        }).json()
+        self.assertIs(gem["thinking_enabled"], False)
+
+        zhipu = self.client.post("/api/v1/admin/ai/providers", headers=ADMIN_KEY, json={
+            "name": "智谱 coding plan",
+            "protocol": "openai_compatible",
+            "base_url": "https://open.bigmodel.cn/api/coding/paas/v4",
+            "api_key": "zk-secret-1",
+            "models": ["glm-5.4", "glm-5.3-flash"],
+            "default_model": "glm-5.4",
+            "thinking_enabled": True,
+        }).json()
+        self.assertIs(zhipu["thinking_enabled"], True)
+
+        cfg_init = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
+        self.assertEqual(len(cfg_init["scene_routes"]), 9)
+
+        # Invalid scene_key rejected
+        bad_resp = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "scene_models": {"unknown_scene": {"provider_id": zhipu["id"], "model": "glm-5.3-flash"}},
+        })
+        self.assertEqual(bad_resp.status_code, 400)
+
+        # Bind conversation_hints with explicit thinking_enabled=False and camp_roleplay_turn inheriting provider
+        ok_resp = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
+            "scene_models": {
+                "conversation_hints": {
+                    "provider_id": zhipu["id"],
+                    "model": "glm-5.3-flash",
+                    "thinking_enabled": False,
+                },
+                "camp_roleplay_turn": {
+                    "provider_id": zhipu["id"],
+                    "model": "glm-5.3-flash",
+                },
+            },
+        })
+        self.assertEqual(ok_resp.status_code, 200)
+
+        with self.SessionLocal() as db:
+            def_cfg = resolve_provider(db)
+            self.assertEqual(def_cfg.model, "gemini-3.8-flash")
+            self.assertIs(def_cfg.thinking_enabled, False)
+
+            hints_cfg = resolve_provider(db, scene_key="conversation_hints")
+            self.assertEqual(hints_cfg.provider_id, zhipu["id"])
+            self.assertEqual(hints_cfg.model, "glm-5.3-flash")
+            self.assertIs(hints_cfg.thinking_enabled, False)
+
+            rp_cfg = resolve_provider(db, scene_key="camp_roleplay_turn")
+            self.assertEqual(rp_cfg.model, "glm-5.3-flash")
+            self.assertIs(rp_cfg.thinking_enabled, True)
+
+        # Toggle Zhipu provider thinking_enabled off -> inheriting route picks it up automatically
+        upd = self.client.put(f"/api/v1/admin/ai/providers/{zhipu['id']}", headers=ADMIN_KEY, json={
+            "thinking_enabled": False,
+        })
+        self.assertEqual(upd.status_code, 200)
+        self.assertIs(upd.json()["thinking_enabled"], False)
+        with self.SessionLocal() as db:
+            rp_cfg_after = resolve_provider(db, scene_key="camp_roleplay_turn")
+            self.assertIs(rp_cfg_after.thinking_enabled, False)
+
+        # Provider test endpoint passes thinking_enabled into Gemini payload
+        captured_payloads = []
+
+        class FakeResp:
+            status_code = 200
+
+            def json(self):
+                return {"candidates": [{"content": {"parts": [{"text": "pong"}]}, "finishReason": "STOP"}]}
+
+        async def fake_post(*args, **kwargs):
+            captured_payloads.append(kwargs.get("json"))
+            return FakeResp()
+
+        with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+            client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post)
+            test_res = self.client.post("/api/v1/admin/ai/providers/test", headers=ADMIN_KEY, json={
+                "provider_id": gem["id"],
+                "thinking_enabled": False,
+            })
+        self.assertEqual(test_res.status_code, 200)
+        self.assertTrue(test_res.json()["ok"])
+        self.assertEqual(captured_payloads[0]["generationConfig"].get("thinkingConfig"), {"thinkingBudget": 0})
+
+        # Deleting provider cleans up scene bindings automatically
+        self.client.delete(f"/api/v1/admin/ai/providers/{zhipu['id']}", headers=ADMIN_KEY)
+        cfg_after_del = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
+        hints_route = next(r for r in cfg_after_del["scene_routes"] if r["scene_key"] == "conversation_hints")
+        self.assertIsNone(hints_route["binding"])
+        with self.SessionLocal() as db:
+            self.assertEqual(resolve_provider(db, scene_key="conversation_hints").model, "gemini-3.8-flash")
 
 
 if __name__ == "__main__":

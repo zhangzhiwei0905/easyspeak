@@ -418,7 +418,10 @@ class CampTests(CampTestBase):
 
     def test_day_unlock_window_unlock_all_expiry_and_makeup(self):
         day1_date = date(2026, 12, 17)
-        with patch.object(camp_utils, "camp_today", return_value=day1_date):
+        with (
+            patch.object(camp_utils, "camp_today", return_value=day1_date),
+            patch.object(camp, "camp_today", return_value=day1_date),
+        ):
             self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
             self._complete_day0()
             self.assertEqual(self.client.get("/api/v1/camp/travel").json()["window_days"], 7)
@@ -429,7 +432,10 @@ class CampTests(CampTestBase):
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/2").status_code, 403)
 
         # Day 3 on calendar -> days 1..3 unlocked, day 4 locked
-        with patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)):
+        with (
+            patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)),
+            patch.object(camp, "camp_today", return_value=day1_date + timedelta(days=2)),
+        ):
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/3").status_code, 200)
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/4").status_code, 403)
 
@@ -439,7 +445,10 @@ class CampTests(CampTestBase):
             json={"action": "unlock_all"},
             headers=ADMIN_HEADERS,
         )
-        with patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)):
+        with (
+            patch.object(camp_utils, "camp_today", return_value=day1_date + timedelta(days=2)),
+            patch.object(camp, "camp_today", return_value=day1_date + timedelta(days=2)),
+        ):
             self.assertEqual(self.client.get("/api/v1/camp/travel/days/7").status_code, 200)
 
         # Lock normal and advance past 7-day window -> expired -> makeup extends 3 days
@@ -449,7 +458,10 @@ class CampTests(CampTestBase):
             headers=ADMIN_HEADERS,
         )
         expired_day = day1_date + timedelta(days=7)
-        with patch.object(camp_utils, "camp_today", return_value=expired_day):
+        with (
+            patch.object(camp_utils, "camp_today", return_value=expired_day),
+            patch.object(camp, "camp_today", return_value=expired_day),
+        ):
             home = self.client.get("/api/v1/camp/travel/home").json()
             self.assertEqual(home["enrollment"]["status"], "expired")
             self.assertTrue(home["makeup_available"])

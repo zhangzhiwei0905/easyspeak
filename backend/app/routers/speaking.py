@@ -62,7 +62,7 @@ def _require_enabled() -> None:
 
 
 def _providers_ready(db: Session, settings) -> bool:
-    return speaking_audio.provider_ready(settings) and bool(resolve_provider(db).api_key)
+    return speaking_audio.provider_ready(settings) and bool(resolve_provider(db, scene_key="speaking_eval").api_key)
 
 
 def _require_ready(db: Session, settings) -> None:
@@ -732,7 +732,7 @@ async def submit_attempt(
         if transcript.audio_duration_seconds is not None
         else duration_ms / 1000
     )
-    attempt.evaluator_provider = resolve_provider(db).base_url
+    attempt.evaluator_provider = resolve_provider(db, scene_key="speaking_eval").base_url
     attempt.evaluator_model = evaluator["model"]
     attempt.evaluator_is_deepseek = bool(evaluator["is_deepseek"])
     attempt.feedback_json = feedback

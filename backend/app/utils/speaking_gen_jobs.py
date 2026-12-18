@@ -163,7 +163,7 @@ async def _generate_questions(
     existing: list[str],
     focus: str,
 ) -> tuple[SpeakingGenerationPayload, str]:
-    cfg = resolve_provider(db)
+    cfg = resolve_provider(db, scene_key="speaking_question_gen")
     if not cfg.api_key:
         raise RuntimeError("文本 LLM 未配置")
     system, user = _job_prompt(category, existing, focus)

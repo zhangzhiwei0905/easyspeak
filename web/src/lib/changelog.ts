@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.28.33',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-18 09:05:52',
+    summary: 'AI 响应提速与分场景模型路由上线：1. 模型供应商新增「深度思考」开关（支持 Gemini 关闭 thinkingBudget、智谱 GLM 关闭 thinking 与百炼 Qwen 关闭思考），交互延迟显著下降；2. 底层复用 httpx 长连接池减少跨洋与国内 TLS 握手，并补全超时错误类名便于排障；3. 管理后台新增「场景模型路由」，支持将实时回复提示、翻译与训练营对话/评分等效率优先场景分流至国内极速模型（如 glm-5.3-flash）并关闭思考。',
+  },
+  {
     version: '0.28.32',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-17 19:02:24',

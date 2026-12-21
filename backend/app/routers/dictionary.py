@@ -1,8 +1,8 @@
-"""双击查词：有道词典 jsonapi 的服务端代理 + 本地缓存。
+"""划词查词：本地 dict_words 缓存 → 离线 ECDICT 词库 → 本地课程词库 → 有道 jsonapi 代理。
 
 与 tts.py 同思路：上游请求全部走服务器（同源、超时可控、iOS 不受限），
-命中后写入 dict_words 表，同一单词只打一次上游。开源词典数据（如
-ECDICT）以后可以批量导入同一张表，路由无需改动。
+命中后写入 dict_words 表，同一单词只打一次。
+离线 ECDICT SQLite（由 backend/scripts/build_ecdict.py 生成）存在时优先本地秒查、零外部依赖。
 """
 import logging
 import re
@@ -12,15 +12,25 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from jose import jwt
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.models.dict_word import DictWord
 from app.models.favorite import Favorite
+from app.models.phrase import Phrase
 from app.models.user import User
 from app.models.word import Word
+from app.utils.ecdict import (
+    clean_sense as _clean_sense,
+    format_phonetic,
+    lookup_ecdict,
+    normalize_lookup_word as normalize_word,
+)
+from app.utils.phrase_meaning import get_phrase_short_meaning
+from app.utils.publication import public_item
 
 router = APIRouter()
 logger = logging.getLogger("easyspeak.dict")
@@ -29,7 +39,6 @@ settings = get_settings()
 YOUDAO_JSONAPI = "https://dict.youdao.com/jsonapi"
 MAX_LOOKUP_LENGTH = 64
 WORD_RE = re.compile(r"^[a-z][a-z'\-]*(?: [a-z][a-z'\-]*){0,5}$")
-_DUP_POS_RE = re.compile(r"^(conj|prep|adv|adj|n|v|vt|vi)\.\s+\1\.\s+")
 
 _client: Optional[httpx.AsyncClient] = None
 
@@ -59,19 +68,8 @@ def get_user_optional(
         return None
 
 
-def normalize_word(raw: str) -> str:
-    return re.sub(r"\s+", " ", raw.strip()).lower().replace("’", "'")
-
-
 def is_valid_lookup_query(word: str) -> bool:
     return 0 < len(word) <= MAX_LOOKUP_LENGTH and bool(WORD_RE.match(word))
-
-
-def _clean_sense(raw: object) -> str:
-    text = str(raw).strip()
-    if not text:
-        return ""
-    return _DUP_POS_RE.sub(r"\1. ", text)
 
 
 def _extract_tr_texts(trs: list) -> list[str]:
@@ -140,9 +138,7 @@ def _parse_youdao(data: dict, query: str = "") -> dict:
         )
 
     deduped = list(dict.fromkeys(lines))
-    if phonetic and not phonetic.startswith("/"):
-        phonetic = f"/{phonetic}/"
-    return {"phonetic": phonetic or None, "translation": deduped[:8]}
+    return {"phonetic": format_phonetic(phonetic), "translation": deduped[:8]}
 
 
 async def _fetch_youdao(word: str) -> Optional[dict]:
@@ -157,26 +153,83 @@ async def _fetch_youdao(word: str) -> Optional[dict]:
     return _parse_youdao(data, word)
 
 
+def _lookup_ecdict(word: str) -> Optional[dict]:
+    return lookup_ecdict(word)
+
+
+def _lookup_course_vocab(db: Session, word: str) -> Optional[dict]:
+    """Check published course Word/Phrase definitions before calling upstream."""
+    course_word = (
+        db.query(Word)
+        .filter(func.lower(func.trim(Word.word)) == word, public_item(Word))
+        .order_by(Word.id.asc())
+        .first()
+    )
+    if course_word and (course_word.meaning or "").strip():
+        meaning = course_word.meaning.strip()
+        pos = (course_word.part_of_speech or "").strip()
+        if pos and not meaning.lower().startswith(pos.lower()):
+            line = f"{pos} {meaning}"
+        else:
+            line = meaning
+        return {
+            "phonetic": format_phonetic(course_word.phonetic),
+            "translation": [line],
+        }
+
+    course_phrase = (
+        db.query(Phrase)
+        .filter(func.lower(func.trim(Phrase.phrase)) == word, public_item(Phrase))
+        .order_by(Phrase.id.asc())
+        .first()
+    )
+    if course_phrase:
+        meaning = (get_phrase_short_meaning(course_phrase) or course_phrase.meaning or "").strip()
+        if meaning:
+            return {"phonetic": None, "translation": [meaning]}
+    return None
+
+
+def _cache_dict_word(db: Session, word: str, phonetic: Optional[str], translation: list[str]) -> DictWord:
+    entry = DictWord(
+        word=word,
+        phonetic=format_phonetic(phonetic),
+        translation="\n".join(translation),
+    )
+    db.add(entry)
+    try:
+        db.commit()
+        db.refresh(entry)
+        return entry
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(DictWord).filter(DictWord.word == word).first()
+        if existing is not None:
+            return existing
+        raise
+
+
 async def lookup_word_entry(db: Session, word: str) -> DictWord:
-    """缓存优先取词条；未收录走上游并落库。404=未收录，502=上游不可用。"""
+    """多层查词：dict_words 缓存 → 离线 ECDICT → 本地课程词库 → 有道代理。404=未收录，502=上游不可用。"""
     entry = db.query(DictWord).filter(DictWord.word == word).first()
     if entry:
         return entry
+
+    local = _lookup_ecdict(word)
+    if local and local["translation"]:
+        return _cache_dict_word(db, word, local["phonetic"], local["translation"])
+
+    course = _lookup_course_vocab(db, word)
+    if course and course["translation"]:
+        return _cache_dict_word(db, word, course["phonetic"], course["translation"])
+
     fetched = await _fetch_youdao(word)
     if fetched is None:
         logger.warning("dict upstream failed for %r", word)
         raise HTTPException(status_code=502, detail="词典服务暂时不可用，请稍后再试")
     if not fetched["translation"]:
         raise HTTPException(status_code=404, detail="词典未收录该词")
-    entry = DictWord(
-        word=word,
-        phonetic=fetched["phonetic"],
-        translation="\n".join(fetched["translation"]),
-    )
-    db.add(entry)
-    db.commit()
-    db.refresh(entry)
-    return entry
+    return _cache_dict_word(db, word, fetched["phonetic"], fetched["translation"])
 
 
 def is_dict_favorited(db: Session, openid: str, dict_word_id: int) -> bool:
@@ -209,7 +262,7 @@ async def lookup(
     user: Optional[User] = Depends(get_user_optional),
     db: Session = Depends(get_db),
 ):
-    """查一个英文单词或短语：本地缓存 → 有道 jsonapi → 落库缓存。"""
+    """查一个英文单词或短语：本地缓存 → 离线 ECDICT → 本地课程词库 → 有道 jsonapi。"""
     w = normalize_word(word)
     if not is_valid_lookup_query(w):
         raise HTTPException(status_code=422, detail="请选择 1–6 个英文单词或短语")

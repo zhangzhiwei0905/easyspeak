@@ -58,6 +58,14 @@ export function lookupQueryFromRange(range: LookupRange): string {
     .join(' ')
 }
 
+export function isFinePointer(): boolean {
+  return (
+    typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(pointer: fine)').matches
+  )
+}
+
 export function isCoarsePointer(): boolean {
   return (
     typeof window !== 'undefined'

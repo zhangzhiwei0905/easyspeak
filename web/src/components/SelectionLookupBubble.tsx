@@ -8,12 +8,14 @@ export default function SelectionLookupBubble({
   query,
   x,
   y,
+  portalContainer,
   onLookup,
   onDismiss,
 }: {
   query: string
   x: number
   y: number
+  portalContainer?: HTMLElement | null
   onLookup: () => void
   onDismiss: () => void
 }) {
@@ -65,6 +67,6 @@ export default function SelectionLookupBubble({
       <Search size={13} aria-hidden />
       <span>查释义 · {query}</span>
     </button>,
-    document.body,
+    portalContainer ?? document.body,
   )
 }

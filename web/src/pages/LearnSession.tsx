@@ -31,6 +31,7 @@ import {
   sealMemoryActivity, type MemoryActivityDraft,
 } from '../lib/memoryActivity'
 import DoubleClickLookupText from '../components/DoubleClickLookupText'
+import { isFinePointer } from '../lib/lookupSelection'
 import {
   learningOwnerScope, draftKey, readDraft, readLearningResult, persistLearningResult, submitLearningResult, preserveLearningData,
   fetchServerLearnDraft, saveServerLearnDraft, deleteServerLearnDraft,
@@ -580,11 +581,13 @@ function LearnSessionInner() {
       : activeQuizEntry.item.stage3_quiz
     : null
 
-  const submitQuiz = () => {
-    if (!selectedKey || !quiz || !activeQuizEntry || submitted) return
-    const ok = selectedKey === quiz.answer
-    if (!recordFirst(`${activeQuizEntry.item.type}:${activeQuizEntry.item.id}:stage${activeQuizEntry.stage}`, selectedKey, !ok)) return
+  const submitQuiz = (keyOverride?: string) => {
+    const key = keyOverride ?? selectedKey
+    if (!key || !quiz || !activeQuizEntry || submitted) return
+    const ok = key === quiz.answer
+    if (!recordFirst(`${activeQuizEntry.item.type}:${activeQuizEntry.item.id}:stage${activeQuizEntry.stage}`, key, !ok)) return
     if (!answerAudio.start(ok, itemText(activeQuizEntry.item))) return
+    setSelectedKey(key)
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     const itemId = activeQuizEntry.item.id
@@ -1292,19 +1295,32 @@ function LearnSessionInner() {
               已掌握
             </button>
           </div>
-          <div className="prompt" style={{ textAlign: 'left' }}>{quiz.question}</div>
+          <div className="prompt" style={{ textAlign: 'left' }}><DoubleClickLookupText text={quiz.question} /></div>
           <div className="opts">
             {quiz.options.map((opt) => {
               const isSel = selectedKey === opt.key
               const isAnswer = submitted && opt.key === quiz.answer
               const isWrongPick = submitted && isSel && opt.key !== quiz.answer
               const isDim = submitted && !isSel && opt.key !== quiz.answer
+              const optClass = `opt${isSel && !submitted ? ' is-selected' : ''}${isAnswer ? ' is-correct' : ''}${isWrongPick ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`
+              if (submitted) {
+                return (
+                  <div key={opt.key} className={`${optClass} is-submitted`}>
+                    <span className="opt__key">{opt.key}</span>
+                    <span className="opt__text"><DoubleClickLookupText text={opt.text} /></span>
+                  </div>
+                )
+              }
               return (
                 <button
                   key={opt.key}
-                  className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAnswer ? ' is-correct' : ''}${isWrongPick ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
-                  disabled={submitted}
+                  className={optClass}
                   onClick={() => setSelectedKey(opt.key)}
+                  onDoubleClick={() => {
+                    if (!isFinePointer() || submitted) return
+                    setSelectedKey(opt.key)
+                    submitQuiz(opt.key)
+                  }}
                 >
                   <span className="opt__key">{opt.key}</span>
                   <span className="opt__text">{opt.text}</span>
@@ -1320,7 +1336,7 @@ function LearnSessionInner() {
               {selectedKey !== quiz.answer && (
                 <div className="feedback__sub">
                   正确答案：{quiz.answer}.{' '}
-                  {quiz.options.find((o) => o.key === quiz.answer)?.text}
+                  <DoubleClickLookupText text={quiz.options.find((o) => o.key === quiz.answer)?.text ?? ''} />
                 </div>
               )}
               <AnswerDetails meaning={activeQuizEntry.item.meaning} hint={quiz.hint} />
@@ -1449,7 +1465,7 @@ function LearnSessionInner() {
                   <AnswerDetails meaning={recallItem.meaning} />
                   {!wordSelectOk && recallItem.stage4_quiz && (
                     <div className="feedback__sub serif">
-                      {recallItem.stage4_quiz.correct_phrase}
+                      <DoubleClickLookupText text={recallItem.stage4_quiz.correct_phrase} />
                     </div>
                   )}
                 </AnswerFeedback>
@@ -1591,7 +1607,7 @@ function LearnSessionInner() {
                             <div className="learn-weak-row__example">
                               <div className="serif">
                                 <strong>例句：</strong>
-                                {w.exampleEn}
+                                <DoubleClickLookupText text={w.exampleEn} />
                               </div>
                               <SpeakButton text={w.exampleEn} source="fish" size={13} />
                             </div>

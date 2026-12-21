@@ -13,6 +13,8 @@ import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
+import DoubleClickLookupText from '../components/DoubleClickLookupText'
+import { isFinePointer } from '../lib/lookupSelection'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
 import { activityRequest, archiveActivity, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryActivity, readActivityValue, persistActivityValue, type MemoryActivityDraft } from '../lib/memoryActivity'
 import { clearQuizDraft, parseQuizCount } from '../lib/quizStorage'
@@ -221,30 +223,35 @@ export default function QuizPlay() {
     setReadyId(qid)
   }
 
-  const currentAnswer = (): string => {
+  const currentAnswer = (keyOverride?: string): string => {
     if (!q) return ''
     if (isReorder) return reorderWords.join(' ')
-    const sel = q.options.find((o) => o.key === selectedKey)
+    const key = keyOverride ?? selectedKey
+    const sel = q.options.find((o) => o.key === key)
     return sel?.text ?? ''
   }
 
-  const isCorrectNow = (): boolean => {
+  const isCorrectNow = (keyOverride?: string): boolean => {
     if (!q) return false
     if (isReorder) return reorderOk
-    const sel = q.options.find((o) => o.key === selectedKey)
+    const key = keyOverride ?? selectedKey
+    const sel = q.options.find((o) => o.key === key)
     return !!sel?.is_answer
   }
 
-  const submit = () => {
-    if (!q || submitted || finished.current || (isReorder ? !reorderDone : !selectedKey)) return
-    const ok = isCorrectNow()
-    const nextAnswers = [...answers, { question_id: q.question_id, question_type: q.question_type, answer: currentAnswer() }]
+  const submit = (keyOverride?: string) => {
+    const key = keyOverride ?? selectedKey
+    if (!q || submitted || finished.current || saving || (isReorder ? !reorderDone : !key)) return
+    const ok = isCorrectNow(key ?? undefined)
+    const answerVal = currentAnswer(key ?? undefined)
+    const nextAnswers = [...answers, { question_id: q.question_id, question_type: q.question_type, answer: answerVal }]
     try {
-      if (q.check_id) recordMemoryAnswer(memory.current, { check_id: q.check_id, answer: currentAnswer() }, !ok)
-      persistQuiz({ submitted: true, answers: nextAnswers, streak: ok ? streak + 1 : 0 })
+      if (q.check_id) recordMemoryAnswer(memory.current, { check_id: q.check_id, answer: answerVal }, !ok)
+      persistQuiz({ selectedKey: key, submitted: true, answers: nextAnswers, streak: ok ? streak + 1 : 0 })
     } catch { setSaveError('无法保存首次回答，草稿已保留，请检查设备存储'); return }
     if (!answerAudio.start(ok)) return
     void flushMemoryCheckpoints(memory.current, api.post).catch(() => { /* Exact checkpoint is durable. */ })
+    setSelectedKey(key)
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     if (ok) {
@@ -447,7 +454,7 @@ export default function QuizPlay() {
           </div>
         )}
 
-        <div className="prompt">{q.prompt}</div>
+        <div className="prompt"><DoubleClickLookupText text={q.prompt} /></div>
 
         {(q.interaction_type === 'choice' || q.interaction_type === 'listening_choice') && (
           <div className="opts">
@@ -456,17 +463,31 @@ export default function QuizPlay() {
               const isAns = submitted && opt.is_answer
               const isWrong = submitted && isSel && !opt.is_answer
               const isDim = submitted && !isSel && !opt.is_answer
+              const optClass = `opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`
+              if (submitted) {
+                return (
+                  <div key={opt.key} className={`${optClass} is-submitted`}>
+                    <span className="opt__key">{opt.key}</span>
+                    <span className="opt__text"><DoubleClickLookupText text={opt.text} /></span>
+                    {isAns && <Check size={16} color="var(--color-success)" />}
+                    {isWrong && <X size={16} color="var(--color-error)" />}
+                  </div>
+                )
+              }
               return (
                 <button
                   key={opt.key}
-                  className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
-                  disabled={submitted || saving}
+                  className={optClass}
+                  disabled={saving}
                   onClick={() => setSelectedKey(opt.key)}
+                  onDoubleClick={() => {
+                    if (!isFinePointer() || submitted || saving || finished.current) return
+                    setSelectedKey(opt.key)
+                    submit(opt.key)
+                  }}
                 >
                   <span className="opt__key">{opt.key}</span>
                   <span className="opt__text">{opt.text}</span>
-                  {isAns && <Check size={16} color="var(--color-success)" />}
-                  {isWrong && <X size={16} color="var(--color-error)" />}
                 </button>
               )
             })}
@@ -529,7 +550,7 @@ export default function QuizPlay() {
         {submitted && (
           <AnswerFeedback correct={isCorrectNow()} title={isCorrectNow() ? '回答正确' : '回答错误'}>
             {!isCorrectNow() && (
-              <div className="feedback__sub serif">正确答案：{answerText}</div>
+              <div className="feedback__sub serif">正确答案：<DoubleClickLookupText text={answerText} /></div>
             )}
             <AnswerDetails meaning={q.meaning} explanation={q.explanation}
               hint={q.question_type === 'word_phonetic_choice' ? q.hint : undefined} />
@@ -542,7 +563,7 @@ export default function QuizPlay() {
           <button
             className="btn btn-primary btn-block btn-lg"
             disabled={isReorder ? !reorderDone : !selectedKey}
-            onClick={submit}
+            onClick={() => submit()}
           >
             确认答案
           </button>

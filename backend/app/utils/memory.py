@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal, Mapping, Sequence
 
-from sqlalchemy import and_, update
+from sqlalchemy import and_, func, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -25,6 +25,67 @@ ItemType = Literal["word", "phrase"]
 Source = Literal["learn", "quiz", "review"]
 POLICY_VERSION = "ladder-v1"
 INTERVALS = (1, 3, 7, 15, 30)
+LOAD_BALANCE_WINDOWS: tuple[tuple[int, int], ...] = (
+    (1, 1),    # step 0: base 1d (overflow to +2 only on failure when tomorrow >= threshold)
+    (2, 4),    # step 1: base 3d
+    (5, 9),    # step 2: base 7d
+    (12, 18),  # step 3: base 15d
+    (25, 35),  # step 4: base 30d
+)
+FAILURE_TOMORROW_OVERFLOW_THRESHOLD = 20
+
+
+def choose_balanced_due_on(
+    today: date,
+    step: int,
+    due_counts: Mapping[date, int] | None = None,
+    *,
+    allow_step0_overflow: bool = False,
+) -> date:
+    """Pick the least-loaded due date in the step's window, preferring the base interval on ties."""
+    if due_counts is None:
+        return today + timedelta(days=INTERVALS[step])
+    if step == 0:
+        tomorrow = today + timedelta(days=1)
+        if allow_step0_overflow and due_counts.get(tomorrow, 0) >= FAILURE_TOMORROW_OVERFLOW_THRESHOLD:
+            day2 = today + timedelta(days=2)
+            if due_counts.get(day2, 0) < due_counts.get(tomorrow, 0):
+                return day2
+        return tomorrow
+    low, high = LOAD_BALANCE_WINDOWS[step]
+    base = INTERVALS[step]
+    candidates = [today + timedelta(days=offset) for offset in range(low, high + 1)]
+    return min(
+        candidates,
+        key=lambda day: (
+            due_counts.get(day, 0),
+            abs((day - today).days - base),
+            0 if (day - today).days >= base else 1,
+        ),
+    )
+
+
+def _future_due_counts(
+    db: Session,
+    openid: str,
+    today: date,
+    *,
+    exclude_state_id: int | None = None,
+) -> dict[date, int]:
+    """Count active scheduled items per future day within the load-balancing horizon."""
+    start_day = today + timedelta(days=1)
+    end_day = today + timedelta(days=LOAD_BALANCE_WINDOWS[-1][1])
+    with db.no_autoflush:
+        query = db.query(MemoryState.due_on, func.count(MemoryState.id)).filter(
+            MemoryState.openid == openid,
+            MemoryState.review_excluded == False,
+            MemoryState.due_on >= start_day,
+            MemoryState.due_on <= end_day,
+        )
+        if exclude_state_id is not None:
+            query = query.filter(MemoryState.id != exclude_state_id)
+        rows = query.group_by(MemoryState.due_on).all()
+    return {due_day: int(count) for due_day, count in rows}
 
 
 class MemoryConflict(ValueError):
@@ -82,7 +143,8 @@ class MemoryDecision:
 
 
 def reduce_memory(state: StateSnapshot | None, context: AssessmentSnapshot,
-                  passed: bool | None, today: date) -> Reduction:
+                  passed: bool | None, today: date,
+                  *, due_counts: Mapping[date, int] | None = None) -> Reduction:
     """Pure acceptance-date reducer; no wall clock, IO, or legacy count multiplier."""
     if context.opened_on > today:
         raise ValueError("assessment is from the future")
@@ -105,7 +167,9 @@ def reduce_memory(state: StateSnapshot | None, context: AssessmentSnapshot,
     if not passed:
         counted = due_check or state.checked_on == today
         updated = replace(
-            state, step=0, due_on=today + timedelta(days=1), pending_error=True,
+            state, step=0,
+            due_on=choose_balanced_due_on(today, 0, due_counts, allow_step0_overflow=True),
+            pending_error=True,
             last_failure_on=today, last_failure_version=state.version + 1,
             version=state.version + 1,
             checked_on=today if counted else state.checked_on,
@@ -124,7 +188,7 @@ def reduce_memory(state: StateSnapshot | None, context: AssessmentSnapshot,
         return Reduction(state, "correction_only" if correction else "early_practice", False, False)
     step = min(state.step + 1, 4)
     updated = replace(
-        state, step=step, due_on=today + timedelta(days=INTERVALS[step]),
+        state, step=step, due_on=choose_balanced_due_on(today, step, due_counts),
         pending_error=False, legacy_pending=False, last_promotion_on=today,
         checked_on=today, passed_on=today, version=state.version + 1,
     )
@@ -289,10 +353,12 @@ def apply_memory_outcome(db: Session, user: User, activity_id: str,
             raise MemoryConflict("immutable memory receipt payload conflict")
         return MemoryDecision(receipt.id, True, receipt.result, memory_projection(state))
     _require_active(db)
+    today = _shanghai_date(now)
+    due_counts = _future_due_counts(db, user.openid, today, exclude_state_id=state.id if state else None)
     reduction = reduce_memory(
         _snapshot(state) if state else None,
         AssessmentSnapshot(context.opened_on, context.base_version, context.base_due_on),
-        passed, _shanghai_date(now),
+        passed, today, due_counts=due_counts,
     )
     if context.source != "review" and reduction.passed_check:
         # Quiz/Learn can provide practice evidence, but only a due Review pass advances.
@@ -393,6 +459,110 @@ def apply_known_mastery(db: Session, user: User, activity_id: str,
     db.add(receipt)
     db.flush()
     return MemoryDecision(receipt.id, False, accepted, memory_projection(state))
+
+
+def apply_review_skip_mastery(db: Session, user: User, activity_id: str,
+                              item_type: ItemType, item_id: int, now: datetime) -> MemoryDecision:
+    """Seal an explicit 'mastered · 30d' skip during Review, scheduling in the 25..35d window."""
+    _public_item(db, item_type, item_id, now)
+    with db.no_autoflush:
+        lock_achievement_user(user, db)
+    context = db.query(MemoryAssessment).filter_by(
+        openid=user.openid, activity_id=activity_id, item_type=item_type, item_id=item_id,
+    ).one_or_none()
+    if context is None:
+        raise ValueError("server assessment context required")
+    if context.source != "review":
+        raise ValueError("mastered_30d skip is only allowed in review sessions")
+    evidence = [{"check_id": "__review_mastered_30d__", "mastered_30d": True}]
+    fingerprint = _fingerprint(evidence)
+    state = _state(db, user.openid, item_type, item_id)
+    receipt = db.query(MemoryEvent).filter_by(assessment_id=context.id).one_or_none()
+    if receipt:
+        if receipt.fingerprint != fingerprint:
+            raise MemoryConflict("immutable memory receipt payload conflict")
+        return MemoryDecision(receipt.id, True, receipt.result, memory_projection(state))
+    _require_active(db)
+    today = _shanghai_date(now)
+    now_utc = _as_utc_datetime(now)
+    due_counts = _future_due_counts(db, user.openid, today, exclude_state_id=state.id if state else None)
+    due_on = choose_balanced_due_on(today, 4, due_counts)
+    if state is None:
+        state = MemoryState(
+            openid=user.openid, item_type=item_type, item_id=item_id,
+            word_id=item_id if item_type == "word" else None,
+            phrase_id=item_id if item_type == "phrase" else None,
+            step=4, due_on=due_on, review_excluded=False,
+            pending_error=False, legacy_pending=False,
+            acquired_on=today, acquired_at=now_utc,
+            last_promotion_on=today, checked_on=today, passed_on=today, checked_at=now_utc,
+            version=1, policy_version=POLICY_VERSION, origin="activity",
+        )
+        db.add(state)
+    else:
+        state.step = 4
+        state.due_on = due_on
+        state.review_excluded = False
+        state.pending_error = False
+        state.legacy_pending = False
+        state.last_promotion_on = today
+        state.checked_on = today
+        state.passed_on = today
+        state.checked_at = now_utc
+        state.version += 1
+    db.flush()
+    accepted = {
+        "decision": "review_mastered_skip", "counted_check": True,
+        "passed_check": True, "accepted_on": today.isoformat(),
+        "state": memory_projection(state),
+    }
+    receipt = MemoryEvent(
+        assessment_id=context.id, openid=user.openid, activity_id=activity_id,
+        item_type=item_type, item_id=item_id, source=context.source,
+        fingerprint=fingerprint, evidence=evidence, accepted_at=now_utc,
+        accepted_on=today, result=accepted,
+    )
+    db.add(receipt)
+    db.flush()
+    return MemoryDecision(receipt.id, False, accepted, memory_projection(state))
+
+
+def mark_review_mastered_30d(db: Session, user: User, item_type: ItemType, item_id: int, now: datetime) -> dict:
+    """No-envelope compatibility helper: schedule an item at step 4 in the 25..35d window."""
+    _public_item(db, item_type, item_id, now)
+    with db.no_autoflush:
+        lock_achievement_user(user, db)
+    _require_active(db)
+    state = _state(db, user.openid, item_type, item_id)
+    today = _shanghai_date(now)
+    now_utc = _as_utc_datetime(now)
+    due_counts = _future_due_counts(db, user.openid, today, exclude_state_id=state.id if state else None)
+    due_on = choose_balanced_due_on(today, 4, due_counts)
+    if state is None:
+        state = MemoryState(
+            openid=user.openid, item_type=item_type, item_id=item_id,
+            word_id=item_id if item_type == "word" else None,
+            phrase_id=item_id if item_type == "phrase" else None,
+            step=4, due_on=due_on, review_excluded=False,
+            pending_error=False, legacy_pending=False,
+            acquired_on=today, acquired_at=now_utc,
+            last_promotion_on=today, checked_on=today, passed_on=today, checked_at=now_utc,
+            version=1, policy_version=POLICY_VERSION, origin="activity",
+        )
+        db.add(state)
+    else:
+        state.step = 4
+        state.due_on = due_on
+        state.review_excluded = False
+        state.pending_error = False
+        state.legacy_pending = False
+        state.last_promotion_on = today
+        state.checked_on = today
+        state.passed_on = today
+        state.checked_at = now_utc
+        state.version += 1
+    db.flush()
+    return memory_projection(state)
 
 
 def mark_memory_review_excluded(db: Session, user: User, item_type: ItemType, item_id: int, now: datetime) -> dict:

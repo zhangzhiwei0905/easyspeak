@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     IMAGE_ENABLED: bool = False
     DAILY_IMAGE_DIR: str = "data/daily-images"
 
+    # 本地离线 ECDICT 词典 SQLite 路径（由 backend/scripts/build_ecdict.py 从开源 skywind3000/ECDICT 生成；
+    # 文件存在时优先离线查词，未命中再回退本地课程词库与有道代理；留空或文件不存在时自动跳过）
+    ECDICT_DB_PATH: str = "data/dict/ecdict.sqlite"
+
     # 阿里云 OSS（可选；四项都填了图片就存 OSS，留空存本地 DAILY_IMAGE_DIR）。
     # 复用 forjing 项目的私有桶（RAM 子账号仅授该桶 Put/Get/Delete），独立 easyspeak/ 前缀。
     OSS_BUCKET: str = ""

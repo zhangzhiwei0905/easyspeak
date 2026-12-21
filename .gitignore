@@ -15,6 +15,7 @@ node_modules/
 *.db-journal
 *.sqlite
 *.sqlite3
+backend/data/dict/
 
 # --- Python ---
 __pycache__/

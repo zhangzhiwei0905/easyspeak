@@ -179,7 +179,7 @@ export interface MemoryAnswer {
 }
 export interface MemorySubmission extends MemoryActivityContext {
   items: { item_type: 'word' | 'phrase'; item_id: number; answers?: MemoryAnswer[];
-    receipt_id?: number; completion_answers?: MemoryAnswer[]; known?: boolean }[]
+    receipt_id?: number; completion_answers?: MemoryAnswer[]; known?: boolean; mastered_30d?: boolean }[]
 }
 export interface MemoryResult {
   item_type: 'word' | 'phrase'
@@ -427,6 +427,8 @@ export interface ReviewOverview {
   review_schedule?: ReviewScheduleCount[]
   projection_version?: number
   due_count: number
+  recommended_batch_size?: number
+  daily_target?: number
   excluded_count?: number
   today_review_count: number
   calendar_dates: CalendarDayDetail[]

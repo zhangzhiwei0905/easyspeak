@@ -962,7 +962,15 @@ class ReviewQuizApiTest(unittest.TestCase):
         finally:
             db.close()
 
-        due = self.client.get("/api/v1/review/due")
+        due_default = self.client.get("/api/v1/review/due")
+        self.assertEqual(due_default.status_code, 200)
+        default_body = due_default.json()
+        self.assertEqual(default_body["total"], 105)
+        self.assertEqual(len(default_body["items"]), 20)
+        self.assertEqual(len({(item["item_type"], item["id"]) for item in default_body["items"]}), 20)
+        self.assertTrue(all(len(item["review_quizzes"]) == 1 for item in default_body["items"]))
+
+        due = self.client.get("/api/v1/review/due?limit=100")
         self.assertEqual(due.status_code, 200)
         body = due.json()
         self.assertEqual(body["total"], 105)

@@ -22,8 +22,8 @@ from app.models.word import Word
 from app.schemas.memory_activity import MemorySubmission
 from app.utils.memory import (
     CheckEvidence, MemoryConflict, MemoryDisabled, apply_known_mastery,
-    apply_memory_outcome, claim_memory_activity, open_memory_assessment,
-    reference_memory_receipt,
+    apply_memory_outcome, apply_review_skip_mastery, claim_memory_activity,
+    open_memory_assessment, reference_memory_receipt,
 )
 from app.utils.activity import _shanghai_date
 from app.utils.publication import public_item, study_business_date
@@ -153,6 +153,16 @@ def apply_submission(db: Session, user: User, payload: MemorySubmission, source:
         required = checks_by_item.get((item.item_type, item.item_id))
         if not required:
             raise ValueError("item was not issued")
+        if item.known and item.mastered_30d:
+            raise ValueError("cannot combine known and mastered_30d")
+        if item.mastered_30d:
+            if source != "review" or checkpoint:
+                raise ValueError("mastered_30d skip is only allowed when completing a review item")
+            if item.receipt_id is not None or item.answers or item.completion_answers:
+                raise ValueError("mastered_30d skip cannot include answers or receipt_id")
+            decision = apply_review_skip_mastery(db, user, payload.activity_id, item.item_type, item.item_id, now)
+            decisions.append({"item_type": item.item_type, "item_id": item.item_id, **asdict(decision)})
+            continue
         if item.known:
             if source != "learn" or checkpoint:
                 raise ValueError("known skip is only allowed when finalizing a learn session")

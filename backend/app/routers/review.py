@@ -39,7 +39,7 @@ from app.schemas.user import (
     ReviewOverviewResponse,
     ReviewScheduleCount,
 )
-from app.utils.memory import INTERVALS, restore_memory_review
+from app.utils.memory import INTERVALS, mark_review_mastered_30d, restore_memory_review
 from app.utils.memory_projection import QUEUE_FILTERS, memory_enabled, public_memory
 from app.utils.learning_progress import has_formal_progress
 from app.utils.spaced_repetition import (
@@ -61,6 +61,7 @@ from app.utils.activity import (
     _as_utc_datetime,
     _calculate_active_streak_days,
     _latest_activity_sources,
+    _shanghai_date,
     activity_snapshot,
     study_business_date,
     update_legacy_study_day,
@@ -123,8 +124,49 @@ WORD_REVIEW_QUESTION_TYPES = {
     "word_phonetic_choice",
     "word_context_choice",
 }
+DEFAULT_REVIEW_BATCH_SIZE = 20
+DAILY_REVIEW_TARGET = 20
 REVIEW_DUE_BATCH_LIMIT = 100
+FRESH_OVERDUE_DAYS = 3
 ALL_REVIEW_QUESTION_TYPES = PHRASE_REVIEW_QUESTION_TYPES | WORD_REVIEW_QUESTION_TYPES | {"phrase_listening_choice"}
+
+
+def _prioritize_due_items(items, today: date):
+    """Mix fresh/low-step due items (3) with newest-overdue backlog (1) to avoid failure cascades."""
+    fresh_cutoff = today - timedelta(days=FRESH_OVERDUE_DAYS)
+    fresh = [
+        item for item in items
+        if item.state.due_on >= fresh_cutoff or item.state.pending_error
+    ]
+    backlog = [
+        item for item in items
+        if item.state.due_on < fresh_cutoff and not item.state.pending_error
+    ]
+    fresh.sort(key=lambda it: (
+        0 if it.state.due_on == today else 1,
+        it.state.step,
+        -it.state.due_on.toordinal(),
+        it.state.item_type,
+        it.state.item_id,
+    ))
+    backlog.sort(key=lambda it: (
+        -it.state.due_on.toordinal(),
+        -it.state.step,
+        it.state.item_type,
+        it.state.item_id,
+    ))
+    ordered = []
+    fi = 0
+    bi = 0
+    while fi < len(fresh) or bi < len(backlog):
+        for _ in range(3):
+            if fi < len(fresh):
+                ordered.append(fresh[fi])
+                fi += 1
+        if bi < len(backlog):
+            ordered.append(backlog[bi])
+            bi += 1
+    return ordered
 
 
 def _normalize_review_question_type(value: Optional[str]) -> Optional[str]:
@@ -752,6 +794,8 @@ def get_review_overview(
         memory=MemoryCounts(**projection.counts) if projection is not None else None,
         review_schedule=_review_schedule(projection),
         due_count=due_count,
+        recommended_batch_size=DEFAULT_REVIEW_BATCH_SIZE,
+        daily_target=DAILY_REVIEW_TARGET,
         excluded_count=excluded_count,
         today_review_count=today_review_count,
         calendar_dates=calendar_dates,
@@ -809,6 +853,7 @@ def get_due_reviews(
     memory_version: Optional[int] = None,
     queue_filter: str = "due",
     item_keys: Optional[str] = None,
+    limit: int = Query(DEFAULT_REVIEW_BATCH_SIZE, ge=1, le=REVIEW_DUE_BATCH_LIMIT),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -825,7 +870,7 @@ def get_due_reviews(
             db.commit()
             return ReviewDueResponse.model_validate(previous.response)
     if mode != "disabled":
-        return _memory_due(db, user, activity_id, memory_version, now, queue_filter, item_keys, mode)
+        return _memory_due(db, user, activity_id, memory_version, now, queue_filter, item_keys, mode, limit=limit)
     review_cutoff = today_review_cutoff(now)
     due_records = (
         db.query(UserProgress)
@@ -855,7 +900,7 @@ def get_due_reviews(
     phrase_by_id = {p.id: p for p in phrase_pool}
     word_by_id = {w.id: w for w in word_pool}
     learned_phrase_pool, learned_word_pool = _learned_review_pools(db, user.openid, phrase_pool, word_pool)
-    batch_records = unique_records[:REVIEW_DUE_BATCH_LIMIT]
+    batch_records = unique_records[:limit]
     batch_keys = [
         ("phrase", record.phrase_id) if record.phrase_id else ("word", record.word_id)
         for record in batch_records
@@ -894,14 +939,26 @@ def complete_review(
             raise ValueError("review finalization requires exactly this item")
         if not has_formal_progress(db, user.openid, update.item_type, update.item_id):
             raise ValueError("review requires formally learned content")
-        activity, decisions = apply_submission(db, user, update.memory, "review", now)
-        claimed = claim_final(db, user, update.memory, "review", f"item:{update.item_type}:{update.item_id}",
-                              {"item_type": update.item_type, "item_id": update.item_id}, decisions, now)
         submitted = update.memory.items[0]
-        raw = submitted.completion_answers if submitted.receipt_id is not None else submitted.answers
+        is_mastered_30d = bool(update.mastered_30d or submitted.mastered_30d)
+        if is_mastered_30d:
+            submitted.mastered_30d = True
+        activity, decisions = apply_submission(db, user, update.memory, "review", now)
+        claim_payload = {
+            "item_type": update.item_type,
+            "item_id": update.item_id,
+            **({"mastered_30d": True} if is_mastered_30d else {}),
+        }
+        claimed = claim_final(db, user, update.memory, "review", f"item:{update.item_type}:{update.item_id}",
+                              claim_payload, decisions, now)
         checks = {check["check_id"]: check for check in activity.manifest["checks"]}
-        evidence = [grade_answer(checks[answer.check_id], answer) for answer in raw]
-        passed = all(check.correct is True and not check.revealed and not check.skipped for check in evidence)
+        if is_mastered_30d:
+            raw = []
+            passed = True
+        else:
+            raw = submitted.completion_answers if submitted.receipt_id is not None else submitted.answers
+            evidence = [grade_answer(checks[answer.check_id], answer) for answer in raw]
+            passed = all(check.correct is True and not check.revealed and not check.skipped for check in evidence)
         completed_question_type = next(
             (
                 qt for qt in (
@@ -941,12 +998,18 @@ def complete_review(
         public_typed_item(db, update.item_type, update.item_id)
         if not has_formal_progress(db, user.openid, update.item_type, update.item_id):
             raise ValueError("review requires formally learned content")
-        decisions = legacy_outcomes(db, user, "review", [(update.item_type, update.item_id, update.mastery == 0)], now)
+        if update.mastered_30d:
+            current = mark_review_mastered_30d(db, user, update.item_type, update.item_id, now)
+            decisions = [{"item_type": update.item_type, "item_id": update.item_id, "current": current}]
+            log_mastery = 4
+        else:
+            decisions = legacy_outcomes(db, user, "review", [(update.item_type, update.item_id, update.mastery == 0)], now)
+            log_mastery = update.mastery
         db.add(ReviewLog(
             openid=user.openid,
             item_type=update.item_type,
             item_id=update.item_id,
-            mastery=update.mastery,
+            mastery=log_mastery,
             question_type=_normalize_review_question_type(update.question_type),
             reviewed_at=now,
         ))
@@ -981,17 +1044,24 @@ def complete_review(
     updated = 0
     model = Phrase if update.item_type == "phrase" else Word
     if record and not record.review_excluded and 0 <= update.mastery <= 5 and db.query(model.id).filter(model.id == update.item_id, public_item(model)).first() is not None:
-        record.mastery = update.mastery
+        if update.mastered_30d:
+            record.mastery = 5
+            record.review_excluded = False
+            next_review_at = now + timedelta(days=30)
+            log_mastery = 4
+        else:
+            record.mastery = update.mastery
+            next_review_at = calculate_next_review_at(update.mastery, (record.review_count or 0) + 1, now)
+            log_mastery = update.mastery
         record.review_count = (record.review_count or 0) + 1
         record.last_review = now
-        next_review_at = calculate_next_review_at(update.mastery, record.review_count, now)
         record.next_review = next_review_at
         db.add(
             ReviewLog(
                 openid=user.openid,
                 item_type=update.item_type,
                 item_id=update.item_id,
-                mastery=update.mastery,
+                mastery=log_mastery,
                 question_type=_normalize_review_question_type(update.question_type),
                 reviewed_at=now,
             )
@@ -1120,7 +1190,7 @@ def get_progress_calendar(
     return days
 
 
-def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", item_keys=None, mode="active"):
+def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", item_keys=None, mode="active", limit=DEFAULT_REVIEW_BATCH_SIZE):
     if queue_filter not in QUEUE_FILTERS:
         raise HTTPException(422, "invalid memory queue filter")
     selected = public_memory(db, user.openid, now).select(queue_filter)
@@ -1129,10 +1199,12 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
         selected = [item for item in selected if f"{item.state.item_type}:{item.state.item_id}" in keys]
         if len(selected) != len(keys):
             raise HTTPException(422, "selection contains missing, hidden or out-of-filter items")
+    elif queue_filter == "due":
+        selected = _prioritize_due_items(selected, _shanghai_date(now))
     phrase_pool = db.query(Phrase).filter(public_item(Phrase)).all()
     word_pool = db.query(Word).filter(public_item(Word)).all()
     learned_phrase_pool, learned_word_pool = _learned_review_pools(db, user.openid, phrase_pool, word_pool)
-    batch_selected = selected[:REVIEW_DUE_BATCH_LIMIT]
+    batch_selected = selected[:limit]
     recent_types_by_key = _recent_review_question_types(
         db,
         user.openid,
@@ -1164,7 +1236,7 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
                 "item_id": item.id, "kind": "text", "accepted_answers": question["accepted_answers"],
                 "question_type": question["question_type"]})
         items.append(item)
-        if len(items) >= REVIEW_DUE_BATCH_LIMIT:
+        if len(items) >= limit:
             break
     response = ReviewDueResponse(items=items, total=len(selected), queue_filter=queue_filter, policy_mode=mode)
     if memory_version == 2 and items:
@@ -1174,7 +1246,7 @@ def _memory_due(db, user, activity_id, memory_version, now, queue_filter="due", 
         for item in response.items:
             for question in item.review_quizzes:
                 question["memory_activity"] = response.memory_activity.model_dump(mode="json")
-        issue_activity(db, user, activity_id, "review", checks, {"queue_filter": queue_filter, "item_keys": item_keys}, response.model_dump(mode="json"), now)
+        issue_activity(db, user, activity_id, "review", checks, {"queue_filter": queue_filter, "item_keys": item_keys, "limit": limit}, response.model_dump(mode="json"), now)
     db.commit()
     return response
 

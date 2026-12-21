@@ -3,6 +3,8 @@ import { Check, X } from 'lucide-react'
 import type { LearnQuiz } from '../types/api'
 import type { LearnWeakItem } from '../lib/learnDebrief'
 import { stopAudio } from '../lib/audio'
+import DoubleClickLookupText from './DoubleClickLookupText'
+import { isFinePointer } from '../lib/lookupSelection'
 
 type DrillableWeakItem = LearnWeakItem & { drillQuiz: LearnQuiz }
 
@@ -47,10 +49,12 @@ export default function LearnWeakDrillModal({
   const isLast = index + 1 >= drillable.length
   const correctOpt = quiz.options.find((opt) => opt.key === quiz.answer)
 
-  const handleSubmit = () => {
-    if (!selectedKey || submitted) return
+  const handleSubmit = (keyOverride?: string) => {
+    const key = keyOverride ?? selectedKey
+    if (!key || submitted) return
+    setSelectedKey(key)
     setSubmitted(true)
-    if (selectedKey === quiz.answer) {
+    if (key === quiz.answer) {
       setCorrectCount((prev) => prev + 1)
     }
   }
@@ -99,7 +103,7 @@ export default function LearnWeakDrillModal({
         </div>
 
         <h3 id={`${id}-title`} className="learn-drill-dialog__prompt">
-          {quiz.question}
+          <DoubleClickLookupText text={quiz.question} />
         </h3>
 
         <div className="learn-drill-options">
@@ -107,13 +111,26 @@ export default function LearnWeakDrillModal({
             const isSel = selectedKey === opt.key
             const isAns = submitted && opt.key === quiz.answer
             const isBad = submitted && isSel && opt.key !== quiz.answer
+            const optClass = `opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isBad ? ' is-wrong' : ''}`
+            if (submitted) {
+              return (
+                <div key={opt.key} className={`${optClass} is-submitted`}>
+                  <span className="opt__key">{opt.key}</span>
+                  <span className="opt__text"><DoubleClickLookupText text={opt.text} /></span>
+                </div>
+              )
+            }
             return (
               <button
                 key={opt.key}
                 type="button"
-                disabled={submitted}
-                className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isBad ? ' is-wrong' : ''}`}
+                className={optClass}
                 onClick={() => setSelectedKey(opt.key)}
+                onDoubleClick={() => {
+                  if (!isFinePointer() || submitted) return
+                  setSelectedKey(opt.key)
+                  handleSubmit(opt.key)
+                }}
               >
                 <span className="opt__key">{opt.key}</span>
                 <span className="opt__text">{opt.text}</span>
@@ -128,10 +145,10 @@ export default function LearnWeakDrillModal({
               <strong>
                 {isCorrect
                   ? <><Check size={15} aria-hidden /> 答对了！记住了这个用法</>
-                  : <><X size={15} aria-hidden /> 正确答案：{correctOpt ? correctOpt.text : quiz.answer}</>}
+                  : <><X size={15} aria-hidden /> 正确答案：<DoubleClickLookupText text={correctOpt ? correctOpt.text : quiz.answer} /></>}
               </strong>
               {current.meaning && <div>核心释义：{current.meaning}</div>}
-              {current.tip && <div>{current.tip}</div>}
+              {current.tip && <div><DoubleClickLookupText text={current.tip} /></div>}
             </div>
             <button type="button" className="btn btn-primary btn-block" onClick={handleNext}>
               {isLast ? '完成本轮巩固' : '下一题'}
@@ -150,7 +167,7 @@ export default function LearnWeakDrillModal({
               type="button"
               className="btn btn-primary"
               disabled={!selectedKey}
-              onClick={handleSubmit}
+              onClick={() => handleSubmit()}
             >
               确认答案
             </button>

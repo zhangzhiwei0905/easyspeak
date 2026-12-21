@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Volume2, ArrowRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Volume2, ArrowRight, CheckCircle2 } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApi } from '../hooks/useApi'
 import type {
@@ -22,8 +22,13 @@ import QuizResultBoard from '../components/QuizResultBoard'
 import { mergeAchievementFeedback, readAchievementFeedback } from '../lib/achievementFeedback'
 import AnswerFeedback from '../components/AnswerFeedback'
 import AnswerDetails from '../components/AnswerDetails'
+import DoubleClickLookupText from '../components/DoubleClickLookupText'
+import { isFinePointer } from '../lib/lookupSelection'
 import { ignoreExerciseKey } from '../lib/exerciseKeyboard'
-import { activityStorageKey, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints, sealMemoryItem, type MemoryActivityDraft } from '../lib/memoryActivity'
+import {
+  activityStorageKey, beginMemoryActivity, recordMemoryAnswer, flushMemoryCheckpoints,
+  sealMemoryItem, sealMemoryReviewMastered30d, type MemoryActivityDraft,
+} from '../lib/memoryActivity'
 
 type Mode = 'overview' | 'session' | 'summary'
 
@@ -33,7 +38,32 @@ interface ItemStat {
   total: number
 }
 
+interface PendingReviewSkip {
+  itemKey: string
+  item: ReviewItem
+  body: Record<string, unknown>
+  entriesSnapshot: ReviewQueueEntry[]
+  entryIdxSnapshot: number
+  itemStatsSnapshot: Record<string, ItemStat>
+  timerId?: number
+}
+
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
+const REVIEW_BATCH_OPTIONS = [15, 20, 30] as const
+type ReviewBatchSize = (typeof REVIEW_BATCH_OPTIONS)[number]
+const REVIEW_BATCH_STORAGE_KEY = 'easyspeak_review_batch_size'
+
+function readReviewBatchSize(): ReviewBatchSize {
+  try {
+    const raw = Number(localStorage.getItem(REVIEW_BATCH_STORAGE_KEY))
+    if (REVIEW_BATCH_OPTIONS.includes(raw as ReviewBatchSize)) {
+      return raw as ReviewBatchSize
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return 20
+}
 
 function newReviewActivityId(): string {
   try {
@@ -86,6 +116,16 @@ export default function Review() {
   const [excludedItems, setExcludedItems] = useState<ExcludedReviewItem[]>([])
   const [excludedErr, setExcludedErr] = useState<string | null>(null)
   const [restoringKey, setRestoringKey] = useState<string | null>(null)
+  const [batchSize, setBatchSize] = useState<ReviewBatchSize>(readReviewBatchSize)
+
+  const selectBatchSize = (size: ReviewBatchSize) => {
+    setBatchSize(size)
+    try {
+      localStorage.setItem(REVIEW_BATCH_STORAGE_KEY, String(size))
+    } catch {
+      /* ignore storage errors */
+    }
+  }
 
   const overview = useApi<ReviewOverview>(
     () => api.get<ReviewOverview>(`/review/overview?year=${ym.y}&month=${ym.m}`),
@@ -147,9 +187,14 @@ export default function Review() {
   const [capabilityNotice, setCapabilityNotice] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
   const [achievementFeedback, setAchievementFeedback] = useState<AchievementFeedback>()
+  const [undoSkip, setUndoSkip] = useState<PendingReviewSkip | null>(null)
+  const [skippedMasteredCount, setSkippedMasteredCount] = useState(0)
+  const [failedSkipBodies, setFailedSkipBodies] = useState<Array<{ key: string; text: string; body: Record<string, unknown> }>>([])
   const saving = useRef(false)
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const pendingBodies = useRef<Record<string, unknown>>({})
+  const pendingSkipRef = useRef<PendingReviewSkip | null>(null)
+  const skipFlushPromiseRef = useRef<Promise<void>>(Promise.resolve())
   const sessionStartedAt = useRef<number>(Date.now())
   useEffect(() => {
     clearStoredReviewKeys()
@@ -157,17 +202,77 @@ export default function Review() {
   const [completionSession, setCompletionSession] = useState(0)
   const playCompletion = useCompletionAudio(`${mode === 'overview' ? 'overview' : 'session'}:${completionSession}`)
 
+  const commitSkipBody = async (itemKey: string, text: string, body: Record<string, unknown>) => {
+    try {
+      const response = await api.post<{ capability_refresh?: boolean }>('/review/complete', body)
+      if (response.capability_refresh) setCapabilityNotice(true)
+      setAchievementFeedback((previous) => mergeAchievementFeedback(previous, readAchievementFeedback(response)))
+      setFailedSkipBodies((prev) => prev.filter((item) => item.key !== itemKey))
+    } catch {
+      setFailedSkipBodies((prev) => (
+        prev.some((item) => item.key === itemKey)
+          ? prev
+          : [...prev, { key: itemKey, text, body }]
+      ))
+      setSessionErr('跳过记录保存失败，请点击重试')
+    }
+  }
+
+  const flushPendingSkip = () => {
+    const pending = pendingSkipRef.current
+    if (!pending) return skipFlushPromiseRef.current
+    if (pending.timerId !== undefined) window.clearTimeout(pending.timerId)
+    pendingSkipRef.current = null
+    setUndoSkip(null)
+    const run = skipFlushPromiseRef.current.then(() =>
+      commitSkipBody(pending.itemKey, pending.item.text, pending.body),
+    )
+    skipFlushPromiseRef.current = run
+    return run
+  }
+
+  const retryFailedSkips = async () => {
+    const snapshot = [...failedSkipBodies]
+    if (!snapshot.length || saving.current) return
+    saving.current = true
+    setSubmitting(true)
+    setSessionErr(null)
+    try {
+      for (const entry of snapshot) {
+        await commitSkipBody(entry.key, entry.text, entry.body)
+      }
+    } finally {
+      saving.current = false
+      setSubmitting(false)
+    }
+  }
+
+  useEffect(() => {
+    const onPageHide = () => {
+      void flushPendingSkip()
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      void flushPendingSkip()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const startReview = async () => {
     setCompletionSession((session) => session + 1)
     setLoadingSession(true)
     setSessionErr(null)
     try {
+      await flushPendingSkip()
+      await skipFlushPromiseRef.current
       clearStoredReviewKeys(memory.current?.context.activity_id)
       const activityId = newReviewActivityId()
       const params = new URLSearchParams({
         memory_version: '2',
         activity_id: activityId,
         queue_filter: 'due',
+        limit: String(batchSize),
       })
       const due = await api.get<{ items: ReviewItem[] }>(`/review/due?${params}`)
       const withQuiz = due.items.filter((it) => it.review_quizzes.length > 0)
@@ -193,11 +298,16 @@ export default function Review() {
         stats[`${it.item_type}:${it.id}`] = { done: 0, correct: 0, total: it.review_quizzes.length }
       })
       pendingBodies.current = {}
+      pendingSkipRef.current = null
+      skipFlushPromiseRef.current = Promise.resolve()
       sessionStartedAt.current = Date.now()
       setEntries(queue)
       setEntryIdx(0)
       setItemStats(stats)
       setReviewDetails([])
+      setUndoSkip(null)
+      setSkippedMasteredCount(0)
+      setFailedSkipBodies([])
       setSessionDurationSeconds(undefined)
       setAchievementFeedback(undefined)
       setSelectedKey(null)
@@ -215,7 +325,10 @@ export default function Review() {
 
   const current = entries[entryIdx]
   const quiz = current?.quiz
-  const answerAudio = useAnswerAudio(`${mode}:${entryIdx}`, current?.item.text ?? '')
+  const answerAudio = useAnswerAudio(
+    `${mode}:${entryIdx}:${current?.item.item_type ?? ''}:${current?.item.id ?? ''}:${quiz?.question_id ?? ''}`,
+    current?.item.text ?? '',
+  )
 
   // 交互题的槽位状态（reorder / word_select）
   const answerText = useMemo(() => {
@@ -227,12 +340,13 @@ export default function Review() {
     if (!quiz || (quiz.interaction_type !== 'reorder' && quiz.interaction_type !== 'word_select'))
       return false
     return answerText.length > 0
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quiz?.question_id, entryIdx])
+  }, [current?.item.item_type, current?.item.id, quiz?.question_id, quiz?.interaction_type, answerText, entryIdx])
 
   // 当前题就绪时初始化词块
   const [readyQuizId, setReadyQuizId] = useState<string | null>(null)
-  const currentQuizId = quiz ? `${entryIdx}:${quiz.question_type}:${quiz.question_id}` : null
+  const currentQuizId = current && quiz
+    ? `${entryIdx}:${current.item.item_type}:${current.item.id}:${quiz.question_type}:${quiz.question_id}`
+    : null
   if (
     quiz &&
     setupReorder &&
@@ -335,6 +449,15 @@ export default function Review() {
     if (entryIdx + 1 < entries.length) {
       setEntryIdx(entryIdx + 1)
     } else {
+      saving.current = true
+      setSubmitting(true)
+      try {
+        await flushPendingSkip()
+        await skipFlushPromiseRef.current
+      } finally {
+        saving.current = false
+        setSubmitting(false)
+      }
       clearStoredReviewKeys(memory.current?.context.activity_id)
       setSessionDurationSeconds(Math.max(1, Math.round((Date.now() - sessionStartedAt.current) / 1000)))
       setMode('summary')
@@ -342,10 +465,11 @@ export default function Review() {
     }
   }
 
-  const quizTypeCorrect = (): boolean => {
+  const quizTypeCorrect = (keyOverride?: string): boolean => {
     if (!quiz) return false
     if (quiz.interaction_type === 'choice' || quiz.interaction_type === 'listening_choice') {
-      const sel = quiz.options.find((o) => o.key === selectedKey)
+      const key = keyOverride ?? selectedKey
+      const sel = quiz.options.find((o) => o.key === key)
       return !!sel?.is_answer
     }
     return reorderCorrect
@@ -367,15 +491,117 @@ export default function Review() {
     setTilePool(tilePool.map((t, index) => index === tileIndex ? { ...t, used: false } : t))
   }
 
-  const submitAnswer = () => {
-    if (!quiz || submitted || saving.current || (setupReorder ? !slotsFilled : !selectedKey)) return
-    const ok = quizTypeCorrect()
+  const handleSkipMastered30d = async () => {
+    if (!current || !quiz || submitted || submitting || saving.current) return
+    const itemKey = `${current.item.item_type}:${current.item.id}`
+    if ((itemStats[itemKey]?.done ?? 0) > 0) return
+
+    stopAudio()
+    answerAudio.cancel()
+    if (pendingSkipRef.current) {
+      void flushPendingSkip()
+    }
+
+    const envelope = sealMemoryReviewMastered30d(memory.current, current.item.item_type, current.item.id)
+    const body: Record<string, unknown> = {
+      item_type: current.item.item_type,
+      item_id: current.item.id,
+      mastery: 4,
+      mastered_30d: true,
+      question_type: quiz.question_type,
+      ...(envelope ? { memory: envelope } : {}),
+    }
+
+    const entriesSnapshot = entries
+    const entryIdxSnapshot = entryIdx
+    const itemStatsSnapshot = itemStats
+    const nextEntries = entries.filter((e, i) => i < entryIdx || `${e.item.item_type}:${e.item.id}` !== itemKey)
+    const nextStats = { ...itemStats }
+    delete nextStats[itemKey]
+
+    setSessionErr(null)
+
+    if (entryIdx < nextEntries.length) {
+      setSelectedKey(null)
+      setSubmitted(false)
+      setReorderWords([])
+      setEntries(nextEntries)
+      setItemStats(nextStats)
+      setSkippedMasteredCount((c) => c + 1)
+      const pending: PendingReviewSkip = {
+        itemKey,
+        item: current.item,
+        body,
+        entriesSnapshot,
+        entryIdxSnapshot,
+        itemStatsSnapshot,
+      }
+      pending.timerId = window.setTimeout(() => {
+        if (pendingSkipRef.current === pending) {
+          void flushPendingSkip()
+        }
+      }, 5000)
+      pendingSkipRef.current = pending
+      setUndoSkip(pending)
+      return
+    }
+
+    saving.current = true
+    setSubmitting(true)
     try {
-      const answer = setupReorder ? reorderWords.join(' ') : quiz.options.find((o) => o.key === selectedKey)?.text ?? ''
+      await skipFlushPromiseRef.current
+      const response = await api.post<{ capability_refresh?: boolean }>('/review/complete', body)
+      if (response.capability_refresh) setCapabilityNotice(true)
+      setAchievementFeedback((previous) => mergeAchievementFeedback(previous, readAchievementFeedback(response)))
+      setSkippedMasteredCount((c) => c + 1)
+      setSelectedKey(null)
+      setSubmitted(false)
+      setReorderWords([])
+      clearStoredReviewKeys(memory.current?.context.activity_id)
+      setSessionDurationSeconds(Math.max(1, Math.round((Date.now() - sessionStartedAt.current) / 1000)))
+      setMode('summary')
+      void playCompletion()
+    } catch {
+      setSessionErr('保存失败，请重试')
+    } finally {
+      saving.current = false
+      setSubmitting(false)
+    }
+  }
+
+  const handleUndoSkip = () => {
+    const pending = pendingSkipRef.current
+    if (!pending) return
+    if (pending.timerId !== undefined) window.clearTimeout(pending.timerId)
+    pendingSkipRef.current = null
+    setUndoSkip(null)
+    stopAudio()
+    answerAudio.cancel()
+    setEntries(pending.entriesSnapshot)
+    setEntryIdx(pending.entryIdxSnapshot)
+    setItemStats(pending.itemStatsSnapshot)
+    setSkippedMasteredCount((c) => Math.max(0, c - 1))
+    setSelectedKey(null)
+    setSubmitted(false)
+    setReorderWords([])
+    setReadyQuizId(null)
+    setSessionErr(null)
+  }
+
+  const submitAnswer = (keyOverride?: string) => {
+    const key = keyOverride ?? selectedKey
+    if (!quiz || submitted || saving.current || (setupReorder ? !slotsFilled : !key)) return
+    if (pendingSkipRef.current) {
+      void flushPendingSkip()
+    }
+    const ok = quizTypeCorrect(key ?? undefined)
+    try {
+      const answer = setupReorder ? reorderWords.join(' ') : quiz.options.find((o) => o.key === key)?.text ?? ''
       if (quiz.check_id) recordMemoryAnswer(memory.current, { check_id: quiz.check_id, answer }, !ok)
     } catch { setSessionErr('无法保存首次回答，请检查设备存储后重试'); return }
     if (!answerAudio.start(ok)) return
     void flushMemoryCheckpoints(memory.current, api.post).catch(() => { /* Exact early receipt is retried before finalizing. */ })
+    setSelectedKey(key)
     setSubmitted(true)
     if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
   }
@@ -408,13 +634,46 @@ export default function Review() {
           <ErrorState message={overview.error} onRetry={overview.refresh} />
         )}
 
-        {ov && !overview.error && (
+        {ov && !overview.error && (() => {
+          const dailyTarget = ov.daily_target ?? 20
+          const todayDone = ov.memory ? ov.memory.checked_today : 0
+          const hasBacklog = ov.due_count > batchSize
+          return (
           <>
             <section className="practice-start">
-              <div><div className="muted">今日待复习</div><strong>{ov.due_count}<small>项</small></strong></div>
-              {ov.due_count > 0
-                ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : '开始复习'} <ArrowRight size={17} /></button>
-                : <span className="muted">{ov.memory ? '今天没有到期检验' : '今天已完成，明天继续'}</span>}
+              <div className="practice-start__copy">
+                <div className="muted">{hasBacklog ? '本轮建议复习' : '今日待复习'}</div>
+                <strong>{hasBacklog ? batchSize : ov.due_count}<small>项</small></strong>
+                {hasBacklog && (
+                  <div className="practice-start__sub muted">
+                    {ov.memory ? `今日已完成 ${todayDone}/${dailyTarget} 项 · ` : ''}全部待复习 {ov.due_count} 项
+                  </div>
+                )}
+              </div>
+              <div className="practice-start__controls">
+                {ov.due_count > 15 && (
+                  <div className="review-batch-bar" role="radiogroup" aria-label="每轮复习数量">
+                    <span className="quiz-count-bar__label">每轮</span>
+                    <div className="quiz-count-bar__options">
+                      {REVIEW_BATCH_OPTIONS.map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          role="radio"
+                          aria-checked={batchSize === size}
+                          className={`quiz-count-btn${batchSize === size ? ' is-active' : ''}`}
+                          onClick={() => selectBatchSize(size)}
+                        >
+                          {size} 题
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {ov.due_count > 0
+                  ? <button className="btn btn-primary" onClick={() => void startReview()} disabled={loadingSession || ov.policy_mode === 'frozen'}>{loadingSession ? '准备中…' : '开始复习'} <ArrowRight size={17} /></button>
+                  : <span className="muted">{ov.memory ? '今天没有到期检验' : '今天已完成，明天继续'}</span>}
+              </div>
             </section>
             {ov.policy_mode === 'frozen' && <p role="status">复习功能维护中，暂不接受新练习。</p>}
             {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}
@@ -514,7 +773,8 @@ export default function Review() {
             </section>
             </div>
           </>
-        )}
+          )
+        })()}
 
         {dayDetail && (
           <div className="sheet-mask" onClick={() => setDayDetail(null)}>
@@ -607,6 +867,8 @@ export default function Review() {
     const isReorder = !isChoice
     const correctOption = quiz.options.find((o) => o.is_answer)
     const typeMeta = quizTypeMeta(quiz.question_type)
+    const currentItemKey = `${current.item.item_type}:${current.item.id}`
+    const canSkipMastered30d = !submitted && (itemStats[currentItemKey]?.done ?? 0) === 0
     return (
       <div className="page page-full focus-page">
         <Navbar title="复习测验" backLabel="退出复习" onBack={() => setConfirmExit(true)} />
@@ -631,14 +893,31 @@ export default function Review() {
 
         <div
           className={`quiz-card-main anim-in${submitted ? (quizTypeCorrect() ? ' is-ok' : ' is-bad') : ''}`}
-          key={`${quiz.question_id}-${entryIdx}`}
+          key={`${current.item.item_type}-${current.item.id}-${quiz.question_id}-${entryIdx}`}
         >
-          <span
-            className={`type-badge${typeMeta.tone === 'listen' ? ' type-badge--listen' : ''}${typeMeta.tone === 'reorder' ? ' type-badge--reorder' : ''}`}
-          >
-            {typeMeta.tone === 'listen' ? <Volume2 size={12} /> : null}
-            {typeMeta.label}
-          </span>
+          <div className="learn-card__top">
+            <span
+              className={`type-badge${typeMeta.tone === 'listen' ? ' type-badge--listen' : ''}${typeMeta.tone === 'reorder' ? ' type-badge--reorder' : ''}`}
+            >
+              {typeMeta.tone === 'listen' ? <Volume2 size={12} /> : null}
+              {typeMeta.label}
+            </span>
+            {canSkipMastered30d && (
+              <button
+                key={`mastered30d-${currentItemKey}-${entryIdx}`}
+                type="button"
+                className="learn-known-btn"
+                disabled={submitting}
+                onClick={(e) => {
+                  e.currentTarget.blur()
+                  void handleSkipMastered30d()
+                }}
+              >
+                <CheckCircle2 size={14} aria-hidden />
+                已掌握 · 30天
+              </button>
+            )}
+          </div>
 
           {quiz.interaction_type === 'listening_choice' && (
             <div className="audio-area">
@@ -654,7 +933,7 @@ export default function Review() {
           )}
 
           <div className="prompt" style={{ textAlign: isReorder ? 'left' : 'center' }}>
-            {quiz.prompt}
+            <DoubleClickLookupText text={quiz.prompt} />
           </div>
 
           {isChoice && (
@@ -664,12 +943,26 @@ export default function Review() {
                 const isAns = submitted && opt.is_answer
                 const isWrong = submitted && isSel && !opt.is_answer
                 const isDim = submitted && !isSel && !opt.is_answer
+                const optClass = `opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`
+                if (submitted) {
+                  return (
+                    <div key={opt.key} className={`${optClass} is-submitted`}>
+                      <span className="opt__key">{opt.key}</span>
+                      <span className="opt__text"><DoubleClickLookupText text={opt.text} /></span>
+                    </div>
+                  )
+                }
                 return (
                   <button
                     key={opt.key}
-                    className={`opt${isSel && !submitted ? ' is-selected' : ''}${isAns ? ' is-correct' : ''}${isWrong ? ' is-wrong' : ''}${isDim ? ' is-dim' : ''}`}
-                    disabled={submitted}
+                    className={optClass}
+                    disabled={submitting}
                     onClick={() => setSelectedKey(opt.key)}
+                    onDoubleClick={() => {
+                      if (!isFinePointer() || submitted || submitting || saving.current) return
+                      setSelectedKey(opt.key)
+                      submitAnswer(opt.key)
+                    }}
                   >
                     <span className="opt__key">{opt.key}</span>
                     <span className="opt__text">{opt.text}</span>
@@ -713,7 +1006,11 @@ export default function Review() {
             >
               {!quizTypeCorrect() && (
                 <div className="feedback__sub serif">
-                  {isChoice ? `正确答案：${correctOption?.text ?? ''}` : answerText}
+                  {isChoice ? (
+                    <>正确答案：<DoubleClickLookupText text={correctOption?.text ?? ''} /></>
+                  ) : (
+                    <DoubleClickLookupText text={answerText} />
+                  )}
                 </div>
               )}
               <AnswerDetails meaning={quiz.meaning ?? current.item.meaning} explanation={quiz.explanation}
@@ -721,13 +1018,20 @@ export default function Review() {
             </AnswerFeedback>
           )}
 
-          {sessionErr && <div className="save-status save-status--error" role="alert">{sessionErr}</div>}
+          {sessionErr && (
+            <div className="save-status save-status--error" role="alert">
+              <span>{sessionErr}</span>
+              {failedSkipBodies.length > 0 && !submitted && (
+                <button type="button" className="text-action" onClick={() => void retryFailedSkips()}>重试跳过保存</button>
+              )}
+            </div>
+          )}
           <div className="focus-actions">
           {!submitted && (
             <button
               className="btn btn-primary btn-block"
               disabled={isChoice ? !selectedKey : !slotsFilled}
-              onClick={submitAnswer}
+              onClick={() => submitAnswer()}
             >
               提交答案
             </button>
@@ -743,14 +1047,24 @@ export default function Review() {
           )}
           </div>
         </div>
+        {undoSkip && mode === 'session' && (
+          <div className="learn-undo-toast" role="status">
+            <span>已标记「{undoSkip.item.text}」为已掌握，约 30 天后再复习</span>
+            <button type="button" className="learn-undo-toast__btn" onClick={handleUndoSkip}>撤销</button>
+          </div>
+        )}
         {confirmExit && <Confirm title="退出复习？" desc="已提交保存的词汇已自动进入下一复习区间；未作答的词汇下次进入将继续复习。" confirmText="退出"
           onCancel={() => setConfirmExit(false)} onConfirm={() => {
-            answerAudio.cancel()
-            clearStoredReviewKeys(memory.current?.context.activity_id)
-            memory.current = undefined
-            setConfirmExit(false)
-            setMode('overview')
-            overview.refresh()
+            void (async () => {
+              answerAudio.cancel()
+              await flushPendingSkip()
+              await skipFlushPromiseRef.current
+              clearStoredReviewKeys(memory.current?.context.activity_id)
+              memory.current = undefined
+              setConfirmExit(false)
+              setMode('overview')
+              overview.refresh()
+            })()
           }} />}
       </div>
     )
@@ -783,7 +1097,14 @@ export default function Review() {
       durationSeconds={sessionDurationSeconds}
       questions={entries.map((entry) => entry.quiz)}
       heroTitle="复习完成！"
-      heroBadge={wrongCount === 0 && totalCount > 0 ? '本轮全对' : undefined}
+      heroBadge={
+        wrongCount === 0 && totalCount > 0
+          ? '本轮全对'
+          : wrongCount === 0 && skippedMasteredCount > 0
+            ? '全部已掌握'
+            : undefined
+      }
+      skippedCount={skippedMasteredCount}
       actions={(
         <>
           <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => void startReview()}>

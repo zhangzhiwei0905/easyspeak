@@ -57,6 +57,7 @@ export default function DoubleClickLookupText({
     const resolved = container ? resolveSelectionRange(container, text, selection) : null
     const word = resolved ? lookupQueryFromRange(resolved.range) : normalizeLookupQuery(selection?.toString() ?? '')
     if (!word) return
+    event.stopPropagation()
     const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
     const rect = resolved?.rect ?? range?.getBoundingClientRect()
     const fallback = event.currentTarget.getBoundingClientRect()
@@ -76,7 +77,7 @@ export default function DoubleClickLookupText({
     const container = ref.current
     if (!container) return
     const resolved = resolveSelectionRange(container, text, window.getSelection())
-    if (!resolved || resolved.range.endIndex === resolved.range.startIndex) {
+    if (!resolved) {
       setBubble(null)
       return
     }
@@ -109,6 +110,12 @@ export default function DoubleClickLookupText({
     }
   }
 
+  if (!/[A-Za-z]/.test(text)) {
+    return className ? <span className={className}>{text}</span> : <>{text}</>
+  }
+
+  const portalContainer = ref.current?.closest('dialog') ?? null
+
   return (
     <>
       <span
@@ -132,6 +139,7 @@ export default function DoubleClickLookupText({
                   suppressNextClickRef.current = false
                   return
                 }
+                event.stopPropagation()
                 const rect = event.currentTarget.getBoundingClientRect()
                 setBubble(null)
                 setLookup({
@@ -149,6 +157,7 @@ export default function DoubleClickLookupText({
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault()
+                  event.stopPropagation()
                   const rect = event.currentTarget.getBoundingClientRect()
                   setLookup({
                     word: seg.normalized!,
@@ -176,6 +185,7 @@ export default function DoubleClickLookupText({
           query={bubble.word}
           x={bubble.x}
           y={bubble.y}
+          portalContainer={portalContainer}
           onLookup={() => {
             setLookup(bubble)
             setBubble(null)
@@ -191,6 +201,7 @@ export default function DoubleClickLookupText({
           x={lookup.x}
           y={lookup.y}
           context={lookup.context}
+          portalContainer={portalContainer}
           onClose={() => {
             setLookup(null)
             ref.current?.focus({ preventScroll: true })

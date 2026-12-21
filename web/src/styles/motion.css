@@ -18,7 +18,7 @@
 .btn:not(:disabled):active,
 .push-card__btn:not(:disabled):active,
 .text-action:active,
-.opt:not(:disabled):active,
+.opt:not(:disabled):not(.is-submitted):active,
 .tile:not(:disabled):active,
 .slot:not(:disabled):active,
 .mastery-btn:active,

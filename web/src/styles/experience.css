@@ -462,6 +462,10 @@ html[data-theme='dark'] .vocabulary-card { box-shadow: none; border-color: var(-
 .page-hero__eyebrow::before { content: none; }
 .page-hero__desc { font-size: 15px; margin-top: 8px; }
 .practice-start { border-bottom: 1px solid var(--color-border); padding: 12px 0 30px; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.practice-start__copy { min-width: 0; }
+.practice-start__sub { margin-top: 6px; font-size: 13px; line-height: 1.45; }
+.practice-start__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-width: 100%; }
+.review-batch-bar { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .practice-start strong { font-family: var(--font-mono); font-size: 48px; font-weight: 500; color: var(--color-primary); }
 .practice-start strong small { font-size: 15px; font-family: var(--font-sans); color: var(--color-text-secondary); padding-left: 12px; }
 .review-cal { max-width: 480px; }
@@ -610,6 +614,8 @@ html[data-theme='dark'] .quiz-count-btn.is-active {
 .opt__key { border-radius: 5px; }
 .opt__text { font-size: 16px; }
 .opt:disabled { opacity: 1; }
+.opt.is-submitted { cursor: default; }
+.opt.is-submitted .opt__text { user-select: text; -webkit-user-select: text; }
 .type-badge { font-size: 13px; border-radius: 4px; }
 .slots { min-height: 70px; border-radius: 8px; }
 .slot, .tile { min-width: 44px; min-height: 44px; border: 2px solid var(--color-outline); border-radius: 6px; box-shadow: 2px 2px 0 var(--color-shadow); font-size: 17px; }

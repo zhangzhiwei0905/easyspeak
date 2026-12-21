@@ -199,6 +199,8 @@ class ReviewOverviewResponse(BaseModel):
     review_schedule: list[ReviewScheduleCount] = Field(default_factory=list)
     projection_version: int = 1
     due_count: int = 0
+    recommended_batch_size: int = 20
+    daily_target: int = 20
     excluded_count: int = 0
     today_review_count: int = 0
     calendar_dates: list[CalendarDayDetail] = []
@@ -210,6 +212,7 @@ class MasteryUpdate(BaseModel):
     item_type: str  # 'phrase' or 'word'
     item_id: int
     mastery: int  # 0-5
+    mastered_30d: bool = False
     question_type: Optional[str] = Field(default=None, max_length=64)
 
 

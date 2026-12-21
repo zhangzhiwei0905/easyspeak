@@ -128,6 +128,34 @@ class MemoryReducerTests(unittest.TestCase):
         failed = reduce_memory(original, old, False, DAY).state
         self.assertEqual(reduce_memory(failed, old, True, DAY + timedelta(days=1)).state, failed)
 
+    def test_load_balanced_due_windows_and_failure_overflow(self):
+        from app.utils.memory import choose_balanced_due_on, LOAD_BALANCE_WINDOWS
+        # Empty counts land on exact base interval.
+        for step, expected_days in ((1, 3), (2, 7), (3, 15), (4, 30)):
+            self.assertEqual(choose_balanced_due_on(DAY, step, {}), DAY + timedelta(days=expected_days))
+        # Populated base day spreads inside window to least-loaded day.
+        self.assertEqual(
+            choose_balanced_due_on(DAY, 1, {DAY + timedelta(days=3): 5, DAY + timedelta(days=4): 0}),
+            DAY + timedelta(days=4),
+        )
+        self.assertEqual(
+            choose_balanced_due_on(DAY, 2, {DAY + timedelta(days=5): 1, DAY + timedelta(days=6): 2, DAY + timedelta(days=7): 3, DAY + timedelta(days=8): 2, DAY + timedelta(days=9): 1}),
+            DAY + timedelta(days=9),  # tie at count=1 and |offset-7|=2 prefers offset >= base
+        )
+        low4, high4 = LOAD_BALANCE_WINDOWS[4]
+        crowded4 = {DAY + timedelta(days=d): 10 for d in range(low4, high4 + 1)}
+        crowded4[DAY + timedelta(days=27)] = 2
+        self.assertEqual(choose_balanced_due_on(DAY, 4, crowded4), DAY + timedelta(days=27))
+        # Step 0 failure overflows to +2 only when tomorrow >= 20 and day2 < tomorrow.
+        self.assertEqual(
+            choose_balanced_due_on(DAY, 0, {DAY + timedelta(days=1): 19}, allow_step0_overflow=True),
+            DAY + timedelta(days=1),
+        )
+        self.assertEqual(
+            choose_balanced_due_on(DAY, 0, {DAY + timedelta(days=1): 20, DAY + timedelta(days=2): 5}, allow_step0_overflow=True),
+            DAY + timedelta(days=2),
+        )
+
 
 class MemorySQLiteTests(unittest.TestCase):
     postgres = False

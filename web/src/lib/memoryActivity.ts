@@ -145,6 +145,18 @@ export async function sealMemoryItem(draft: MemoryActivityDraft | undefined, ite
   return draft.finalItems[key]
 }
 
+export function sealMemoryReviewMastered30d(
+  draft: MemoryActivityDraft | undefined,
+  itemType: 'word' | 'phrase',
+  itemId: number,
+): MemorySubmission | undefined {
+  if (!draft) return undefined
+  return {
+    ...draft.context,
+    items: [{ item_type: itemType, item_id: itemId, mastered_30d: true, answers: [] }],
+  }
+}
+
 /** Await uncertain early receipts, then seal a single final envelope for every refresh/offline retry. */
 export async function sealMemoryActivity(draft: MemoryActivityDraft | undefined,
   post: (path: string, body: unknown) => Promise<unknown>, allowSkips = false) {

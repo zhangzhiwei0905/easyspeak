@@ -825,6 +825,89 @@ class MemoryActivityTests(unittest.TestCase):
         self.post("memory/checkpoint", envelope, expected=422)
         self.assertEqual(self.db.query(MemoryEvent).count(), 0)
 
+    def test_review_mastered_30d_skip_v2_replay_conflict_and_due_again(self):
+        self.state(kind="word", item_id=1, step=1, due=DAY, formal=True)
+        due = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-skip-30d").json()
+        ctx = due["memory_activity"]
+        item = next(it for it in due["items"] if it["item_type"] == "word" and it["id"] == 1)
+        payload = {
+            "item_type": "word", "item_id": 1, "mastery": 4, "mastered_30d": True,
+            "question_type": item["review_quizzes"][0]["question_type"],
+            "memory": {**ctx, "items": [{"item_type": "word", "item_id": 1, "mastered_30d": True, "answers": []}]},
+        }
+        first = self.post("review/complete", payload)
+        self.assertEqual(first["updated"], 1)
+        state = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual(state.step, 4)
+        self.assertFalse(state.review_excluded)
+        self.assertGreaterEqual((state.due_on - DAY).days, 25)
+        self.assertLessEqual((state.due_on - DAY).days, 35)
+        self.assertEqual(state.checked_on, DAY)
+        self.assertEqual(state.passed_on, DAY)
+        # Idempotent replay returns updated=0 and does not duplicate ReviewLog.
+        replay = self.post("review/complete", payload)
+        self.assertEqual(replay["updated"], 0)
+        # Conflicting evidence under same activity_id is rejected (409).
+        conflict_payload = {
+            **payload,
+            "mastered_30d": False,
+            "memory": {**ctx, "items": [{
+                "item_type": "word", "item_id": 1,
+                "answers": [{"check_id": item["review_quizzes"][0]["check_id"], "answer": "wrong"}],
+            }]},
+        }
+        self.post("review/complete", conflict_payload, expected=409)
+        # Item becomes due again once the scheduled date arrives.
+        from app.utils.activity import SHANGHAI_TZ
+        Clock.value = datetime(state.due_on.year, state.due_on.month, state.due_on.day, 10, tzinfo=SHANGHAI_TZ).astimezone(timezone.utc)
+        due_again = self.client.get("/api/v1/review/due?memory_version=2&activity_id=review-skip-due-again").json()
+        self.assertIn(1, {it["id"] for it in due_again["items"] if it["item_type"] == "word"})
+
+    def test_review_mastered_30d_no_envelope_and_legacy_disabled(self):
+        self.state(kind="word", item_id=1, step=0, due=DAY, formal=True)
+        res = self.post("review/complete", {"item_type": "word", "item_id": 1, "mastery": 4, "mastered_30d": True})
+        self.assertEqual(res["updated"], 1)
+        self.assertTrue(res["capability_refresh"])
+        state = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual(state.step, 4)
+        self.assertFalse(state.review_excluded)
+        self.assertGreaterEqual((state.due_on - DAY).days, 25)
+        self.assertLessEqual((state.due_on - DAY).days, 35)
+
+        # Legacy disabled mode schedules ~30 days out without setting review_excluded.
+        self.db.query(MemoryPolicy).filter_by(id=1).update({"mode": "disabled"})
+        self.db.add(UserProgress(openid=self.auth, word_id=2, mastery=1, next_review=NOW - timedelta(days=1)))
+        self.db.commit()
+        legacy_res = self.post("review/complete", {"item_type": "word", "item_id": 2, "mastery": 4, "mastered_30d": True})
+        self.assertEqual(legacy_res["updated"], 1)
+        prog = self.db.query(UserProgress).filter_by(openid=self.auth, word_id=2).one()
+        self.assertFalse(prog.review_excluded)
+        self.assertEqual(prog.mastery, 5)
+        self.assertGreaterEqual((prog.next_review.replace(tzinfo=timezone.utc) - NOW).days, 29)
+
+    def test_review_due_overview_metadata_and_load_balance_db(self):
+        for idx, word_id in enumerate((1, 2, 4, 5)):
+            self.state(kind="word", item_id=word_id, step=0, due=DAY, formal=True)
+        overview = self.client.get("/api/v1/review/overview?year=2026&month=11").json()
+        self.assertEqual(overview["recommended_batch_size"], 20)
+        self.assertEqual(overview["daily_target"], 20)
+        # Pre-populate DAY+3 so passing step 0 -> step 1 spreads away to DAY+4 or DAY+2.
+        for extra_id in range(100, 105):
+            self.db.add(Word(id=extra_id, content_id=1, word=f"lb{extra_id}", meaning=f"平衡{extra_id}"))
+        self.db.commit()
+        for extra_id in range(100, 105):
+            self.state(kind="word", item_id=extra_id, step=1, due=DAY + timedelta(days=3), formal=True)
+        env = self.issue(source="review", activity_id="review-lb-test", kinds=[("word", 1)])
+        from app.models.memory_activity import MemoryActivity
+        ans = self.db.query(MemoryActivity).filter_by(activity_id="review-lb-test").one().manifest["checks"][0]["accepted_answers"][0]
+        env["items"][0]["answers"][0]["answer"] = ans
+        self.post("review/complete", {
+            "item_type": "word", "item_id": 1, "mastery": 4, "memory": env,
+        })
+        promoted = self.db.query(MemoryState).filter_by(item_type="word", item_id=1).one()
+        self.assertEqual(promoted.step, 1)
+        self.assertIn((promoted.due_on - DAY).days, (2, 4))
+
 
 if __name__ == "__main__":
     unittest.main()

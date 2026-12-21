@@ -532,7 +532,9 @@ export default function Home() {
                         <span className="badge-num">{data.review.due_count}</span>
                       </div>
                       <div className="review-cta__desc">
-                        有 {data.review.due_count} 个内容到了复习时间，趁热巩固。
+                        {data.review.due_count > 20
+                          ? `今日建议轻复习 20 项（共 ${data.review.due_count} 项待复习），随时可分批巩固。`
+                          : `有 ${data.review.due_count} 个内容到了复习时间，趁热巩固。`}
                       </div>
                       <button className="review-cta__go" onClick={() => navigate('/practice/review', { replace: true })}>
                         开始复习 <ArrowRight size={14} />

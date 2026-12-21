@@ -97,8 +97,11 @@ class MemoryProjectionTests(unittest.TestCase):
         second = self.get("review/queue?offset=50")
         self.assertEqual((first["total"], len(first["items"]), len(second["items"])), (108, 50, 50))
         due = self.get("review/due?memory_version=2&activity_id=full")
-        self.assertEqual((due["total"], len(due["items"])), (108, 100))
+        self.assertEqual((due["total"], len(due["items"])), (108, 20))
         self.assertTrue(all(len(item["review_quizzes"]) == 1 for item in due["items"]))
+        due_max = self.get("review/due?memory_version=2&activity_id=full-max&limit=100")
+        self.assertEqual((due_max["total"], len(due_max["items"])), (108, 100))
+        self.assertTrue(all(len(item["review_quizzes"]) == 1 for item in due_max["items"]))
         self.state(item_id=1, step=2, due=DAY+timedelta(days=7))
         selected = self.get("review/due?memory_version=2&activity_id=selected&queue_filter=consolidating&item_keys=word:1")
         self.assertEqual([(i["item_type"], i["id"]) for i in selected["items"]], [("word", 1)])
@@ -273,3 +276,33 @@ class MemoryProjectionTests(unittest.TestCase):
         choice_quiz = next((q for q in phrase_item["review_quizzes"] if q.get("interaction_type") == "choice"), None)
         if choice_quiz is not None:
             self.assertEqual(len(choice_quiz["options"]), 4)
+
+    def test_prioritize_due_items_interleaves_fresh_and_newest_backlog(self):
+        from types import SimpleNamespace
+        from app.routers.review import _prioritize_due_items
+
+        def fake_item(item_id, due_on, step=0, pending_error=False):
+            return SimpleNamespace(state=SimpleNamespace(
+                item_type="word", item_id=item_id, due_on=due_on, step=step, pending_error=pending_error,
+            ))
+
+        items = [
+            fake_item(1, DAY, step=0),
+            fake_item(2, DAY, step=1),
+            fake_item(3, DAY - timedelta(days=1), step=0),
+            fake_item(4, DAY - timedelta(days=2), step=2),
+            fake_item(10, DAY - timedelta(days=30), step=1),
+            fake_item(11, DAY - timedelta(days=10), step=2),
+        ]
+        ordered = [it.state.item_id for it in _prioritize_due_items(items, DAY)]
+        self.assertEqual(ordered, [1, 2, 3, 11, 4, 10])
+
+        backlog_only = [
+            fake_item(20, DAY - timedelta(days=40), step=0),
+            fake_item(21, DAY - timedelta(days=12), step=1),
+            fake_item(22, DAY - timedelta(days=25), step=3),
+        ]
+        self.assertEqual(
+            [it.state.item_id for it in _prioritize_due_items(backlog_only, DAY)],
+            [21, 22, 20],
+        )

@@ -21,12 +21,14 @@ export default function DictPopup({
   x,
   y,
   context,
+  portalContainer,
   onClose,
 }: {
   word: string
   x: number
   y: number
   context?: LookupRange
+  portalContainer?: HTMLElement | null
   onClose: () => void
 }) {
   const [activeRange, setActiveRange] = useState<LookupRange | null>(() => context ?? null)
@@ -184,6 +186,6 @@ export default function DictPopup({
         </>
       )}
     </div>,
-    document.body,
+    portalContainer ?? document.body,
   )
 }

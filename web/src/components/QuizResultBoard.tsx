@@ -12,6 +12,7 @@ import Confetti from './Confetti'
 import SpeakButton from './SpeakButton'
 import AchievementCelebration from './AchievementCelebration'
 import { AchievementProgress, AchievementVisual } from './Achievements'
+import DoubleClickLookupText from './DoubleClickLookupText'
 
 export interface QuizResultBoardProps {
   variant: 'quiz' | 'review'
@@ -24,6 +25,7 @@ export interface QuizResultBoardProps {
   questions?: QuizQuestion[]
   heroTitle?: string
   heroBadge?: string
+  skippedCount?: number
   actions: ReactNode
 }
 
@@ -38,6 +40,7 @@ export default function QuizResultBoard({
   questions,
   heroTitle,
   heroBadge,
+  skippedCount,
   actions,
 }: QuizResultBoardProps) {
   const [drawn, setDrawn] = useState(false)
@@ -97,7 +100,9 @@ export default function QuizResultBoard({
     )
   }
 
-  const pct = Math.round(result.accuracy)
+  const skippedMastered = skippedCount ?? 0
+  const onlySkipped = result.total === 0 && skippedMastered > 0
+  const pct = onlySkipped ? 100 : Math.round(result.accuracy)
   const wrongs = summary.enriched.filter((d) => !d.correct)
   const wrongCount = result.details.length > 0 ? wrongs.length : Math.max(0, result.total - result.correct)
   const defaultTitle =
@@ -159,13 +164,17 @@ export default function QuizResultBoard({
             <div className="result-hero__title">{title}</div>
             {heroBadge && <span className="quiz-tag quiz-tag--mint">{heroBadge}</span>}
             <div className="muted quiz-result-hero__sub">
-              共 {result.total} 题 · 答对 {result.correct} 题
+              {onlySkipped
+                ? `本轮直接掌握 ${skippedMastered} 项，约 30 天后再复习`
+                : `共 ${result.total} 题 · 答对 ${result.correct} 题${skippedMastered > 0 ? ` · 跳过掌握 ${skippedMastered} 项` : ''}`}
             </div>
 
             <div className="quiz-kpi-grid" aria-label="关键指标">
               <div className="quiz-kpi-cell rise" style={{ animationDelay: '0.15s' }}>
-                <span className="quiz-kpi-cell__label">答对</span>
-                <strong className="quiz-kpi-cell__val is-primary">{result.correct}/{result.total}</strong>
+                <span className="quiz-kpi-cell__label">{onlySkipped ? '跳过掌握' : '答对'}</span>
+                <strong className="quiz-kpi-cell__val is-primary">
+                  {onlySkipped ? skippedMastered : `${result.correct}/${result.total}`}
+                </strong>
               </div>
               <div className="quiz-kpi-cell rise" style={{ animationDelay: '0.21s' }}>
                 <span className="quiz-kpi-cell__label">用时</span>
@@ -371,7 +380,7 @@ export default function QuizResultBoard({
                             {item.ttsText && <SpeakButton text={item.ttsText} size={15} />}
                           </div>
 
-                          <div className="wrong-item__prompt">{item.prompt}</div>
+                          <div className="wrong-item__prompt"><DoubleClickLookupText text={item.prompt} /></div>
 
                           <div className="wrong-item__answers">
                             {!item.correct ? (
@@ -382,14 +391,14 @@ export default function QuizResultBoard({
                                   <span
                                     className={`ans-chip__text${answered && !hasCJK(item.user_answer) ? ' serif' : ''}${answered ? ' is-miss' : ''}`}
                                   >
-                                    {item.user_answer || '未作答'}
+                                    {item.user_answer ? <DoubleClickLookupText text={item.user_answer} /> : '未作答'}
                                   </span>
                                 </div>
                                 <div className="ans-chip ans-chip--ok">
                                   <Check size={13} aria-hidden />
                                   <span className="ans-chip__label">正确答案</span>
                                   <span className={`ans-chip__text${hasCJK(item.correct_answer) ? '' : ' serif'}`}>
-                                    {item.correct_answer}
+                                    <DoubleClickLookupText text={item.correct_answer} />
                                   </span>
                                 </div>
                               </>
@@ -398,7 +407,7 @@ export default function QuizResultBoard({
                                 <Check size={13} aria-hidden />
                                 <span className="ans-chip__label">你的答案</span>
                                 <span className={`ans-chip__text${hasCJK(item.correct_answer) ? '' : ' serif'}`}>
-                                  {item.user_answer || item.correct_answer}
+                                  <DoubleClickLookupText text={item.user_answer || item.correct_answer} />
                                 </span>
                               </div>
                             )}
@@ -409,13 +418,13 @@ export default function QuizResultBoard({
                               {item.meaningText && (
                                 <div>
                                   <strong>核心释义：</strong>
-                                  {item.meaningText}
+                                  <DoubleClickLookupText text={item.meaningText} />
                                 </div>
                               )}
                               {isExpanded && item.explainLines.map((line, lineIdx) => (
                                 <div key={lineIdx} className={!hasCJK(line) ? 'serif' : undefined}>
                                   {lineIdx === 0 && <strong>辨析与例句：</strong>}
-                                  {line}
+                                  <DoubleClickLookupText text={line} />
                                 </div>
                               ))}
                               {item.explainLines.length > 0 && (

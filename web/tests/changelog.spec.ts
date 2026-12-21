@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.28.37 camp listening autoplay, instant recording and AI progress', () => {
+test('current release notes describe v0.29.0 cross-platform media audio channel, mute compliance and volume hints', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.28.37')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-21 09:40:45')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.0')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-21 11:30:32')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['自动播放', '暂停', '即时收音', '热流复用', '预计耗时', '当前分析环节']) {
+  for (const change of ['媒体播放通道', '暂停后台音乐', '静音/振动开关', '媒体音量为 0', '兜底提示']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.28.37 release notes describe v0.28.37 camp listening autoplay, instant recording and AI progress', () => {
+  const v02837 = APP_CHANGELOG.find((entry) => entry.version === '0.28.37')
+  expect(v02837?.date).toBe('2026-12-21 09:40:45')
+  expect(v02837?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['自动播放', '暂停', '即时收音', '热流复用', '预计耗时', '当前分析环节']) {
+    expect(v02837?.summary).toContain(change)
   }
 })
 

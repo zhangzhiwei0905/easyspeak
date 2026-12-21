@@ -32,11 +32,14 @@ socket.socket.connect = no_network
 socket.socket.connect_ex = no_network
 
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import app.main as app_main
 import app.models  # noqa: F401
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, get_db
 from app.models.daily import DailyContent
 from app.models.dict_word import DictWord
 from app.models.memory import MemoryAssessment, MemoryPolicy
@@ -56,7 +59,21 @@ ecdict.close_ecdict_connections()
 if ecdict.lookup_ecdict("boarding") is not None:
     raise RuntimeError("Expected None when ECDICT_DB_PATH does not exist")
 
-Base.metadata.create_all(engine)
+smoke_engine = create_engine(
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+SmokeSession = sessionmaker(bind=smoke_engine, expire_on_commit=False, autoflush=False)
+Base.metadata.create_all(smoke_engine)
+
+
+def override_get_db():
+    with SmokeSession() as db:
+        yield db
+
+
+app_main.app.dependency_overrides[get_db] = override_get_db
 
 with tempfile.TemporaryDirectory(prefix="v0293-smoke-") as tmpdir:
     ecdict_file = Path(tmpdir) / "smoke-ecdict.sqlite"
@@ -116,7 +133,7 @@ if picked != today + timedelta(days=33):
     raise RuntimeError(f"Expected load balancer to pick least-loaded day +33, got {picked}")
 
 now = datetime.now(timezone.utc)
-with SessionLocal() as db:
+with SmokeSession() as db:
     if db.query(DictWord).filter_by(word="boarding").count() != 1:
         raise RuntimeError("Expected boarding cached once in dict_words")
     user = User(openid="v0293-smoke-user")
@@ -144,15 +161,18 @@ with SessionLocal() as db:
         source="review",
         item_type="word",
         item_id=word.id,
-        checks=[{"check_id": "smoke-chk", "question_type": "meaning_choice", "expected": "登机"}],
-        issued_at=now,
+        required_checks=[{"check_id": "smoke-chk", "question_type": "meaning_choice", "expected": "登机"}],
+        opened_at=now,
+        opened_on=today,
+        base_version=0,
+        base_due_on=None,
     ))
     db.commit()
     decision = memory_utils.apply_review_skip_mastery(
         db, user, "smoke-review-30d", "word", word.id, now,
     )
     db.commit()
-    state = decision.state
+    state = decision.current
     if state["step"] != 4 or state["review_excluded"] is not False:
         raise RuntimeError(f"Unexpected mastered_30d state: {state}")
     due_delta = (date.fromisoformat(state["due_on"]) - today).days
@@ -182,4 +202,5 @@ if prioritized[3].state.item_id < 100:
     raise RuntimeError(f"Expected 4th item to come from backlog, got {prioritized[3].state}")
 
 ecdict.close_ecdict_connections()
+app_main.app.dependency_overrides.clear()
 print("SMOKE_OK v0.29.3")

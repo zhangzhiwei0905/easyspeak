@@ -23,7 +23,7 @@ os.environ.update(
     GEMINI_DUPLEX_VOICE="Fola",
     GEMINI_DUPLEX_LANGUAGE="en-US",
     GEMINI_DUPLEX_API_VERSION="v1beta",
-    GEMINI_DUPLEX_THINKING_LEVEL="minimal",
+    GEMINI_DUPLEX_THINKING_LEVEL="low",
     GEMINI_PROXY="http://host.docker.internal:7890",
     CONVERSATION_ALLOWED_ORIGINS="http://testserver",
 )
@@ -49,6 +49,7 @@ from app.database import Base, get_db
 from app.models.user import User
 from app.routers import admin, conversation
 from app.utils.conversation_provider import (
+    gemini_duplex_thinking_level,
     gemini_duplex_url,
     gemini_url,
     provider_config,
@@ -61,6 +62,13 @@ if settings.APP_VERSION != "0.29.1":
 
 assert gemini_url(settings).endswith("google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
 assert gemini_duplex_url(settings).endswith("/v1beta/interactions/live")
+assert gemini_duplex_thinking_level(settings) == "low"
+try:
+    gemini_duplex_thinking_level(type("BadSettings", (), {"GEMINI_DUPLEX_THINKING_LEVEL": "minimal"})())
+except ValueError:
+    pass
+else:
+    raise RuntimeError("Expected minimal thinking_level to be rejected for Gemini Live Duplex")
 
 with TestClient(app_main.app) as health_client:
     resp = health_client.get("/api/v1/health")

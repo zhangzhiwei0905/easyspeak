@@ -50,7 +50,10 @@ class FakeDuplexUpstream:
         ev_type = event.get("event_type")
         if ev_type == "interaction.create":
             if self.reject_create:
-                self.queue.put_nowait(json.dumps({"event_type": "error", "message": "secret"}))
+                self.queue.put_nowait(json.dumps({
+                    "event_type": "error",
+                    "error": {"code": "invalid_request", "message": "Thinking level unsupported"},
+                }))
                 return
             if not self.immediate_audio:
                 self.queue.put_nowait(json.dumps({"event_type": "interaction.created", "id": "int_123"}))
@@ -132,7 +135,7 @@ class GeminiDuplexAndRoutingTest(unittest.TestCase):
             GEMINI_DUPLEX_VOICE="Fola",
             GEMINI_DUPLEX_LANGUAGE="en-US",
             GEMINI_DUPLEX_API_VERSION="v1beta",
-            GEMINI_DUPLEX_THINKING_LEVEL="minimal",
+            GEMINI_DUPLEX_THINKING_LEVEL="low",
             GEMINI_PROXY="",
             CONVERSATION_ALLOWED_ORIGINS="http://testserver",
             CONVERSATION_MIN_START_SECONDS=60,
@@ -189,8 +192,10 @@ class GeminiDuplexAndRoutingTest(unittest.TestCase):
         defaults = Settings(_env_file=None)
         self.assertEqual(defaults.GEMINI_LIVE_MODEL, "gemini-live-1")
         self.assertEqual(defaults.GEMINI_DUPLEX_MODEL, "gemini-live-duplex-1")
+        self.assertEqual(defaults.GEMINI_DUPLEX_THINKING_LEVEL, "low")
         self.assertEqual(providers.GEMINI_DEFAULT_MODEL, "gemini-live-1")
         self.assertEqual(providers.GEMINI_DUPLEX_DEFAULT_MODEL, "gemini-live-duplex-1")
+        self.assertEqual(providers.gemini_duplex_thinking_level(self.settings), "low")
         self.assertEqual(
             providers.gemini_duplex_url(self.settings),
             "wss://generativelanguage.googleapis.com/v1beta/interactions/live",
@@ -198,6 +203,13 @@ class GeminiDuplexAndRoutingTest(unittest.TestCase):
         bad = SimpleNamespace(**{**vars(self.settings), "GEMINI_DUPLEX_MODEL": "invalid-model"})
         with self.assertRaises(ValueError):
             providers.gemini_duplex_url(bad)
+        minimal = SimpleNamespace(**{**vars(self.settings), "GEMINI_DUPLEX_THINKING_LEVEL": "minimal"})
+        with self.assertRaises(ValueError):
+            providers.gemini_duplex_thinking_level(minimal)
+        with self.assertRaises(ValueError):
+            providers.gemini_duplex_url(minimal)
+        omitted = SimpleNamespace(**{**vars(self.settings), "GEMINI_DUPLEX_THINKING_LEVEL": ""})
+        self.assertIsNone(providers.gemini_duplex_thinking_level(omitted))
 
     def test_admin_lookup_by_tail_8678_and_per_user_override_routing(self):
         # Look up user by 4-digit phone tail
@@ -303,6 +315,7 @@ class GeminiDuplexAndRoutingTest(unittest.TestCase):
         self.assertEqual(create_event["model"], "gemini-live-duplex-1")
         self.assertFalse(create_event["store"])
         self.assertEqual(create_event["generation_config"]["audio_config"]["input_stream"], "audio/pcm;rate=16000")
+        self.assertEqual(create_event["generation_config"]["thinking_level"], "low")
 
         # Verify audio.append frames include at least 1 silence keepalive frame
         audio_frames = [ev for ev in self.upstream.received if ev.get("event_type") == "input.audio.append"]
@@ -325,6 +338,44 @@ class GeminiDuplexAndRoutingTest(unittest.TestCase):
             row = db.query(ConversationSession).filter_by(session_id=sid).one()
             self.assertEqual(row.provider, "gemini_duplex")
             self.assertEqual(row.provider_model, "gemini-live-duplex-1")
+            self.assertIsNotNone(row.ended_at)
+            quota = db.query(UserQuota).filter_by(openid="sms:13800008678").one()
+            self.assertIsNone(quota.active_session_id)
+
+    def test_duplex_upstream_init_error_logs_detail_and_fails_cleanly(self):
+        with self.Session() as db:
+            providers.set_user_provider_override(db, "sms:13800008678", "gemini_duplex")
+        self.current_openid = "sms:13800008678"
+        boot = self.client.post("/api/v1/conversation/sessions", json={"mode": "free"}).json()
+        sid = boot["session_id"]
+        ticket = boot["connection"]["ticket"]
+
+        self.upstream = FakeDuplexUpstream(reject_create=True)
+        received = []
+        with (
+            patch.object(gemini_duplex_relay, "connect", self.connect()),
+            self.assertLogs("easyspeak.gemini_duplex_relay", level="WARNING") as captured,
+        ):
+            with self.client.websocket_connect(
+                "/api/v1/conversation/relay",
+                headers={"origin": "http://testserver"},
+            ) as ws:
+                ws.send_json({"type": "authenticate", "ticket": ticket})
+                for _ in range(5):
+                    evt = ws.receive_json()
+                    received.append(evt)
+                    if evt["type"] == "ended":
+                        break
+
+        self.assertTrue(any(evt["type"] == "error" for evt in received))
+        self.assertTrue(any(evt["type"] == "ended" for evt in received))
+        joined = "\n".join(captured.output)
+        self.assertIn("invalid_request", joined)
+        self.assertIn("Thinking level unsupported", joined)
+        self.assertNotIn("gemini-secret-key", joined)
+
+        with self.Session() as db:
+            row = db.query(ConversationSession).filter_by(session_id=sid).one()
             self.assertIsNotNone(row.ended_at)
             quota = db.query(UserQuota).filter_by(openid="sms:13800008678").one()
             self.assertIsNone(quota.active_session_id)

@@ -126,7 +126,7 @@ class Settings(BaseSettings):
     GEMINI_DUPLEX_VOICE: str = "Fola"
     GEMINI_DUPLEX_LANGUAGE: str = "en-US"
     GEMINI_DUPLEX_API_VERSION: str = "v1beta"
-    GEMINI_DUPLEX_THINKING_LEVEL: str = "minimal"  # minimal | low | medium | high；留空省略 thinking_level
+    GEMINI_DUPLEX_THINKING_LEVEL: str = "low"  # low | medium | high；留空省略 thinking_level（gemini-live-duplex-1 不支持 minimal）
     GEMINI_PROXY: str = ""  # 可选 HTTP/HTTPS 代理（如 http://host.docker.internal:7890），同时用于 Gemini Live 与官方 Gemini 模型供应商；留空直连
 
     # 情景翻译口语练习（独立于实时对话；STT 与示范音固定使用 ElevenLabs）

@@ -55,8 +55,8 @@ MAX_INPUT_FRAME_BYTES = 19_200
 MAX_INPUT_BURST_BYTES = 96_000.0
 UPSTREAM_SEND_TIMEOUT_SECONDS = 5.0
 CLIENT_SEND_TIMEOUT_SECONDS = 5.0
-SILENCE_KEEPALIVE_INTERVAL_SECONDS = 15.0
-SILENCE_KEEPALIVE_CHECK_SECONDS = 5.0
+SILENCE_KEEPALIVE_INTERVAL_SECONDS = 5.0
+SILENCE_KEEPALIVE_CHECK_SECONDS = 2.0
 SILENCE_FRAME_BYTES = 6400  # 200ms of 16kHz 16-bit mono zero PCM
 
 READY_EVENT_TYPES = ("interaction.start", "interaction.created", "interaction.status_update")
@@ -127,6 +127,29 @@ def _status_is_failed(event: dict) -> bool:
         if isinstance(candidate, str) and candidate.lower() in ("failed", "error", "aborted"):
             return True
     return False
+
+
+def _format_upstream_error(event: dict, api_key: str = "") -> str:
+    """Extract sanitized upstream error code/status/message for server logs."""
+    err = event.get("error") if isinstance(event.get("error"), dict) else {}
+    parts: list[str] = []
+    code = err.get("code") or event.get("code")
+    if isinstance(code, str) and code.strip():
+        parts.append(f"code={code.strip()}")
+    status = err.get("status") or event.get("status")
+    if isinstance(status, str) and status.strip():
+        parts.append(f"status={status.strip()}")
+    ev_type = _event_type(event)
+    if ev_type:
+        parts.append(f"event={ev_type}")
+    message = err.get("message") or event.get("message")
+    if isinstance(message, str) and message.strip():
+        parts.append(f"message={message.strip()}")
+    detail = " ".join(parts) or "unknown"
+    if api_key:
+        detail = detail.replace(api_key, "[redacted]")
+    detail = detail.replace("\r", " ").replace("\n", " ").strip()
+    return detail[:240]
 
 
 async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=None) -> None:
@@ -449,6 +472,11 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                     event = decode_gemini_frame(await upstream.recv())
                     ev_type = _event_type(event)
                     if "error" in event or ev_type in ("error", "interaction.failed") or _status_is_failed(event):
+                        logger.warning(
+                            "Gemini Duplex upstream init error: model=%s detail=%s",
+                            provider_model,
+                            _format_upstream_error(event, getattr(settings, "GEMINI_API_KEY", "") or ""),
+                        )
                         raise RelayProtocolError("Upstream initialization rejected")
                     if ev_type.startswith("step."):
                         continue
@@ -487,6 +515,7 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                 ready = True
                 phase = "active"
                 await emit({"type": "ready", "session_limit_seconds": limit, "full_duplex": True})
+                await send_audio_chunk(b"\x00" * SILENCE_FRAME_BYTES)
 
             async def handle_upstream_event(event: dict) -> bool:
                 nonlocal epoch, active_response, saw_usage, turn_seq, go_away_received
@@ -494,6 +523,11 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                 if ev_type.startswith("step."):
                     return True
                 if "error" in event or ev_type in ("error", "interaction.failed") or _status_is_failed(event):
+                    logger.warning(
+                        "Gemini Duplex upstream session error: model=%s detail=%s",
+                        provider_model,
+                        _format_upstream_error(event, getattr(settings, "GEMINI_API_KEY", "") or ""),
+                    )
                     raise RelayProtocolError("Upstream rejected session")
 
                 if ev_type in ("interaction.status_update", "session.usage"):

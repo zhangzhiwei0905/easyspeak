@@ -30,6 +30,7 @@ GEMINI_DEFAULT_MODEL = "gemini-live-1"
 GEMINI_DUPLEX_DEFAULT_MODEL = "gemini-live-duplex-1"
 GEMINI_API_VERSIONS = ("v1beta", "v1alpha")
 GEMINI_THINKING_LEVELS = ("", "minimal", "low", "medium", "high")
+GEMINI_DUPLEX_THINKING_LEVELS = ("", "low", "medium", "high")
 GEMINI_MODEL_RE = re.compile(r"gemini-[A-Za-z0-9._-]{1,80}")
 GEMINI_VOICE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 GEMINI_PROMPT_KEY = "conversation.gemini_system_prompt"
@@ -360,8 +361,8 @@ def gemini_thinking_level(settings) -> Optional[str]:
 
 def gemini_duplex_thinking_level(settings) -> Optional[str]:
     """Validate optional Gemini Live Duplex thinking level; empty string omits thinking_level."""
-    raw = (getattr(settings, "GEMINI_DUPLEX_THINKING_LEVEL", "minimal") or "").strip().lower()
-    if raw not in GEMINI_THINKING_LEVELS:
+    raw = (getattr(settings, "GEMINI_DUPLEX_THINKING_LEVEL", "low") or "").strip().lower()
+    if raw not in GEMINI_DUPLEX_THINKING_LEVELS:
         raise ValueError("Unsupported Gemini Live Duplex configuration")
     return raw or None
 

@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.2',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-21 17:26:00',
+    summary: '实时语音外放自然打断与全双工稳定性升级：1. 修复 gemini-live-duplex-1 全双工默认 thinking_level 兼容性（改为 low，补齐上游错误脱敏日志与开场静音保活流）；2. 移除通话中冗余的手动「打断」按钮，底部操作栏固定 3 键不跳动；3. iOS、Web 与新版安卓底座（v0.29.2，原生 NativeAudioPlugin 补齐 MODE_IN_COMMUNICATION 硬件回声消除及耳机/外放自动路由）在 gemini-live-1 下统一开启外放直接说话打断，旧版安卓 APK 底座自动安全保留防回声门控。',
+  },
+  {
     version: '0.29.1',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-21 15:32:38',

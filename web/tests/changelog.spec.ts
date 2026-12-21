@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.2 speakerphone barge-in, duplex fix and Android hardware AEC', () => {
+test('current release notes describe v0.29.3 review lookup, 30d skip mastery, double-click submit, paced review and offline ECDICT', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.2')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-21 17:26:00')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.3')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-21 20:17:55')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['thinking_level', '打断', 'MODE_IN_COMMUNICATION', '硬件回声消除', 'gemini-live-1', '防回声门控']) {
+  for (const change of ['ECDICT', '已掌握 · 30天', '撤销', '双击选项', '负载均衡', '15/20/30']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.2 release notes describe v0.29.2 speakerphone barge-in, duplex fix and Android hardware AEC', () => {
+  const v0292 = APP_CHANGELOG.find((entry) => entry.version === '0.29.2')
+  expect(v0292?.date).toBe('2026-12-21 17:26:00')
+  expect(v0292?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['thinking_level', '打断', 'MODE_IN_COMMUNICATION', '硬件回声消除', 'gemini-live-1', '防回声门控']) {
+    expect(v0292?.summary).toContain(change)
   }
 })
 

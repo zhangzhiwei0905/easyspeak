@@ -35,7 +35,12 @@ interface AudioSessionEventResult {
 interface NativeAudioPlugin {
   setAmbientSession(options?: { notifyOthers?: boolean }): Promise<MediaVolumeEventResult | void>
   setPlaybackSession?: () => Promise<PlaybackSessionResult | void>
-  setVoiceSession(): Promise<{ configured?: boolean; count?: number; route?: AudioRouteKind | string } | void>
+  setVoiceSession(): Promise<{
+    configured?: boolean
+    count?: number
+    route?: AudioRouteKind | string
+    voiceAecSupported?: boolean
+  } | void>
   getAudioRoute?: () => Promise<RouteStateResult>
   getMuteState(): Promise<MuteStateResult>
   openNotificationSettings(): Promise<{ opened?: boolean }>
@@ -80,10 +85,18 @@ let nativePlaybackSessionSupported: boolean | null = null
 let pendingAmbientRestore: Promise<void> | null = null
 let currentAudioRoute: AudioRouteKind = 'unknown'
 let voiceSessionConfigCount = 0
+let nativeVoiceAecActive = false
 let refreshReasons: string[] = []
 const muteListeners = new Set<(muted: boolean) => void>()
 const routeListeners = new Set<(route: AudioRouteKind) => void>()
+const voiceAecListeners = new Set<(active: boolean) => void>()
 const iosAudioSessionRefreshListeners = new Set<(reason?: string) => void>()
+
+function setNativeVoiceAecActive(active: boolean) {
+  if (nativeVoiceAecActive === active) return
+  nativeVoiceAecActive = active
+  voiceAecListeners.forEach((listener) => listener(active))
+}
 
 function applyNativeMediaVolume(payload?: MediaVolumeEventResult | null) {
   if (!payload || typeof payload !== 'object') return
@@ -220,6 +233,17 @@ export function getNativeAudioRoute(): AudioRouteKind {
   return currentAudioRoute
 }
 
+export function isNativeVoiceAecActive(): boolean {
+  return nativeVoiceAecActive
+}
+
+export function subscribeNativeVoiceAec(listener: (active: boolean) => void): () => void {
+  voiceAecListeners.add(listener)
+  return () => {
+    voiceAecListeners.delete(listener)
+  }
+}
+
 export function subscribeAudioRoute(listener: (route: AudioRouteKind) => void): () => void {
   routeListeners.add(listener)
   return () => {
@@ -323,7 +347,17 @@ export function waitForPendingAmbientRestore(): Promise<void> {
 }
 
 export function restoreAmbientAudioSession(opts?: { notifyOthers?: boolean }): Promise<void> {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') {
+  if (!Capacitor.isNativePlatform()) {
+    return Promise.resolve()
+  }
+  const platform = Capacitor.getPlatform()
+  if (platform === 'android') {
+    setNativeVoiceAecActive(false)
+    return Promise.resolve(NativeAudio.setAmbientSession())
+      .then(() => {})
+      .catch(() => {})
+  }
+  if (platform !== 'ios') {
     return Promise.resolve()
   }
   const shouldNotifyRefresh = opts?.notifyOthers !== false
@@ -342,7 +376,9 @@ export function restoreAmbientAudioSession(opts?: { notifyOthers?: boolean }): P
 }
 
 export function activateVoiceAudioSession(reason = 'call_start'): void {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
+  if (!Capacitor.isNativePlatform()) return
+  const platform = Capacitor.getPlatform()
+  if (platform !== 'ios' && platform !== 'android') return
   recordRefreshReason(reason)
   void NativeAudio.setVoiceSession()
     .then((res) => {
@@ -351,9 +387,16 @@ export function activateVoiceAudioSession(reason = 'call_start'): void {
         if (typeof res.count === 'number') {
           voiceSessionConfigCount = Math.max(voiceSessionConfigCount, res.count)
         }
+        if (platform === 'android') {
+          setNativeVoiceAecActive(res.configured === true)
+        }
+      } else if (platform === 'android') {
+        setNativeVoiceAecActive(false)
       }
     })
-    .catch(() => {})
+    .catch(() => {
+      if (platform === 'android') setNativeVoiceAecActive(false)
+    })
 }
 
 export async function openNativeNotificationSettings(): Promise<boolean> {

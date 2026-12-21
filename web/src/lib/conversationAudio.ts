@@ -9,8 +9,10 @@ import type {
 import {
   getNativeAudioRoute,
   getVoiceSessionStats,
+  isNativeVoiceAecActive,
   resetVoiceSessionStats,
   subscribeAudioRoute,
+  subscribeNativeVoiceAec,
 } from './nativeAudio'
 
 export const ECHO_TAIL_MS = 250
@@ -34,9 +36,21 @@ export function detectAudioPlatform(): AudioPlatformKind {
   return 'desktop_web'
 }
 
-export function deriveGateMode(route: AudioRouteKind, provider?: ConversationProviderId): AudioGateMode {
+export function deriveGateMode(
+  route: AudioRouteKind,
+  provider?: ConversationProviderId,
+  platform: AudioPlatformKind = detectAudioPlatform(),
+  androidVoiceAecActive: boolean = isNativeVoiceAecActive(),
+): AudioGateMode {
   if (provider === 'gemini_duplex') return 'full_duplex'
-  return route === 'wired_headset' || route === 'bluetooth_hfp' ? 'full_duplex' : 'echo_safe'
+  if (route === 'wired_headset' || route === 'bluetooth_hfp') return 'full_duplex'
+  if (provider === 'gemini') {
+    if (platform === 'android_native') {
+      return androidVoiceAecActive ? 'full_duplex' : 'echo_safe'
+    }
+    return 'full_duplex'
+  }
+  return 'echo_safe'
 }
 
 function normalizeWords(text: string): string[] {
@@ -57,6 +71,7 @@ export class ConversationAudioCoordinator {
   readonly provider: ConversationProviderId
   private routeBefore: AudioRouteKind
   private routeAfter: AudioRouteKind
+  private voiceAecActive: boolean
   private gateMode: AudioGateMode
   private userMuted = false
   private aiSpeaking = false
@@ -75,6 +90,7 @@ export class ConversationAudioCoordinator {
   private overlapSuspected = false
   private lastAgentWords: string[] = []
   private routeUnsub: (() => void) | null = null
+  private voiceAecUnsub: (() => void) | null = null
   private gateListener: ((closed: boolean) => void) | null = null
   private disposed = false
 
@@ -87,11 +103,15 @@ export class ConversationAudioCoordinator {
     const initialRoute = getNativeAudioRoute()
     this.routeBefore = initialRoute
     this.routeAfter = initialRoute
-    this.gateMode = deriveGateMode(initialRoute, this.provider)
+    this.voiceAecActive = isNativeVoiceAecActive()
+    this.gateMode = deriveGateMode(initialRoute, this.provider, this.platform, this.voiceAecActive)
     this.gateListener = onGateChange ?? null
     resetVoiceSessionStats()
     this.routeUnsub = subscribeAudioRoute((nextRoute) => {
       this.onRouteChanged(nextRoute)
+    })
+    this.voiceAecUnsub = subscribeNativeVoiceAec((active) => {
+      this.onVoiceAecChanged(active)
     })
   }
 
@@ -196,7 +216,21 @@ export class ConversationAudioCoordinator {
   onRouteChanged(route: AudioRouteKind): void {
     if (this.disposed) return
     this.routeAfter = route
-    this.gateMode = deriveGateMode(route, this.provider)
+    this.gateMode = deriveGateMode(route, this.provider, this.platform, this.voiceAecActive)
+    if (this.gateMode === 'full_duplex') {
+      if (this.tailTimer) {
+        clearTimeout(this.tailTimer)
+        this.tailTimer = null
+      }
+      this.inTail = false
+    }
+    this.syncGate()
+  }
+
+  onVoiceAecChanged(active: boolean): void {
+    if (this.disposed) return
+    this.voiceAecActive = active
+    this.gateMode = deriveGateMode(this.routeAfter, this.provider, this.platform, this.voiceAecActive)
     if (this.gateMode === 'full_duplex') {
       if (this.tailTimer) {
         clearTimeout(this.tailTimer)
@@ -290,6 +324,8 @@ export class ConversationAudioCoordinator {
     }
     this.routeUnsub?.()
     this.routeUnsub = null
+    this.voiceAecUnsub?.()
+    this.voiceAecUnsub = null
     this.gateListener = null
     this.lastAgentWords = []
   }

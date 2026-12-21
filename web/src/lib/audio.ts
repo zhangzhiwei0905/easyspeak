@@ -7,6 +7,7 @@
  *   仍优先使用共享 AudioContext + GainNode，并在 Web Audio 不可用时降级到 HTMLAudioElement。
  */
 
+import { Capacitor } from '@capacitor/core'
 import { toast } from './toast'
 import { API_BASE } from './api'
 import { reportBrowserException, type BrowserExceptionDetails } from './userExceptionReporter'
@@ -329,12 +330,18 @@ function closeIOSAmbientContextForCapture() {
   }
 }
 
+function isAndroidNativeEnv(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+}
+
 /**
- * Re-assert iOS voice capture session after getUserMedia or returning from Control Center / background.
+ * Re-assert iOS/Android voice capture session after getUserMedia or returning from background.
  */
 export function refreshIOSCaptureAudioSession(reason = 'session_refresh'): void {
   if (iosCaptureSessionCount > 0 && isIOSAudioEnv()) {
     setIOSNavigatorCapture()
+    activateVoiceAudioSession(reason)
+  } else if (iosCaptureSessionCount > 0 && isAndroidNativeEnv()) {
     activateVoiceAudioSession(reason)
   }
 }
@@ -352,6 +359,8 @@ export function acquireIOSCaptureAudioSession(): () => void {
     closeIOSAmbientContextForCapture()
     setIOSNavigatorCapture()
     activateVoiceAudioSession()
+  } else if (wasZero && isAndroidNativeEnv()) {
+    activateVoiceAudioSession('call_start')
   }
   let released = false
   return () => {
@@ -363,6 +372,8 @@ export function acquireIOSCaptureAudioSession(): () => void {
       if (iosPlaybackSessionCount === 0) {
         void restoreAmbientAudioSession({ notifyOthers: true })
       }
+    } else if (iosCaptureSessionCount === 0 && isAndroidNativeEnv()) {
+      void restoreAmbientAudioSession({ notifyOthers: true })
     }
   }
 }

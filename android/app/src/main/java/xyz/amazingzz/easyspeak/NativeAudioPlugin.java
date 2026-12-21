@@ -26,13 +26,17 @@ public class NativeAudioPlugin extends Plugin {
     private BroadcastReceiver ringerReceiver;
     private AudioDeviceCallback audioDeviceCallback;
     private AudioFocusRequest playbackFocusRequest;
+    private AudioFocusRequest voiceFocusRequest;
     private boolean hasPlaybackFocus = false;
+    private boolean voiceSessionActive = false;
+    private int voiceSessionConfigCount = 0;
     private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
         if (focusChange == AudioManager.AUDIOFOCUS_LOSS
             || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             hasPlaybackFocus = false;
         }
     };
+    private final AudioManager.OnAudioFocusChangeListener voiceFocusChangeListener = focusChange -> {};
 
     private String currentAudioRoute() {
         AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
@@ -64,8 +68,91 @@ public class NativeAudioPlugin extends Plugin {
     private JSObject currentRoutePayload() {
         JSObject data = new JSObject();
         data.put("route", currentAudioRoute());
-        data.put("voiceSessionConfigCount", 0);
+        data.put("voiceSessionConfigCount", voiceSessionConfigCount);
+        data.put("voiceAecSupported", true);
         return data;
+    }
+
+    private boolean isHeadsetRoute(String route) {
+        return "wired_headset".equals(route) || "bluetooth_hfp".equals(route);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyAndroidVoiceRouting(AudioManager am) {
+        if (am == null) return;
+        boolean preferSpeaker = !isHeadsetRoute(currentAudioRoute());
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (preferSpeaker) {
+                    for (AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
+                        if (dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                            am.setCommunicationDevice(dev);
+                            return;
+                        }
+                    }
+                } else {
+                    am.clearCommunicationDevice();
+                }
+            } else {
+                am.setSpeakerphoneOn(preferSpeaker);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void requestVoiceAudioFocus(AudioManager am) {
+        if (am == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (voiceFocusRequest == null) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                voiceFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(voiceFocusChangeListener)
+                    .build();
+            }
+            am.requestAudioFocus(voiceFocusRequest);
+        } else {
+            am.requestAudioFocus(
+                voiceFocusChangeListener,
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN
+            );
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void abandonVoiceAudioFocus(AudioManager am) {
+        if (am == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (voiceFocusRequest != null) {
+                am.abandonAudioFocusRequest(voiceFocusRequest);
+            }
+        } else {
+            am.abandonAudioFocus(voiceFocusChangeListener);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void restoreAndroidAmbientSession() {
+        if (!voiceSessionActive) return;
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.clearCommunicationDevice();
+                } else {
+                    am.setSpeakerphoneOn(false);
+                }
+                am.setMode(AudioManager.MODE_NORMAL);
+                abandonVoiceAudioFocus(am);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        voiceSessionActive = false;
     }
 
     private JSObject currentMutePayload() {
@@ -144,16 +231,22 @@ public class NativeAudioPlugin extends Plugin {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         );
-        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        final AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         if (am != null) {
             audioDeviceCallback = new AudioDeviceCallback() {
                 @Override
                 public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                    if (voiceSessionActive) {
+                        applyAndroidVoiceRouting(am);
+                    }
                     notifyListeners("audioRouteChanged", currentRoutePayload());
                 }
 
                 @Override
                 public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                    if (voiceSessionActive) {
+                        applyAndroidVoiceRouting(am);
+                    }
                     notifyListeners("audioRouteChanged", currentRoutePayload());
                 }
             };
@@ -180,6 +273,7 @@ public class NativeAudioPlugin extends Plugin {
             }
             ringerReceiver = null;
         }
+        restoreAndroidAmbientSession();
         abandonPlaybackAudioFocus();
         super.handleOnDestroy();
     }
@@ -191,11 +285,13 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void setAmbientSession(PluginCall call) {
-        call.resolve();
+        restoreAndroidAmbientSession();
+        call.resolve(currentMutePayload());
     }
 
     @PluginMethod
     public void setPlaybackSession(PluginCall call) {
+        restoreAndroidAmbientSession();
         AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         boolean configured = requestPlaybackAudioFocus(am);
         JSObject data = currentMutePayload();
@@ -206,8 +302,33 @@ public class NativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void setVoiceSession(PluginCall call) {
-        JSObject res = currentRoutePayload();
-        res.put("configured", false);
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) {
+            JSObject res = currentRoutePayload();
+            res.put("configured", false);
+            call.resolve(res);
+            return;
+        }
+        abandonPlaybackAudioFocus();
+        requestVoiceAudioFocus(am);
+        boolean configured = true;
+        try {
+            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        } catch (RuntimeException ignored) {
+            configured = false;
+        }
+        if (configured) {
+            applyAndroidVoiceRouting(am);
+            if (!voiceSessionActive) {
+                voiceSessionActive = true;
+                voiceSessionConfigCount += 1;
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("configured", configured);
+        res.put("count", voiceSessionConfigCount);
+        res.put("route", currentAudioRoute());
+        res.put("voiceAecSupported", true);
         call.resolve(res);
     }
 

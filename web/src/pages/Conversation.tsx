@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ChevronRight, Clock, Hand, History, Languages, Lightbulb, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Sparkles } from 'lucide-react'
+import { AlertCircle, ChevronRight, Clock, History, Languages, Lightbulb, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Sparkles } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import AIStageProgress, { CONVERSATION_CONNECT_STAGES } from '../components/AIStageProgress'
@@ -1113,16 +1113,6 @@ function ConversationSession() {
               >
                 <Lightbulb size={17} aria-hidden />
                 提示
-              </button>
-            )}
-            {showCallActions && conversation.isSpeaking && conversation.supportsInterrupt && (
-              <button
-                className="btn btn-outline conversation-action conversation-action--interrupt"
-                type="button"
-                onClick={() => void conversation.interrupt()}
-              >
-                <Hand size={17} aria-hidden />
-                打断
               </button>
             )}
             {showCallActions && (

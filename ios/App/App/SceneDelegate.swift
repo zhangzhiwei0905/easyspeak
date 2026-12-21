@@ -5,17 +5,20 @@ import Capacitor
 @objc(NativeAudioPlugin)
 public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     static var voiceCaptureActive = false
+    static var playbackSessionActive = false
     static var didActivateVoiceSession = false
     static var voiceSessionConfigCount = 0
 
     private var routeChangeObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
     private var mediaResetObserver: NSObjectProtocol?
+    private var outputVolumeObservation: NSKeyValueObservation?
 
     public let identifier = "NativeAudioPlugin"
     public let jsName = "NativeAudio"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "setAmbientSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPlaybackSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setVoiceSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getAudioRoute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getMuteState", returnType: CAPPluginReturnPromise),
@@ -72,6 +75,17 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
                     "route": result.route,
                     "count": Self.voiceSessionConfigCount,
                 ])
+            } else {
+                Self.playbackSessionActive = false
+            }
+        }
+        outputVolumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] _, change in
+            guard let self, let vol = change.newValue else { return }
+            DispatchQueue.main.async {
+                self.notifyListeners("mediaVolumeChanged", data: [
+                    "outputVolume": Double(vol),
+                    "mediaMuted": vol <= 0.001,
+                ])
             }
         }
     }
@@ -81,6 +95,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         if let routeChangeObserver { center.removeObserver(routeChangeObserver) }
         if let interruptionObserver { center.removeObserver(interruptionObserver) }
         if let mediaResetObserver { center.removeObserver(mediaResetObserver) }
+        outputVolumeObservation?.invalidate()
+        outputVolumeObservation = nil
     }
 
     private func currentRouteString() -> String {
@@ -119,6 +135,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             return (false, currentRouteString())
         }
         Self.voiceCaptureActive = true
+        Self.playbackSessionActive = false
         do {
             try session.setCategory(
                 .playAndRecord,
@@ -137,16 +154,68 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         return (true, currentRouteString())
     }
 
-    @objc func setAmbientSession(_ call: CAPPluginCall) {
-        Self.voiceCaptureActive = false
-        Self.didActivateVoiceSession = false
+    @objc func setPlaybackSession(_ call: CAPPluginCall) {
         let session = AVAudioSession.sharedInstance()
-        if session.category != .ambient || !session.categoryOptions.contains(.mixWithOthers) {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            try? session.setCategory(.ambient, options: [.mixWithOthers])
+        if Self.voiceCaptureActive {
+            let vol = session.outputVolume
+            call.resolve([
+                "configured": false,
+                "outputVolume": Double(vol),
+                "mediaMuted": vol <= 0.001,
+                "route": currentRouteString(),
+            ])
+            return
+        }
+        Self.playbackSessionActive = true
+        var configured = false
+        if session.category != .playback || !session.categoryOptions.isEmpty || session.mode != .default {
+            do {
+                try session.setCategory(.playback, mode: .default, options: [])
+                try session.setActive(true)
+            } catch {
+                try? session.setCategory(.playback, options: [])
+                try? session.setActive(true)
+            }
+            configured = true
+        } else {
             try? session.setActive(true)
         }
-        call.resolve()
+        let vol = session.outputVolume
+        call.resolve([
+            "configured": configured,
+            "outputVolume": Double(vol),
+            "mediaMuted": vol <= 0.001,
+            "route": currentRouteString(),
+        ])
+    }
+
+    @objc func setAmbientSession(_ call: CAPPluginCall) {
+        let wasVoice = Self.voiceCaptureActive
+        let notifyOthers = call.getBool("notifyOthers") ?? wasVoice
+        Self.voiceCaptureActive = false
+        Self.didActivateVoiceSession = false
+        Self.playbackSessionActive = false
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .ambient || !session.categoryOptions.contains(.mixWithOthers) {
+            if notifyOthers {
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                try? session.setCategory(.ambient, options: [.mixWithOthers])
+                try? session.setActive(true)
+            } else {
+                do {
+                    try session.setCategory(.ambient, options: [.mixWithOthers])
+                } catch {
+                    try? session.setActive(false)
+                    try? session.setCategory(.ambient, options: [.mixWithOthers])
+                    try? session.setActive(true)
+                }
+            }
+        }
+        let vol = session.outputVolume
+        call.resolve([
+            "outputVolume": Double(vol),
+            "mediaMuted": vol <= 0.001,
+        ])
     }
 
     @objc func setVoiceSession(_ call: CAPPluginCall) {
@@ -166,7 +235,12 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getMuteState(_ call: CAPPluginCall) {
-        call.resolve(["muted": false])
+        let vol = AVAudioSession.sharedInstance().outputVolume
+        call.resolve([
+            "muted": false,
+            "outputVolume": Double(vol),
+            "mediaMuted": vol <= 0.001,
+        ])
     }
 
     @objc func openNotificationSettings(_ call: CAPPluginCall) {

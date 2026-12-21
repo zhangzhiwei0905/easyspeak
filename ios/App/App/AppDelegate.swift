@@ -35,7 +35,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
-        if !NativeAudioPlugin.voiceCaptureActive {
+        if !NativeAudioPlugin.voiceCaptureActive && !NativeAudioPlugin.playbackSessionActive {
             configureAmbientAudioSession(activate: false)
         }
     }

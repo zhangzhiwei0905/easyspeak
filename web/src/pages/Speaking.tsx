@@ -6,6 +6,7 @@ import {
   LockKeyhole, Play, RotateCcw, Square, Volume2,
 } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
+import { acquirePlaybackAudioSession, notifyPlaybackAttemptForHints } from '../lib/audio'
 import { useApi } from '../hooks/useApi'
 import { useSpeakingRecorder, type SpeakingRecording } from '../hooks/useSpeakingRecorder'
 import type {
@@ -351,14 +352,22 @@ export function SpeakingSessionPage() {
   const [playingKey, setPlayingKey] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
+  const playbackLeaseRef = useRef<(() => void) | null>(null)
+
+  const releasePlaybackLease = useCallback(() => {
+    const release = playbackLeaseRef.current
+    playbackLeaseRef.current = null
+    release?.()
+  }, [])
 
   const stopPlayback = useCallback(() => {
     audioRef.current?.pause()
     if (audioRef.current) audioRef.current.currentTime = 0
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
     objectUrlRef.current = null
+    releasePlaybackLease()
     setPlayingKey(null)
-  }, [])
+  }, [releasePlaybackLease])
 
   const submitRecording = useCallback(async (recording: NonNullable<typeof pendingRecording>) => {
     if (!session?.prompt || submitting) return
@@ -409,8 +418,9 @@ export function SpeakingSessionPage() {
   }, [sessionState.data])
 
   useEffect(() => () => {
+    releasePlaybackLease()
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
-  }, [])
+  }, [releasePlaybackLease])
 
   const beginRecording = async () => {
     stopPlayback()
@@ -450,13 +460,26 @@ export function SpeakingSessionPage() {
   const play = async (variant: 'corrected' | 'natural' | 'alternative', alternativeIndex?: number) => {
     if (!attempt) return
     const key = variant === 'alternative' ? `alternative-${alternativeIndex ?? 0}` : variant
+    const lease = acquirePlaybackAudioSession()
     stopPlayback()
+    playbackLeaseRef.current = lease.release
     setPlayingKey(key)
     setNotice(null)
     try {
-      const blob = await api.postAudio(`/speaking/attempts/${attempt.attempt_id}/playback`, {
-        variant,
-        ...(variant === 'alternative' ? { alternative_index: alternativeIndex ?? 0 } : {}),
+      const [blob, readyInfo] = await Promise.all([
+        api.postAudio(`/speaking/attempts/${attempt.attempt_id}/playback`, {
+          variant,
+          ...(variant === 'alternative' ? { alternative_index: alternativeIndex ?? 0 } : {}),
+        }),
+        lease.ready,
+      ])
+      if (playbackLeaseRef.current !== lease.release) {
+        lease.release()
+        return
+      }
+      notifyPlaybackAttemptForHints(`speaking:${attempt.attempt_id}:${key}`, {
+        userInitiated: true,
+        mediaMuted: readyInfo.mediaMuted,
       })
       const url = URL.createObjectURL(blob)
       objectUrlRef.current = url
@@ -465,7 +488,11 @@ export function SpeakingSessionPage() {
       audio.src = url
       await audio.play()
     } catch (caught) {
-      stopPlayback()
+      if (playbackLeaseRef.current === lease.release) {
+        stopPlayback()
+      } else {
+        lease.release()
+      }
       setNotice(errorMessage(caught, '示范音暂时无法播放，请重试'))
     }
   }
@@ -660,6 +687,7 @@ export function SpeakingSessionPage() {
       <audio
         ref={audioRef}
         onEnded={() => {
+          releasePlaybackLease()
           setPlayingKey(null)
           if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
           objectUrlRef.current = null

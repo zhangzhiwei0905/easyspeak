@@ -1,17 +1,27 @@
 /** 发音（有道 TTS → 百度兜底）与答对/答错/完成音效
  *
- * - 非 iOS 端（Desktop / Android / 测试环境）：使用 HTMLAudioElement 并设置 .volume，
- *   保持原有原生媒体时序与预加载行为；通过持续的 click 解锁监听避免移动端自动播放被拦截。
- * - iOS 端（Capacitor iOS & iOS Safari）：优先使用共享 AudioContext + GainNode 播放音效与 TTS
- *   （保持 .ambient 以尊重物理静音开关），正确处理 'interrupted' 状态与卡死时钟恢复，
- *   兼容 Capacitor WebViewAssetHandler 对 .mp3 返回 status=0 的本地加载，并在用户显式点击
- *   且 Web Audio 确实不可用时降级到 HTMLAudioElement 保证有声。
+ * - 非 iOS 端（Desktop / Android / 测试环境）：使用 HTMLAudioElement 播放媒体流（Android
+ *   核心朗读/听力不受振动/静音模式拦截，并申请音频焦点暂停后台音乐），音效继续遵循静音/振动状态。
+ * - iOS 端（Capacitor iOS & iOS Safari）：闲置与音效保持 .ambient（遵循物理静音键、不打断后台音乐）；
+ *   核心朗读/听力动态切到 .playback（无视静音键、暂停后台音乐），播完切回 .ambient。
+ *   仍优先使用共享 AudioContext + GainNode，并在 Web Audio 不可用时降级到 HTMLAudioElement。
  */
 
 import { toast } from './toast'
 import { API_BASE } from './api'
 import { reportBrowserException, type BrowserExceptionDetails } from './userExceptionReporter'
-import { activateVoiceAudioSession, isDeviceMuted, isIOSAudioEnv, restoreAmbientAudioSession, subscribeDeviceMute, subscribeIOSAudioSessionRefresh } from './nativeAudio'
+import {
+  activatePlaybackAudioSession,
+  activateVoiceAudioSession,
+  hasNativeMediaVolumeSensor,
+  isDeviceMuted,
+  isIOSAudioEnv,
+  isNativeMediaMuted,
+  restoreAmbientAudioSession,
+  subscribeIOSAudioSessionRefresh,
+  waitForPendingAmbientRestore,
+  type PlaybackAudioSessionState,
+} from './nativeAudio'
 
 export type Accent = 1 | 2
 /** dict = 有道词典源（单词/短语，重音标准）；fish = Fish Audio 合成（例句，带语气） */
@@ -52,7 +62,65 @@ export function effectiveSfxVolume(name: keyof typeof SFX_SRC): number {
 }
 
 export function effectiveTtsVolume(): number {
-  return isDeviceMuted() ? 0 : 1
+  return 1
+}
+
+const ZERO_VOLUME_TOAST_COOLDOWN_MS = 15_000
+const REPEAT_TAP_WINDOW_MS = 8_000
+const REPEAT_TAP_THRESHOLD = 3
+let lastZeroVolumeToastAt = 0
+let repeatTapHintShown = false
+const recentTapTimestamps = new Map<string, number[]>()
+
+function maybeNotifyZeroMediaVolume(mediaMuted: boolean | null): boolean {
+  if (mediaMuted === false) {
+    lastZeroVolumeToastAt = 0
+    return false
+  }
+  if (mediaMuted === true) {
+    const now = Date.now()
+    if (now - lastZeroVolumeToastAt >= ZERO_VOLUME_TOAST_COOLDOWN_MS) {
+      lastZeroVolumeToastAt = now
+      toast('当前媒体音量为 0，请按音量+键调大声音', 3200)
+    }
+    return true
+  }
+  return false
+}
+
+export function notifyPlaybackAttemptForHints(
+  key: string,
+  opts: { userInitiated: boolean; silentAutoplay?: boolean; mediaMuted?: boolean | null },
+): void {
+  const effectiveMediaMuted = opts.mediaMuted !== undefined
+    ? opts.mediaMuted
+    : (isNativeMediaMuted() ? true : null)
+  if (maybeNotifyZeroMediaVolume(effectiveMediaMuted)) return
+  if (!opts.userInitiated || opts.silentAutoplay || hasNativeMediaVolumeSensor() || repeatTapHintShown || !key) {
+    return
+  }
+  const now = Date.now()
+  const prev = recentTapTimestamps.get(key) ?? []
+  const recent = prev.filter((ts) => now - ts <= REPEAT_TAP_WINDOW_MS)
+  recent.push(now)
+  if (recent.length >= REPEAT_TAP_THRESHOLD) {
+    repeatTapHintShown = true
+    recentTapTimestamps.clear()
+    toast(
+      isIOSAudioEnv()
+        ? '没听到声音？请检查手机侧边静音开关或按音量+键调大媒体音量'
+        : '没听到声音？请检查设备静音设置或调大媒体音量',
+      3800,
+    )
+    return
+  }
+  recentTapTimestamps.set(key, recent)
+}
+
+export function resetAudioHintStateForTests(): void {
+  lastZeroVolumeToastAt = 0
+  repeatTapHintShown = false
+  recentTapTimestamps.clear()
 }
 
 let reportedDeviceMuted = false
@@ -154,9 +222,11 @@ const iosSfxRawCache = new Map<keyof typeof SFX_SRC, Promise<ArrayBuffer | null>
 const iosSfxBufferCache = new Map<keyof typeof SFX_SRC, Promise<AudioBuffer | null>>()
 
 let iosCaptureSessionCount = 0
+let iosPlaybackSessionCount = 0
+let activeIOSPlaybackRelease: (() => void) | null = null
 
 function setIOSNavigatorAmbient() {
-  if (typeof navigator === 'undefined' || iosCaptureSessionCount > 0) return
+  if (typeof navigator === 'undefined' || iosCaptureSessionCount > 0 || iosPlaybackSessionCount > 0) return
   const nav = navigator as Navigator & { audioSession?: { type: string } }
   try {
     if (nav.audioSession && nav.audioSession.type !== 'ambient') {
@@ -165,6 +235,63 @@ function setIOSNavigatorAmbient() {
   } catch {
     /* ignore */
   }
+}
+
+function setIOSNavigatorPlayback() {
+  if (typeof navigator === 'undefined' || iosCaptureSessionCount > 0) return
+  const nav = navigator as Navigator & { audioSession?: { type: string } }
+  if (!nav.audioSession) return
+  try {
+    if (nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback'
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function syncIOSNavigatorSession() {
+  if (iosCaptureSessionCount > 0) {
+    setIOSNavigatorCapture()
+  } else if (iosPlaybackSessionCount > 0) {
+    setIOSNavigatorPlayback()
+  } else {
+    setIOSNavigatorAmbient()
+  }
+}
+
+export interface PlaybackAudioSessionLease {
+  ready: Promise<PlaybackAudioSessionState>
+  release: () => void
+}
+
+export function acquirePlaybackAudioSession(): PlaybackAudioSessionLease {
+  const iosEnv = isIOSAudioEnv()
+  if (iosEnv) {
+    iosPlaybackSessionCount += 1
+    if (iosCaptureSessionCount === 0) {
+      setIOSNavigatorPlayback()
+    }
+  }
+  const ready = iosEnv && iosCaptureSessionCount > 0
+    ? Promise.resolve({ mediaMuted: null, outputVolume: null, nativeSupported: false })
+    : activatePlaybackAudioSession()
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    if (activeIOSPlaybackRelease === release) {
+      activeIOSPlaybackRelease = null
+    }
+    if (iosEnv) {
+      iosPlaybackSessionCount = Math.max(0, iosPlaybackSessionCount - 1)
+      if (iosPlaybackSessionCount === 0 && iosCaptureSessionCount === 0) {
+        setIOSNavigatorAmbient()
+        void restoreAmbientAudioSession({ notifyOthers: false })
+      }
+    }
+  }
+  return { ready, release }
 }
 
 function setIOSNavigatorCapture() {
@@ -232,8 +359,10 @@ export function acquireIOSCaptureAudioSession(): () => void {
     released = true
     iosCaptureSessionCount = Math.max(0, iosCaptureSessionCount - 1)
     if (iosCaptureSessionCount === 0 && isIOSAudioEnv()) {
-      setIOSNavigatorAmbient()
-      restoreAmbientAudioSession()
+      syncIOSNavigatorSession()
+      if (iosPlaybackSessionCount === 0) {
+        void restoreAmbientAudioSession({ notifyOthers: true })
+      }
     }
   }
 }
@@ -270,7 +399,7 @@ function playSilentTick(ctx: AudioContext) {
 
 function createIOSAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
-  setIOSNavigatorAmbient()
+  syncIOSNavigatorSession()
   const Ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!Ctor) return null
   const ctx = new Ctor()
@@ -514,6 +643,11 @@ function playIOSSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal, volumeOver
           finish()
           return
         }
+        await waitForPendingAmbientRestore()
+        if (settled || signal?.aborted) {
+          finish()
+          return
+        }
         const buffer = await loadIOSSfxBuffer(name, ctx)
         if (settled || signal?.aborted || !buffer) {
           finish()
@@ -587,6 +721,11 @@ function stopIOSTts(dispatchEnded = false) {
   if (iosFallbackEl && !iosFallbackEl.paused) {
     try { iosFallbackEl.pause() } catch { /* ignore */ }
   }
+  if (activeIOSPlaybackRelease) {
+    const release = activeIOSPlaybackRelease
+    activeIOSPlaybackRelease = null
+    release()
+  }
   if (dispatchEnded && iosEventProxyEl) {
     iosEventProxyEl.dispatchEvent(new Event('ended'))
   }
@@ -607,10 +746,12 @@ function playIOSFallbackEl(
   onError?: () => void,
   showToast = true,
   playbackRate = 1,
+  playbackLease?: PlaybackAudioSessionLease,
+  silentAutoplay = false,
+  hintsNotified = false,
 ) {
-  if (token !== iosTtsToken || effectiveTtsVolume() <= 0) {
-    if (effectiveTtsVolume() <= 0) reportMutedOnce('ios_tts_fallback', 'tts')
-    if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
+  if (token !== iosTtsToken) {
+    playbackLease?.release()
     onFinished?.()
     return
   }
@@ -634,6 +775,7 @@ function playIOSFallbackEl(
     finished = true
     clearIOSTimers()
     cleanup()
+    playbackLease?.release()
     if (token === iosTtsToken) {
       patchAudio({ playing: false, loading: false })
       if (!didError) iosEventProxyEl?.dispatchEvent(new Event('ended'))
@@ -678,6 +820,21 @@ function playIOSFallbackEl(
   patchAudio({ text, accent, playing: false, loading: true, playbackRate: rate })
   iosSafetyTimer = window.setTimeout(() => done(false), 15000)
 
+  if (!hintsNotified && playbackLease) {
+    void playbackLease.ready.then((info) => {
+      notifyPlaybackAttemptForHints(text, {
+        userInitiated: !silentAutoplay,
+        silentAutoplay,
+        mediaMuted: info.mediaMuted,
+      })
+    })
+  } else if (!hintsNotified) {
+    notifyPlaybackAttemptForHints(text, {
+      userInitiated: !silentAutoplay,
+      silentAutoplay,
+    })
+  }
+
   el.play().catch((err: unknown) => {
     if (err instanceof DOMException && err.name === 'AbortError') {
       done(true)
@@ -713,24 +870,33 @@ async function playIOSTts(
     onBlocked?: () => void
     showToast: boolean
     playbackRate?: number
+    playbackLease?: PlaybackAudioSessionLease
+    silentAutoplay?: boolean
   },
 ): Promise<void> {
-  const { token, abort, userInitiated, onFinished, onError, onBlocked, showToast } = opts
+  const { token, abort, userInitiated, onFinished, onError, onBlocked, showToast, playbackLease, silentAutoplay } = opts
   const rate = normalizePlaybackRate(opts.playbackRate)
   const t = cleanTtsText(text)
   const url = ttsUrl(text, accent, source)
-  if (!t || !url || effectiveTtsVolume() <= 0 || abort.signal.aborted || token !== iosTtsToken) {
-    if (effectiveTtsVolume() <= 0) reportMutedOnce('ios_tts', 'tts')
+  if (!t || !url || abort.signal.aborted || token !== iosTtsToken) {
+    playbackLease?.release()
     if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
     onFinished?.()
     return
   }
 
   let raw: ArrayBuffer
+  let readyInfo: PlaybackAudioSessionState = { mediaMuted: null, outputVolume: null, nativeSupported: false }
   const fetchStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   try {
-    raw = await fetchTtsArrayBuffer(url, abort.signal)
+    const fetched = await Promise.all([
+      fetchTtsArrayBuffer(url, abort.signal),
+      playbackLease ? playbackLease.ready : Promise.resolve(readyInfo),
+    ])
+    raw = fetched[0]
+    readyInfo = fetched[1]
   } catch (err) {
+    playbackLease?.release()
     if (token !== iosTtsToken || abort.signal.aborted) {
       onFinished?.()
       return
@@ -748,20 +914,29 @@ async function playIOSTts(
   }
 
   if (token !== iosTtsToken || abort.signal.aborted) {
+    playbackLease?.release()
     onFinished?.()
     return
   }
 
+  notifyPlaybackAttemptForHints(t, {
+    userInitiated,
+    silentAutoplay,
+    mediaMuted: readyInfo.mediaMuted,
+  })
+
   const ctx = await ensureIOSAudioRunning({ allowRecreate: userInitiated, timeoutMs: userInitiated ? 700 : 300 })
   if (token !== iosTtsToken || abort.signal.aborted) {
+    playbackLease?.release()
     onFinished?.()
     return
   }
 
   if (!ctx || !iosTtsGain) {
     if (userInitiated) {
-      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
+      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate, playbackLease, silentAutoplay, true)
     } else {
+      playbackLease?.release()
       onBlocked?.()
       patchAudio({ playing: false, loading: false })
       onFinished?.()
@@ -774,13 +949,15 @@ async function playIOSTts(
     buffer = await decodeAudioDataCompat(ctx, raw)
   } catch (err) {
     if (token !== iosTtsToken || abort.signal.aborted) {
+      playbackLease?.release()
       onFinished?.()
       return
     }
     if (userInitiated) {
-      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
+      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate, playbackLease, silentAutoplay, true)
       return
     }
+    playbackLease?.release()
     onError?.()
     reportPlaybackError(err, 'ios_tts_decode', 'tts', { source_kind: 'tts_api' })
     patchAudio({ playing: false, loading: false })
@@ -790,12 +967,14 @@ async function playIOSTts(
   }
 
   if (token !== iosTtsToken || abort.signal.aborted) {
+    playbackLease?.release()
     onFinished?.()
     return
   }
 
   const vol = effectiveTtsVolume()
-  if (vol <= 0 || !iosTtsGain) {
+  if (!iosTtsGain) {
+    playbackLease?.release()
     patchAudio({ playing: false, loading: false })
     iosEventProxyEl?.dispatchEvent(new Event('ended'))
     onFinished?.()
@@ -805,7 +984,7 @@ async function playIOSTts(
   iosTtsGain.gain.value = vol
   const src = ctx.createBufferSource()
   src.buffer = buffer
-  src.playbackRate.value = rate
+  if (src.playbackRate) src.playbackRate.value = rate
   src.connect(iosTtsGain)
   iosTtsSource = src
   patchAudio({ text: t, accent, playing: true, loading: false, playbackRate: rate })
@@ -818,6 +997,7 @@ async function playIOSTts(
     if (iosTtsSource === src) iosTtsSource = null
     src.onended = null
     try { src.disconnect() } catch { /* ignore */ }
+    playbackLease?.release()
     if (token === iosTtsToken) {
       patchAudio({ playing: false, loading: false })
       if (dispatchEnded) iosEventProxyEl?.dispatchEvent(new Event('ended'))
@@ -847,7 +1027,7 @@ async function playIOSTts(
       resetIOSAudioContext()
       if (userInitiated) {
         completed = true
-        playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
+        playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate, playbackLease, silentAutoplay, true)
       } else {
         finish(false)
       }
@@ -863,7 +1043,7 @@ async function playIOSTts(
     try { src.disconnect() } catch { /* ignore */ }
     if (userInitiated) {
       completed = true
-      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate)
+      playIOSFallbackEl(url, t, accent, token, onFinished, onError, showToast, rate, playbackLease, silentAutoplay, true)
       return
     }
     onError?.()
@@ -890,7 +1070,7 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
       refreshIOSCaptureAudioSession(typeof reason === 'string' ? reason : 'app_resume')
       return
     }
-    setIOSNavigatorAmbient()
+    syncIOSNavigatorSession()
     if (iosAudioCtx && iosCtxState(iosAudioCtx) !== 'running' && iosCtxState(iosAudioCtx) !== 'closed') {
       void kickIOSResume(iosAudioCtx)
     }
@@ -908,33 +1088,6 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
 let ttsEl: HTMLAudioElement | null = null
 let ttsElUnlocked = false
 let activeTtsRate = 1
-
-function syncActiveVolumes() {
-  const ttsVol = effectiveTtsVolume()
-  if (ttsEl) {
-    ttsEl.volume = ttsVol
-    if (ttsVol <= 0 && !ttsEl.paused) {
-      ttsEl.pause()
-      patchAudio({ playing: false, loading: false })
-    }
-  }
-  if (iosFallbackEl) {
-    iosFallbackEl.volume = ttsVol
-    if (ttsVol <= 0 && !iosFallbackEl.paused) {
-      iosFallbackEl.pause()
-      patchAudio({ playing: false, loading: false })
-    }
-  }
-  if (iosTtsGain) {
-    iosTtsGain.gain.value = ttsVol
-    if (ttsVol <= 0 && iosTtsSource) {
-      stopIOSTts(false)
-      patchAudio({ playing: false, loading: false })
-    }
-  }
-}
-
-subscribeDeviceMute(syncActiveVolumes)
 
 function getTtsEl(): HTMLAudioElement {
   if (isIOSAudioEnv()) return getIOSEventProxy()
@@ -1120,15 +1273,16 @@ function playCuedTts(
   opts?: { silentAutoplay?: boolean; onBlocked?: () => void },
 ): HTMLAudioElement {
   const { el, text: t, accent, playbackRate } = cued
-  if (effectiveTtsVolume() <= 0) {
-    reportMutedOnce('tts_play', 'tts')
-    patchAudio({ playing: false, loading: false })
-    onError?.()
-    return el
-  }
   el.volume = effectiveTtsVolume()
   el.defaultPlaybackRate = playbackRate
   el.playbackRate = playbackRate
+  void activatePlaybackAudioSession().then((info) => {
+    notifyPlaybackAttemptForHints(t, {
+      userInitiated: !opts?.silentAutoplay,
+      silentAutoplay: opts?.silentAutoplay,
+      mediaMuted: info.mediaMuted,
+    })
+  })
   el.play().catch((error: unknown) => {
     onError?.()
     reportPlaybackError(error, 'tts_play', 'tts', {
@@ -1197,33 +1351,33 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
     }
     signal.addEventListener('abort', onExternalAbort, { once: true })
 
-    // SFX 播放期间并发预热跟读字节，到达重叠点或 SFX 结束即可立即解码播放
-    const rawPrefetch = t && targetUrl && effectiveTtsVolume() > 0
+    // SFX 播放期间并发预热跟读字节；iOS 必须等 .ambient 下的 SFX 完全结束后再切 .playback，
+    // 防止静音拨红时答题音效尾音在 .playback 通道中突然外放。
+    const rawPrefetch = t && targetUrl
       ? fetchTtsArrayBuffer(targetUrl, abort.signal).catch(() => null)
       : Promise.resolve(null)
 
     try {
       const sfxPromise = correct !== null ? playSfx(correct ? 'correct' : 'wrong', signal) : Promise.resolve()
-      if (correct !== null) await waitForSfxOverlap(sfxPromise, ANSWER_SFX_OVERLAP_MS, signal)
+      if (correct !== null) await sfxPromise
       await rawPrefetch
-      if (signal.aborted || !t || token !== iosTtsToken || effectiveTtsVolume() <= 0) {
-        if (effectiveTtsVolume() <= 0) reportMutedOnce('answer_tts_ios', 'tts')
+      if (signal.aborted || !t || token !== iosTtsToken) {
         if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
-        if (!signal.aborted && token === iosTtsToken) await sfxPromise
         return
       }
-      await Promise.all([
-        sfxPromise,
-        new Promise<void>((resolve) => {
-          void playIOSTts(text, 2, undefined, {
-            token,
-            abort,
-            userInitiated,
-            onFinished: resolve,
-            showToast: false,
-          })
-        }),
-      ])
+      const playbackLease = acquirePlaybackAudioSession()
+      activeIOSPlaybackRelease = playbackLease.release
+      await new Promise<void>((resolve) => {
+        void playIOSTts(text, 2, undefined, {
+          token,
+          abort,
+          userInitiated,
+          onFinished: resolve,
+          showToast: false,
+          playbackLease,
+          silentAutoplay: true,
+        })
+      })
     } finally {
       signal.removeEventListener('abort', onExternalAbort)
     }
@@ -1237,14 +1391,13 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
   // The target is cued before SFX reaches the overlap point so pronunciation
   // can start at min(sfxDuration, ANSWER_SFX_OVERLAP_MS) without extra setup delay.
   const preparedTarget = Promise.resolve().then(() => {
-    if (signal.aborted || !text.trim() || effectiveTtsVolume() <= 0) return null
+    if (signal.aborted || !text.trim()) return null
     return cueTts(text, 2)
   })
   const sfxPromise = correct !== null ? playSfx(correct ? 'correct' : 'wrong', signal) : Promise.resolve()
   if (correct !== null) await waitForSfxOverlap(sfxPromise, ANSWER_SFX_OVERLAP_MS, signal)
   const cued = await preparedTarget
-  if (signal.aborted || !cued || effectiveTtsVolume() <= 0) {
-    if (effectiveTtsVolume() <= 0) reportMutedOnce('answer_tts', 'tts')
+  if (signal.aborted || !cued) {
     patchAudio({ playing: false, loading: false })
     if (!signal.aborted) await sfxPromise
     return
@@ -1272,7 +1425,7 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
     timer = window.setTimeout(() => { stopAudio(); finish() }, 15000)
     // Listen before play(): some mobile engines dispatch error synchronously.
     if (signal.aborted) onAbort()
-    else playCuedTts(cued, finish)
+    else playCuedTts(cued, finish, { silentAutoplay: true })
   })
   await Promise.all([sfxPromise, ttsPromise])
 }
@@ -1309,15 +1462,17 @@ export function speak(
   const rate = normalizePlaybackRate(playbackRate)
   if (isIOSAudioEnv()) {
     const userInitiated = isRecentUserGesture()
-    unlockIOSAudioContext(userInitiated)
-    stopIOSTts(false)
     const proxy = getIOSEventProxy()
     const t = cleanTtsText(text)
-    if (!t || effectiveTtsVolume() <= 0) {
-      if (effectiveTtsVolume() <= 0) reportMutedOnce('speak_ios', 'tts')
+    if (!t) {
+      stopIOSTts(false)
       patchAudio({ text: t, accent, playing: false, loading: false, playbackRate: rate })
       return proxy
     }
+    const playbackLease = acquirePlaybackAudioSession()
+    unlockIOSAudioContext(userInitiated)
+    stopIOSTts(false)
+    activeIOSPlaybackRelease = playbackLease.release
     const token = iosTtsToken
     const abort = new AbortController()
     iosTtsAbort = abort
@@ -1333,6 +1488,8 @@ export function speak(
       onBlocked: opts?.onBlocked,
       showToast: userInitiated && !opts?.silentAutoplay,
       playbackRate: rate,
+      playbackLease,
+      silentAutoplay: Boolean(opts?.silentAutoplay),
     })
     return proxy
   }

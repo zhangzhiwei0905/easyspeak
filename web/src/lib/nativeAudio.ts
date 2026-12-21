@@ -5,6 +5,20 @@ import type { AudioRouteKind } from '../types/api'
 interface MuteStateResult {
   muted: boolean
   ringerMode?: number
+  outputVolume?: number
+  mediaMuted?: boolean
+  mediaVolume?: number
+  mediaMaxVolume?: number
+}
+
+interface MediaVolumeEventResult {
+  outputVolume?: number
+  mediaMuted?: boolean
+}
+
+interface PlaybackSessionResult extends MediaVolumeEventResult {
+  configured?: boolean
+  route?: AudioRouteKind | string
 }
 
 interface RouteStateResult {
@@ -19,7 +33,8 @@ interface AudioSessionEventResult {
 }
 
 interface NativeAudioPlugin {
-  setAmbientSession(): Promise<void>
+  setAmbientSession(options?: { notifyOthers?: boolean }): Promise<MediaVolumeEventResult | void>
+  setPlaybackSession?: () => Promise<PlaybackSessionResult | void>
   setVoiceSession(): Promise<{ configured?: boolean; count?: number; route?: AudioRouteKind | string } | void>
   getAudioRoute?: () => Promise<RouteStateResult>
   getMuteState(): Promise<MuteStateResult>
@@ -28,6 +43,10 @@ interface NativeAudioPlugin {
   addListener(
     eventName: 'muteStateChanged',
     listenerFunc: (state: MuteStateResult) => void,
+  ): Promise<PluginListenerHandle>
+  addListener(
+    eventName: 'mediaVolumeChanged',
+    listenerFunc: (state: MediaVolumeEventResult) => void,
   ): Promise<PluginListenerHandle>
   addListener(
     eventName: 'audioRouteChanged',
@@ -55,12 +74,28 @@ function normalizeAudioRoute(value?: string | null): AudioRouteKind {
 }
 
 let deviceRingerMuted = false
+let nativeMediaMuted: boolean | null = null
+let nativeOutputVolume: number | null = null
+let nativePlaybackSessionSupported: boolean | null = null
+let pendingAmbientRestore: Promise<void> | null = null
 let currentAudioRoute: AudioRouteKind = 'unknown'
 let voiceSessionConfigCount = 0
 let refreshReasons: string[] = []
 const muteListeners = new Set<(muted: boolean) => void>()
 const routeListeners = new Set<(route: AudioRouteKind) => void>()
 const iosAudioSessionRefreshListeners = new Set<(reason?: string) => void>()
+
+function applyNativeMediaVolume(payload?: MediaVolumeEventResult | null) {
+  if (!payload || typeof payload !== 'object') return
+  if (typeof payload.outputVolume === 'number' && Number.isFinite(payload.outputVolume)) {
+    nativeOutputVolume = payload.outputVolume
+  }
+  if (typeof payload.mediaMuted === 'boolean') {
+    nativeMediaMuted = payload.mediaMuted
+  } else if (typeof payload.outputVolume === 'number' && Number.isFinite(payload.outputVolume)) {
+    nativeMediaMuted = payload.outputVolume <= 0.001
+  }
+}
 
 function setDeviceRingerMuted(muted: boolean) {
   if (deviceRingerMuted === muted) return
@@ -107,6 +142,16 @@ function syncAndroidMuteState() {
   void NativeAudio.getMuteState()
     .then((res) => {
       if (typeof res?.muted === 'boolean') setDeviceRingerMuted(res.muted)
+      applyNativeMediaVolume(res)
+    })
+    .catch(() => {})
+}
+
+function syncIOSMediaVolume() {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
+  void NativeAudio.getMuteState()
+    .then((res) => {
+      applyNativeMediaVolume(res)
     })
     .catch(() => {})
 }
@@ -116,6 +161,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.g
   syncAudioRoute()
   void NativeAudio.addListener('muteStateChanged', (state) => {
     if (typeof state?.muted === 'boolean') setDeviceRingerMuted(state.muted)
+    applyNativeMediaVolume(state)
   }).catch(() => {})
   void NativeAudio.addListener('audioRouteChanged', (state) => {
     setAudioRoute(normalizeAudioRoute(state?.route))
@@ -132,6 +178,10 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.g
 
 if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
   syncAudioRoute()
+  syncIOSMediaVolume()
+  void NativeAudio.addListener('mediaVolumeChanged', (state) => {
+    applyNativeMediaVolume(state)
+  }).catch(() => {})
   void NativeAudio.addListener('audioRouteChanged', (state) => {
     setAudioRoute(normalizeAudioRoute(state?.route))
   }).catch(() => {})
@@ -148,6 +198,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.g
   void App.addListener('appStateChange', ({ isActive }) => {
     if (isActive) {
       syncAudioRoute()
+      syncIOSMediaVolume()
       notifyIOSAudioSessionRefresh('app_resume')
     }
   }).catch(() => {})
@@ -155,6 +206,14 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform() && Capacitor.g
 
 export function isDeviceMuted(): boolean {
   return deviceRingerMuted
+}
+
+export function isNativeMediaMuted(): boolean {
+  return nativeMediaMuted === true
+}
+
+export function hasNativeMediaVolumeSensor(): boolean {
+  return nativeMediaMuted !== null
 }
 
 export function getNativeAudioRoute(): AudioRouteKind {
@@ -193,13 +252,93 @@ export function subscribeIOSAudioSessionRefresh(listener: (reason?: string) => v
   }
 }
 
-export function restoreAmbientAudioSession(): void {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
-  void NativeAudio.setAmbientSession()
+export interface PlaybackAudioSessionState {
+  mediaMuted: boolean | null
+  outputVolume: number | null
+  nativeSupported: boolean
+}
+
+export function activatePlaybackAudioSession(): Promise<PlaybackAudioSessionState> {
+  if (!Capacitor.isNativePlatform() || nativePlaybackSessionSupported === false) {
+    return Promise.resolve({
+      mediaMuted: nativeMediaMuted,
+      outputVolume: nativeOutputVolume,
+      nativeSupported: false,
+    })
+  }
+  const invoke = NativeAudio.setPlaybackSession?.()
+  if (!invoke) {
+    nativePlaybackSessionSupported = false
+    return Promise.resolve({
+      mediaMuted: nativeMediaMuted,
+      outputVolume: nativeOutputVolume,
+      nativeSupported: false,
+    })
+  }
+  const callPromise = invoke
+    .then((res) => {
+      nativePlaybackSessionSupported = true
+      if (res && typeof res === 'object') {
+        applyNativeMediaVolume(res)
+        if (typeof res.route === 'string') setAudioRoute(normalizeAudioRoute(res.route))
+      }
+      return {
+        mediaMuted: nativeMediaMuted,
+        outputVolume: nativeOutputVolume,
+        nativeSupported: true,
+      }
+    })
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err ?? '')
+      if (/not implemented|unimplemented/i.test(msg)) {
+        nativePlaybackSessionSupported = false
+      }
+      return {
+        mediaMuted: nativeMediaMuted,
+        outputVolume: nativeOutputVolume,
+        nativeSupported: false,
+      }
+    })
+  return Promise.race([
+    callPromise,
+    new Promise<PlaybackAudioSessionState>((resolve) => {
+      window.setTimeout(() => {
+        resolve({
+          mediaMuted: nativeMediaMuted,
+          outputVolume: nativeOutputVolume,
+          nativeSupported: nativePlaybackSessionSupported === true,
+        })
+      }, 250)
+    }),
+  ])
+}
+
+export function waitForPendingAmbientRestore(): Promise<void> {
+  const pending = pendingAmbientRestore
+  if (!pending) return Promise.resolve()
+  return Promise.race([
+    pending,
+    new Promise<void>((resolve) => { window.setTimeout(resolve, 150) }),
+  ])
+}
+
+export function restoreAmbientAudioSession(opts?: { notifyOthers?: boolean }): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') {
+    return Promise.resolve()
+  }
+  const shouldNotifyRefresh = opts?.notifyOthers !== false
+  const call = opts ? NativeAudio.setAmbientSession({ notifyOthers: opts.notifyOthers }) : NativeAudio.setAmbientSession()
+  const promise = Promise.resolve(call)
+    .then((res) => {
+      if (res && typeof res === 'object') applyNativeMediaVolume(res)
+    })
     .catch(() => {})
     .finally(() => {
-      notifyIOSAudioSessionRefresh('restore_ambient')
+      if (pendingAmbientRestore === promise) pendingAmbientRestore = null
+      if (shouldNotifyRefresh) notifyIOSAudioSessionRefresh('restore_ambient')
     })
+  pendingAmbientRestore = promise
+  return promise
 }
 
 export function activateVoiceAudioSession(reason = 'call_start'): void {

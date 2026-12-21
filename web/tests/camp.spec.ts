@@ -1118,3 +1118,356 @@ test('12. onboarding camp status prompts completion modal and active camp stays 
     expect(entryBox!.y).toBeLessThan(pushBox!.y)
   }
 })
+
+function buildLongSilentWav(durationSec = 2, sampleRate = 8000): Buffer {
+  const dataBytes = durationSec * sampleRate * 2
+  const buf = Buffer.alloc(44 + dataBytes)
+  buf.write('RIFF', 0)
+  buf.writeUInt32LE(buf.length - 8, 4)
+  buf.write('WAVEfmt ', 8)
+  buf.writeUInt32LE(16, 16)
+  buf.writeUInt16LE(1, 20)
+  buf.writeUInt16LE(1, 22)
+  buf.writeUInt32LE(sampleRate, 24)
+  buf.writeUInt32LE(sampleRate * 2, 28)
+  buf.writeUInt16LE(2, 32)
+  buf.writeUInt16LE(16, 34)
+  buf.write('data', 36)
+  buf.writeUInt32LE(dataBytes, 40)
+  return buf
+}
+
+test('13. ListeningStep auto-plays by default, toggles pause/stop cleanly, prefetches next item, and stops on answer', async ({ page }) => {
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+
+  const ttsRequests: string[] = []
+  const longWav = buildLongSilentWav(2)
+  await page.route('**/api/v1/camp/travel/days/1', async (route) => {
+    const day1 = buildMockDay1()
+    day1.listening.push({
+      id: 'd1l4',
+      audio_en: 'Please take off your belt and place your laptop in the tray.',
+      question_zh: '安检时需要做什么？',
+      options_zh: ['脱下皮带并取出笔记本电脑', '出示登机牌和护照', '托运行李箱'],
+      answer: 0,
+      explain_zh: 'take off your belt and place your laptop in the tray。',
+    })
+    await route.fulfill({
+      status: 200,
+      json: {
+        enrollment: {
+          status: 'active',
+          channel: 'free',
+          destination: 'London',
+          depart_window: '1m',
+          level: 'basic',
+          current_day: 1,
+          completed_days: 0,
+          start_date: '2026-12-17',
+          expires_on: '2026-12-23',
+          days_left: 7,
+          today_done: false,
+          today_steps_done: ['review', 'learn'],
+          makeup_used: false,
+          makeup_available: false,
+          unlock_all: false,
+          baseline: null,
+          final: null,
+          finished_at: null,
+        },
+        content: day1,
+        progress: { day: 1, steps: {}, steps_done: ['review', 'learn'], completed_at: null, score: null, attempts: {} },
+        retake_allowed: false,
+      },
+    })
+  })
+  await page.route('**/api/v1/tts*', async (route) => {
+    ttsRequests.push(decodeURIComponent(route.request().url()))
+    await route.fulfill({ status: 200, contentType: 'audio/wav', body: longWav })
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/camp/travel/day/1')
+
+  // First item auto-plays and second item is prefetched
+  const pauseNormalBtn = page.getByRole('button', { name: '暂停正常速度播放' })
+  await expect(pauseNormalBtn).toBeVisible()
+  await expect(pauseNormalBtn).toHaveClass(/is-playing/)
+  await expect(pauseNormalBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.camp-listen-wave')).toBeVisible()
+  await expect.poll(() => ttsRequests.some((u) => u.includes('Please take off your belt'))).toBe(true)
+
+  // Clicking pause stops playback cleanly
+  await pauseNormalBtn.click()
+  const playNormalBtn = page.getByRole('button', { name: '正常速度播放' })
+  await expect(playNormalBtn).toBeVisible()
+  await expect(playNormalBtn).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.camp-listen-wave')).toHaveCount(0)
+
+  // Slow replay switches slow button into pause state, and pausing does NOT double-increment count
+  await page.getByRole('button', { name: '慢速重播' }).click()
+  const pauseSlowBtn = page.getByRole('button', { name: '暂停慢速播放' })
+  await expect(pauseSlowBtn).toBeVisible()
+  await expect(pauseSlowBtn).toHaveClass(/is-playing/)
+  await expect(pauseSlowBtn).toHaveAttribute('aria-pressed', 'true')
+  await pauseSlowBtn.click()
+  await expect(page.getByRole('button', { name: '慢速重播' })).toBeVisible()
+  await expect(page.getByText('已慢速重播 1 次（每次 -2 分）')).toBeVisible()
+
+  // Restart normal playback then answer -> playback stops automatically
+  await playNormalBtn.click()
+  await expect(pauseNormalBtn).toBeVisible()
+  await page.getByRole('button', { name: '8:40', exact: true }).click()
+  await expect(playNormalBtn).toBeVisible()
+  await expect(page.locator('.camp-listen-wave')).toHaveCount(0)
+
+  // Advance to second item -> auto-plays immediately
+  await page.getByRole('button', { name: '下一题' }).click()
+  await expect(page.getByText('安检时需要做什么？')).toBeVisible()
+  await expect(pauseNormalBtn).toBeVisible()
+  await expect(pauseNormalBtn).toHaveClass(/is-playing/)
+})
+
+test('14. Camp instant voice recorder reuses warm stream, cancels cleanly, and shows staged AI progress across steps', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = { gumCalls: 0, trackStops: 0, startedCount: 0 }
+    Object.assign(window, { __campMicTest: state })
+    const fakeGetUserMedia = async () => {
+      state.gumCalls += 1
+      const track = {
+        readyState: 'live',
+        enabled: true,
+        stop() {
+          this.readyState = 'ended'
+          state.trackStops += 1
+        },
+      }
+      return {
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
+      }
+    }
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        configurable: true,
+        value: fakeGetUserMedia,
+      })
+    }
+    Object.defineProperty(MediaDevices.prototype, 'getUserMedia', {
+      configurable: true,
+      value: fakeGetUserMedia,
+    })
+    class FakeMediaRecorder {
+      static isTypeSupported() { return true }
+      state = 'inactive'
+      mimeType = 'audio/webm'
+      ondataavailable: ((event: { data: Blob }) => void) | null = null
+      onstop: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor() {}
+      start() {
+        this.state = 'recording'
+        state.startedCount += 1
+      }
+      stop() {
+        if (this.state === 'inactive') return
+        this.state = 'inactive'
+        this.ondataavailable?.({ data: new Blob(['voice-bytes'], { type: 'audio/webm' }) })
+        this.onstop?.()
+      }
+    }
+    Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: FakeMediaRecorder })
+  })
+
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+
+  let speakCalls = 0
+  let roleplayTurnCalls = 0
+
+  await page.route('**/api/v1/camp/travel/days/1', async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: {
+        enrollment: {
+          status: 'active',
+          channel: 'free',
+          destination: 'London',
+          depart_window: '1m',
+          level: 'basic',
+          current_day: 1,
+          completed_days: 0,
+          start_date: '2026-12-17',
+          expires_on: '2026-12-23',
+          days_left: 7,
+          today_done: false,
+          today_steps_done: ['review', 'learn', 'listen'],
+          makeup_used: false,
+          makeup_available: false,
+          unlock_all: false,
+          baseline: null,
+          final: null,
+          finished_at: null,
+        },
+        content: buildMockDay1(),
+        progress: { day: 1, steps: {}, steps_done: ['review', 'learn', 'listen'], completed_at: null, score: null, attempts: {} },
+        retake_allowed: false,
+      },
+    })
+  })
+
+  await page.route('**/api/v1/camp/travel/speak', async (route) => {
+    speakCalls += 1
+    const formStr = route.request().postData() ?? ''
+    const isCheckin = formStr.includes('checkin')
+    await new Promise((r) => setTimeout(r, 450))
+    if (isCheckin) {
+      await route.fulfill({
+        status: 200,
+        json: {
+          attempt_id: 2,
+          day: 1,
+          step: 'checkin',
+          item_id: 'checkin',
+          score: 88,
+          hint_level: 0,
+          skipped: false,
+          transcript: "I'd like to check in and have a window seat at gate 12.",
+          input_mode: 'voice',
+          feedback: {
+            score: 88,
+            corrected_expression: "I'd like to check in and have a window seat, please.",
+            model_expression: "Good morning, I'd like to check in for my flight to London. Could I have a window seat, please?",
+            comment_zh: '核心信息完整，语气很礼貌。',
+            highlights_zh: ['关键词完整', '礼貌自然'],
+            matched_keywords: ['check in', 'window seat', 'gate'],
+            suggested_count: 3,
+          },
+        },
+      })
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      json: {
+        attempt_id: 1,
+        day: 1,
+        step: 'speak',
+        item_id: 'd1s4',
+        score: 85,
+        hint_level: 0,
+        skipped: false,
+        transcript: 'Could I have an aisle seat, please?',
+        input_mode: 'voice',
+        feedback: {
+          score: 85,
+          verdict: 'good',
+          dimension_scores: { semantic_accuracy: 28, grammar: 22, expression_flow: 18, naturalness: 13, context_fit: 9 },
+          corrected_translation: 'Could I have an aisle seat, please?',
+          most_natural_version: 'Could I have an aisle seat, please?',
+          alternative_versions: [],
+          diagnoses: [],
+          overall_comment_zh: '表达非常清楚礼貌！',
+          retry_focus: '',
+        },
+      },
+    })
+  })
+
+  await page.route('**/api/v1/camp/travel/roleplay/rp-1/turn', async (route) => {
+    roleplayTurnCalls += 1
+    await new Promise((r) => setTimeout(r, 450))
+    const isFirst = roleplayTurnCalls === 1
+    await route.fulfill({
+      status: 200,
+      json: {
+        reply: isFirst ? 'Sure! What seat do you prefer?' : 'Got it! Gate 12 opens at 8:40.',
+        transcript: isFirst ? 'I want to check in for London.' : 'A window seat please.',
+        input_mode: 'voice',
+        tasks: { t1: true, t2: !isFirst },
+        complication_fired: !isFirst,
+        complication_label: !isFirst ? '航班延误 2 小时' : null,
+        lifesaver_used: false,
+        user_turns: roleplayTurnCalls,
+        ended: !isFirst,
+      },
+    })
+  })
+
+  await page.route('**/api/v1/camp/travel/roleplay/rp-1/finish', async (route) => {
+    await new Promise((r) => setTimeout(r, 450))
+    await route.fulfill({
+      status: 200,
+      json: {
+        session_id: 'rp-1',
+        passed: true,
+        tasks: { t1: true, t2: true },
+        score: 90,
+        corrections: [{ said: 'Window', better: 'Could I have a window seat, please?', why_zh: '用完整句更自然' }],
+        rescue_zh: '突发延误应对得很及时',
+      },
+    })
+  })
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/camp/travel/day/1')
+
+  // SpeakStep: starts recording immediately and cancel discards without API call
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByRole('button', { name: '结束录音' })).toBeVisible({ timeout: 500 })
+  await expect(page.getByRole('button', { name: '取消录音' })).toBeVisible()
+  await page.getByRole('button', { name: '取消录音' }).click()
+  await expect(page.getByRole('button', { name: '开始录音' })).toBeVisible()
+  expect(speakCalls).toBe(0)
+
+  // SpeakStep: re-record reuses warm stream and displays AI progress with estimate & stages
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByRole('button', { name: '结束录音' })).toBeVisible({ timeout: 500 })
+  expect(await page.evaluate(() => Reflect.get(window, '__campMicTest').gumCalls)).toBe(1)
+  await page.getByRole('button', { name: '结束录音' }).click()
+  const speakProgress = page.locator('.camp-ai-progress')
+  await expect(speakProgress).toBeVisible()
+  await expect(speakProgress).toContainText('预计约 5–10 秒')
+  await expect(speakProgress).toContainText('已用')
+  await expect(speakProgress).toContainText('语音转文字')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
+  await expect(page.getByText('85')).toBeVisible()
+  await page.getByRole('button', { name: /完成口语练习/ }).click()
+
+  // RoleplayStep: 2 consecutive voice turns reuse the same warm stream (gumCalls: 2 total)
+  await expect(page.getByRole('button', { name: '按住或点击说话' })).toBeVisible()
+  await page.getByRole('button', { name: '按住或点击说话' }).click()
+  await expect(page.getByRole('button', { name: '发送语音' })).toBeVisible({ timeout: 500 })
+  await page.getByRole('button', { name: '发送语音' }).click()
+  const rpTurnProgress = page.locator('.camp-ai-progress--compact')
+  await expect(rpTurnProgress).toBeVisible()
+  await expect(rpTurnProgress).toContainText('预计约 4–9 秒')
+  await expect(rpTurnProgress).toContainText('语音转文字')
+  await expect(page.getByText('Sure! What seat do you prefer?')).toBeVisible()
+
+  await page.getByRole('button', { name: '按住或点击说话' }).click()
+  await expect(page.getByRole('button', { name: '发送语音' })).toBeVisible({ timeout: 500 })
+  expect(await page.evaluate(() => Reflect.get(window, '__campMicTest').gumCalls)).toBe(2)
+  await page.getByRole('button', { name: '发送语音' }).click()
+  const rpFinishProgress = page.locator('.camp-ai-progress')
+  await expect(rpFinishProgress).toBeVisible()
+  await expect(rpFinishProgress).toContainText('回顾对话')
+  await expect(page.getByText(/对话通关/)).toBeVisible()
+  await page.getByRole('button', { name: /继续下一步/ }).click()
+
+  // CheckinStep: voice progress & warm stream release when evalResult arrives; desktop overflow check
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('button', { name: '开始打卡录音' }).click()
+  await expect(page.getByRole('button', { name: '结束并提交评分' })).toBeVisible({ timeout: 500 })
+  await page.getByRole('button', { name: '结束并提交评分' }).click()
+  const checkinProgress = page.locator('.camp-ai-progress')
+  await expect(checkinProgress).toBeVisible()
+  await expect(checkinProgress).toContainText('预计约 5–12 秒')
+  await expect(checkinProgress).toContainText('语音转文字')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
+  await expect(page.getByText('AI 打卡评分')).toBeVisible()
+  const finalMicStats = await page.evaluate(() => Reflect.get(window, '__campMicTest'))
+  expect(finalMicStats.gumCalls).toBe(3)
+  expect(finalMicStats.trackStops).toBeGreaterThanOrEqual(3)
+})

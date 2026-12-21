@@ -544,6 +544,7 @@ html[data-theme='dark'] .camp-route__dot.is-today {
 
 /* Audio & Mic circle buttons */
 .camp-round-btn {
+  position: relative;
   width: 68px;
   height: 68px;
   border-radius: 50%;
@@ -554,6 +555,11 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   justify-content: center;
   background: var(--color-primary);
   color: var(--color-on-primary);
+  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+}
+.camp-round-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
 }
 .camp-round-btn--white {
   background: var(--color-surface);
@@ -563,11 +569,284 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   background: var(--color-pink);
   color: #1b1d23;
 }
+.camp-round-btn.is-loading {
+  opacity: 0.9;
+}
+.camp-round-btn.is-playing {
+  background: var(--color-primary-dark);
+  color: var(--color-on-primary);
+}
+.camp-round-btn--white.is-playing {
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.camp-round-btn.is-playing::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--color-primary);
+  opacity: 0.65;
+  pointer-events: none;
+  animation: campAudioRipple 1.25s ease-out infinite;
+}
 .camp-round-btn.is-recording {
-  animation: campPulse 1s infinite;
+  position: relative;
+}
+.camp-round-btn.is-recording::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2.5px solid var(--color-primary);
+  opacity: 0.7;
+  pointer-events: none;
+  animation: campPulse 1.15s ease-out infinite;
+}
+.camp-round-btn--pink.is-recording::after {
+  border-color: var(--color-pink);
 }
 @keyframes campPulse {
-  50% { transform: scale(1.07); opacity: 0.82; }
+  0% { transform: scale(0.95); opacity: 0.78; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+@keyframes campAudioRipple {
+  0% { transform: scale(0.96); opacity: 0.7; }
+  100% { transform: scale(1.24); opacity: 0; }
+}
+
+.camp-listen-controls {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin-top: 16px;
+}
+.camp-listen-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.camp-listen-action__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+.camp-listen-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11px;
+  min-height: 18px;
+  margin-top: 8px;
+}
+.camp-listen-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.camp-listen-wave i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--color-primary);
+  transform-origin: bottom;
+  animation: campListenBar 0.75s ease-in-out infinite alternate;
+}
+.camp-listen-wave i:nth-child(2) { animation-delay: 0.16s; }
+.camp-listen-wave i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes campListenBar {
+  from { transform: scaleY(0.32); }
+  to { transform: scaleY(1); }
+}
+
+/* Instant voice recorder */
+.camp-voice-recorder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.camp-voice-recorder__row {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.camp-voice-cancel {
+  position: absolute;
+  left: calc(100% + 14px);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.camp-voice-recorder__live {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.camp-voice-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+.camp-voice-wave i {
+  display: block;
+  width: 3px;
+  min-height: 4px;
+  border-radius: 99px;
+  background: var(--color-primary);
+  transition: height 0.08s ease;
+}
+
+/* Camp AI analysis progress */
+.camp-ai-progress {
+  width: 100%;
+  background: var(--color-card);
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--r-card);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  text-align: left;
+}
+.camp-ai-progress--compact {
+  max-width: 94%;
+  align-self: flex-start;
+  padding: 10px 12px;
+  gap: 7px;
+  border-color: var(--color-border-strong);
+}
+.camp-ai-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.camp-ai-progress__title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 800;
+  min-width: 0;
+}
+.camp-ai-progress__title {
+  color: var(--color-text-primary);
+}
+.camp-ai-progress__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.camp-ai-progress__est {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--tint-primary);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.camp-ai-progress__time {
+  font-family: var(--font-mono);
+  color: var(--color-text-secondary);
+  font-weight: 700;
+}
+.camp-ai-progress__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.camp-ai-progress__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-hint);
+  font-size: 11px;
+  font-weight: 600;
+}
+.camp-ai-progress__step-num {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--color-card);
+  color: var(--color-text-hint);
+}
+.camp-ai-progress__step.is-done {
+  background: var(--tint-success);
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+.camp-ai-progress__step.is-done .camp-ai-progress__step-num {
+  background: var(--color-success);
+  color: var(--color-on-primary);
+}
+.camp-ai-progress__step.is-active {
+  background: var(--tint-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 800;
+}
+.camp-ai-progress__step.is-active .camp-ai-progress__step-num {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.camp-ai-progress__track {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.camp-ai-progress__fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-mint));
+  transition: width 0.35s ease;
+}
+.camp-ai-progress__detail {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camp-round-btn.is-playing::after,
+  .camp-round-btn.is-recording::after,
+  .camp-listen-wave i {
+    animation: none;
+  }
+  .camp-ai-progress__fill,
+  .camp-voice-wave i {
+    transition: none;
+  }
 }
 
 .camp-opt-btn {

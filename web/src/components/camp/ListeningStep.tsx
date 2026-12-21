@@ -1,7 +1,14 @@
-import { useMemo, useState } from 'react'
-import { ArrowRight, Play, Turtle } from 'lucide-react'
-import { sfxCorrect, sfxWrong } from '../../lib/audio'
-import { campApi, getApiErrorMessage, speakCampText } from '../../lib/camp'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { ArrowRight, Loader2, Pause, Play, Turtle } from 'lucide-react'
+import { cleanTtsText, getAudioState, sfxCorrect, sfxWrong, subscribeAudio } from '../../lib/audio'
+import {
+  campApi,
+  getApiErrorMessage,
+  prefetchCampText,
+  prepareCampAudio,
+  speakCampText,
+  stopCampAudio,
+} from '../../lib/camp'
 import type { CampListeningItem } from '../../types/api'
 
 interface ShuffledOption {
@@ -40,6 +47,8 @@ export default function ListeningStep({
   const [answers, setAnswers] = useState<Array<{ item_id: string; correct: boolean; replays: number }>>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [blockedItemId, setBlockedItemId] = useState<string | null>(null)
+  const audio = useSyncExternalStore(subscribeAudio, getAudioState)
 
   const shuffledLists = useMemo<ShuffledOption[][]>(() => {
     const lists = items.map((item, qIdx) => {
@@ -57,11 +66,36 @@ export default function ListeningStep({
   }, [items, shuffleSeed])
 
   const q = items[idx]
+  const currentId = q?.id ?? ''
+  const currentAudioEn = q?.audio_en ?? ''
+  const nextAudioEn = items[idx + 1]?.audio_en ?? ''
+
+  useEffect(() => {
+    if (!currentAudioEn) return
+    speakCampText(currentAudioEn, false, {
+      silentAutoplay: true,
+      onBlocked: () => setBlockedItemId(currentId),
+    })
+    if (nextAudioEn) prefetchCampText(nextAudioEn)
+    return () => {
+      stopCampAudio()
+    }
+  }, [currentId, currentAudioEn, nextAudioEn])
+
   if (!q) return null
   const currentOpts = shuffledLists[idx] ?? []
+  const cleanedText = cleanTtsText(q.audio_en)
+  const isCurrentAudio = Boolean(cleanedText && audio.text === cleanedText && audio.accent === 2)
+  const isSlowRate = Math.abs((audio.playbackRate ?? 1) - 0.72) < 0.05
+  const normalLoading = isCurrentAudio && !isSlowRate && audio.loading && !audio.playing
+  const normalPlaying = isCurrentAudio && !isSlowRate && audio.playing
+  const slowLoading = isCurrentAudio && isSlowRate && audio.loading && !audio.playing
+  const slowPlaying = isCurrentAudio && isSlowRate && audio.playing
+  const autoplayBlocked = blockedItemId === currentId
 
   const choose = (optIdx: number) => {
     if (picked !== null) return
+    stopCampAudio()
     setPicked(optIdx)
     const ok = Boolean(currentOpts[optIdx]?.isCorrect)
     if (ok) sfxCorrect()
@@ -71,6 +105,8 @@ export default function ListeningStep({
 
   const next = async () => {
     if (picked === null || submitting) return
+    prepareCampAudio()
+    stopCampAudio()
     setError(null)
     if (idx + 1 < items.length) {
       setIdx(idx + 1)
@@ -97,29 +133,71 @@ export default function ListeningStep({
       <div className="camp-card" style={{ textAlign: 'center' }}>
         <div className="camp-eyebrow">对方说</div>
         <div style={{ fontWeight: 700, fontSize: 16, marginTop: 6 }}>{q.question_zh}</div>
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 16 }}>
-          <button
-            type="button"
-            className="camp-round-btn"
-            aria-label="正常速度播放"
-            onClick={() => speakCampText(q.audio_en, false)}
-          >
-            <Play size={26} />
-          </button>
-          <button
-            type="button"
-            className="camp-round-btn camp-round-btn--white"
-            aria-label="慢速重播"
-            onClick={() => {
-              setSlowCount((c) => c + 1)
-              speakCampText(q.audio_en, true)
-            }}
-          >
-            <Turtle size={24} />
-          </button>
+        <div className="camp-listen-controls">
+          <div className="camp-listen-action">
+            <button
+              type="button"
+              className={`camp-round-btn${normalPlaying ? ' is-playing' : ''}${normalLoading ? ' is-loading' : ''}`}
+              aria-label={normalPlaying ? '暂停正常速度播放' : normalLoading ? '停止加载音频' : '正常速度播放'}
+              aria-pressed={normalPlaying}
+              onClick={() => {
+                setBlockedItemId(null)
+                if (normalPlaying || normalLoading) stopCampAudio()
+                else speakCampText(q.audio_en, false)
+              }}
+            >
+              {normalLoading
+                ? <Loader2 size={26} className="speak-btn__spin" aria-hidden />
+                : normalPlaying
+                  ? <Pause size={26} aria-hidden />
+                  : <Play size={26} aria-hidden />}
+            </button>
+            <span className="camp-listen-action__label">
+              {normalPlaying ? '点击暂停' : normalLoading ? '加载中…' : '原速播放'}
+            </span>
+          </div>
+          <div className="camp-listen-action">
+            <button
+              type="button"
+              className={`camp-round-btn camp-round-btn--white${slowPlaying ? ' is-playing' : ''}${slowLoading ? ' is-loading' : ''}`}
+              aria-label={slowPlaying ? '暂停慢速播放' : slowLoading ? '停止加载慢速音频' : '慢速重播'}
+              aria-pressed={slowPlaying}
+              onClick={() => {
+                setBlockedItemId(null)
+                if (slowPlaying || slowLoading) {
+                  stopCampAudio()
+                  return
+                }
+                setSlowCount((c) => c + 1)
+                speakCampText(q.audio_en, true)
+              }}
+            >
+              {slowLoading
+                ? <Loader2 size={24} className="speak-btn__spin" aria-hidden />
+                : slowPlaying
+                  ? <Pause size={24} aria-hidden />
+                  : <Turtle size={24} aria-hidden />}
+            </button>
+            <span className="camp-listen-action__label">
+              {slowPlaying ? '点击暂停' : slowLoading ? '加载中…' : '慢速重播'}
+            </span>
+          </div>
         </div>
-        <div className="hint" style={{ fontSize: 11, marginTop: 8 }}>
-          {slowCount > 0 ? `已慢速重播 ${slowCount} 次（每次 -2 分）` : '左侧正常语速 · 右侧慢速重播'}
+        <div className="camp-listen-status hint" role="status" aria-live="polite">
+          {normalPlaying || slowPlaying ? (
+            <>
+              <span className="camp-listen-wave" aria-hidden="true"><i /><i /><i /></span>
+              <span>{slowPlaying ? '正在慢速播放 · 点击可暂停' : '正在播放原速音频 · 点击可暂停'}</span>
+            </>
+          ) : normalLoading || slowLoading ? (
+            <span>正在加载音频 · 点击可取消</span>
+          ) : autoplayBlocked ? (
+            <span>轻触左侧播放按钮开始听题</span>
+          ) : slowCount > 0 ? (
+            <span>已慢速重播 {slowCount} 次（每次 -2 分）</span>
+          ) : (
+            <span>已默认播放 · 左侧重播/暂停 · 右侧慢速重播</span>
+          )}
         </div>
         {picked !== null && (
           <div className="camp-tip-box camp-tip-box--reply" style={{ marginTop: 12, textAlign: 'left' }}>

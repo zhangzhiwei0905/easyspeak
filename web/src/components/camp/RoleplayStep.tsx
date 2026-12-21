@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, CheckCircle2, Circle, Keyboard, Mic, RotateCcw, Send, Square, Volume2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, Keyboard, RotateCcw, Send, Volume2 } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
 import {
   campApi,
@@ -7,12 +7,20 @@ import {
   getApiErrorMessage,
   prepareCampAudio,
   speakCampText,
+  stopCampAudio,
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
 import type {
   CampRoleplayFinishResponse,
   CampRoleplayStartResponse,
 } from '../../types/api'
+import CampAIProgress, {
+  CAMP_ROLEPLAY_FINAL_FINISH_STAGES,
+  CAMP_ROLEPLAY_FINISH_STAGES,
+  CAMP_ROLEPLAY_TURN_TEXT_STAGES,
+  CAMP_ROLEPLAY_TURN_VOICE_STAGES,
+} from './CampAIProgress'
+import CampVoiceRecorder from './CampVoiceRecorder'
 
 interface ChatBubble {
   id: string
@@ -58,6 +66,8 @@ export default function RoleplayStep({
   const [loadingStart, setLoadingStart] = useState(true)
   const [sending, setSending] = useState(false)
   const [pendingVoice, setPendingVoice] = useState(false)
+  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null)
+  const [finishStartedAt, setFinishStartedAt] = useState<number | null>(null)
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const bubbleSeqRef = useRef(0)
@@ -68,9 +78,20 @@ export default function RoleplayStep({
     return `msg-${bubbleSeqRef.current}`
   }, [])
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-  }, [log, sending])
+  const finishSession = useCallback(async (sid: string) => {
+    setFinishing(true)
+    setFinishStartedAt(Date.now())
+    setError(null)
+    try {
+      const res = await campApi.roleplayFinish(sid, slug)
+      setFinishResult(res)
+    } catch (caught) {
+      setError(getApiErrorMessage(caught, '生成角色扮演点评失败，请重试'))
+    } finally {
+      setFinishing(false)
+      setFinishStartedAt(null)
+    }
+  }, [slug])
 
   const startNewSession = useCallback(async () => {
     setLoadingStart(true)
@@ -79,6 +100,8 @@ export default function RoleplayStep({
     setEnded(false)
     setPendingRetry(null)
     setPendingVoice(false)
+    setTurnStartedAt(null)
+    setFinishStartedAt(null)
     setUserTurns(0)
     try {
       const started = await campApi.roleplayStart(day, slug)
@@ -100,19 +123,6 @@ export default function RoleplayStep({
   useEffect(() => {
     void startNewSession()
   }, [startNewSession])
-
-  const finishSession = useCallback(async (sid: string) => {
-    setFinishing(true)
-    setError(null)
-    try {
-      const res = await campApi.roleplayFinish(sid, slug)
-      setFinishResult(res)
-    } catch (caught) {
-      setError(getApiErrorMessage(caught, '生成角色扮演点评失败，请重试'))
-    } finally {
-      setFinishing(false)
-    }
-  }, [slug])
 
   const sendTurn = useCallback(async (payload: {
     text?: string
@@ -146,9 +156,11 @@ export default function RoleplayStep({
 
     setSending(true)
     setPendingVoice(isVoice)
+    setTurnStartedAt((prev) => (isVoice && prev ? prev : Date.now()))
     setError(null)
     setPendingRetry(null)
 
+    let shouldFinish = false
     try {
       const res = await campApi.roleplayTurn(
         session.session_id,
@@ -167,8 +179,8 @@ export default function RoleplayStep({
       }
       speakCampText(res.reply)
       if (res.ended) {
+        shouldFinish = true
         setEnded(true)
-        await finishSession(session.session_id)
       }
     } catch (caught) {
       const code = getApiErrorCode(caught)
@@ -189,15 +201,30 @@ export default function RoleplayStep({
     } finally {
       setSending(false)
       setPendingVoice(false)
+      setTurnStartedAt(null)
     }
-  }, [ended, finishSession, nextBubbleId, sending, session])
+    if (shouldFinish) {
+      await finishSession(session.session_id)
+    }
+  }, [ended, finishSession, nextBubbleId, sending, session, slug])
 
   const recorder = useSpeakingRecorder({
     onComplete: (rec) => {
       void sendTurn({ recording: rec })
     },
     maxDurationMs: 30_000,
+    instant: true,
+    keepWarm: true,
   })
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [log, sending, recorder.state])
+
+  const { releaseWarm } = recorder
+  useEffect(() => {
+    if (ended) releaseWarm()
+  }, [ended, releaseWarm])
 
   if (loadingStart) {
     return <div className="camp-card">正在准备{immersiveMode ? '结营全程模拟' : '场景角色扮演'}…</div>
@@ -278,10 +305,20 @@ export default function RoleplayStep({
             )}
           </div>
         ))}
-        {sending && (
-          <div className="camp-bubble camp-bubble--ai is-typing">
-            {pendingVoice ? '正在识别语音并等待对方回复…' : '对方正在回复…'}
+        {recorder.state === 'stopping' && !sending && (
+          <div className="camp-bubble camp-bubble--me is-sending">
+            🎙️ 语音消息（整理与识别中…）
           </div>
+        )}
+        {(recorder.state === 'stopping' || (sending && !ended)) && (
+          <CampAIProgress
+            compact
+            title={recorder.state === 'stopping' || pendingVoice ? 'AI 正在识别并准备回复' : '对方正在理解并回复'}
+            estimateText={recorder.state === 'stopping' || pendingVoice ? '预计约 4–9 秒' : '预计约 2–6 秒'}
+            stages={recorder.state === 'stopping' || pendingVoice ? CAMP_ROLEPLAY_TURN_VOICE_STAGES : CAMP_ROLEPLAY_TURN_TEXT_STAGES}
+            forcedStageKey={recorder.state === 'stopping' ? 'prepare' : null}
+            startedAtMs={turnStartedAt ?? undefined}
+          />
         )}
         <div ref={chatEndRef} />
       </div>
@@ -348,7 +385,14 @@ export default function RoleplayStep({
         </div>
       ) : ended ? (
         <div className="camp-card">
-          {finishing ? '正在生成本场点评…' : (
+          {finishing ? (
+            <CampAIProgress
+              title={immersiveMode ? 'AI 正在生成结营评估' : 'AI 正在生成本场点评'}
+              estimateText={immersiveMode ? '预计约 6–12 秒' : '预计约 4–9 秒'}
+              stages={immersiveMode ? CAMP_ROLEPLAY_FINAL_FINISH_STAGES : CAMP_ROLEPLAY_FINISH_STAGES}
+              startedAtMs={finishStartedAt ?? undefined}
+            />
+          ) : (
             <button
               type="button"
               className="camp-btn camp-btn--primary camp-btn--block"
@@ -369,7 +413,14 @@ export default function RoleplayStep({
                 type="button"
                 className="text-action"
                 style={{ fontSize: 12 }}
-                onClick={() => setTextMode((v) => !v)}
+                onClick={() => {
+                  const next = !textMode
+                  if (next) {
+                    recorder.cancel()
+                    recorder.releaseWarm()
+                  }
+                  setTextMode(next)
+                }}
               >
                 <Keyboard size={13} />
                 {textMode ? '切回语音' : '切换打字'}
@@ -379,8 +430,10 @@ export default function RoleplayStep({
                   type="button"
                   className="text-action"
                   style={{ fontSize: 12 }}
-                  disabled={sending || finishing}
+                  disabled={sending || finishing || recorder.state === 'stopping'}
                   onClick={() => {
+                    recorder.cancel()
+                    recorder.releaseWarm()
                     setEnded(true)
                     void finishSession(session.session_id)
                   }}
@@ -422,25 +475,30 @@ export default function RoleplayStep({
               </button>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-              <button
-                type="button"
-                className={`camp-round-btn${recorder.state === 'recording' ? ' is-recording' : ''}`}
-                aria-label={recorder.state === 'recording' ? '发送语音' : '按住或点击说话'}
-                disabled={sending || recorder.state === 'stopping' || recorder.state === 'requesting'}
-                onClick={() => {
-                  if (recorder.state === 'recording') recorder.stop()
-                  else void recorder.start()
-                }}
-              >
-                {recorder.state === 'recording' ? <Square size={22} /> : <Mic size={24} />}
-              </button>
-              <span className="hint" style={{ fontSize: 11 }}>
-                {recorder.state === 'recording'
-                  ? `录音中 ${(recorder.elapsedMs / 1000).toFixed(1)}s · 点击发送`
-                  : '点击说话，系统自动转写并让 AI 回复'}
-              </span>
-            </div>
+            <CampVoiceRecorder
+              state={recorder.state}
+              elapsedMs={recorder.elapsedMs}
+              level={recorder.level}
+              slowPermissionHint={recorder.slowPermissionHint}
+              disabled={sending}
+              idleLabel="按住或点击说话"
+              idleHint={sending || recorder.state === 'stopping' ? '等待对方回复后再继续说话' : '点击说话，系统自动转写并让 AI 回复'}
+              recordingActionLabel="发送语音"
+              recordingHint="点击发送"
+              onStart={() => {
+                stopCampAudio()
+                setTurnStartedAt(null)
+                void recorder.start()
+              }}
+              onStop={() => {
+                setTurnStartedAt(Date.now())
+                recorder.stop()
+              }}
+              onCancel={() => {
+                setTurnStartedAt(null)
+                recorder.cancel()
+              }}
+            />
           )}
         </div>
       )}

@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { ArrowRight, Check, Copy, Keyboard, Mic, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowRight, Check, Copy, Keyboard, RotateCcw, Sparkles, Volume2 } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
 import { playSfx } from '../../lib/audio'
 import {
@@ -10,6 +10,7 @@ import {
   invalidateCampMe,
   prepareCampAudio,
   speakCampText,
+  stopCampAudio,
   trackCamp,
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
@@ -20,6 +21,8 @@ import type {
   CampDaySummary,
   CampExpressionItem,
 } from '../../types/api'
+import CampAIProgress, { CAMP_CHECKIN_TEXT_STAGES, CAMP_CHECKIN_VOICE_STAGES } from './CampAIProgress'
+import CampVoiceRecorder from './CampVoiceRecorder'
 
 const DEST_ZH: Record<string, string> = {
   London: '伦敦',
@@ -84,6 +87,8 @@ export default function CheckinStep({
   const [textMode, setTextMode] = useState(false)
   const [textInput, setTextInput] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [submittingMode, setSubmittingMode] = useState<'voice' | 'text' | null>(null)
+  const [pipelineStartedAt, setPipelineStartedAt] = useState<number | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [pendingRecording, setPendingRecording] = useState<SpeakingRecording | null>(null)
   const [evalResult, setEvalResult] = useState<{
@@ -98,7 +103,10 @@ export default function CheckinStep({
   const submitVoiceOrText = useCallback(async (opts: { recording?: SpeakingRecording; text?: string }) => {
     if (submitting) return
     prepareCampAudio()
+    const mode = opts.recording ? 'voice' : 'text'
     setSubmitting(true)
+    setSubmittingMode(mode)
+    setPipelineStartedAt((prev) => (mode === 'voice' && prev ? prev : Date.now()))
     setError(null)
     try {
       const speakRes = await campApi.submitSpeak({
@@ -136,6 +144,8 @@ export default function CheckinStep({
       }
     } finally {
       setSubmitting(false)
+      setSubmittingMode(null)
+      setPipelineStartedAt(null)
     }
   }, [day, slug, submitting])
 
@@ -180,7 +190,14 @@ export default function CheckinStep({
       void submitVoiceOrText({ recording: rec })
     },
     maxDurationMs: 45_000,
+    instant: true,
+    keepWarm: true,
   })
+
+  const { releaseWarm } = recorder
+  useEffect(() => {
+    if (evalResult) releaseWarm()
+  }, [evalResult, releaseWarm])
 
   const cityLabel = destinationLabel || (destination ? (DEST_ZH[destination] || destination) : '默认')
 
@@ -448,6 +465,10 @@ export default function CheckinStep({
     )
   }
 
+  const isVoiceStopping = recorder.state === 'stopping'
+  const showAIProgress = isVoiceStopping || submitting
+  const isVoiceAnalysis = isVoiceStopping || submittingMode === 'voice'
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="camp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -457,7 +478,14 @@ export default function CheckinStep({
             type="button"
             className="text-action"
             style={{ fontSize: 12 }}
-            onClick={() => setTextMode((v) => !v)}
+            onClick={() => {
+              const next = !textMode
+              if (next) {
+                recorder.cancel()
+                recorder.releaseWarm()
+              }
+              setTextMode(next)
+            }}
           >
             <Keyboard size={13} />
             {textMode ? '切回录音' : '切换打字打卡'}
@@ -512,28 +540,52 @@ export default function CheckinStep({
           >
             {submitting ? 'AI 评分中…' : '提交并由 AI 评分'}
           </button>
+          {showAIProgress && !isVoiceAnalysis && (
+            <CampAIProgress
+              title="AI 正在评分并生成示范"
+              estimateText="预计约 3–8 秒"
+              stages={CAMP_CHECKIN_TEXT_STAGES}
+              startedAtMs={pipelineStartedAt ?? undefined}
+            />
+          )}
+        </div>
+      ) : showAIProgress ? (
+        <div style={{ paddingTop: 6 }}>
+          <CampAIProgress
+            title="AI 正在分析打卡语音"
+            estimateText="预计约 5–12 秒"
+            stages={CAMP_CHECKIN_VOICE_STAGES}
+            forcedStageKey={isVoiceStopping ? 'prepare' : null}
+            startedAtMs={pipelineStartedAt ?? undefined}
+          />
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, paddingTop: 12 }}>
-          <button
-            type="button"
-            className={`camp-round-btn camp-round-btn--pink${recorder.state === 'recording' ? ' is-recording' : ''}`}
-            aria-label={recorder.state === 'recording' ? '结束并提交评分' : '开始打卡录音'}
-            disabled={submitting || recorder.state === 'stopping' || recorder.state === 'requesting'}
-            onClick={() => {
-              if (recorder.state === 'recording') recorder.stop()
-              else void recorder.start()
+        <div style={{ paddingTop: 12 }}>
+          <CampVoiceRecorder
+            variant="pink"
+            state={recorder.state}
+            elapsedMs={recorder.elapsedMs}
+            level={recorder.level}
+            slowPermissionHint={recorder.slowPermissionHint}
+            disabled={submitting}
+            idleLabel="开始打卡录音"
+            idleHint="点击录音，说一句完整的英文，由 AI 评分并给出地道示范"
+            recordingActionLabel="结束并提交评分"
+            recordingHint="点击提交 AI 评分"
+            onStart={() => {
+              stopCampAudio()
+              setPipelineStartedAt(null)
+              void recorder.start()
             }}
-          >
-            {recorder.state === 'recording' ? <Square size={24} /> : <Mic size={26} />}
-          </button>
-          <span className="hint" style={{ fontSize: 12 }}>
-            {submitting
-              ? 'AI 正在评分并生成地道示范…'
-              : recorder.state === 'recording'
-                ? `录音中 ${(recorder.elapsedMs / 1000).toFixed(1)}s · 点击提交 AI 评分`
-                : '点击录音，说一句完整的英文，由 AI 评分并给出地道示范'}
-          </span>
+            onStop={() => {
+              setPipelineStartedAt(Date.now())
+              recorder.stop()
+            }}
+            onCancel={() => {
+              setPipelineStartedAt(null)
+              recorder.cancel()
+            }}
+          />
         </div>
       )}
     </div>

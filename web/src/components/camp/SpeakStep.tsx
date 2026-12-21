@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ArrowRight, Keyboard, Lightbulb, Mic, RotateCcw, Square, Volume2 } from 'lucide-react'
+import { ArrowRight, Keyboard, Lightbulb, RotateCcw, Volume2 } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
 import {
   campApi,
@@ -7,8 +7,11 @@ import {
   getApiErrorCode,
   getApiErrorMessage,
   speakCampText,
+  stopCampAudio,
 } from '../../lib/camp'
 import type { CampAttemptRecord, CampSpeakingItem, SpeakingFeedback } from '../../types/api'
+import CampAIProgress, { CAMP_SPEAK_TEXT_STAGES, CAMP_SPEAK_VOICE_STAGES } from './CampAIProgress'
+import CampVoiceRecorder from './CampVoiceRecorder'
 
 const HINT_PENALTY_LABELS = ['-5 分', '-10 分', '-20 分']
 
@@ -39,6 +42,8 @@ export default function SpeakStep({
   const [textInput, setTextInput] = useState('')
   const [pendingRecording, setPendingRecording] = useState<SpeakingRecording | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [submittingMode, setSubmittingMode] = useState<'voice' | 'text' | 'skip' | null>(null)
+  const [pipelineStartedAt, setPipelineStartedAt] = useState<number | null>(null)
   const [completingStep, setCompletingStep] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -54,6 +59,11 @@ export default function SpeakStep({
   }) => {
     if (!item || submitting) return
     setSubmitting(true)
+    const mode = opts.skipped ? 'skip' : opts.recording ? 'voice' : 'text'
+    setSubmittingMode(mode)
+    if (mode !== 'skip') {
+      setPipelineStartedAt((prev) => (mode === 'voice' && prev ? prev : Date.now()))
+    }
     setError(null)
     setNotice(null)
     const attemptId = opts.attemptId ?? opts.recording?.clientAttemptId ?? createClientAttemptId()
@@ -96,14 +106,18 @@ export default function SpeakStep({
       }
     } finally {
       setSubmitting(false)
+      setSubmittingMode(null)
+      setPipelineStartedAt(null)
     }
-  }, [day, hintLevel, item, stepName, submitting])
+  }, [day, hintLevel, item, slug, stepName, submitting])
 
   const recorder = useSpeakingRecorder({
     onComplete: (rec) => {
       void submitAttempt({ recording: rec })
     },
     maxDurationMs: 30_000,
+    instant: true,
+    keepWarm: true,
   })
 
   if (!item) return null
@@ -127,6 +141,8 @@ export default function SpeakStep({
       setNotice(null)
       return
     }
+    recorder.cancel()
+    recorder.releaseWarm()
     setCompletingStep(true)
     try {
       await campApi.submitStep(day, stepName, {}, slug)
@@ -137,6 +153,10 @@ export default function SpeakStep({
       setCompletingStep(false)
     }
   }
+
+  const isVoiceStopping = recorder.state === 'stopping'
+  const showAIProgress = isVoiceStopping || (submitting && submittingMode !== 'skip')
+  const isVoiceAnalysis = isVoiceStopping || submittingMode === 'voice'
 
   return (
     <div>
@@ -149,7 +169,14 @@ export default function SpeakStep({
             type="button"
             className="text-action"
             style={{ fontSize: 12 }}
-            onClick={() => setTextMode((v) => !v)}
+            onClick={() => {
+              const next = !textMode
+              if (next) {
+                recorder.cancel()
+                recorder.releaseWarm()
+              }
+              setTextMode(next)
+            }}
           >
             <Keyboard size={13} />
             {textMode ? '切回录音' : '切换打字模式'}
@@ -292,33 +319,58 @@ export default function SpeakStep({
                   跳过
                 </button>
               </div>
+              {showAIProgress && !isVoiceAnalysis && (
+                <CampAIProgress
+                  title="AI 正在评分与点评"
+                  estimateText="预计约 3–7 秒"
+                  stages={CAMP_SPEAK_TEXT_STAGES}
+                  startedAtMs={pipelineStartedAt ?? undefined}
+                />
+              )}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-              <button
-                type="button"
-                className={`camp-round-btn${recorder.state === 'recording' ? ' is-recording' : ''}`}
-                aria-label={recorder.state === 'recording' ? '结束录音' : '开始录音'}
-                disabled={submitting || recorder.state === 'stopping' || recorder.state === 'requesting'}
-                onClick={() => {
-                  if (recorder.state === 'recording') recorder.stop()
-                  else void recorder.start()
-                }}
-              >
-                {recorder.state === 'recording' ? <Square size={24} /> : <Mic size={26} />}
-              </button>
-              <div className="hint" style={{ fontSize: 12 }}>
-                {submitting
-                  ? '正在识别与评分…'
-                  : recorder.state === 'recording'
-                    ? `录音中 ${(recorder.elapsedMs / 1000).toFixed(1)}s · 点击结束`
-                    : '点击麦克风开始录音'}
-              </div>
+              {showAIProgress ? (
+                <div style={{ width: '100%' }}>
+                  <CampAIProgress
+                    title="AI 正在分析你的英文"
+                    estimateText="预计约 5–10 秒"
+                    stages={CAMP_SPEAK_VOICE_STAGES}
+                    forcedStageKey={isVoiceStopping ? 'prepare' : null}
+                    startedAtMs={pipelineStartedAt ?? undefined}
+                  />
+                </div>
+              ) : (
+                <CampVoiceRecorder
+                  state={recorder.state}
+                  elapsedMs={recorder.elapsedMs}
+                  level={recorder.level}
+                  slowPermissionHint={recorder.slowPermissionHint}
+                  disabled={submitting}
+                  idleLabel="开始录音"
+                  idleHint="点击麦克风开始录音"
+                  recordingActionLabel="结束录音"
+                  recordingHint="点击结束"
+                  onStart={() => {
+                    stopCampAudio()
+                    setPipelineStartedAt(null)
+                    void recorder.start()
+                  }}
+                  onStop={() => {
+                    setPipelineStartedAt(Date.now())
+                    recorder.stop()
+                  }}
+                  onCancel={() => {
+                    setPipelineStartedAt(null)
+                    recorder.cancel()
+                  }}
+                />
+              )}
               <button
                 type="button"
                 className="text-action"
                 style={{ fontSize: 12 }}
-                disabled={submitting || recorder.state === 'recording'}
+                disabled={showAIProgress || submitting || recorder.state === 'recording' || recorder.state === 'requesting'}
                 onClick={() => void submitAttempt({ skipped: true })}
               >
                 跳过此题

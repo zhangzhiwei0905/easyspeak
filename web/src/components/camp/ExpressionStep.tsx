@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, Turtle, Volume2 } from 'lucide-react'
-import { campApi, getApiErrorMessage, speakCampText } from '../../lib/camp'
+import { campApi, getApiErrorMessage, prepareCampAudio, speakCampText } from '../../lib/camp'
 import DoubleClickLookupText from '../DoubleClickLookupText'
 import type { CampExpressionItem } from '../../types/api'
 
@@ -80,6 +80,7 @@ export default function ExpressionStep({
       setViewedIds((prev) => new Set(prev).add(expressions[nextIdx].id))
       return
     }
+    prepareCampAudio()
     setSubmitting(true)
     try {
       await campApi.submitStep(day, 'learn', { viewed: [...viewedIds] }, slug)

@@ -18,7 +18,7 @@ MAX_ADMIN_FISH_SESSIONS = 32
 @dataclass(frozen=True)
 class AdminRelayTicket:
     session_id: str
-    provider: Literal["qwen", "gemini"]
+    provider: Literal["qwen", "gemini", "gemini_duplex"]
     model: str
     region: Optional[str]
     limit_seconds: int
@@ -41,7 +41,7 @@ def _prune_expired(stamp: datetime) -> None:
 
 
 def issue_admin_ticket(
-    provider: Literal["qwen", "gemini"],
+    provider: Literal["qwen", "gemini", "gemini_duplex"],
     model: str,
     *,
     region: Optional[str] = None,

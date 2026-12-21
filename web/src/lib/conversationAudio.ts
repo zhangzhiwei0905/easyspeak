@@ -34,7 +34,8 @@ export function detectAudioPlatform(): AudioPlatformKind {
   return 'desktop_web'
 }
 
-export function deriveGateMode(route: AudioRouteKind): AudioGateMode {
+export function deriveGateMode(route: AudioRouteKind, provider?: ConversationProviderId): AudioGateMode {
+  if (provider === 'gemini_duplex') return 'full_duplex'
   return route === 'wired_headset' || route === 'bluetooth_hfp' ? 'full_duplex' : 'echo_safe'
 }
 
@@ -86,7 +87,7 @@ export class ConversationAudioCoordinator {
     const initialRoute = getNativeAudioRoute()
     this.routeBefore = initialRoute
     this.routeAfter = initialRoute
-    this.gateMode = deriveGateMode(initialRoute)
+    this.gateMode = deriveGateMode(initialRoute, this.provider)
     this.gateListener = onGateChange ?? null
     resetVoiceSessionStats()
     this.routeUnsub = subscribeAudioRoute((nextRoute) => {
@@ -195,7 +196,7 @@ export class ConversationAudioCoordinator {
   onRouteChanged(route: AudioRouteKind): void {
     if (this.disposed) return
     this.routeAfter = route
-    this.gateMode = deriveGateMode(route)
+    this.gateMode = deriveGateMode(route, this.provider)
     if (this.gateMode === 'full_duplex') {
       if (this.tailTimer) {
         clearTimeout(this.tailTimer)

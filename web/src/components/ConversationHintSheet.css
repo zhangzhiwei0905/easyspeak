@@ -116,6 +116,38 @@
   animation: hint-spin 0.9s linear infinite;
 }
 
+.conversation-hint-sheet__loading {
+  display: grid;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.conversation-hint-sheet__shimmer {
+  height: 15px;
+  width: 88%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--color-border) 25%, var(--color-card) 50%, var(--color-border) 75%);
+  background-size: 200% 100%;
+  animation: hint-shimmer 1.25s linear infinite;
+}
+
+.conversation-hint-sheet__shimmer.is-short {
+  height: 12px;
+  width: 60%;
+}
+
+.conversation-hint-sheet__loading-text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+@keyframes hint-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 @keyframes hint-spin {
   to {
     transform: rotate(360deg);

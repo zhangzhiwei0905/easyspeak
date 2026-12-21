@@ -116,7 +116,7 @@ class AdminVoiceTestSuite(unittest.TestCase):
             FISH_AGENT_ENGINE="live3",
             FISH_PROXY="",
             GEMINI_API_KEY="gemini-secret-key",
-            GEMINI_LIVE_MODEL="gemini-4-live",
+            GEMINI_LIVE_MODEL="gemini-live-1",
             GEMINI_LIVE_VOICE="Aoede",
             GEMINI_LIVE_API_VERSION="v1beta",
             GEMINI_LIVE_THINKING_LEVEL="minimal",

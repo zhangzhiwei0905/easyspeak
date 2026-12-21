@@ -1,10 +1,10 @@
 import { lazy, Suspense, useState } from 'react'
-import { Check, CheckCircle2, Circle, Loader2, Mic, Radio, RefreshCw, RotateCcw, Save } from 'lucide-react'
+import { Check, CheckCircle2, Circle, Loader2, Mic, Radio, RefreshCw, RotateCcw, Save, Search, Trash2, Users } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { LoadingDots, ErrorState } from './States'
 import { conversationProviderNames as names } from '../lib/conversationProviders'
-import type { ConversationConfig, ConversationProviderId } from '../types/api'
+import type { AdminVoiceUserLookupItem, ConversationConfig, ConversationProviderId } from '../types/api'
 
 const AdminVoiceTestStudio = lazy(() => import('./AdminVoiceTestStudio'))
 
@@ -12,7 +12,8 @@ const PROVIDER_DESC: Record<ConversationProviderId, string> = {
   elevenlabs: 'WebRTC 实时低延迟通话，自然英语女声/男声表现稳定。',
   qwen: '阿里云百炼全双工实时中继，国内网络连通性好。',
   fish_audio: 'Fish Audio Agents 实时语音通话，支持多种自然音色。',
-  gemini: 'Google Gemini 4 Live 原生语音中继，低延迟自然对话（支持代理）。',
+  gemini: 'Google Gemini Live 1 原生语音中继（GA，70+ 语言，支持代理）。',
+  gemini_duplex: 'Google Gemini Live Duplex 1 原生全双工（v1beta/interactions/live，建议耳机/定向灰度）。',
 }
 
 export default function ConversationSettingsPanel() {
@@ -29,6 +30,14 @@ export default function ConversationSettingsPanel() {
   const [promptSaving, setPromptSaving] = useState(false)
   const [promptFeedback, setPromptFeedback] = useState('')
   const [promptFeedbackKind, setPromptFeedbackKind] = useState<'ok' | 'err'>('ok')
+
+  const [lookupQuery, setLookupQuery] = useState('')
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupItems, setLookupItems] = useState<AdminVoiceUserLookupItem[] | null>(null)
+  const [lookupDraftProvider, setLookupDraftProvider] = useState<Record<string, ConversationProviderId>>({})
+  const [overrideBusyKey, setOverrideBusyKey] = useState<string | null>(null)
+  const [overrideFeedback, setOverrideFeedback] = useState('')
+  const [overrideFeedbackKind, setOverrideFeedbackKind] = useState<'ok' | 'err'>('ok')
 
   const serverPrompt = config?.gemini_system_prompt ?? ''
   const effectivePromptDraft = promptDraft ?? serverPrompt
@@ -81,6 +90,52 @@ export default function ConversationSettingsPanel() {
       setPromptSaving(false)
     }
   }
+
+  const searchUsers = async () => {
+    const q = lookupQuery.trim()
+    if (q.length < 2 || lookupLoading) return
+    setLookupLoading(true)
+    setOverrideFeedback('')
+    try {
+      const res = await adminApi.get<{ items: AdminVoiceUserLookupItem[] }>(
+        `/admin/conversation/user-lookup?q=${encodeURIComponent(q)}`,
+      )
+      setLookupItems(res.items || [])
+    } catch (err) {
+      setOverrideFeedbackKind('err')
+      setOverrideFeedback(err instanceof Error ? err.message : '查找用户失败')
+    } finally {
+      setLookupLoading(false)
+    }
+  }
+
+  const saveUserOverride = async (openid: string, nextProvider: ConversationProviderId | null) => {
+    if (overrideBusyKey) return
+    setOverrideBusyKey(openid)
+    setOverrideFeedback('')
+    try {
+      await adminApi.put('/admin/conversation/user-overrides', { openid, provider: nextProvider })
+      setOverrideFeedbackKind('ok')
+      setOverrideFeedback(nextProvider ? `已为用户配置定向供应商：${names[nextProvider]}` : '已移除该用户的定向覆盖，恢复跟随全局默认')
+      setLookupItems((prev) => (
+        prev
+          ? prev.map((item) => (item.openid === openid ? { ...item, override_provider: nextProvider } : item))
+          : prev
+      ))
+      refresh()
+    } catch (err) {
+      setOverrideFeedbackKind('err')
+      setOverrideFeedback(err instanceof Error ? err.message : '保存用户覆盖失败')
+    } finally {
+      setOverrideBusyKey(null)
+    }
+  }
+
+  const userOverrides = config.user_overrides ?? []
+  const readyProviderIds = providerIds.filter((id) => Boolean(config.providers[id]?.ready))
+  const defaultOverrideChoice: ConversationProviderId = config.providers.gemini_duplex?.ready
+    ? 'gemini_duplex'
+    : (readyProviderIds[0] ?? activeProvider)
 
   return (
     <section className="admin-panel admin-voice" aria-label="语音对话供应商">
@@ -181,6 +236,140 @@ export default function ConversationSettingsPanel() {
           />
         </Suspense>
       )}
+
+      <section className="admin-voice-overrides" aria-label="按用户定向灰度覆盖">
+        <div className="admin-voice-prompt__head">
+          <div>
+            <h3 className="admin-voice-prompt__title">
+              <Users size={15} aria-hidden />
+              <span>按用户定向灰度覆盖</span>
+            </h3>
+            <p className="hint" style={{ margin: '2px 0 0', fontSize: 12 }}>
+              为指定体验账号（如尾号 8678）单独指定语音供应商，不影响全局默认与其他线上学员；新建会话时生效。
+            </p>
+          </div>
+          <span className="admin-pill is-neutral">已配置 {userOverrides.length} 条</span>
+        </div>
+
+        <form
+          className="admin-voice-override-search"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void searchUsers()
+          }}
+        >
+          <input
+            type="text"
+            className="admin-input"
+            aria-label="查找用户"
+            placeholder="输入手机尾号（如 8678）、完整手机号、邮箱或昵称"
+            value={lookupQuery}
+            onChange={(e) => setLookupQuery(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="btn btn-outline btn-sm"
+            disabled={lookupLoading || lookupQuery.trim().length < 2}
+          >
+            {lookupLoading ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+            查找用户
+          </button>
+        </form>
+
+        {lookupItems !== null && (
+          <div className="admin-voice-override-list">
+            {lookupItems.length === 0 ? (
+              <p className="hint" style={{ margin: 0, fontSize: 12 }}>未找到匹配用户，请换个尾号、邮箱或昵称重试。</p>
+            ) : (
+              lookupItems.map((item) => {
+                const chosen = lookupDraftProvider[item.openid] ?? item.override_provider ?? defaultOverrideChoice
+                return (
+                  <div key={item.openid} className="admin-voice-override-row">
+                    <div className="admin-voice-override-row__meta">
+                      <strong>{item.account_label}</strong>
+                      <span>{item.nickname || item.openid}</span>
+                      {item.override_provider && (
+                        <span className="admin-pill is-published">当前：{names[item.override_provider]}</span>
+                      )}
+                    </div>
+                    <div className="admin-voice-override-row__actions">
+                      <select
+                        className="admin-input"
+                        aria-label={`${item.account_label} 目标供应商`}
+                        value={chosen}
+                        onChange={(e) => setLookupDraftProvider((prev) => ({
+                          ...prev,
+                          [item.openid]: e.target.value as ConversationProviderId,
+                        }))}
+                      >
+                        {providerIds.map((id) => (
+                          <option key={id} value={id} disabled={!config.providers[id]?.ready}>
+                            {names[id]}{!config.providers[id]?.ready ? '（未配置）' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={Boolean(overrideBusyKey) || !config.providers[chosen]?.ready}
+                        onClick={() => void saveUserOverride(item.openid, chosen)}
+                      >
+                        {overrideBusyKey === item.openid ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                        保存覆盖
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        )}
+
+        <div className="admin-voice-override-list">
+          {userOverrides.length === 0 ? (
+            <p className="hint" style={{ margin: 0, fontSize: 12 }}>暂无定向覆盖规则，所有用户均跟随上方全局默认。</p>
+          ) : (
+            userOverrides.map((item) => (
+              <div key={item.openid} className="admin-voice-override-row is-saved">
+                <div className="admin-voice-override-row__meta">
+                  <strong>{item.account_label}</strong>
+                  <span>{item.nickname || item.openid}</span>
+                </div>
+                <div className="admin-voice-override-row__actions">
+                  <select
+                    className="admin-input"
+                    aria-label={`${item.account_label} 已保存供应商`}
+                    value={item.provider}
+                    disabled={Boolean(overrideBusyKey)}
+                    onChange={(e) => void saveUserOverride(item.openid, e.target.value as ConversationProviderId)}
+                  >
+                    {providerIds.map((id) => (
+                      <option key={id} value={id} disabled={!config.providers[id]?.ready}>
+                        {names[id]}{!config.providers[id]?.ready ? '（未配置）' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={Boolean(overrideBusyKey)}
+                    onClick={() => void saveUserOverride(item.openid, null)}
+                  >
+                    {overrideBusyKey === item.openid ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                    移除
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {overrideFeedback && (
+          <div className={`admin-test-result ${overrideFeedbackKind === 'ok' ? 'is-ok' : 'is-bad'}`} role="status">
+            {overrideFeedback}
+          </div>
+        )}
+      </section>
 
       {config.gemini_system_prompt !== undefined && (
         <section className="admin-voice-prompt" aria-label="Gemini Live 系统提示词">

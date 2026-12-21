@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConversation as useElevenLabs } from './elevenLabsConversation'
-import { QwenConversation, type VoiceCallbacks } from './qwenConversation'
+import { QwenConversation, type RelayStartOptions, type VoiceCallbacks } from './qwenConversation'
 import type { FishAudioConversation } from './fishAudioConversation'
 import type { AudioDiagnosticsPayload, ConversationProviderId, SessionBootstrap } from '../types/api'
 
@@ -27,7 +27,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
   })
   const elevenRef = useRef(eleven)
   useEffect(() => { elevenRef.current = eleven }, [eleven])
-  const startSession = useCallback((bootstrap: SessionBootstrap, options?: { audioContext?: AudioContext | null }) => {
+  const startSession = useCallback((bootstrap: SessionBootstrap, options?: RelayStartOptions) => {
     const epoch = ++generation.current
     qwen.current?.end()
     fish.current?.end()
@@ -35,6 +35,11 @@ export function useConversation(callbacks: ConversationCallbacks) {
     setProvider(bootstrap.provider)
     if (bootstrap.provider === 'fish_audio') {
       void options?.audioContext?.close?.().catch(() => {})
+      if (options?.mediaStream) {
+        void Promise.resolve(options.mediaStream)
+          .then((s) => s.getTracks().forEach((t) => t.stop()))
+          .catch(() => {})
+      }
       setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
       void import('./fishAudioConversation').then(({ FishAudioConversation }) => {
         if (epoch !== generation.current) return
@@ -54,7 +59,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
         setQwenState({ status: 'error', isSpeaking: false, isMuted: false })
         callbacksRef.current.onError('Realtime connection failed', error)
       })
-    } else if (bootstrap.provider === 'qwen' || bootstrap.provider === 'gemini') {
+    } else if (bootstrap.provider === 'qwen' || bootstrap.provider === 'gemini' || bootstrap.provider === 'gemini_duplex') {
       qwen.current = new QwenConversation(() => ({
         onMessage: (event) => { if (epoch === generation.current) callbacksRef.current.onMessage(event) },
         onConnect: () => { if (epoch === generation.current) callbacksRef.current.onConnect() },
@@ -65,9 +70,14 @@ export function useConversation(callbacks: ConversationCallbacks) {
       }))
       setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
       qwen.current.setMuted(false)
-      void qwen.current.start(bootstrap, options?.audioContext)
+      void qwen.current.start(bootstrap, options)
     } else {
       void options?.audioContext?.close?.().catch(() => {})
+      if (options?.mediaStream) {
+        void Promise.resolve(options.mediaStream)
+          .then((s) => s.getTracks().forEach((t) => t.stop()))
+          .catch(() => {})
+      }
       elevenRef.current.startSession(
         bootstrap.connection.overrides
           ? {
@@ -91,7 +101,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
     if (providerRef.current === 'fish_audio') {
       fish.current?.setMuted(muted)
       setQwenState((current) => ({ ...current, isMuted: muted }))
-    } else if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
+    } else if (providerRef.current === 'qwen' || providerRef.current === 'gemini' || providerRef.current === 'gemini_duplex') {
       qwen.current?.setMuted(muted)
       setQwenState((current) => ({ ...current, isMuted: muted }))
     } else elevenRef.current.setMuted?.(muted)
@@ -100,7 +110,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
     if (providerRef.current === 'fish_audio') {
       return (await fish.current?.interrupt()) ?? false
     }
-    if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
+    if (providerRef.current === 'qwen' || providerRef.current === 'gemini' || providerRef.current === 'gemini_duplex') {
       return qwen.current?.interrupt() ?? false
     }
     return false
@@ -118,7 +128,7 @@ export function useConversation(callbacks: ConversationCallbacks) {
     if (providerRef.current === 'fish_audio') {
       return fish.current?.consumeAudioDiagnostics(durationSeconds) ?? null
     }
-    if (providerRef.current === 'qwen' || providerRef.current === 'gemini') {
+    if (providerRef.current === 'qwen' || providerRef.current === 'gemini' || providerRef.current === 'gemini_duplex') {
       return qwen.current?.consumeAudioDiagnostics(durationSeconds) ?? null
     }
     return elevenRef.current.consumeAudioDiagnostics?.(durationSeconds) ?? null

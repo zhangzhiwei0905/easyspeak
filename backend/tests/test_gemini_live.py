@@ -92,7 +92,7 @@ class GeminiLiveTest(unittest.TestCase):
             QWEN_REALTIME_REGION="cn-beijing",
             QWEN_REALTIME_MODEL=providers.QWEN_MODEL,
             GEMINI_API_KEY="gemini-secret-key",
-            GEMINI_LIVE_MODEL="gemini-4-live",
+            GEMINI_LIVE_MODEL="gemini-live-1",
             GEMINI_LIVE_VOICE="Aoede",
             GEMINI_LIVE_API_VERSION="v1beta",
             GEMINI_LIVE_THINKING_LEVEL="minimal",
@@ -162,7 +162,7 @@ class GeminiLiveTest(unittest.TestCase):
         with self.Session() as db:
             config = providers.provider_config(db)
             self.assertTrue(config["providers"]["gemini"]["ready"])
-            self.assertEqual(config["providers"]["gemini"]["model"], "gemini-4-live")
+            self.assertEqual(config["providers"]["gemini"]["model"], "gemini-live-1")
             self.assertIsNone(config["providers"]["gemini"]["region"])
 
         for raw_level, expected_level in (("minimal", "minimal"), ("LOW", "low"), ("", None)):
@@ -238,7 +238,7 @@ class GeminiLiveTest(unittest.TestCase):
         with self.Session() as db:
             row = db.query(ConversationSession).one()
             self.assertEqual(row.provider, "gemini")
-            self.assertEqual(row.provider_model, "gemini-4-live")
+            self.assertEqual(row.provider_model, "gemini-live-1")
 
     def test_gemini_relay_audio_chunk_split_transcripts_barge_in_usage_and_go_away(self):
         self.settings.GEMINI_PROXY = "http://host.docker.internal:7890"
@@ -313,7 +313,7 @@ class GeminiLiveTest(unittest.TestCase):
                         break
 
         # Verify setup + opening greeting + realtimeInput.audio payload sent to Gemini.
-        self.assertEqual(self.upstream.received[0]["setup"]["model"], "models/gemini-4-live")
+        self.assertEqual(self.upstream.received[0]["setup"]["model"], "models/gemini-live-1")
         self.assertEqual(
             self.upstream.received[0]["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
             "Aoede",
@@ -360,7 +360,7 @@ class GeminiLiveTest(unittest.TestCase):
         items = history_list.json()["items"]
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["provider"], "gemini")
-        self.assertEqual(items[0]["model_ids"], ["gemini-4-live"])
+        self.assertEqual(items[0]["model_ids"], ["gemini-live-1"])
 
         detail = self.client.get(f"/api/v1/conversation/history/{bootstrap['session_id']}?view=unified")
         self.assertEqual(detail.status_code, 200)

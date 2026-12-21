@@ -293,7 +293,10 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
                         <button type="button" onClick={() => retryMessageTranslation(msgId, seq, message.text)}>重试</button>
                       </span>
                     ) : (
-                      <span>翻译中…</span>
+                      <span className="conversation-tr-loading">
+                        <span className="conversation-tr-shimmer" aria-hidden="true" />
+                        <span>翻译中…</span>
+                      </span>
                     )}
                   </div>
                 )}

@@ -118,10 +118,15 @@ class Settings(BaseSettings):
 
     # Gemini Live API（Google AI Studio API Key + Ultra/Developer Program Credit；经后端中继）
     GEMINI_API_KEY: str = ""
-    GEMINI_LIVE_MODEL: str = "gemini-4-live"
+    GEMINI_LIVE_MODEL: str = "gemini-live-1"
     GEMINI_LIVE_VOICE: str = "Aoede"
     GEMINI_LIVE_API_VERSION: str = "v1beta"
     GEMINI_LIVE_THINKING_LEVEL: str = "minimal"  # minimal | low | medium | high；留空省略 thinkingConfig
+    GEMINI_DUPLEX_MODEL: str = "gemini-live-duplex-1"
+    GEMINI_DUPLEX_VOICE: str = "Fola"
+    GEMINI_DUPLEX_LANGUAGE: str = "en-US"
+    GEMINI_DUPLEX_API_VERSION: str = "v1beta"
+    GEMINI_DUPLEX_THINKING_LEVEL: str = "minimal"  # minimal | low | medium | high；留空省略 thinking_level
     GEMINI_PROXY: str = ""  # 可选 HTTP/HTTPS 代理（如 http://host.docker.internal:7890），同时用于 Gemini Live 与官方 Gemini 模型供应商；留空直连
 
     # 情景翻译口语练习（独立于实时对话；STT 与示范音固定使用 ElevenLabs）

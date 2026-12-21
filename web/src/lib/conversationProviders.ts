@@ -2,7 +2,11 @@ import { ApiError, api, getAuthSessionRevision } from './api'
 import type { ConversationProviderChoices, ConversationProviderId } from '../types/api'
 
 export const conversationProviderNames: Record<ConversationProviderId, string> = {
-  elevenlabs: 'ElevenLabs', qwen: 'Qwen', fish_audio: 'Fish Audio', gemini: 'Gemini Live',
+  elevenlabs: 'ElevenLabs',
+  qwen: 'Qwen',
+  fish_audio: 'Fish Audio',
+  gemini: 'Gemini Live 1',
+  gemini_duplex: 'Gemini Live Duplex 1（全双工）',
 }
 
 let cachedRevision = -1

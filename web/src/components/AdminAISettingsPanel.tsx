@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -245,6 +245,18 @@ function IOSSwitch({
       <span className="admin-ios-switch__thumb" />
     </button>
   )
+}
+
+function TestElapsedLabel({ label }: { label: string }) {
+  const [startedAt] = useState(() => Date.now())
+  const [elapsedSec, setElapsedSec] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor(Math.max(0, Date.now() - startedAt) / 1000))
+    }, 300)
+    return () => window.clearInterval(timer)
+  }, [startedAt])
+  return <span>{label}（已用 {elapsedSec}s）</span>
 }
 
 export default function AdminAISettingsPanel() {
@@ -1075,7 +1087,7 @@ export default function AdminAISettingsPanel() {
                           onClick={() => void testCardProvider(provider)}
                         >
                           {isBusy ? <Loader2 size={14} className="spin" /> : <Zap size={14} />}
-                          测试模型
+                          {isBusy ? <TestElapsedLabel label="测试中" /> : '测试模型'}
                         </button>
                       </div>
 
@@ -1228,7 +1240,7 @@ export default function AdminAISettingsPanel() {
                       onClick={() => void testSelectedTextModel()}
                     >
                       {testing ? <Loader2 size={14} className="spin" /> : <Zap size={14} />}
-                      测试连接
+                      {testing ? <TestElapsedLabel label="测试中" /> : '测试连接'}
                     </button>
                   </div>
                 </>
@@ -1459,7 +1471,8 @@ export default function AdminAISettingsPanel() {
                   disabled={imgTesting}
                   onClick={() => void testImage()}
                 >
-                  {imgTesting ? <Loader2 size={14} className="spin" /> : '🎨'}测试生图（产生少量费用）
+                  {imgTesting ? <Loader2 size={14} className="spin" /> : '🎨'}
+                  {imgTesting ? <TestElapsedLabel label="生图测试中" /> : '测试生图（产生少量费用）'}
                 </button>
               </div>
               {imgTestResult && (

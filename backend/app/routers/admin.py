@@ -4128,11 +4128,47 @@ class AdminConversationTestStart(BaseModel):
         extra = "forbid"
 
 
+class ConversationUserOverrideUpdate(BaseModel):
+    openid: str = Field(..., min_length=1, max_length=64)
+    provider: Optional[ConversationProvider] = None
+
+    class Config:
+        extra = "forbid"
+
+
 @router.get("/conversation/config")
 def get_conversation_config(response: Response, db: Session = Depends(get_db), _: str = Depends(verify_admin)):
     from app.utils.conversation_provider import provider_config
     response.headers["Cache-Control"] = "no-store"
     return provider_config(db)
+
+
+@router.get("/conversation/user-lookup")
+def lookup_conversation_override_users(
+    response: Response,
+    q: str = Query(..., min_length=2, max_length=80),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.conversation_provider import lookup_users_for_voice_override
+    response.headers["Cache-Control"] = "no-store"
+    return {"items": lookup_users_for_voice_override(db, q)}
+
+
+@router.put("/conversation/user-overrides")
+def put_conversation_user_override(
+    payload: ConversationUserOverrideUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.conversation_provider import set_user_provider_override
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return set_user_provider_override(db, payload.openid, payload.provider)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc), headers={"Cache-Control": "no-store"}) from exc
 
 
 @router.put("/conversation/config")
@@ -4193,7 +4229,7 @@ async def create_admin_voice_test_session(
         raise HTTPException(422, "该语音供应商尚未配置完成", headers=headers)
 
     effective_prompt = None
-    if payload.provider == "gemini":
+    if payload.provider in ("gemini", "gemini_duplex"):
         if payload.system_prompt is not None:
             cleaned_prompt = payload.system_prompt.strip()
             if len(cleaned_prompt) > MAX_GEMINI_PROMPT_CHARS:
@@ -4249,9 +4285,15 @@ async def create_admin_voice_test_session(
         payload.provider,
         snapshot["model"],
         region=snapshot["region"],
-        system_prompt=effective_prompt if payload.provider == "gemini" else None,
+        system_prompt=effective_prompt if payload.provider in ("gemini", "gemini_duplex") else None,
     )
-    connection_type = "gemini_relay" if payload.provider == "gemini" else "qwen_relay"
+    connection_type = (
+        "gemini_duplex_relay"
+        if payload.provider == "gemini_duplex"
+        else "gemini_relay"
+        if payload.provider == "gemini"
+        else "qwen_relay"
+    )
     return {
         "version": 1,
         "session_id": session_id,

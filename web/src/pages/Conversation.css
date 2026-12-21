@@ -223,6 +223,35 @@
   color: var(--color-text-secondary);
   font-size: var(--fs-caption);
 }
+.conversation-duplex-hint {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+  font-size: 12px;
+  font-weight: 700;
+}
+.conversation-tr-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.conversation-tr-shimmer {
+  flex: 1;
+  max-width: 160px;
+  height: 11px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--color-border) 25%, var(--color-card) 50%, var(--color-border) 75%);
+  background-size: 200% 100%;
+  animation: conversation-shimmer 1.25s linear infinite;
+}
+@keyframes conversation-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
 .conversation-summary,
 .conversation-error {
   padding: 7px 10px;

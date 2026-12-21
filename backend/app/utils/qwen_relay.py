@@ -114,6 +114,8 @@ async def request_stop(sid):
             pass  # Application revocation is committed; closure is still unconfirmed.
     from app.utils.gemini_relay import request_stop as stop_gemini
     await stop_gemini(sid)
+    from app.utils.gemini_duplex_relay import request_stop as stop_gemini_duplex
+    await stop_gemini_duplex(sid)
 
 
 async def shutdown_relays():
@@ -124,6 +126,8 @@ async def shutdown_relays():
         await asyncio.gather(*(done.wait() for _, done in states))
     from app.utils.gemini_relay import shutdown_relays as shutdown_gemini
     await shutdown_gemini()
+    from app.utils.gemini_duplex_relay import shutdown_relays as shutdown_gemini_duplex
+    await shutdown_gemini_duplex()
 
 
 def decode_event(raw):
@@ -186,6 +190,10 @@ async def relay_socket(websocket: WebSocket):
     if provider == "gemini":
         from app.utils.gemini_relay import run_gemini_relay
         await run_gemini_relay(websocket, sid, settings, admin_test=admin_ticket)
+        return
+    if provider == "gemini_duplex":
+        from app.utils.gemini_duplex_relay import run_gemini_duplex_relay
+        await run_gemini_duplex_relay(websocket, sid, settings, admin_test=admin_ticket)
         return
     await run_relay(websocket, sid, settings, admin_test=admin_ticket)
 

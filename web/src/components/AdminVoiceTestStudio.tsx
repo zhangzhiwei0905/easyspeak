@@ -204,7 +204,7 @@ function AdminVoiceTestStudioInner({
     sessionIdRef.current = null
     try {
       const payload: { provider: ConversationProviderId; system_prompt?: string } = { provider }
-      if (provider === 'gemini' && geminiPromptDraft?.trim()) {
+      if ((provider === 'gemini' || provider === 'gemini_duplex') && geminiPromptDraft?.trim()) {
         payload.system_prompt = geminiPromptDraft.trim()
       }
       const bootstrap = await adminApi.post<SessionBootstrap>('/admin/conversation/test-sessions', payload)
@@ -299,6 +299,7 @@ function AdminVoiceTestStudioInner({
           <button
             type="button"
             className="btn btn-primary"
+            data-voice-capture-start="true"
             disabled={!ready || stopping}
             onClick={() => void startTest()}
           >

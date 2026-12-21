@@ -59,9 +59,16 @@ function playSilentUnlockTick(context: AudioContext): void {
   }
 }
 
+export type RelayStartOptions = {
+  audioContext?: AudioContext | null
+  mediaStream?: Promise<MediaStream> | MediaStream | null
+  workletReady?: Promise<void> | null
+  onConnectStage?: (stage: 'mic' | 'channel' | 'ready') => void
+}
+
 /** Browser-only transport; export the boundary so tests never need a paid provider. */
 export class QwenConversation {
-  private provider: 'qwen' | 'gemini' = 'qwen'
+  private provider: 'qwen' | 'gemini' | 'gemini_duplex' = 'qwen'
   private generation = 0
   private context: AudioContext | null = null
   private stream: MediaStream | null = null
@@ -90,9 +97,15 @@ export class QwenConversation {
   constructor(callbacks: () => VoiceCallbacks) { this.callbacks = callbacks }
 
   async start(
-    bootstrap: Extract<SessionBootstrap, { provider: 'qwen' | 'gemini' }>,
-    prewarmedContext?: AudioContext | null,
+    bootstrap: Extract<SessionBootstrap, { provider: 'qwen' | 'gemini' | 'gemini_duplex' }>,
+    prewarmed?: AudioContext | null | RelayStartOptions,
   ) {
+    const isOptionsObject = Boolean(prewarmed && typeof prewarmed === 'object' && !('createBuffer' in prewarmed))
+    const opts: RelayStartOptions = isOptionsObject
+      ? (prewarmed as RelayStartOptions)
+      : { audioContext: (prewarmed as AudioContext | null | undefined) ?? null }
+    const prewarmedContext = opts.audioContext ?? null
+    const isGeminiFamily = bootstrap.provider === 'gemini' || bootstrap.provider === 'gemini_duplex'
     this.end(false)
     this.releaseCaptureSession = acquireIOSCaptureAudioSession()
     this.provider = bootstrap.provider
@@ -101,6 +114,7 @@ export class QwenConversation {
     const generation = ++this.generation
     this.active = true
     this.callbacks().onState({ status: 'connecting', isSpeaking: false })
+    opts.onConnectStage?.('mic')
     let stage: 'context' | 'microphone' | 'worklet' | 'websocket' = 'context'
     try {
       // Reuse a user-gesture pre-warmed AudioContext when available so iOS playback starts unlocked.
@@ -142,15 +156,33 @@ export class QwenConversation {
       if (generation !== this.generation) return
       stage = 'microphone'
       let stream: MediaStream
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: {
-          channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-        } })
-      } catch (err) {
-        if (err instanceof Error && err.name === 'OverconstrainedError') {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-        } else {
-          throw err
+      if (opts.mediaStream) {
+        try {
+          stream = await Promise.resolve(opts.mediaStream)
+        } catch {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: {
+              channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+            } })
+          } catch (err) {
+            if (err instanceof Error && err.name === 'OverconstrainedError') {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+            } else {
+              throw err
+            }
+          }
+        }
+      } else {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: {
+            channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+          } })
+        } catch (err) {
+          if (err instanceof Error && err.name === 'OverconstrainedError') {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+          } else {
+            throw err
+          }
         }
       }
       if (generation !== this.generation) { stream.getTracks().forEach((track) => track.stop()); return }
@@ -163,7 +195,11 @@ export class QwenConversation {
         if (isIOSAudioEnv()) playSilentUnlockTick(context)
       }
       stage = 'worklet'
-      await context.audioWorklet.addModule('/conversation-pcm.js')
+      if (opts.workletReady) {
+        await opts.workletReady
+      } else {
+        await context.audioWorklet.addModule('/conversation-pcm.js')
+      }
       if (generation !== this.generation) return
       const capture = new AudioWorkletNode(context, 'conversation-pcm')
       this.capture = capture
@@ -175,6 +211,7 @@ export class QwenConversation {
       const url = new URL(bootstrap.connection.path, base.origin)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       stage = 'websocket'
+      opts.onConnectStage?.('channel')
       const socket = new WebSocket(url)
       this.socket = socket
       socket.onopen = () => {
@@ -186,9 +223,9 @@ export class QwenConversation {
       }
       capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         if (!this.ready || generation !== this.generation || socket.readyState !== WebSocket.OPEN) return
-        const maxBuffered = this.provider === 'gemini' ? GEMINI_MAX_SOCKET_BUFFERED_BYTES : 64000
+        const maxBuffered = isGeminiFamily ? GEMINI_MAX_SOCKET_BUFFERED_BYTES : 64000
         if (socket.bufferedAmount > maxBuffered) {
-          const code = this.provider === 'gemini' ? 'browser.gemini.input_overload' : 'browser.qwen.input_overload'
+          const code = isGeminiFamily ? 'browser.gemini.input_overload' : 'browser.qwen.input_overload'
           this.fail(new Error('Audio input overload'), code, { stage: 'capture', provider: this.provider })
           return
         }
@@ -201,6 +238,7 @@ export class QwenConversation {
           const event = JSON.parse(data)
           if (event.type === 'ready') {
             this.ready = true
+            opts.onConnectStage?.('ready')
             this.callbacks().onState({ status: 'connected' })
             this.callbacks().onConnect()
           } else if (event.type === 'transcript') {
@@ -230,8 +268,8 @@ export class QwenConversation {
           }
         } catch (error) {
           const code: BrowserExceptionCode = error instanceof Error && error.message === 'Audio output overload'
-            ? (this.provider === 'gemini' ? 'browser.gemini.output_overload' : 'browser.qwen.output_overload')
-            : (this.provider === 'gemini' ? 'browser.gemini.invalid_message' : 'browser.qwen.invalid_message')
+            ? (isGeminiFamily ? 'browser.gemini.output_overload' : 'browser.qwen.output_overload')
+            : (isGeminiFamily ? 'browser.gemini.invalid_message' : 'browser.qwen.invalid_message')
           this.fail(error, code, { stage: 'message', provider: this.provider })
         }
       }

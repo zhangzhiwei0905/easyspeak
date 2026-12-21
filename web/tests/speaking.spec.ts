@@ -347,12 +347,18 @@ test('speaking pages have no horizontal overflow at supported widths', async ({ 
   }
 })
 
-test('waits for microphone readiness, handles empty chunks, and scopes retry button', async ({ page }) => {
+test('starts recording instantly, supports cancel, and submits for scoring', async ({ page }) => {
   await mockSpeaking(page, { chunkDelayMs: 220 })
   await page.goto(`/practice/speaking/${session.session_id}`)
   await page.getByRole('button', { name: '开始录音' }).click()
-  await expect(page.getByText('正在准备麦克风')).toBeVisible()
   await expect(page.getByRole('button', { name: '停止录音' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '取消录音' })).toBeVisible()
+  await page.getByRole('button', { name: '取消录音' }).click()
+  await expect(page.getByRole('button', { name: '开始录音' })).toBeVisible()
+
+  await page.getByRole('button', { name: '开始录音' }).click()
+  await expect(page.getByRole('button', { name: '停止录音' })).toBeVisible()
+  await page.waitForTimeout(320)
   await page.getByRole('button', { name: '停止录音' }).click()
   await expect(page.getByText('91', { exact: true })).toBeVisible()
 })

@@ -607,7 +607,7 @@ export interface QuotaExhaustedDetail {
   balance_seconds: number
 }
 
-export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio' | 'gemini'
+export type ConversationProviderId = 'elevenlabs' | 'qwen' | 'fish_audio' | 'gemini' | 'gemini_duplex'
 export type ConversationMode = 'topic' | 'free'
 export type CorrectionMode = 'immersive' | 'coach'
 export type RecapVariant = 'full' | 'coach' | 'light' | 'open_mic'
@@ -630,6 +630,7 @@ export interface ConversationSessionFeatures {
   supports_interrupt: boolean
   supports_wrap: boolean
   server_managed_wrap: boolean
+  full_duplex?: boolean
 }
 
 export interface ConversationHintItem {
@@ -786,6 +787,8 @@ export interface ConversationProviderChoices {
   default_provider: ConversationProviderId
   providers: ConversationProviderId[]
   history_view: 'unified'
+  is_override?: boolean
+  full_duplex?: boolean
 }
 
 export type SessionBootstrap = {
@@ -819,6 +822,9 @@ export type SessionBootstrap = {
   provider: 'gemini'
   connection: { type: 'gemini_relay'; path: string; ticket: string; expires_at: string }
 } | {
+  provider: 'gemini_duplex'
+  connection: { type: 'gemini_duplex_relay'; path: string; ticket: string; expires_at: string }
+} | {
   provider: 'fish_audio'
   connection: {
     type: 'fish_audio_webrtc'
@@ -845,6 +851,26 @@ export interface SessionControl {
   settlement_state: string
 }
 
+export interface ConversationUserOverrideItem {
+  openid: string
+  provider: ConversationProviderId
+  nickname: string | null
+  account_label: string
+  phone: string | null
+  email: string | null
+  account_type: string
+}
+
+export interface AdminVoiceUserLookupItem {
+  openid: string
+  nickname: string | null
+  account_label: string
+  phone: string | null
+  email: string | null
+  account_type: string
+  override_provider: ConversationProviderId | null
+}
+
 export interface ConversationConfig {
   provider: ConversationProviderId
   source: 'database' | 'default'
@@ -852,10 +878,12 @@ export interface ConversationConfig {
   gemini_system_prompt?: string
   gemini_system_prompt_default?: string
   gemini_system_prompt_is_custom?: boolean
+  user_overrides?: ConversationUserOverrideItem[]
   providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }> & {
     // A new frontend can briefly talk to an older backend during rolling deploys.
     fish_audio?: { ready: boolean; model: string | null; region: string | null }
     gemini?: { ready: boolean; model: string | null; region: string | null }
+    gemini_duplex?: { ready: boolean; model: string | null; region: string | null }
   }
 }
 

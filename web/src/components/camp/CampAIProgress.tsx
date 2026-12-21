@@ -1,12 +1,6 @@
-import { useEffect, useState } from 'react'
-import { Check, Loader2 } from 'lucide-react'
+import AIStageProgress, { type AIStage } from '../AIStageProgress'
 
-export interface CampAIStage {
-  key: string
-  label: string
-  detail: string
-  atSec: number
-}
+export type CampAIStage = AIStage
 
 export const CAMP_SPEAK_VOICE_STAGES: CampAIStage[] = [
   { key: 'prepare', label: '整理录音', detail: '正在压缩并封装你的语音片段…', atSec: 0 },
@@ -59,21 +53,7 @@ export const CAMP_CHECKIN_TEXT_STAGES: CampAIStage[] = [
   { key: 'model', label: '生成地道示范', detail: '正在为你撰写修正版与示范表述…', atSec: 3.0 },
 ]
 
-function computeProgressPct(elapsedSecFloat: number, isForcedPrepare: boolean, activeIdx: number, total: number): number {
-  if (isForcedPrepare) return 12
-  const stageBase = total > 0 ? Math.min(82, ((activeIdx + 0.5) / total) * 80) : 20
-  const asymptotic = 92 * (1 - Math.exp(-elapsedSecFloat / 4.2))
-  return Math.max(14, Math.min(92, Math.round(Math.max(stageBase, asymptotic))))
-}
-
-export default function CampAIProgress({
-  title,
-  estimateText,
-  stages,
-  startedAtMs,
-  forcedStageKey = null,
-  compact = false,
-}: {
+export default function CampAIProgress(props: {
   title: string
   estimateText: string
   stages: CampAIStage[]
@@ -81,90 +61,5 @@ export default function CampAIProgress({
   forcedStageKey?: string | null
   compact?: boolean
 }) {
-  const [mountTime] = useState(() => Date.now())
-  const originMs = startedAtMs ?? mountTime
-  const [nowMs, setNowMs] = useState(() => Date.now())
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 250)
-    return () => window.clearInterval(timer)
-  }, [originMs])
-
-  const elapsedMs = Math.max(0, nowMs - originMs)
-  const elapsedSecFloat = elapsedMs / 1000
-  const elapsedSec = Math.floor(elapsedSecFloat)
-
-  let activeIdx = 0
-  if (forcedStageKey) {
-    const forcedIdx = stages.findIndex((s) => s.key === forcedStageKey)
-    activeIdx = forcedIdx >= 0 ? forcedIdx : 0
-  } else {
-    for (let i = 0; i < stages.length; i += 1) {
-      const stage = stages[i]
-      if (stage.key === 'prepare' && stages.length > 1) {
-        if (elapsedSecFloat < stage.atSec) break
-        activeIdx = Math.min(i + 1, stages.length - 1)
-        continue
-      }
-      if (elapsedSecFloat >= stage.atSec) activeIdx = i
-    }
-  }
-
-  const activeStage = stages[activeIdx] ?? stages[0]
-  const pct = computeProgressPct(elapsedSecFloat, Boolean(forcedStageKey), activeIdx, stages.length)
-  const detailText = elapsedSec >= 12
-    ? 'AI 正在仔细生成点评，网络较忙时可能需要十几秒，请稍候…'
-    : (activeStage?.detail || 'AI 正在处理中…')
-
-  return (
-    <div
-      className={`camp-ai-progress${compact ? ' camp-ai-progress--compact' : ''}`}
-      role="status"
-      aria-live="polite"
-    >
-      <div className="camp-ai-progress__head">
-        <div className="camp-ai-progress__title-row">
-          <Loader2 size={compact ? 14 : 16} className="speak-btn__spin" aria-hidden />
-          <span className="camp-ai-progress__title">{title}</span>
-        </div>
-        <div className="camp-ai-progress__meta">
-          <span className="camp-ai-progress__est">{estimateText}</span>
-          <span className="camp-ai-progress__time">已用 {elapsedSec}s</span>
-        </div>
-      </div>
-
-      {stages.length > 0 && (
-        <div className="camp-ai-progress__steps" aria-label="当前分析环节">
-          {stages.map((stage, idx) => {
-            const done = idx < activeIdx
-            const active = idx === activeIdx
-            return (
-              <span
-                key={stage.key}
-                className={`camp-ai-progress__step${done ? ' is-done' : ''}${active ? ' is-active' : ''}`}
-              >
-                <span className="camp-ai-progress__step-num" aria-hidden>
-                  {done ? <Check size={10} strokeWidth={3} /> : idx + 1}
-                </span>
-                <span>{stage.label}</span>
-              </span>
-            )
-          })}
-        </div>
-      )}
-
-      <div
-        className="camp-ai-progress__track"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-        aria-label={title}
-      >
-        <div className="camp-ai-progress__fill" style={{ width: `${pct}%` }} />
-      </div>
-
-      <div className="camp-ai-progress__detail">{detailText}</div>
-    </div>
-  )
+  return <AIStageProgress {...props} />
 }

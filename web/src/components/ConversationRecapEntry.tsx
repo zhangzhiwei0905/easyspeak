@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Award, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react'
+import AIStageProgress, { CONVERSATION_RECAP_STAGES } from './AIStageProgress'
 import RecapCardDialog from './RecapCardDialog'
 import SpeakButton from './SpeakButton'
 import {
@@ -41,6 +42,7 @@ export default function ConversationRecapEntry({
     requestFailed: false,
   })
   const [reloadTick, setReloadTick] = useState(0)
+  const [pendingStartedAtMs, setPendingStartedAtMs] = useState(() => Date.now())
   const [retrying, setRetrying] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null)
@@ -114,6 +116,7 @@ export default function ConversationRecapEntry({
   const handleRetry = () => {
     if (retrying) return
     setRetrying(true)
+    setPendingStartedAtMs(Date.now())
     void retrySessionRecap(sessionId)
       .then((res) => {
         setState({
@@ -343,9 +346,17 @@ export default function ConversationRecapEntry({
             </button>
           </div>
         ) : (
-          <p className="conversation-recap-entry__hint" aria-live="polite">
-            正在整理今日复盘…
-          </p>
+          <div aria-live="polite">
+            <AIStageProgress
+              compact
+              role="region"
+              title="AI 正在整理本场深度复盘"
+              estimateText="约 8–18 秒"
+              stages={CONVERSATION_RECAP_STAGES}
+              startedAtMs={pendingStartedAtMs}
+              footerNote="可先浏览下方对话原文，完成后会自动展开。"
+            />
+          </div>
         )}
       </section>
 

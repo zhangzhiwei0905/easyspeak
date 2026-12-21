@@ -128,7 +128,7 @@ class ConversationExperienceTest(unittest.TestCase):
             QWEN_REALTIME_REGION="cn-beijing",
             QWEN_REALTIME_MODEL=providers.QWEN_MODEL,
             GEMINI_API_KEY="gemini-secret",
-            GEMINI_LIVE_MODEL="gemini-4-live",
+            GEMINI_LIVE_MODEL="gemini-live-1",
             GEMINI_LIVE_VOICE="Aoede",
             GEMINI_LIVE_API_VERSION="v1beta",
             GEMINI_LIVE_THINKING_LEVEL="minimal",

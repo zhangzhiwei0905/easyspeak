@@ -82,7 +82,7 @@ test('admin voice panel switches to Gemini Live when ready and disables when omi
       fish_audio: { ready: false, model: 'live3' },
     }
     if (!omitGemini) {
-      providers.gemini = { ready: true, model: 'gemini-4-live', region: null }
+      providers.gemini = { ready: true, model: 'gemini-live-1', region: null }
     }
     return route.fulfill({ json: { ...policy, source: 'database', providers } })
   })
@@ -90,18 +90,19 @@ test('admin voice panel switches to Gemini Live when ready and disables when omi
   await page.goto('/admin')
   await page.getByRole('tab', { name: '语音对话' }).click()
   const panel = page.getByRole('region', { name: '语音对话供应商' })
-  await expect(panel.getByRole('radio', { name: /Gemini Live/ })).toBeEnabled()
+  await expect(panel.getByRole('radio', { name: /Gemini Live 1/ })).toBeEnabled()
+  await expect(panel.getByRole('radio', { name: /Gemini Live Duplex 1/ })).toBeDisabled()
 
-  await panel.getByRole('radio', { name: /Gemini Live/ }).click()
-  const switchBtn = panel.getByRole('button', { name: '切换为 Gemini Live' })
+  await panel.getByRole('radio', { name: /Gemini Live 1/ }).click()
+  const switchBtn = panel.getByRole('button', { name: '切换为 Gemini Live 1' })
   await expect(switchBtn).toBeEnabled()
   await switchBtn.click()
-  await expect(panel.getByRole('status')).toContainText('已切换为 Gemini Live')
+  await expect(panel.getByRole('status')).toContainText('已切换为 Gemini Live 1')
   expect(saved).toEqual([{ provider: 'gemini', enabled_providers: ['gemini'] }])
 
   omitGemini = true
   await panel.getByRole('button', { name: '刷新语音配置' }).click()
-  await expect(panel.getByRole('radio', { name: /Gemini Live/ })).toBeDisabled()
+  await expect(panel.getByRole('radio', { name: /Gemini Live 1/ })).toBeDisabled()
 })
 
 test('admin voice test studio isolates live sandbox from active provider and supports Gemini prompt editing', async ({ page }) => {
@@ -192,14 +193,14 @@ test('admin voice test studio isolates live sandbox from active provider and sup
   await page.getByRole('tab', { name: '语音对话' }).click()
   const panel = page.getByRole('region', { name: '语音对话供应商' })
 
-  // Select Gemini Live without switching live users, edit draft prompt, and open test studio.
-  await panel.getByRole('radio', { name: /Gemini Live/ }).click()
+  // Select Gemini Live 1 without switching live users, edit draft prompt, and open test studio.
+  await panel.getByRole('radio', { name: /Gemini Live 1/ }).click()
   const promptInput = panel.getByLabel('Gemini 系统提示词输入框')
   await expect(promptInput).toHaveValue('You are EasySpeak default tutor.')
   await promptInput.fill('Draft prompt for travel practice.')
 
-  await panel.getByRole('button', { name: '在线试测 Gemini Live' }).click()
-  const studio = panel.getByRole('region', { name: '在线试测 Gemini Live' })
+  await panel.getByRole('button', { name: '在线试测 Gemini Live 1' }).click()
+  const studio = panel.getByRole('region', { name: '在线试测 Gemini Live 1' })
   await expect(studio).toContainText('线上当前仍为 ElevenLabs')
   await studio.getByRole('button', { name: '开始试聊' }).click()
 

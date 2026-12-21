@@ -24,7 +24,12 @@ from app.models.conversation_experience import ConversationRecap, ConversationTr
 from app.models.quota import ConversationSession
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.utils.conversation_provider import ConversationProvider, offered_providers, provider_config
+from app.utils.conversation_provider import (
+    ConversationProvider,
+    offered_providers,
+    provider_config,
+    resolve_user_provider,
+)
 from app.utils.quota import SessionNotFound, settle_session
 from app.utils.ratelimit import rate_limited
 
@@ -128,7 +133,7 @@ DIAGNOSTIC_INT_KEYS = {
 }
 DIAGNOSTIC_ENUM_KEYS = {
     "platform": PLATFORM_VALUES,
-    "provider": {"qwen", "gemini", "fish_audio", "elevenlabs"},
+    "provider": {"qwen", "gemini", "gemini_duplex", "fish_audio", "elevenlabs"},
     "gate_mode": {"echo_safe", "full_duplex"},
     "route_before": ROUTE_VALUES,
     "route_after": ROUTE_VALUES,
@@ -185,7 +190,7 @@ def _policy_base_prompt(db: Session, provider: str) -> str:
     from app.utils.fish_audio import TUTOR_INSTRUCTIONS as FISH_TUTOR_INSTRUCTIONS
     from app.utils.qwen_relay import TUTOR_INSTRUCTIONS as QWEN_TUTOR_INSTRUCTIONS
 
-    if provider == "gemini":
+    if provider in ("gemini", "gemini_duplex"):
         return get_gemini_system_prompt(db)[0]
     if provider == "qwen":
         return QWEN_TUTOR_INSTRUCTIONS
@@ -256,9 +261,10 @@ def _session_features(session: ConversationSession, policy: Optional[dict], pref
         "translation_enabled": bool(preferences.get("translation_enabled", False)),
         "show_translation_toggle": bool(preferences.get("show_translation_toggle", True)),
         "supports_hints": True,
-        "supports_interrupt": provider in ("qwen", "gemini", "fish_audio"),
+        "supports_interrupt": provider in ("qwen", "gemini", "gemini_duplex", "fish_audio"),
         "supports_wrap": True,
-        "server_managed_wrap": provider in ("qwen", "gemini"),
+        "server_managed_wrap": provider in ("qwen", "gemini", "gemini_duplex"),
+        "full_duplex": provider == "gemini_duplex",
     }
 
 
@@ -426,7 +432,7 @@ class SessionStartRequest(BaseModel):
     content_id: Optional[int] = Field(default=None, ge=1)
 
 
-TOPIC_MODE_PROVIDERS = ("gemini", "qwen", "fish_audio")
+TOPIC_MODE_PROVIDERS = ("gemini", "gemini_duplex", "qwen", "fish_audio")
 
 
 def _learner_difficulty(user: User) -> tuple[str, bool]:
@@ -498,7 +504,7 @@ def list_conversation_scenarios(
 
     response.headers.update(NO_STORE)
     config = provider_config(db)
-    active = config["provider"]
+    active, _ = resolve_user_provider(db, user, config)
     supports_topic_mode = active in TOPIC_MODE_PROVIDERS and bool(config["providers"].get(active, {}).get("ready"))
 
     effective_diff, _ = _learner_difficulty(user)
@@ -534,17 +540,19 @@ def list_conversation_scenarios(
 
 
 @router.get("/providers")
-def list_conversation_providers(response: Response, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_conversation_providers(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from app.utils.conversation_sessions import NO_STORE
     response.headers.update(NO_STORE)
     config = provider_config(db)
-    active = config["provider"]
+    active, is_override = resolve_user_provider(db, user, config)
     ready = bool(config["providers"].get(active, {}).get("ready"))
     return {
         "available": ready,
         "default_provider": active,
         "providers": [active] if ready else [],
         "history_view": "unified",
+        "is_override": is_override,
+        "full_duplex": active == "gemini_duplex",
     }
 
 
@@ -575,7 +583,7 @@ async def terminate_account_session(payload: SessionTerminateRequest, response: 
     result = terminate_session(db, user.openid,
         str(payload.session_id) if payload.session_id else None,
         str(payload.start_attempt_id) if payload.start_attempt_id else None)
-    if result["provider"] in ("qwen", "gemini"):
+    if result["provider"] in ("qwen", "gemini", "gemini_duplex"):
         await request_stop(result["session_id"])
         db.expire_all()
         session = db.query(ConversationSession).filter_by(session_id=result["session_id"]).one()
@@ -612,7 +620,7 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
     mode = payload.mode if payload else "free"
     requested_content_id = payload.content_id if payload else None
     config = provider_config(db)
-    provider = config["provider"]
+    provider, _ = resolve_user_provider(db, user, config)
     if not config["providers"].get(provider, {}).get("ready"):
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
 
@@ -735,7 +743,7 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
                 "hint_fallback": _hint_fallback(session),
                 "balance_seconds": balance, "session_limit_seconds": session.session_limit_seconds,
                 "connection": {"type": "fish_audio_webrtc", "session_token": token}}
-    if provider not in ("qwen", "gemini"):
+    if provider not in ("qwen", "gemini", "gemini_duplex"):
         raise HTTPException(503, "实时对话尚未配置", headers=NO_STORE)
     if rate_limited(f"conversation-token:{user.openid}", 10, 60_000):
         raise HTTPException(429, "请求过于频繁，请稍后再试", headers=NO_STORE)
@@ -745,7 +753,13 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
         mode=mode, content_id=bound_content_id, scenario_snapshot_json=snapshot_json,
         policy_snapshot=policy,
     )
-    connection_type = "gemini_relay" if provider == "gemini" else "qwen_relay"
+    connection_type = (
+        "gemini_duplex_relay"
+        if provider == "gemini_duplex"
+        else "gemini_relay"
+        if provider == "gemini"
+        else "qwen_relay"
+    )
     return {"version": 1, "session_id": session.session_id, "provider": provider,
             "mode": mode, "scenario": public_scenario,
             "correction_mode": policy["correction_mode"],
@@ -788,7 +802,7 @@ def mark_provider_session_connected(
         "session_limit_seconds": limit,
         "wrap_after_seconds": wrap_after_seconds(session.voice_connected_at, limit),
         "wrap_at": _iso(wrap_at),
-        "server_managed": session.provider in ("qwen", "gemini"),
+        "server_managed": session.provider in ("qwen", "gemini", "gemini_duplex"),
     }
 
 
@@ -813,7 +827,7 @@ def get_session_wrap_cue(
     if session.voice_connected_at is None:
         raise HTTPException(409, "对话尚未连接", headers=NO_STORE)
     cue_id = f"{session.session_id}:wrap:v1"
-    if session.provider in ("qwen", "gemini"):
+    if session.provider in ("qwen", "gemini", "gemini_duplex"):
         return {
             "session_id": session.session_id,
             "cue_id": cue_id,
@@ -1029,7 +1043,7 @@ async def end_provider_session(session_id: str, payload: ProviderSessionEndReque
             return session_result(db, session)
         result, _ = apply_fish_detail(db, session.session_id, detail)
         return result
-    if session.provider in ("qwen", "gemini"):
+    if session.provider in ("qwen", "gemini", "gemini_duplex"):
         if session.ended_at is None:
             lock_quota(db, user.openid)
             db.refresh(session)
@@ -1100,7 +1114,7 @@ def _history_query(db, openid, view):
                 row.transcript_status != "deleted")
     eligible = fish
     if view == "unified":
-        relay_rows = and_(row.provider.in_(("qwen", "gemini")), row.started_at.isnot(None), row.ended_at.isnot(None),
+        relay_rows = and_(row.provider.in_(("qwen", "gemini", "gemini_duplex")), row.started_at.isnot(None), row.ended_at.isnot(None),
                           row.duration_source.in_(("relay_clock", "relay_recovery")))
         elevenlabs = and_(row.provider == "elevenlabs", or_(
             and_(row.transcript_status.is_(None), row.status == "settled",
@@ -1147,7 +1161,7 @@ def _unified_history_summary(session, recap_meta: Optional[dict] = None):
             duration = session.history_duration_seconds
         elif session.duration_source != "provider_reported":
             duration = None
-    elif session.provider in ("qwen", "gemini"):
+    elif session.provider in ("qwen", "gemini", "gemini_duplex"):
         duration = round(session.relay_active_seconds) if session.relay_active_seconds is not None else None
         if status == "pending" and session.ended_at < now() - timedelta(seconds=30):
             # No worker can recover speech lost with a relay process.

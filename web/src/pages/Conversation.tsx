@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AlertCircle, ChevronRight, Clock, Hand, History, Languages, Lightbulb, MessageCircle, Mic, MicOff, PhoneOff, RotateCcw, Sparkles } from 'lucide-react'
 import { ConversationProvider, useConversation } from '../lib/conversation'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import AIStageProgress, { CONVERSATION_CONNECT_STAGES } from '../components/AIStageProgress'
 import ConversationHintSheet from '../components/ConversationHintSheet'
 import ConversationRecapEntry from '../components/ConversationRecapEntry'
 import Navbar from '../components/Navbar'
@@ -97,6 +98,9 @@ function ConversationSession() {
   const [transcript, setTranscript] = useState<TranscriptLine[]>([])
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
+  const [connectStartedAtMs, setConnectStartedAtMs] = useState<number | undefined>(undefined)
+  const [connectStage, setConnectStage] = useState<'mic' | 'channel' | 'ready'>('mic')
+  const [sessionFullDuplex, setSessionFullDuplex] = useState(false)
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [ended, setEnded] = useState(false)
   const [showNextSetup, setShowNextSetup] = useState(false)
@@ -364,6 +368,8 @@ function ConversationSession() {
       elapsedRef.current = 0
       setError(null)
       setStarting(false)
+      setConnectStartedAtMs(undefined)
+      setConnectStage('ready')
       setStartedAt(Date.now())
       const sid = conversationIdRef.current
       if (!sid) return
@@ -792,9 +798,16 @@ function ConversationSession() {
   const startConversation = async () => {
     if (!canStart || insufficient || targetRef.current || pendingStart.current) return
     captureReleaseRef.current ??= acquireIOSCaptureAudioSession()
-    // Pre-create & unlock AudioContext synchronously inside the user's tap gesture so iOS allows remote AI audio after awaits.
+    // Pre-create & unlock AudioContext and start mic/worklet in parallel with session bootstrap.
     let prewarmedContext: AudioContext | null = null
-    if (choices?.default_provider === 'gemini' || choices?.default_provider === 'qwen') {
+    let prewarmedStream: Promise<MediaStream> | null = null
+    let prewarmedWorklet: Promise<void> | null = null
+    const isRelayProvider = (
+      choices?.default_provider === 'gemini'
+      || choices?.default_provider === 'gemini_duplex'
+      || choices?.default_provider === 'qwen'
+    )
+    if (isRelayProvider) {
       const Ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       if (Ctor) {
         try {
@@ -807,10 +820,41 @@ function ConversationSession() {
             src.connect(prewarmedContext.destination)
             src.start(0)
           }
+          if (prewarmedContext.audioWorklet?.addModule) {
+            prewarmedWorklet = prewarmedContext.audioWorklet.addModule('/conversation-pcm.js')
+            prewarmedWorklet.catch(() => {})
+          }
         } catch {
           prewarmedContext = null
+          prewarmedWorklet = null
         }
       }
+      if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+        try {
+          prewarmedStream = navigator.mediaDevices.getUserMedia({
+            audio: {
+              channelCount: 1,
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          })
+          prewarmedStream.catch(() => {})
+        } catch {
+          prewarmedStream = null
+        }
+      }
+    }
+    const cleanupPrewarm = () => {
+      void prewarmedContext?.close?.().catch(() => {})
+      if (prewarmedStream) {
+        void prewarmedStream
+          .then((stream) => stream.getTracks().forEach((track) => track.stop()))
+          .catch(() => {})
+      }
+      prewarmedContext = null
+      prewarmedStream = null
+      prewarmedWorklet = null
     }
     phaseFocus.current = 'transcript'
     const attempt = ++startAttempt.current
@@ -823,6 +867,9 @@ function ConversationSession() {
     diagnosticsSentRef.current = null
     setActiveSessionId(null)
     setEndedSessionId(null)
+    setSessionFullDuplex(Boolean(choices?.full_duplex || choices?.default_provider === 'gemini_duplex'))
+    setConnectStartedAtMs(Date.now())
+    setConnectStage('mic')
     translationsRef.current = {}
     setTranslations({})
     translationInflightRef.current.clear()
@@ -852,12 +899,13 @@ function ConversationSession() {
       }
       const response = await api.post<SessionBootstrap>('/conversation/sessions', startBody)
       if (!isAccountCurrent() || attempt !== startAttempt.current) {
-        void prewarmedContext?.close?.().catch(() => {})
+        cleanupPrewarm()
         return
       }
       setTarget({ session_id: response.session_id })
       conversationIdRef.current = response.session_id
       setActiveSessionId(response.session_id)
+      setSessionFullDuplex(Boolean(response.session_features?.full_duplex || response.provider === 'gemini_duplex'))
       connectedRef.current = false
       endStateRef.current = 'active'
       if (response.scenario) setActiveScenario(response.scenario)
@@ -873,14 +921,22 @@ function ConversationSession() {
       const resolvedLimit = resolveSessionLimit(response.session_limit_seconds, response.balance_seconds)
       sessionLimitRef.current = resolvedLimit
       setSessionLimit(resolvedLimit)
-      conversation.startSession(response, { audioContext: prewarmedContext })
+      conversation.startSession(response, {
+        audioContext: prewarmedContext,
+        mediaStream: prewarmedStream,
+        workletReady: prewarmedWorklet,
+        onConnectStage: setConnectStage,
+      })
       prewarmedContext = null
+      prewarmedStream = null
+      prewarmedWorklet = null
     } catch (caught) {
-      void prewarmedContext?.close?.().catch(() => {})
+      cleanupPrewarm()
       releaseCaptureSession()
       if (!isAccountCurrent() || attempt !== startAttempt.current) return
       pendingStart.current = false
       setStarting(false)
+      setConnectStartedAtMs(undefined)
       if (isQuotaExhausted(caught)) {
         setTarget(null)
         const detail = caught.detail as QuotaExhaustedDetail
@@ -943,6 +999,24 @@ function ConversationSession() {
           </button>
         </section>
       ) : statusLabel && <p className="conversation-notice" aria-hidden>{statusLabel}</p>}
+
+      {(starting || conversation.status === 'connecting') && showTranscript && (
+        <AIStageProgress
+          compact
+          role="region"
+          title="正在接通实时语音"
+          estimateText="约 2–3 秒"
+          stages={CONVERSATION_CONNECT_STAGES}
+          startedAtMs={connectStartedAtMs}
+          forcedStageKey={connectStage}
+        />
+      )}
+
+      {(sessionFullDuplex || choices?.full_duplex || choices?.default_provider === 'gemini_duplex') && (showCall || !ended) && (
+        <p className="conversation-duplex-hint" role="status">
+          全双工体验模式 · 建议佩戴耳机，随时可直接插话
+        </p>
+      )}
 
       {controlNotice && !discovering && <p className="conversation-notice" aria-live="polite">{controlNotice}</p>}
       {!showTranscript && discovering && <p className="conversation-notice" aria-live="polite">正在检查账户对话…</p>}
@@ -1009,7 +1083,10 @@ function ConversationSession() {
                                 <button type="button" onClick={() => retryLineTranslation(line, index)}>重试</button>
                               </span>
                             ) : (
-                              <span className="is-muted">翻译中…</span>
+                              <span className="conversation-tr-loading">
+                                <span className="conversation-tr-shimmer" aria-hidden="true" />
+                                <span className="is-muted">翻译中…</span>
+                              </span>
                             )}
                           </div>
                         )}

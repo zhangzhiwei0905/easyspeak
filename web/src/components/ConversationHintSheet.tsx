@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { RefreshCw, Sparkles, X } from 'lucide-react'
 import type { HintAnchorState } from '../lib/conversationHints'
 import './ConversationHintSheet.css'
@@ -7,6 +8,22 @@ interface Props {
   state: HintAnchorState | null
   onNext: () => void
   onClose: () => void
+}
+
+function HintLoadingElapsed({ startedAt }: { startedAt: number }) {
+  const [elapsedSec, setElapsedSec] = useState(0)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor(Math.max(0, Date.now() - startedAt) / 1000))
+    }, 300)
+    return () => window.clearInterval(id)
+  }, [startedAt])
+  return <span>构思中 {elapsedSec}s</span>
+}
+
+function HintLoadingTimer() {
+  const [startedAt] = useState(() => Date.now())
+  return <HintLoadingElapsed startedAt={startedAt} />
 }
 
 export default function ConversationHintSheet({ open, state, onNext, onClose }: Props) {
@@ -38,17 +55,27 @@ export default function ConversationHintSheet({ open, state, onNext, onClose }: 
         </button>
       </div>
 
-      <p className="conversation-hint-sheet__main">{current.main}</p>
-      <p className="conversation-hint-sheet__zh">{current.zh}</p>
-
-      {current.chunks.length > 0 && (
-        <div className="conversation-hint-sheet__chunks" aria-label="可用搭配">
-          {current.chunks.map((chunk) => (
-            <span key={chunk} className="conversation-hint-sheet__chunk">
-              {chunk}
-            </span>
-          ))}
+      {state.loading ? (
+        <div className="conversation-hint-sheet__loading" role="status" aria-live="polite">
+          <div className="conversation-hint-sheet__shimmer" aria-hidden="true" />
+          <div className="conversation-hint-sheet__shimmer is-short" aria-hidden="true" />
+          <p className="conversation-hint-sheet__loading-text">AI 正在构思更地道表达…</p>
         </div>
+      ) : (
+        <>
+          <p className="conversation-hint-sheet__main">{current.main}</p>
+          <p className="conversation-hint-sheet__zh">{current.zh}</p>
+
+          {current.chunks.length > 0 && (
+            <div className="conversation-hint-sheet__chunks" aria-label="可用搭配">
+              {current.chunks.map((chunk) => (
+                <span key={chunk} className="conversation-hint-sheet__chunk">
+                  {chunk}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       <div className="conversation-hint-sheet__foot">
@@ -62,7 +89,7 @@ export default function ConversationHintSheet({ open, state, onNext, onClose }: 
           onClick={onNext}
         >
           <RefreshCw size={14} className={state.loading ? 'is-spinning' : undefined} aria-hidden />
-          {state.loading ? '生成中…' : '换一个'}
+          {state.loading ? <HintLoadingTimer /> : '换一个'}
         </button>
       </div>
     </section>

@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { safeBack } from '../lib/navigation'
 import {
   ArrowRight, CheckCircle2, ChevronDown, ChevronUp, LoaderCircle, Mic,
-  LockKeyhole, Play, RotateCcw, Square, Volume2,
+  LockKeyhole, Pause, Play, RotateCcw, Square, Volume2, X,
 } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
 import { acquirePlaybackAudioSession, notifyPlaybackAttemptForHints } from '../lib/audio'
@@ -14,6 +14,10 @@ import type {
   SpeakingCategoryList, SpeakingCategorySummary, SpeakingSession, SpeakingSummary,
 } from '../types/api'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
+import AIStageProgress, {
+  SPEAKING_ATTEMPT_STAGES,
+  SPEAKING_SUMMARY_STAGES,
+} from '../components/AIStageProgress'
 import PageHeader from '../components/PageHeader'
 import PracticeTabs from '../components/PracticeTabs'
 import Navbar from '../components/Navbar'
@@ -120,25 +124,44 @@ function Diagnoses({ feedback }: { feedback: SpeakingFeedback }) {
   )
 }
 
+type SpeakingPlaybackPhase = 'idle' | 'loading' | 'playing' | 'paused'
+
 function PlaybackButton({
   label,
-  playing,
+  phase,
   onClick,
 }: {
   label: string
-  playing: boolean
+  phase: SpeakingPlaybackPhase
   onClick: () => void
 }) {
+  const isLoading = phase === 'loading'
+  const isPlaying = phase === 'playing'
+  const isPaused = phase === 'paused'
+  const ariaLabel = isLoading
+    ? `取消合成${label}`
+    : isPlaying
+      ? `暂停${label}`
+      : isPaused
+        ? `继续播放${label}`
+        : `播放${label}`
+  const text = isLoading ? '合成中…' : isPlaying ? '暂停' : isPaused ? '继续' : label
   return (
     <button
       type="button"
-      className={`speaking-play${playing ? ' is-playing' : ''}`}
-      aria-label={`播放${label}`}
-      title={`播放${label}`}
+      className={`speaking-play${phase !== 'idle' ? ` is-${phase}` : ''}${isPlaying ? ' is-playing' : ''}`}
+      aria-label={ariaLabel}
+      title={ariaLabel}
       onClick={onClick}
     >
-      {playing ? <LoaderCircle size={17} className="speaking-spin" /> : <Play size={17} />}
-      <span>{label}</span>
+      {isLoading ? (
+        <LoaderCircle size={17} className="speaking-spin" />
+      ) : isPlaying ? (
+        <Pause size={17} />
+      ) : (
+        <Play size={17} />
+      )}
+      <span>{text}</span>
     </button>
   )
 }
@@ -146,10 +169,12 @@ function PlaybackButton({
 function FeedbackPanel({
   attempt,
   playingKey,
+  playbackPhase,
   onPlay,
 }: {
   attempt: SpeakingAttemptResult
   playingKey: string | null
+  playbackPhase: SpeakingPlaybackPhase
   onPlay: (variant: 'corrected' | 'natural' | 'alternative', index?: number) => void
 }) {
   const feedback = attempt.feedback
@@ -177,7 +202,7 @@ function FeedbackPanel({
           <span>最小修改</span>
           <PlaybackButton
             label="最小修改"
-            playing={playingKey === 'corrected'}
+            phase={playingKey === 'corrected' ? playbackPhase : 'idle'}
             onClick={() => onPlay('corrected')}
           />
         </div>
@@ -189,7 +214,7 @@ function FeedbackPanel({
           <span>最自然表达</span>
           <PlaybackButton
             label="最自然表达"
-            playing={playingKey === 'natural'}
+            phase={playingKey === 'natural' ? playbackPhase : 'idle'}
             onClick={() => onPlay('natural')}
           />
         </div>
@@ -202,7 +227,7 @@ function FeedbackPanel({
             <span>替代表达 {index + 1}</span>
             <PlaybackButton
               label={`替代表达 ${index + 1}`}
-              playing={playingKey === `alternative-${index}`}
+              phase={playingKey === `alternative-${index}` ? playbackPhase : 'idle'}
               onClick={() => onPlay('alternative', index)}
             />
           </div>
@@ -307,11 +332,22 @@ function SummaryPanel({
 
       {summaryStatus === 'failed' && (
         <div className="speaking-summary__retry" role="status">
-          <span>复盘讲解暂未生成，分数和重练建议仍然有效。</span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={onRetry} disabled={retrying}>
-            {retrying ? <LoaderCircle size={15} className="speaking-spin" /> : <RotateCcw size={15} />}
-            {retrying ? '生成中' : '重试讲解'}
-          </button>
+          {retrying ? (
+            <AIStageProgress
+              compact
+              title="AI 正在重新生成复盘讲解"
+              estimateText="约 6–15 秒"
+              stages={SPEAKING_SUMMARY_STAGES}
+            />
+          ) : (
+            <>
+              <span>复盘讲解暂未生成，分数和重练建议仍然有效。</span>
+              <button type="button" className="btn btn-outline btn-sm" onClick={onRetry} disabled={retrying}>
+                <RotateCcw size={15} />
+                重试讲解
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -345,11 +381,14 @@ export function SpeakingSessionPage() {
   const [attempt, setAttempt] = useState<SpeakingAttemptResult | null>(null)
   const [pendingRecording, setPendingRecording] = useState<SpeakingRecording | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [submitStartedAtMs, setSubmitStartedAtMs] = useState<number | undefined>(undefined)
   const [advancing, setAdvancing] = useState(false)
+  const [advancingStartedAtMs, setAdvancingStartedAtMs] = useState<number | undefined>(undefined)
   const [retryingSummary, setRetryingSummary] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [playingKey, setPlayingKey] = useState<string | null>(null)
+  const [playbackPhase, setPlaybackPhase] = useState<SpeakingPlaybackPhase>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
   const playbackLeaseRef = useRef<(() => void) | null>(null)
@@ -367,11 +406,13 @@ export function SpeakingSessionPage() {
     objectUrlRef.current = null
     releasePlaybackLease()
     setPlayingKey(null)
+    setPlaybackPhase('idle')
   }, [releasePlaybackLease])
 
   const submitRecording = useCallback(async (recording: NonNullable<typeof pendingRecording>) => {
     if (!session?.prompt || submitting) return
     setPendingRecording(recording)
+    setSubmitStartedAtMs(Date.now())
     setSubmitting(true)
     setError(null)
     setNotice(null)
@@ -401,12 +442,22 @@ export function SpeakingSessionPage() {
       setError(errorMessage(caught, '评价生成失败，请重试'))
     } finally {
       setSubmitting(false)
+      setSubmitStartedAtMs(undefined)
     }
   }, [session, submitting])
 
   const recorder = useSpeakingRecorder({
+    instant: true,
+    keepWarm: true,
     onComplete: (recording) => { void submitRecording(recording) },
   })
+  const releaseWarmRecorder = recorder.releaseWarm
+
+  useEffect(() => {
+    if (session?.status === 'completed' && session.summary) {
+      releaseWarmRecorder()
+    }
+  }, [releaseWarmRecorder, session?.status, session?.summary])
 
   useEffect(() => {
     if (!sessionState.data) return
@@ -442,6 +493,7 @@ export function SpeakingSessionPage() {
   const next = async () => {
     if (!session || !attempt || advancing) return
     stopPlayback()
+    setAdvancingStartedAtMs(Date.now())
     setAdvancing(true)
     setError(null)
     try {
@@ -454,16 +506,40 @@ export function SpeakingSessionPage() {
       setError(errorMessage(caught, '暂时无法进入下一句，请重试'))
     } finally {
       setAdvancing(false)
+      setAdvancingStartedAtMs(undefined)
     }
   }
 
   const play = async (variant: 'corrected' | 'natural' | 'alternative', alternativeIndex?: number) => {
     if (!attempt) return
     const key = variant === 'alternative' ? `alternative-${alternativeIndex ?? 0}` : variant
+    const audioEl = audioRef.current
+    if (playingKey === key) {
+      if (playbackPhase === 'loading') {
+        stopPlayback()
+        return
+      }
+      if (playbackPhase === 'playing' && audioEl) {
+        audioEl.pause()
+        setPlaybackPhase('paused')
+        return
+      }
+      if (playbackPhase === 'paused' && audioEl) {
+        try {
+          await audioEl.play()
+          setPlaybackPhase('playing')
+        } catch {
+          stopPlayback()
+          setNotice('示范音暂时无法继续播放，请重试')
+        }
+        return
+      }
+    }
     const lease = acquirePlaybackAudioSession()
     stopPlayback()
     playbackLeaseRef.current = lease.release
     setPlayingKey(key)
+    setPlaybackPhase('loading')
     setNotice(null)
     try {
       const [blob, readyInfo] = await Promise.all([
@@ -487,6 +563,9 @@ export function SpeakingSessionPage() {
       if (!audio) throw new Error('audio element unavailable')
       audio.src = url
       await audio.play()
+      if (playbackLeaseRef.current === lease.release) {
+        setPlaybackPhase('playing')
+      }
     } catch (caught) {
       if (playbackLeaseRef.current === lease.release) {
         stopPlayback()
@@ -597,6 +676,7 @@ export function SpeakingSessionPage() {
             <button
               type="button"
               className="speaking-recorder__button"
+              data-voice-capture-start="true"
               aria-label={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
               title={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
               disabled={submitting || advancing || isRequesting || isStopping}
@@ -615,11 +695,14 @@ export function SpeakingSessionPage() {
             </button>
             <div className="speaking-recorder__status" role="status">
               {submitting ? (
-                <><strong>正在转写并评价</strong><span>通常几秒内完成</span></>
+                <><strong>AI 正在转写并评价</strong><span>详见右侧分析进度</span></>
               ) : isStopping ? (
-                <><strong>正在整理录音</strong><span>即将开始转写</span></>
+                <><strong>正在整理录音</strong><span>即将开始转写与打分</span></>
               ) : isRequesting ? (
-                <><strong>正在准备麦克风</strong><span>请稍候，开始计时后再说英文</span></>
+                <>
+                  <strong>正在开启麦克风</strong>
+                  <span>{recorder.slowPermissionHint ? '请允许麦克风权限，授权后将立即开始' : '首次开启后本轮保持热复用'}</span>
+                </>
               ) : isRecording ? (
                 <>
                   <div className="speaking-recorder__timer">
@@ -636,9 +719,20 @@ export function SpeakingSessionPage() {
                   <span>最长 30 秒，说完点击方框结束</span>
                 </>
               ) : (
-                <><strong>录下这句英文</strong><span>点击麦克风开始</span></>
+                <><strong>录下这句英文</strong><span>点击麦克风即点即录</span></>
               )}
             </div>
+            {isRecording && (
+              <button
+                type="button"
+                className="speaking-recorder__cancel"
+                aria-label="取消录音"
+                onClick={() => recorder.cancel()}
+              >
+                <X size={14} aria-hidden />
+                <span>取消</span>
+              </button>
+            )}
           </div>
 
           {visibleError && (
@@ -656,12 +750,21 @@ export function SpeakingSessionPage() {
 
         <section className="speaking-result" aria-live="polite">
           {attempt ? (
-            <FeedbackPanel attempt={attempt} playingKey={playingKey} onPlay={(variant, index) => void play(variant, index)} />
-          ) : submitting ? (
-            <div className="speaking-result__loading">
-              <LoaderCircle size={28} className="speaking-spin" aria-hidden />
-              <h2>正在听写你的表达</h2>
-              <p>转写完成后会立即给出分数和逐项讲解。</p>
+            <FeedbackPanel
+              attempt={attempt}
+              playingKey={playingKey}
+              playbackPhase={playbackPhase}
+              onPlay={(variant, index) => void play(variant, index)}
+            />
+          ) : isStopping || submitting ? (
+            <div className="speaking-result__progress">
+              <AIStageProgress
+                title="AI 正在转写并评价"
+                estimateText="约 4–10 秒"
+                stages={SPEAKING_ATTEMPT_STAGES}
+                startedAtMs={submitStartedAtMs}
+                forcedStageKey={isStopping ? 'prepare' : null}
+              />
             </div>
           ) : (
             <div className="speaking-result__empty">
@@ -673,13 +776,26 @@ export function SpeakingSessionPage() {
         </section>
       </div>
 
+      {advancing && session.current_sequence === 10 && (
+        <div className="speaking-summary-progress">
+          <AIStageProgress
+            title="AI 正在生成本轮 10 句复盘"
+            estimateText="约 6–15 秒"
+            stages={SPEAKING_SUMMARY_STAGES}
+            startedAtMs={advancingStartedAtMs}
+          />
+        </div>
+      )}
+
       <footer className="speaking-actions">
-        <button type="button" className="btn btn-outline" onClick={reRecord} disabled={submitting || isRecording || !attempt}>
+        <button type="button" className="btn btn-outline" onClick={reRecord} disabled={submitting || isRecording || advancing || !attempt}>
           <RotateCcw size={16} aria-hidden />重录当前句
         </button>
         <button type="button" className="btn btn-primary" onClick={() => void next()} disabled={!attempt || submitting || advancing}>
           {advancing ? <LoaderCircle size={17} className="speaking-spin" /> : null}
-          {session.current_sequence === 10 ? '查看复盘' : '下一句'}
+          {session.current_sequence === 10
+            ? (advancing ? '正在生成复盘…' : '查看复盘')
+            : '下一句'}
           {!advancing && <ArrowRight size={17} aria-hidden />}
         </button>
       </footer>
@@ -689,6 +805,7 @@ export function SpeakingSessionPage() {
         onEnded={() => {
           releasePlaybackLease()
           setPlayingKey(null)
+          setPlaybackPhase('idle')
           if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
           objectUrlRef.current = null
         }}

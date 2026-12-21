@@ -14,7 +14,7 @@ from app.models.quota import ConversationSession, ConversationStartAttempt, User
 from app.utils.quota import ensure_quota, apply_deduction
 
 NO_STORE = {"Cache-Control": "no-store"}
-RELAY_PROVIDERS = ("qwen", "gemini")
+RELAY_PROVIDERS = ("qwen", "gemini", "gemini_duplex")
 
 
 def now():

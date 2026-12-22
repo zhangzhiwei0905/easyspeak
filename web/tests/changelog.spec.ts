@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.5 admin voice prompt manager and duplex brevity defaults', () => {
+test('current release notes describe v0.29.6 Ark thinking-off, Gemini audit proxy fix and evaluator resilience', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.5')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-22 15:37:14')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.6')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-22 17:07:09')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['15 项对话提示词配置', 'gemini-live-duplex-1', '完整拼接效果实时预览', '≤25–30 英文词', '静音防脑补自说自话', '切回英文']) {
+  for (const change of ['火山方舟', '关闭深度思考', '绕过代理', '独立思考开关', '无损归一化', '套用分层推荐']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.5 release notes describe v0.29.5 admin voice prompt manager and duplex brevity defaults', () => {
+  const v0295 = APP_CHANGELOG.find((entry) => entry.version === '0.29.5')
+  expect(v0295?.date).toBe('2026-12-22 15:37:14')
+  expect(v0295?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['15 项对话提示词配置', 'gemini-live-duplex-1', '完整拼接效果实时预览', '≤25–30 英文词', '静音防脑补自说自话', '切回英文']) {
+    expect(v0295?.summary).toContain(change)
   }
 })
 

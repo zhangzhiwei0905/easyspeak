@@ -639,6 +639,7 @@ def release_due_content(db: Session, now=None):
         db.commit()
         invalidate_publication_cache(db.get_bind())
         _prewarm_released_distractors(db, revisions)
+        _prewarm_released_tts(revisions)
     elif use_cache:
         with _no_due_cache_lock:
             _no_due_cache[cache_key] = py_time.monotonic()
@@ -667,6 +668,19 @@ def _prewarm_released_distractors(db: Session, revisions: list[ContentRevision])
             continue
         if total and ready < total:
             gen_jobs.start_distractor_prewarm_job(revision.content_id, revision.target_date)
+
+
+def _prewarm_released_tts(revisions: list[ContentRevision]) -> None:
+    """开放兜底：仅当 TTS_PREWARM_ON_PUBLISH 开启时异步预热固定课程音频。"""
+    from app.utils import tts_prewarm
+
+    for revision in revisions:
+        if revision.status != "released" or not revision.content_id:
+            continue
+        try:
+            tts_prewarm.start_tts_prewarm_job(revision.content_id)
+        except Exception:  # noqa: BLE001 — 兜底路径失败不影响开放本身
+            continue
 
 
 def prepare_public_content(db: Session = Depends(get_db)):

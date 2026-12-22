@@ -34,6 +34,8 @@ TTS_MODEL_IDS = frozenset({
     "eleven_multilingual_v2",
     "eleven_turbo_v2_5",
     "eleven_flash_v2_5",
+    "eleven_v4",
+    "eleven_v4_turbo",
 })
 _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _HAS_ENGLISH_LETTER_RE = re.compile(r"[A-Za-z]")

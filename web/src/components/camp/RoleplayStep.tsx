@@ -112,7 +112,7 @@ export default function RoleplayStep({
       })
       setTasks(initTasks)
       setLog([{ id: nextBubbleId(), role: 'ai', text: started.opening }])
-      speakCampText(started.opening)
+      speakCampText(started.opening, false, { tier: 'dynamic' })
     } catch (caught) {
       setError(getApiErrorMessage(caught, '暂时无法开启角色扮演，请重试'))
     } finally {
@@ -177,7 +177,7 @@ export default function RoleplayStep({
       if (res.complication_fired) {
         toast(`⚡ 突发状况：${res.complication_label || '请注意应对'}`)
       }
-      speakCampText(res.reply)
+      speakCampText(res.reply, false, { tier: 'dynamic' })
       if (res.ended) {
         shouldFinish = true
         setEnded(true)
@@ -317,7 +317,7 @@ export default function RoleplayStep({
                 className="text-action"
                 style={{ fontSize: 11, marginTop: 4 }}
                 aria-label="重播这句话"
-                onClick={() => speakCampText(msg.text)}
+                onClick={() => speakCampText(msg.text, false, { tier: 'dynamic' })}
               >
                 <Volume2 size={12} /> 重播
               </button>

@@ -80,7 +80,7 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
 - STT and playback are ElevenLabs-only. The server never falls back to Fish,
   Qwen, Youdao, Baidu or browser recognition. STT allowlist is
   `scribe_v2 | scribe_v3`; TTS allowlist is
-  `eleven_multilingual_v2 | eleven_turbo_v2_5 | eleven_flash_v2_5`.
+  `eleven_multilingual_v2 | eleven_turbo_v2_5 | eleven_flash_v2_5 | eleven_v4 | eleven_v4_turbo`.
 - A new attempt first reserves `(session_id, client_attempt_id)` as
   `evaluating`, commits it, then calls STT and the text LLM. Audio is
   request-local and never persisted. Duplicate completed attempts return the

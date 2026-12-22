@@ -126,7 +126,7 @@ export default function CheckinStep({
         feedback: fb,
       })
       if (fb?.model_expression) {
-        speakCampText(fb.model_expression)
+        speakCampText(fb.model_expression, false, { tier: 'dynamic' })
       }
     } catch (caught) {
       const code = getApiErrorCode(caught)
@@ -274,7 +274,7 @@ export default function CheckinStep({
                     type="button"
                     className="speak-btn"
                     aria-label="播放修正表述"
-                    onClick={() => speakCampText(finalFeedback.model_expression || finalFeedback.corrected_expression)}
+                    onClick={() => speakCampText(finalFeedback.model_expression || finalFeedback.corrected_expression, false, { tier: 'dynamic' })}
                   >
                     <Volume2 size={14} />
                   </button>
@@ -395,7 +395,7 @@ export default function CheckinStep({
                   type="button"
                   className="speak-btn"
                   aria-label="播放修正表达"
-                  onClick={() => speakCampText(fb.corrected_expression)}
+                  onClick={() => speakCampText(fb.corrected_expression, false, { tier: 'dynamic' })}
                 >
                   <Volume2 size={14} />
                 </button>
@@ -412,7 +412,7 @@ export default function CheckinStep({
                   type="button"
                   className="speak-btn"
                   aria-label="播放地道示范"
-                  onClick={() => speakCampText(fb.model_expression)}
+                  onClick={() => speakCampText(fb.model_expression, false, { tier: 'dynamic' })}
                 >
                   <Volume2 size={14} />
                 </button>

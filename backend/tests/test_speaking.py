@@ -713,6 +713,12 @@ class SpeakingApiTest(unittest.TestCase):
         self.assertNotIn("fish", captured["url"].lower())
 
     def test_invalid_elevenlabs_models_and_voice_ids_fail_closed(self):
+        for valid_model in ("eleven_v4", "eleven_v4_turbo"):
+            with self.subTest(valid_model=valid_model):
+                self.settings.ELEVENLABS_STT_MODEL = "scribe_v3"
+                self.settings.ELEVENLABS_TTS_MODEL = valid_model
+                self.settings.ELEVENLABS_TTS_VOICE_ID = "voice-1"
+                self.assertTrue(speaking.speaking_audio.provider_ready(self.settings))
         invalid_cases = [
             ("unsupported-stt", "eleven_multilingual_v2", "voice-1"),
             ("scribe_v3", "unsupported-tts", "voice-1"),

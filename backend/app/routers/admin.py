@@ -2019,6 +2019,11 @@ def _try_prewarm_published(db: Session, revision_id: str, date_str=None) -> None
     if (live_phrases, live_words) != (new_phrases, new_words):
         return
     gen_jobs.start_distractor_prewarm_job(content.id, date_str or str(revision.target_date))
+    try:
+        from app.utils import tts_prewarm
+        tts_prewarm.start_tts_prewarm_job(content.id)
+    except Exception:
+        logger.warning("tts prewarm dispatch failed for content_id=%s", content.id)
 
 
 class BatchRevisionReviewRequest(BaseModel):

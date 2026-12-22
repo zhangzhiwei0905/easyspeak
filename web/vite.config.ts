@@ -60,7 +60,7 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/tts'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'tts-cache',
+              cacheName: 'tts-cache-v2',
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [200] },
             },

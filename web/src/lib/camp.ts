@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { SpeakingRecording } from '../hooks/useSpeakingRecorder'
 import { ApiError, api } from './api'
-import { prefetchTts, prepareTtsPlayback, speak, stopAudio } from './audio'
+import { prefetchTts, prepareTtsPlayback, speak, stopAudio, type TtsTier } from './audio'
 import { trackFunnel, type FunnelEventName } from './funnel'
 import type {
   CampCheckinResponse,
@@ -246,7 +246,7 @@ export function prepareCampAudio(): void {
 export function speakCampText(
   text: string,
   slow = false,
-  opts?: { silentAutoplay?: boolean; onBlocked?: () => void },
+  opts?: { silentAutoplay?: boolean; onBlocked?: () => void; tier?: TtsTier },
 ): void {
   speak(text, 2, undefined, undefined, slow ? 0.72 : 1, opts)
 }
@@ -255,8 +255,8 @@ export function stopCampAudio(): void {
   stopAudio()
 }
 
-export function prefetchCampText(text: string): void {
-  prefetchTts(text, 2)
+export function prefetchCampText(text: string, tier?: TtsTier): void {
+  prefetchTts(text, 2, undefined, tier)
 }
 
 export function appendRecordingToForm(form: FormData, recording: SpeakingRecording): void {

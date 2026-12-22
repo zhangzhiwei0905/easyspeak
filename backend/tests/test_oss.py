@@ -51,6 +51,7 @@ class OssSignatureTest(unittest.TestCase):
     def test_object_key_layout(self):
         self.assertEqual(oss.daily_key("a.png"), "easyspeak/daily/a.png")
         self.assertEqual(oss.category_key("life.png"), "easyspeak/categories/life.png")
+        self.assertEqual(oss.tts_key("fixed/eleven_v4/bella/abc.mp3"), "easyspeak/tts/fixed/eleven_v4/bella/abc.mp3")
 
 
 class OssConfiguredTest(unittest.TestCase):
@@ -119,6 +120,36 @@ class OssConfiguredTest(unittest.TestCase):
         self.assertEqual(len(constructed), 1)
         self.assertEqual(first, second)
         self.assertEqual(first[0], 3)
+
+    def test_get_returns_bytes_or_none_on_miss_or_error(self):
+        audio = b"ID3" + b"\x00" * 600
+        factory = httpx.Client
+
+        def ok_handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.method, "GET")
+            return httpx.Response(200, content=audio)
+
+        with patch("app.utils.oss.get_settings", return_value=_settings()), \
+             patch.object(oss.httpx, "Client",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(ok_handler), **kw)):
+            self.assertEqual(oss.oss_get("easyspeak/tts/a.mp3"), audio)
+
+        oss._reset_client()
+        with patch("app.utils.oss.get_settings", return_value=_settings()), \
+             patch.object(oss.httpx, "Client",
+                          side_effect=lambda **kw: factory(
+                              transport=httpx.MockTransport(lambda _: httpx.Response(404)), **kw)):
+            self.assertIsNone(oss.oss_get("easyspeak/tts/missing.mp3"))
+
+        oss._reset_client()
+
+        def boom(_request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("network down")
+
+        with patch("app.utils.oss.get_settings", return_value=_settings()), \
+             patch.object(oss.httpx, "Client",
+                          side_effect=lambda **kw: factory(transport=httpx.MockTransport(boom), **kw)):
+            self.assertIsNone(oss.oss_get("easyspeak/tts/err.mp3"))
 
 
 if __name__ == "__main__":

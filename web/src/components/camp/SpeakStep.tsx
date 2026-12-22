@@ -249,7 +249,7 @@ export default function SpeakStep({
                     type="button"
                     className="speak-btn"
                     aria-label="听地道示范"
-                    onClick={() => speakCampText(currentResult.feedback?.most_natural_version || currentResult.feedback?.corrected_translation || '')}
+                    onClick={() => speakCampText(currentResult.feedback?.most_natural_version || currentResult.feedback?.corrected_translation || '', false, { tier: 'dynamic' })}
                   >
                     <Volume2 size={14} />
                   </button>

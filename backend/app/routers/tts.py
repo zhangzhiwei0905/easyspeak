@@ -1,28 +1,33 @@
-"""TTS proxy: server-side Fish Audio → Youdao/Baidu relay.
+"""TTS proxy: ElevenLabs Bella/Alice (fixed v4 / dynamic v4_turbo) with fallback chain.
 
 iOS Safari blocks async audio fallbacks (the retry must happen inside a user
-gesture). Proxying TTS through the backend keeps the fallback logic server-side
-and lets the frontend play same-origin audio (also cacheable by the service
-worker).
+gesture). Proxying TTS through the backend keeps provider routing, caching, and
+fallback logic server-side so the frontend plays same-origin audio.
 
-可靠性设计：
-- 共享 AsyncClient（keep-alive 复用连接，省掉每次 TLS 握手的 0.5-1s）；
-- 进程内 LRU 缓存 (text, type) → 音频字节：每个文本至多打一次上游，
-  避免学习会话里连续播放触发上游限流；
-- Fish Audio 是生成式模型（每次合成 1-3s），缓存命中对体验尤其关键；
-  失败（无 key/402/429/超时）自动退回有道 → 百度，与旧链路行为一致。
-- 有道对部分整句持续返回 500 "returned null audio"（文本相关、非随机），
-  百度 gettts 对整句更稳，作兜底。
+分层策略：
+- 单词（无空格，或 source=dict）：走有道词典源（重音标准），失败回退百度；
+- 短语/例句（默认 source=neural；兼容旧端 source=fish）：
+  - tier=fixed（默认，每日课程/训练营等固定内容）：eleven_v4（最高质量）
+  - tier=dynamic（AI 复盘/角色扮演/即时反馈）：eleven_v4_turbo（低延迟同音色）
+  - L1 进程内 LRU（1000 条）→ L2 持久化缓存（阿里云 OSS，未配则回退本地磁盘）
+    → singleflight 合并并发冷请求 → ElevenLabs 合成；
+  - 失败自动回退 Fish Audio → 有道 → 百度（兜底音频仅入 L1，绝不污染 L2 键）。
 """
-import logging
+import asyncio
 from collections import OrderedDict
+import hashlib
+import logging
+import os
+from pathlib import Path
+import tempfile
 from typing import Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Response
-
 import httpx
 
 from app.config import get_settings
+from app.utils import oss
 
 router = APIRouter()
 logger = logging.getLogger("easyspeak.tts")
@@ -30,42 +35,242 @@ logger = logging.getLogger("easyspeak.tts")
 YOUDAO = "https://dict.youdao.com/dictvoice"
 BAIDU = "https://fanyi.baidu.com/gettts"
 
-# 生成式合成比查表慢，给 Fish 单独放宽；兜底链路仍用 client 默认的 5s
 _FISH_TIMEOUT = 8.0
+_ELEVENLABS_TIMEOUT = 15.0
+_MIN_AUDIO_BYTES = 500
+_MAX_AUDIO_BYTES = 8 * 1024 * 1024
+_TERMINAL_PUNCT = frozenset(".?!。？！…—\"')")
 
-# 共享连接池：默认 keep-alive，避免每次请求重建 TCP/TLS
-# （有道/百度是国内源，走共享直连池；Fish 若配了代理则单独走 _fish_client）
+# 共享连接池：keep-alive 复用连接，按事件循环绑定以避免测试/后台线程切换 loop 报错
 _client: Optional[httpx.AsyncClient] = None
+_client_loop: Optional[asyncio.AbstractEventLoop] = None
 _fish_client: Optional[httpx.AsyncClient] = None
+_fish_client_loop: Optional[asyncio.AbstractEventLoop] = None
+_el_client: Optional[httpx.AsyncClient] = None
+_el_client_loop: Optional[asyncio.AbstractEventLoop] = None
 
-# 进程内 LRU：500 条 × ~15KB ≈ 7.5MB 上限
-_CACHE_MAX = 500
-_cache: OrderedDict[tuple[str, int, str], bytes] = OrderedDict()
+# L1 进程内 LRU：1000 条 × ~50KB ≈ 50MB 上限（热点毫秒级响应）
+_CACHE_MAX = 1000
+_cache: OrderedDict[tuple[str, int, str, str], bytes] = OrderedDict()
+
+# Singleflight：同一未命中键的并发请求共享一次上游合成，避免重复计费
+_inflight: dict[tuple[str, int, str, str], asyncio.Future] = {}
+
+
+def _current_loop() -> Optional[asyncio.AbstractEventLoop]:
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
 
 
 def _get_client() -> httpx.AsyncClient:
-    global _client
-    if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(timeout=5)
+    global _client, _client_loop
+    loop = _current_loop()
+    if _client is None or _client.is_closed or _client_loop is not loop:
+        _client = httpx.AsyncClient(timeout=5.0)
+        _client_loop = loop
     return _client
 
 
 def _get_fish_client() -> httpx.AsyncClient:
-    global _fish_client
-    if _fish_client is None or _fish_client.is_closed:
+    global _fish_client, _fish_client_loop
+    loop = _current_loop()
+    if _fish_client is None or _fish_client.is_closed or _fish_client_loop is not loop:
         cfg = get_settings()
         _fish_client = httpx.AsyncClient(
             timeout=_FISH_TIMEOUT, proxy=cfg.FISH_PROXY or None
         )
+        _fish_client_loop = loop
     return _fish_client
 
 
-async def _fetch_fish(t: str, type_: int) -> Optional[bytes]:
-    """Fish Audio 生成式 TTS（短语/例句主源）。返回 mp3 字节，未配置/失败返回 None。
+def _get_el_client() -> httpx.AsyncClient:
+    global _el_client, _el_client_loop
+    loop = _current_loop()
+    if _el_client is None or _el_client.is_closed or _el_client_loop is not loop:
+        cfg = get_settings()
+        proxy = (cfg.ELEVENLABS_PROXY or "").strip() or None
+        _el_client = httpx.AsyncClient(timeout=_ELEVENLABS_TIMEOUT, proxy=proxy)
+        _el_client_loop = loop
+    return _el_client
 
-    默认不传采样参数（官方默认已调优）；切到 drama-3 后可叠加
-    FISH_DIRECTION 自然语言方向标记（仅 drama-3 认识方括号语义）。
-    """
+
+def _reset_clients() -> None:
+    """丢弃共享 HTTP 客户端（测试隔离或配置刷新用）。"""
+    global _client, _client_loop, _fish_client, _fish_client_loop, _el_client, _el_client_loop
+    _client = None
+    _client_loop = None
+    _fish_client = None
+    _fish_client_loop = None
+    _el_client = None
+    _el_client_loop = None
+
+
+def _clear_caches() -> None:
+    """清空 L1 缓存与 singleflight 状态（测试用）。"""
+    _cache.clear()
+    _inflight.clear()
+
+
+def _put_l1(key: tuple[str, int, str, str], content: bytes) -> None:
+    _cache[key] = content
+    _cache.move_to_end(key)
+    while len(_cache) > _CACHE_MAX:
+        _cache.popitem(last=False)
+
+
+def _prepare_neural_text(text: str) -> str:
+    """为多词裸短语补齐句号以触发自然陈述句收尾降调；已有终结标点保持原样。"""
+    t = text.strip()
+    if not t:
+        return ""
+    if len(t.split()) >= 2 and t[-1] not in _TERMINAL_PUNCT:
+        return f"{t}."
+    return t
+
+
+def _valid_el_base(raw_base: str) -> Optional[str]:
+    base = (raw_base or "").strip().rstrip("/")
+    parsed = urlparse(base)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        return None
+    return base
+
+
+def _resolve_elevenlabs_spec(t: str, type_: int, tier: str) -> Optional[dict]:
+    cfg = get_settings()
+    if not getattr(cfg, "ELEVENLABS_TTS_ENABLED", False):
+        return None
+    api_key = getattr(cfg, "ELEVENLABS_API_KEY", "") or ""
+    base = _valid_el_base(getattr(cfg, "ELEVENLABS_API_BASE", ""))
+    if not api_key or not base:
+        return None
+    model = (
+        getattr(cfg, "ELEVENLABS_TTS_FIXED_MODEL", "eleven_v4")
+        if tier == "fixed"
+        else getattr(cfg, "ELEVENLABS_TTS_DYNAMIC_MODEL", "eleven_v4_turbo")
+    ).strip()
+    voice = (
+        getattr(cfg, "ELEVENLABS_TTS_VOICE_UK", "")
+        if type_ == 1
+        else getattr(cfg, "ELEVENLABS_TTS_VOICE_US", "")
+    ).strip()
+    if not model or not voice:
+        return None
+    tts_text = _prepare_neural_text(t)
+    if not tts_text:
+        return None
+    digest = hashlib.sha256(
+        f"v1|el|{model}|{voice}|{tts_text}".encode("utf-8")
+    ).hexdigest()[:32]
+    rel_path = f"{tier}/{model}/{voice}/{digest}.mp3"
+    return {
+        "base": base,
+        "api_key": api_key,
+        "model": model,
+        "voice": voice,
+        "tts_text": tts_text,
+        "rel_path": rel_path,
+        "oss_key": oss.tts_key(rel_path),
+    }
+
+
+def _local_cache_path(rel_path: str) -> Optional[Path]:
+    cfg = get_settings()
+    cache_dir = (getattr(cfg, "TTS_CACHE_DIR", "") or "").strip()
+    if not cache_dir:
+        return None
+    return Path(cache_dir) / rel_path
+
+
+def _read_l2(rel_path: str, oss_key: str) -> Optional[bytes]:
+    if oss.oss_configured():
+        return oss.oss_get(oss_key)
+    path = _local_cache_path(rel_path)
+    if path is None:
+        return None
+    try:
+        if path.is_file() and path.stat().st_size > _MIN_AUDIO_BYTES:
+            data = path.read_bytes()
+            if len(data) > _MIN_AUDIO_BYTES:
+                return data
+    except OSError as exc:
+        logger.warning("tts local cache read failed: %s", type(exc).__name__)
+    return None
+
+
+def _exists_l2(rel_path: str, oss_key: str) -> bool:
+    if oss.oss_configured():
+        return oss.oss_exists(oss_key)
+    path = _local_cache_path(rel_path)
+    if path is None:
+        return False
+    try:
+        return path.is_file() and path.stat().st_size > _MIN_AUDIO_BYTES
+    except OSError:
+        return False
+
+
+def _write_l2(rel_path: str, oss_key: str, data: bytes) -> None:
+    if oss.oss_configured():
+        try:
+            oss.oss_put(oss_key, data, "audio/mpeg")
+        except oss.OssError as exc:
+            logger.warning("tts oss cache write failed: %s", exc)
+        return
+    path = _local_cache_path(rel_path)
+    if path is None:
+        return
+    tmp_path: Optional[str] = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".tts-", suffix=".tmp", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "wb") as fp:
+                fp.write(data)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
+        os.replace(tmp_path, path)
+    except OSError as exc:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        logger.warning("tts local cache write failed: %s", type(exc).__name__)
+
+
+async def _fetch_elevenlabs(spec: dict) -> Optional[bytes]:
+    """调用 ElevenLabs TTS API（mp3_44100_128）。绝不记录密钥或完整响应体。"""
+    model = spec["model"]
+    try:
+        r = await _get_el_client().post(
+            f"{spec['base']}/v1/text-to-speech/{spec['voice']}",
+            params={"output_format": "mp3_44100_128"},
+            headers={
+                "xi-api-key": spec["api_key"],
+                "Accept": "audio/mpeg",
+                "Content-Type": "application/json",
+            },
+            json={"text": spec["tts_text"], "model_id": model},
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("elevenlabs tts error model=%s err=%s", model, type(exc).__name__)
+        return None
+    if r.status_code == 200 and _MIN_AUDIO_BYTES < len(r.content) <= _MAX_AUDIO_BYTES:
+        return bytes(r.content)
+    logger.warning(
+        "elevenlabs tts failed model=%s status=%d bytes=%d",
+        model, r.status_code, len(r.content),
+    )
+    return None
+
+
+async def _fetch_fish(t: str, type_: int) -> Optional[bytes]:
+    """Fish Audio 生成式 TTS 兜底。返回 mp3 字节，未配置/失败返回 None。"""
     cfg = get_settings()
     if not cfg.FISH_API_KEY:
         return None
@@ -83,8 +288,7 @@ async def _fetch_fish(t: str, type_: int) -> Optional[bytes]:
             headers={"Authorization": f"Bearer {cfg.FISH_API_KEY}", "model": model},
             json=body,
         )
-        # 402 无余额 / 429 并发超限等：立即退回兜底，不重试（官方仅建议 429/5xx 退避）
-        if r.status_code == 200 and len(r.content) > 500:
+        if r.status_code == 200 and len(r.content) > _MIN_AUDIO_BYTES:
             return r.content
         logger.warning("fish audio failed: %d %s", r.status_code, r.text[:200])
     except httpx.HTTPError as exc:
@@ -92,22 +296,14 @@ async def _fetch_fish(t: str, type_: int) -> Optional[bytes]:
     return None
 
 
-async def _fetch_upstream(t: str, type_: int, use_fish: bool) -> Optional[bytes]:
-    """（可选 Fish）→ 有道（原文→剥尾标点）→ 百度。返回音频字节，全部失败返回 None。
-
-    use_fish=False 用于单个词：词典源的固定重音更标准，跳过生成式合成。
-    """
-    if use_fish:
-        content = await _fetch_fish(t, type_)
-        if content is not None:
-            return content
-
+async def _fetch_dict_upstream(t: str, type_: int) -> Optional[bytes]:
+    """有道（原文→剥尾标点）→ 百度兜底。"""
     client = _get_client()
     stripped = t.rstrip("?.!。？！…，, ;；")
     for candidate in (t, stripped):
         try:
             r = await client.get(YOUDAO, params={"audio": candidate, "type": type_})
-            if r.status_code == 200 and len(r.content) > 500:
+            if r.status_code == 200 and len(r.content) > _MIN_AUDIO_BYTES:
                 return r.content
         except httpx.HTTPError:
             continue
@@ -115,46 +311,141 @@ async def _fetch_upstream(t: str, type_: int, use_fish: bool) -> Optional[bytes]
         r = await client.get(
             BAIDU, params={"lan": "en", "text": t, "spd": 2, "source": "web"}
         )
-        if r.status_code == 200 and len(r.content) > 500:
+        if r.status_code == 200 and len(r.content) > _MIN_AUDIO_BYTES:
             return r.content
     except httpx.HTTPError:
         pass
     return None
 
 
-@router.get("")
-async def tts(text: str, type: int = 2, source: str = ""):
-    """text → speech bytes. type: 1 UK / 2 US.
+async def _fetch_fallback(t: str, type_: int, use_fish: bool) -> Optional[tuple[bytes, str]]:
+    if use_fish:
+        fish_bytes = await _fetch_fish(t, type_)
+        if fish_bytes is not None:
+            return fish_bytes, "fish"
+    dict_bytes = await _fetch_dict_upstream(t, type_)
+    if dict_bytes is not None:
+        return dict_bytes, "dict"
+    return None
 
-    source 省略时自动判定：单个词（无空格）走有道词典源（重音标准），
-    短语/句子走 Fish 合成。显式传 dict / fish 可覆盖（如强制单词例句合成）。
+
+async def _resolve_audio(
+    t: str,
+    type_: int,
+    src: str,
+    resolved_tier: str,
+    key: tuple[str, int, str, str],
+) -> Optional[tuple[bytes, str]]:
+    if src == "dict":
+        data = await _fetch_dict_upstream(t, type_)
+        if data is None:
+            return None
+        _put_l1(key, data)
+        return data, "dict"
+
+    spec = _resolve_elevenlabs_spec(t, type_, resolved_tier)
+    if spec is not None:
+        l2_bytes = await asyncio.to_thread(_read_l2, spec["rel_path"], spec["oss_key"])
+        if l2_bytes is not None:
+            _put_l1(key, l2_bytes)
+            return l2_bytes, "cache-l2"
+        el_bytes = await _fetch_elevenlabs(spec)
+        if el_bytes is not None:
+            _put_l1(key, el_bytes)
+            await asyncio.to_thread(_write_l2, spec["rel_path"], spec["oss_key"], el_bytes)
+            return el_bytes, f"elevenlabs-{spec['model']}"
+
+    fallback = await _fetch_fallback(t, type_, use_fish=True)
+    if fallback is None:
+        return None
+    fb_bytes, fb_origin = fallback
+    # 兜底音频仅入 L1，绝不写入 ElevenLabs L2 缓存键
+    _put_l1(key, fb_bytes)
+    return fb_bytes, fb_origin
+
+
+async def ensure_cached_neural(text: str, type_: int = 2, tier: str = "fixed") -> str:
+    """预热单条短语/例句到 L2 持久化缓存（与在线路径共用完全相同的 key）。
+
+    返回状态：skipped | hit | generated | failed。
     """
+    t = (text or "").strip()
+    if not t or len(t.split()) < 2 or tier not in ("fixed", "dynamic"):
+        return "skipped"
+    spec = _resolve_elevenlabs_spec(t, type_, tier)
+    if spec is None:
+        return "skipped"
+    exists = await asyncio.to_thread(_exists_l2, spec["rel_path"], spec["oss_key"])
+    if exists:
+        return "hit"
+    data = await _fetch_elevenlabs(spec)
+    if data is None:
+        return "failed"
+    await asyncio.to_thread(_write_l2, spec["rel_path"], spec["oss_key"], data)
+    key = (t, type_, "neural", tier)
+    _put_l1(key, data)
+    return "generated"
+
+
+@router.get("")
+async def tts(text: str, type: int = 2, source: str = "", tier: str = ""):
+    """text → speech bytes. type: 1 UK / 2 US; source: dict|neural|fish; tier: fixed|dynamic."""
     t = text.strip()
     if not t:
         raise HTTPException(status_code=422, detail="text is required")
-    if source not in ("", "fish", "dict"):
-        raise HTTPException(status_code=422, detail="source must be fish or dict")
-    src = source or ("dict" if len(t.split()) == 1 else "fish")
+    if source not in ("", "fish", "dict", "neural"):
+        raise HTTPException(status_code=422, detail="source must be dict, neural, or fish")
+    if tier not in ("", "fixed", "dynamic"):
+        raise HTTPException(status_code=422, detail="tier must be fixed or dynamic")
 
-    key = (t, type, src)
+    src = source or ("dict" if len(t.split()) == 1 else "neural")
+    resolved_tier = tier or "fixed"
+    key = (
+        t,
+        type,
+        "dict" if src == "dict" else "neural",
+        "dict" if src == "dict" else resolved_tier,
+    )
+
     cached = _cache.get(key)
     if cached is not None:
         _cache.move_to_end(key)
-        return _audio(cached)
+        return _audio(cached, source_header="cache-l1")
 
-    content = await _fetch_upstream(t, type, use_fish=src == "fish")
-    if content is None:
-        logger.warning("tts upstream failed for %r (type=%d source=%s)", t, type, src)
+    inflight = _inflight.get(key)
+    if inflight is not None:
+        result = await asyncio.shield(inflight)
+    else:
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        _inflight[key] = fut
+        try:
+            result = await _resolve_audio(t, type, src, resolved_tier, key)
+            if not fut.done():
+                fut.set_result(result)
+        except Exception as exc:
+            if not fut.done():
+                fut.set_exception(exc)
+            raise
+        finally:
+            _inflight.pop(key, None)
+
+    if result is None:
+        logger.warning(
+            "tts upstream failed for %r (type=%d source=%s tier=%s)",
+            t, type, src, resolved_tier,
+        )
         raise HTTPException(status_code=502, detail="tts upstream failed")
-    _cache[key] = content
-    if len(_cache) > _CACHE_MAX:
-        _cache.popitem(last=False)
-    return _audio(content)
+    content, origin = result
+    return _audio(content, source_header=origin)
 
 
-def _audio(content: bytes) -> Response:
+def _audio(content: bytes, source_header: str = "") -> Response:
+    headers = {"Cache-Control": "public, max-age=2592000"}
+    if source_header:
+        headers["X-TTS-Source"] = source_header
     return Response(
         content=content,
         media_type="audio/mpeg",
-        headers={"Cache-Control": "public, max-age=2592000"},
+        headers=headers,
     )

@@ -195,7 +195,7 @@ export default function ConversationRecapEntry({
                     <div key={`${item.you_said}-${idx}`} className="conversation-recap-upgrade-card">
                       <div className="conversation-recap-upgrade-card__top">
                         <span className="conversation-recap-upgrade-card__num">#{idx + 1}</span>
-                        <SpeakButton text={item.better} source="fish" size={14} />
+                        <SpeakButton text={item.better} source="fish" tier="dynamic" size={14} />
                       </div>
                       <p className="conversation-recap-upgrade-card__orig">{item.you_said}</p>
                       <p className="conversation-recap-upgrade-card__better">{item.better}</p>
@@ -236,7 +236,7 @@ export default function ConversationRecapEntry({
                     <div key={`${st.en}-${idx}`} className="conversation-recap-upgrade-card">
                       <div className="conversation-recap-upgrade-card__top">
                         <span className="conversation-recap-upgrade-card__num">0{idx + 1}</span>
-                        <SpeakButton text={st.en} source="fish" size={14} />
+                        <SpeakButton text={st.en} source="fish" tier="dynamic" size={14} />
                       </div>
                       <p className="conversation-recap-upgrade-card__better">{st.en}</p>
                       {st.zh && <p className="conversation-recap-upgrade-card__note">{st.zh}</p>}
@@ -257,7 +257,7 @@ export default function ConversationRecapEntry({
                     <div key={`${item.term}-${idx}`} className="conversation-recap-vocab-chip">
                       <div className="conversation-recap-vocab-chip__head">
                         <span className="conversation-recap-vocab-chip__term">{item.term}</span>
-                        <SpeakButton text={item.term} size={13} />
+                        <SpeakButton text={item.term} tier="dynamic" size={13} />
                       </div>
                       {item.zh && <p className="conversation-recap-vocab-chip__zh">{item.zh}</p>}
                     </div>
@@ -270,7 +270,7 @@ export default function ConversationRecapEntry({
               <div className="conversation-recap-next-card">
                 <div className="conversation-recap-upgrade-card__top">
                   <span className="conversation-recap-plan-a__label is-accent">下次进阶复述</span>
-                  <SpeakButton text={nextTryPair.en} source="fish" size={14} />
+                  <SpeakButton text={nextTryPair.en} source="fish" tier="dynamic" size={14} />
                 </div>
                 <p className="conversation-recap-upgrade-card__better">{nextTryPair.en}</p>
                 {nextTryPair.zh && (

@@ -16,6 +16,7 @@ node_modules/
 *.sqlite
 *.sqlite3
 backend/data/dict/
+backend/data/tts-cache/
 
 # --- Python ---
 __pycache__/

@@ -1020,10 +1020,38 @@ test('exposure card prefetches example audio without clicking', async ({ page })
   await expect(page.locator('.learn-card__en')).toBeVisible()
   // 挂载即发生：词条自动发音 + 例句预加载（preload），用户没点任何发音按钮
   await expect.poll(() => requested).toContain('barista')
-  // cleanTtsText removes trailing periods before constructing the shared URL.
-  await expect.poll(() => requested).toContain('The barista remembers my order')
+  // cleanTtsText preserves single trailing periods for natural falling intonation.
+  await expect.poll(() => requested).toContain('The barista remembers my order.')
   await expect.poll(() => requested).toContain('espresso')
-  await expect.poll(() => requested).toContain('An espresso starts my morning')
+  await expect.poll(() => requested).toContain('An espresso starts my morning.')
+})
+
+test('cleanTtsText preserves terminal punctuation and ttsUrl encodes dynamic tier only', async ({ page }) => {
+  await mockApp(page)
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const { cleanTtsText, ttsUrl } = await import('/src/lib/audio.ts')
+    return {
+      period: cleanTtsText('The barista remembers my order.'),
+      question: cleanTtsText('Do I need to fast?'),
+      bang: cleanTtsText('Nice job!'),
+      ellipsisDots: cleanTtsText('Wait for it...'),
+      ellipsisUnicode: cleanTtsText('Wait for it…'),
+      slash: cleanTtsText('Go ahead. / Move forward.'),
+      urlDefault: ttsUrl('Find a way forward.'),
+      urlFixed: ttsUrl('Find a way forward.', 2, undefined, 'fixed'),
+      urlDynamic: ttsUrl('Find a way forward.', 2, undefined, 'dynamic'),
+    }
+  })
+  expect(result.period).toBe('The barista remembers my order.')
+  expect(result.question).toBe('Do I need to fast?')
+  expect(result.bang).toBe('Nice job!')
+  expect(result.ellipsisDots).toBe('Wait for it')
+  expect(result.ellipsisUnicode).toBe('Wait for it')
+  expect(result.slash).toBe('Go ahead.')
+  expect(result.urlFixed).toBe(result.urlDefault)
+  expect(result.urlDefault).not.toContain('tier=')
+  expect(result.urlDynamic).toContain('tier=dynamic')
 })
 
 test('home with zero learning progress keeps the start label', async ({ page }) => {

@@ -140,6 +140,17 @@ class Settings(BaseSettings):
     ELEVENLABS_TTS_VOICE_ID: str = ""
     SPEAKING_MAX_AUDIO_SECONDS: int = 30
 
+    # 例句/短语 TTS 分层策略（ElevenLabs Bella/Alice；单词仍走有道词典源）：
+    # fixed = 课程/训练营固定内容（最高质 eleven_v4 + L1/L2 持久化缓存）
+    # dynamic = AI 复盘/角色扮演/即时反馈（低延迟 eleven_v4_turbo + 同音色缓存）
+    ELEVENLABS_TTS_ENABLED: bool = True
+    ELEVENLABS_TTS_FIXED_MODEL: str = "eleven_v4"
+    ELEVENLABS_TTS_DYNAMIC_MODEL: str = "eleven_v4_turbo"
+    ELEVENLABS_TTS_VOICE_US: str = "hpp4J3VqNfWAUOO0d1Us"  # Bella
+    ELEVENLABS_TTS_VOICE_UK: str = "Xb7hH8MSUJpSbSDYk0k2"  # Alice
+    TTS_CACHE_DIR: str = "data/tts-cache"
+    TTS_PREWARM_ON_PUBLISH: bool = False
+
     # 对话额度（内测赠送分钟数可被 DB 设置 conversation_gift_minutes 覆盖；
     # 开话门槛：余额低于该秒数时 token 端点返回 402 quota_exhausted）
     CONVERSATION_GIFT_MINUTES: int = 15

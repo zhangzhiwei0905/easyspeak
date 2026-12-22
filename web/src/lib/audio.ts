@@ -25,8 +25,10 @@ import {
 } from './nativeAudio'
 
 export type Accent = 1 | 2
-/** dict = 有道词典源（单词/短语，重音标准）；fish = Fish Audio 合成（例句，带语气） */
-export type TtsSource = 'dict' | 'fish'
+/** dict = 有道词典源（单词，重音标准）；fish/neural = ElevenLabs 合成（例句/短语） */
+export type TtsSource = 'dict' | 'fish' | 'neural'
+/** fixed = 课程/训练营固定内容（eleven_v4）；dynamic = AI 生成动态句（eleven_v4_turbo） */
+export type TtsTier = 'fixed' | 'dynamic'
 interface AudioState { text: string; accent: Accent; playing: boolean; loading: boolean; playbackRate: number }
 let audioState: AudioState = { text: '', accent: 2, playing: false, loading: false, playbackRate: 1 }
 const audioListeners = new Set<() => void>()
@@ -883,12 +885,13 @@ async function playIOSTts(
     playbackRate?: number
     playbackLease?: PlaybackAudioSessionLease
     silentAutoplay?: boolean
+    tier?: TtsTier
   },
 ): Promise<void> {
-  const { token, abort, userInitiated, onFinished, onError, onBlocked, showToast, playbackLease, silentAutoplay } = opts
+  const { token, abort, userInitiated, onFinished, onError, onBlocked, showToast, playbackLease, silentAutoplay, tier } = opts
   const rate = normalizePlaybackRate(opts.playbackRate)
   const t = cleanTtsText(text)
-  const url = ttsUrl(text, accent, source)
+  const url = ttsUrl(text, accent, source, tier)
   if (!t || !url || abort.signal.aborted || token !== iosTtsToken) {
     playbackLease?.release()
     if (token === iosTtsToken) patchAudio({ playing: false, loading: false })
@@ -1254,7 +1257,7 @@ interface CuedTts {
 }
 
 /** Cue the shared TTS element without starting playback. */
-function cueTts(text: string, accent: Accent = 2, source?: TtsSource, playbackRate = 1): CuedTts | null {
+function cueTts(text: string, accent: Accent = 2, source?: TtsSource, playbackRate = 1, tier?: TtsTier): CuedTts | null {
   const el = getTtsEl()
   el.pause()
   const t = cleanTtsText(text)
@@ -1267,7 +1270,7 @@ function cueTts(text: string, accent: Accent = 2, source?: TtsSource, playbackRa
   if ('preservesPitch' in el) el.preservesPitch = true
   el.defaultPlaybackRate = rate
   el.playbackRate = rate
-  el.src = ttsUrl(text, accent, source)
+  el.src = ttsUrl(text, accent, source, tier)
   el.load()
   // 网络挂死兜底：15s 仍未出声就解除 loading，别让按钮永远转圈
   window.setTimeout(() => {
@@ -1443,24 +1446,25 @@ export async function playAnswerAudio(correct: boolean | null, text: string, sig
 
 /* ===== TTS ===== */
 
-/** 学习文案清理：取 " / " 前半段，去尾部省略号 */
+/** 学习文案清理：取 " / " 前半段，仅去尾部省略号（保留陈述句单句号以触发自然降调收尾） */
 export function cleanTtsText(text: string): string {
   let t = text.split(' / ')[0].trim()
-  t = t.replace(/[….]+$/, '')
+  t = t.replace(/(?:…|\.{2,})+$/, '')
   return t
 }
 
-/** 播放/预取共用的 URL 构造：两边 URL 必须逐字符一致，预取才能命中同一份缓存 */
-export function ttsUrl(text: string, accent: Accent = 2, source?: TtsSource): string {
+/** 播放/预取共用的 URL 构造：两边 URL 必须逐字符一致，预取才能命中同一份缓存。
+ * fixed 为默认档位，不追加 query 参数，确保与历史预取键及 SW 缓存完全一致。 */
+export function ttsUrl(text: string, accent: Accent = 2, source?: TtsSource, tier?: TtsTier): string {
   const t = cleanTtsText(text)
   if (!t) return ''
-  return `${API_BASE}/tts?text=${encodeURIComponent(t)}&type=${accent}${source ? `&source=${source}` : ''}`
+  return `${API_BASE}/tts?text=${encodeURIComponent(t)}&type=${accent}${source ? `&source=${source}` : ''}${tier === 'dynamic' ? '&tier=dynamic' : ''}`
 }
 
 /** 播放单词/短语/例句发音；accent: 1 英式 / 2 美式
- * 走后端 /tts 代理（同源 + 服务器端换源兜底 + SW 可缓存）。
- * source 省略 = 后端自动判定（单词→词典源，短语/句子→Fish）；
- * 例句传 'fish' 强制合成（单词例句也想走 TTS）
+ * 走后端 /tts 代理（同源 + 服务器端持久化缓存/换源兜底 + SW 可缓存）。
+ * source 省略 = 后端自动判定（单词→词典源，短语/句子→ElevenLabs）；
+ * tier 默认 fixed（eleven_v4），AI 动态生成句传 'dynamic'（eleven_v4_turbo）。
  * 点击即进入 loading 态（按钮转圈），真正出声后翻转为 playing。 */
 export function speak(
   text: string,
@@ -1468,7 +1472,7 @@ export function speak(
   source?: TtsSource,
   onError?: () => void,
   playbackRate = 1,
-  opts?: { silentAutoplay?: boolean; onBlocked?: () => void },
+  opts?: { silentAutoplay?: boolean; onBlocked?: () => void; tier?: TtsTier },
 ): HTMLAudioElement {
   const rate = normalizePlaybackRate(playbackRate)
   if (isIOSAudioEnv()) {
@@ -1501,10 +1505,11 @@ export function speak(
       playbackRate: rate,
       playbackLease,
       silentAutoplay: Boolean(opts?.silentAutoplay),
+      tier: opts?.tier,
     })
     return proxy
   }
-  const cued = cueTts(text, accent, source, rate)
+  const cued = cueTts(text, accent, source, rate, opts?.tier)
   return cued ? playCuedTts(cued, onError, opts) : getTtsEl()
 }
 
@@ -1546,8 +1551,8 @@ function pumpPrefetch() {
 }
 
 /** 预取一条发音（fire-and-forget）：同 URL 去重，最多 2 路并发，失败静默 */
-export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource): void {
-  const url = ttsUrl(text, accent, source)
+export function prefetchTts(text: string, accent: Accent = 2, source?: TtsSource, tier?: TtsTier): void {
+  const url = ttsUrl(text, accent, source, tier)
   if (!url || prefetchDone.has(url) || prefetchInflight.has(url) || prefetchQueued.has(url)) return
   const task = () => {
     prefetchQueued.delete(url)

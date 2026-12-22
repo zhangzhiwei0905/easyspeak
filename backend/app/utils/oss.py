@@ -73,6 +73,11 @@ def feedback_key(filename: str) -> str:
     return f"{PREFIX}/feedback/{filename}"
 
 
+def tts_key(filename: str) -> str:
+    """TTS 持久化缓存音频对象键（easyspeak/tts/<tier>/<model>/<voice>/<hash>.mp3）。"""
+    return f"{PREFIX}/tts/{filename}"
+
+
 def _signature(verb: str, content_type: str, expires: int, key: str) -> str:
     s = get_settings()
     payload = f"{verb}\n\n{content_type}\n{expires}\n/{s.OSS_BUCKET}/{key}"
@@ -100,6 +105,18 @@ def _authed_url(verb: str, key: str, content_type: str, expires: int) -> str:
 def oss_get_url(key: str, expires_sec: int = 3600) -> str:
     """签名 GET URL（浏览器 <img> 直接加载，无需 CORS）。"""
     return _authed_url("GET", key, "", int(time.time()) + expires_sec)
+
+
+def oss_get(key: str) -> Optional[bytes]:
+    """服务端直读对象字节（GET 签名 URL）；不存在/过小/网络异常返回 None。"""
+    url = _authed_url("GET", key, "", int(time.time()) + 60)
+    try:
+        resp = _get_client().get(url)
+    except httpx.HTTPError:
+        return None
+    if resp.status_code != 200 or len(resp.content) <= 500:
+        return None
+    return bytes(resp.content)
 
 
 def oss_put(key: str, data: bytes, content_type: str) -> None:

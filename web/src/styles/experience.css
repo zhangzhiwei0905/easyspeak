@@ -717,8 +717,8 @@ html[data-theme='dark'] .quiz-count-btn.is-active {
 .achievement-details { border-top: 1px solid var(--color-border); padding-top: 24px; }
 .achievement-details summary { cursor: pointer; font-weight: 500; min-height: 44px; }
 .setting-row { border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; padding: 20px 0; background: none; font-size: 16px; min-height: 64px; }
-.sheet { border: 2px solid var(--color-outline); border-radius: 8px 8px 0 0; background: var(--color-surface); box-shadow: var(--shadow-float); max-height: min(85dvh, 720px); overflow-y: auto; overscroll-behavior: contain; }
-.sheet-mask { background: rgb(32 38 35 / .32); }
+.sheet { border: 2px solid var(--color-outline); border-radius: 8px 8px 0 0; background: var(--color-surface); box-shadow: var(--shadow-float); max-height: min(calc(100dvh - max(16px, var(--sat))), 720px); overflow-y: auto; overscroll-behavior: contain; }
+.sheet-mask { background: rgb(32 38 35 / .32); padding-top: max(16px, var(--sat)); }
 .sheet .cal__head > button { min-width: 44px; min-height: 44px; }
 .gate { padding: calc(var(--sat) + 24px) 24px calc(var(--sab) + 24px); }
 .gate__logo { border-radius: 8px; background: var(--color-primary); box-shadow: none; }
@@ -864,8 +864,8 @@ html[data-theme='dark'] .quiz-count-btn.is-active {
   .learn-card__en { font-size: 48px; }
   .learn-card { min-height: 380px; }
   .profile-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 64px; }
-  .sheet-mask { align-items: center; padding: 28px; }
-  .sheet { border-radius: 8px; }
+  .sheet-mask { align-items: center; padding: max(28px, var(--sat)) 28px max(28px, var(--sab)); }
+  .sheet { border-radius: 8px; max-height: min(100%, 720px); }
   .quiz-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
   .quiz-page > .page-heading, .quiz-page > .practice-tabs, .quiz-page > .quiz-summary,
   .quiz-page > .skeleton, .quiz-page > .empty-state { grid-column: 1 / -1; }
@@ -1614,12 +1614,13 @@ html[data-theme='dark'] .conversation-line {
 .update-modal-mask {
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(20px, var(--sat)) 20px max(20px, var(--sab));
 }
 .update-modal {
   width: min(440px, 100%);
-  max-height: calc(100dvh - 48px);
+  max-height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 14px;
   padding: 22px 20px 20px;
@@ -2747,6 +2748,9 @@ html[data-theme='dark'] .daily-lock__btn {
 .learn-drill-dialog {
   width: min(460px, calc(100vw - 24px));
   max-width: 100%;
+  max-height: calc(100dvh - max(16px, var(--sat)) - max(16px, var(--sab)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: auto;
   padding: 0;
   border: 2px solid var(--color-outline);
@@ -2910,4 +2914,214 @@ html[data-theme='dark'] .learn-drill-dialog {
 .reminder-modal__list {
   display: grid;
   gap: 10px;
+}
+
+/* ===== Global bounded viewport shells (main app only; demos keep normal scroll) ===== */
+html.app-viewport,
+html.app-viewport body,
+html.app-viewport #root {
+  height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+html.app-viewport .app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  padding-top: var(--sat);
+  overflow: hidden;
+}
+html.app-viewport body.no-tabbar .app-shell:not(:has(.focus-page--bounded)) {
+  padding-bottom: var(--sab);
+}
+html.app-viewport .app-main {
+  order: 1;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  margin-left: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+html.app-viewport .app-main:has(> .conversation-page--transcript),
+html.app-viewport .app-main:has(> .focus-page--bounded) {
+  overflow-y: hidden;
+}
+html.app-viewport .tabbar {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  order: 2;
+  flex: none;
+  width: 100%;
+  min-height: 0;
+  z-index: 50;
+}
+
+.viewport-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-top: var(--sat);
+  padding-bottom: var(--sab);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.viewport-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+.viewport-scroll > .gate,
+.viewport-scroll > .boot-splash {
+  min-height: 0;
+  flex: 1 0 auto;
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+
+.focus-page--bounded {
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-top: var(--sat);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.focus-page--bounded.focus-page--in-shell {
+  flex: 1 1 0;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  padding-top: 0;
+}
+.focus-page__scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+.focus-page--bounded > .focus-actions {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: none;
+  width: 100%;
+}
+
+:where(html.app-viewport .app-main, html.app-viewport .viewport-scroll) > .page {
+  min-height: 0;
+  flex: 1 0 auto;
+  padding: 22px 20px 24px;
+}
+:where(html.app-viewport .focus-page__scroll, html.app-viewport .viewport-scroll) > :is(.focus-page, .learn-session-page) {
+  min-height: 0;
+  flex: 1 0 auto;
+  padding: 20px 20px 24px;
+}
+
+html.app-viewport .app-main > .feedback-reply-banner-wrap {
+  flex: none;
+  padding-top: 10px;
+}
+html.app-viewport .app-main > .feedback-reply-banner-wrap + .page {
+  padding-top: 12px;
+}
+
+@media (max-width: 389px) {
+  :where(html.app-viewport .app-main, html.app-viewport .viewport-scroll) > .page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (min-width: 768px) {
+  html.app-viewport .app-shell {
+    flex-direction: row;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  html.app-viewport body.no-tabbar .app-shell:not(:has(.focus-page--bounded)) {
+    padding-bottom: 0;
+  }
+  html.app-viewport .tabbar {
+    order: 0;
+    width: var(--sidebar-w);
+    height: 100%;
+    max-height: 100dvh;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  html.app-viewport .app-main {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    margin-left: 0;
+  }
+  :where(html.app-viewport .app-main, html.app-viewport .viewport-scroll) > .page {
+    padding: 36px 32px 64px;
+  }
+  :where(html.app-viewport .focus-page__scroll, html.app-viewport .viewport-scroll) > :is(.focus-page, .learn-session-page) {
+    padding: 32px 40px 32px;
+  }
+  html.app-viewport .app-main > .feedback-reply-banner-wrap {
+    padding: 20px 32px 0;
+  }
+  html.app-viewport .app-main > .feedback-reply-banner-wrap + .page {
+    padding-top: 20px;
+  }
+}
+
+@media (min-width: 1200px) {
+  :where(html.app-viewport .app-main, html.app-viewport .viewport-scroll) > .page {
+    padding: 40px 48px 64px;
+  }
+}
+
+@media (min-width: 1600px) {
+  :where(html.app-viewport .app-main, html.app-viewport .viewport-scroll) > .page {
+    padding-left: 72px;
+    padding-right: 72px;
+  }
+}
+
+@media print {
+  html.app-viewport,
+  html.app-viewport body,
+  html.app-viewport #root,
+  html.app-viewport .app-shell,
+  html.app-viewport .app-main,
+  .viewport-shell,
+  .viewport-scroll,
+  .focus-page--bounded,
+  .focus-page__scroll {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
 }

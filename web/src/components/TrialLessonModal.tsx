@@ -286,12 +286,12 @@ export default function TrialLessonModal({
 
   return (
     <div
-      ref={backdropRef}
       className="trial-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="新手体验课"
     >
+      <div className="trial-scroll" ref={backdropRef}>
       <div className="trial-shell">
         {screen === 'intro' && (
           <>
@@ -547,6 +547,7 @@ export default function TrialLessonModal({
             </div>
           </>
         )}
+      </div>
       </div>
     </div>
   )

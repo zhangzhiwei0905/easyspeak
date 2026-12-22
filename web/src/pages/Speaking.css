@@ -177,7 +177,7 @@
 
 .speaking-page--session {
   max-width: 1260px;
-  padding-bottom: calc(var(--sab) + var(--tabbar-h) + 86px);
+  padding-bottom: 32px;
 }
 
 .speaking-progress {
@@ -1212,6 +1212,6 @@
 @media (max-width: 767px) {
   .speaking-actions {
     position: sticky;
-    bottom: calc(var(--tabbar-h) + var(--sab) + 8px);
+    bottom: 8px;
   }
 }

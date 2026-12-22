@@ -76,12 +76,24 @@ function TabLayout() {
     <div className="app-shell">
       <TabBar />
       <a className="skip-link" href="#main-content">跳到主要内容</a>
-      <main className="app-main" id="main-content">
+      <main className="app-main" id="main-content" data-scroll-root="true">
         <FeedbackReplyBanner />
         <Suspense fallback={<RouteFallback />}>
           <Outlet />
         </Suspense>
       </main>
+    </div>
+  )
+}
+
+function ViewportLayout() {
+  return (
+    <div className="viewport-shell">
+      <div className="viewport-scroll" data-scroll-root="true">
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
+      </div>
     </div>
   )
 }
@@ -226,13 +238,33 @@ function Shell() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    document.querySelectorAll<HTMLElement>('[data-scroll-root="true"]').forEach((el) => {
+      el.scrollTop = 0
+      el.scrollLeft = 0
+    })
     stopAudio()
   }, [location.pathname])
 
   // 登录门盖住除 /admin 外的所有路由：管理员后台凭 admin key 直接进入，不要求用户登录
   const isAdminPath = location.pathname.startsWith('/admin')
-  if (!authReady && !isAdminPath) return <BootSplash />
-  if (gate && !isAdminPath) return <AccessGate notice={gateNotice} />
+  if (!authReady && !isAdminPath) {
+    return (
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <BootSplash />
+        </div>
+      </div>
+    )
+  }
+  if (gate && !isAdminPath) {
+    return (
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <AccessGate notice={gateNotice} />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <>
@@ -285,18 +317,20 @@ function Shell() {
             {__SPEAKING_ENABLED__ && <Route path="/practice/speaking/:sessionId" element={<SpeakingSessionPage />} />}
             <Route path="/practice/camp" element={<CampList />} />
           </Route>
+          <Route element={<ViewportLayout />}>
+            <Route path="/quiz-result" element={<QuizResult />} />
+            <Route path="/camp/:slug/start" element={<CampOnboarding />} />
+            <Route path="/camp/:slug/onboarding" element={<CampOnboarding />} />
+            <Route path="/camp/:slug/home" element={<CampHome />} />
+            <Route path="/camp/:slug/report" element={<CampReport />} />
+            <Route path="/camp/:slug/phrasebook" element={<CampPhrasebook />} />
+            {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
+            {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
+          </Route>
           <Route path="/quiz-play" element={<QuizPlay />} />
-          <Route path="/quiz-result" element={<QuizResult />} />
           <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />
           <Route path="/camp/:slug" element={<CampLanding />} />
-          <Route path="/camp/:slug/start" element={<CampOnboarding />} />
-          <Route path="/camp/:slug/onboarding" element={<CampOnboarding />} />
-          <Route path="/camp/:slug/home" element={<CampHome />} />
           <Route path="/camp/:slug/day/:day" element={<CampDay />} />
-          <Route path="/camp/:slug/report" element={<CampReport />} />
-          <Route path="/camp/:slug/phrasebook" element={<CampPhrasebook />} />
-          {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
-          {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

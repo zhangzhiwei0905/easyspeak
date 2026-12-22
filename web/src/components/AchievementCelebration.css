@@ -418,10 +418,10 @@
 /* One summary contains every award from this completion. */
 .achievement-awards-dialog {
   position: fixed;
-  inset: 12px;
+  inset: max(12px, var(--sat)) 12px max(12px, var(--sab)) 12px;
   height: fit-content;
   width: min(620px, calc(100vw - 24px));
-  max-height: min(760px, calc(100dvh - 24px));
+  max-height: min(760px, calc(100dvh - max(12px, var(--sat)) - max(12px, var(--sab))));
   margin: auto;
   padding: 0;
   overflow: hidden;
@@ -433,6 +433,10 @@
   font-family: var(--font-sans, sans-serif);
   line-height: 1.6;
   letter-spacing: 0;
+}
+.achievement-awards-dialog[open] {
+  display: flex;
+  flex-direction: column;
 }
 
 .achievement-awards-dialog * {
@@ -450,6 +454,7 @@
 .achievement-awards-dialog__top {
   position: relative;
   z-index: 3;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -489,7 +494,9 @@
 .achievement-awards-dialog__content {
   position: relative;
   z-index: 3;
-  max-height: calc(100dvh - 88px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   padding: 26px 28px 28px;
   text-align: center;

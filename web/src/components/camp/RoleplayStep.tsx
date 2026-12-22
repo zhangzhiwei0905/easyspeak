@@ -71,7 +71,7 @@ export default function RoleplayStep({
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const bubbleSeqRef = useRef(0)
-  const chatEndRef = useRef<HTMLDivElement | null>(null)
+  const chatLogRef = useRef<HTMLDivElement | null>(null)
 
   const nextBubbleId = useCallback(() => {
     bubbleSeqRef.current += 1
@@ -218,8 +218,15 @@ export default function RoleplayStep({
   })
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-  }, [log, sending, recorder.state])
+    const el = chatLogRef.current
+    if (!el) return
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [log, sending, recorder.state, ended, finishing, finishResult])
 
   const { releaseWarm } = recorder
   useEffect(() => {
@@ -227,28 +234,34 @@ export default function RoleplayStep({
   }, [ended, releaseWarm])
 
   if (loadingStart) {
-    return <div className="camp-card">正在准备{immersiveMode ? '结营全程模拟' : '场景角色扮演'}…</div>
+    return (
+      <div className="camp-roleplay">
+        <div className="camp-card">正在准备{immersiveMode ? '结营全程模拟' : '场景角色扮演'}…</div>
+      </div>
+    )
   }
 
   if (!session) {
     return (
-      <div className="camp-card">
-        <div className="camp-tip-box camp-tip-box--warn">{error || '无法连接角色扮演'}</div>
-        <button
-          type="button"
-          className="camp-btn camp-btn--primary"
-          style={{ marginTop: 12 }}
-          onClick={() => void startNewSession()}
-        >
-          重试开始
-        </button>
+      <div className="camp-roleplay">
+        <div className="camp-card">
+          <div className="camp-tip-box camp-tip-box--warn">{error || '无法连接角色扮演'}</div>
+          <button
+            type="button"
+            className="camp-btn camp-btn--primary"
+            style={{ marginTop: 12 }}
+            onClick={() => void startNewSession()}
+          >
+            重试开始
+          </button>
+        </div>
       </div>
     )
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div className="camp-card--flat">
+    <div className="camp-roleplay">
+      <div className="camp-card--flat camp-roleplay__tasks">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
           <strong style={{ fontSize: 13 }}>🎯 任务清单（全部达成即通关）</strong>
           <span className="hint" style={{ fontSize: 11 }}>
@@ -282,7 +295,13 @@ export default function RoleplayStep({
         )}
       </div>
 
-      <div className="camp-chat-log" aria-live="polite">
+      <div
+        ref={chatLogRef}
+        className="camp-chat-log"
+        aria-live="polite"
+        aria-label="角色扮演对话记录"
+        tabIndex={0}
+      >
         {log.map((msg) => (
           <div
             key={msg.id}
@@ -320,11 +339,69 @@ export default function RoleplayStep({
             startedAtMs={turnStartedAt ?? undefined}
           />
         )}
-        <div ref={chatEndRef} />
+        {finishResult ? (
+          <div className="camp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 16 }}>
+                {finishResult.passed ? '🎉 对话通关！任务全部达成' : '任务未全部完成'}
+              </strong>
+              <strong style={{ fontSize: 24, color: 'var(--color-primary)' }}>{finishResult.score}</strong>
+            </div>
+            {finishResult.corrections.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {finishResult.corrections.map((c, idx) => (
+                  <div key={idx} className="camp-tip-box camp-tip-box--reply" style={{ fontSize: 12 }}>
+                    <div>原句：<span style={{ textDecoration: 'line-through' }}>{c.said}</span> → <strong>{c.better}</strong></div>
+                    <div className="hint">{c.why_zh}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ fontSize: 12, color: 'var(--color-success)', fontWeight: 600 }}>
+              💡 {finishResult.rescue_zh}
+            </div>
+            {finishResult.passed ? (
+              <button
+                type="button"
+                className="camp-btn camp-btn--primary camp-btn--block"
+                onClick={onDone}
+              >
+                继续下一步 <ArrowRight size={15} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="camp-btn camp-btn--primary camp-btn--block"
+                onClick={() => void startNewSession()}
+              >
+                <RotateCcw size={15} /> 任务未全部完成，再来一次
+              </button>
+            )}
+          </div>
+        ) : ended ? (
+          <div className="camp-card">
+            {finishing ? (
+              <CampAIProgress
+                title={immersiveMode ? 'AI 正在生成结营评估' : 'AI 正在生成本场点评'}
+                estimateText={immersiveMode ? '预计约 6–12 秒' : '预计约 4–9 秒'}
+                stages={immersiveMode ? CAMP_ROLEPLAY_FINAL_FINISH_STAGES : CAMP_ROLEPLAY_FINISH_STAGES}
+                startedAtMs={finishStartedAt ?? undefined}
+              />
+            ) : (
+              <button
+                type="button"
+                className="camp-btn camp-btn--primary camp-btn--block"
+                onClick={() => void finishSession(session.session_id)}
+              >
+                生成本场点评
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {(error || recorder.error) && (
-        <div className="camp-tip-box camp-tip-box--warn" role="alert">
+        <div className="camp-tip-box camp-tip-box--warn camp-roleplay__alert" role="alert">
           <div>{error || recorder.error}</div>
           {pendingRetry && (
             <button
@@ -344,66 +421,8 @@ export default function RoleplayStep({
         </div>
       )}
 
-      {finishResult ? (
-        <div className="camp-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: 16 }}>
-              {finishResult.passed ? '🎉 对话通关！任务全部达成' : '任务未全部完成'}
-            </strong>
-            <strong style={{ fontSize: 24, color: 'var(--color-primary)' }}>{finishResult.score}</strong>
-          </div>
-          {finishResult.corrections.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {finishResult.corrections.map((c, idx) => (
-                <div key={idx} className="camp-tip-box camp-tip-box--reply" style={{ fontSize: 12 }}>
-                  <div>原句：<span style={{ textDecoration: 'line-through' }}>{c.said}</span> → <strong>{c.better}</strong></div>
-                  <div className="hint">{c.why_zh}</div>
-                </div>
-              ))}
-            </div>
-          )}
-          <div style={{ fontSize: 12, color: 'var(--color-success)', fontWeight: 600 }}>
-            💡 {finishResult.rescue_zh}
-          </div>
-          {finishResult.passed ? (
-            <button
-              type="button"
-              className="camp-btn camp-btn--primary camp-btn--block"
-              onClick={onDone}
-            >
-              继续下一步 <ArrowRight size={15} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="camp-btn camp-btn--primary camp-btn--block"
-              onClick={() => void startNewSession()}
-            >
-              <RotateCcw size={15} /> 任务未全部完成，再来一次
-            </button>
-          )}
-        </div>
-      ) : ended ? (
-        <div className="camp-card">
-          {finishing ? (
-            <CampAIProgress
-              title={immersiveMode ? 'AI 正在生成结营评估' : 'AI 正在生成本场点评'}
-              estimateText={immersiveMode ? '预计约 6–12 秒' : '预计约 4–9 秒'}
-              stages={immersiveMode ? CAMP_ROLEPLAY_FINAL_FINISH_STAGES : CAMP_ROLEPLAY_FINISH_STAGES}
-              startedAtMs={finishStartedAt ?? undefined}
-            />
-          ) : (
-            <button
-              type="button"
-              className="camp-btn camp-btn--primary camp-btn--block"
-              onClick={() => void finishSession(session.session_id)}
-            >
-              生成本场点评
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="camp-card--flat">
+      {!finishResult && !ended && (
+        <div className="camp-card--flat camp-roleplay__composer">
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <span className="hint" style={{ fontSize: 12 }}>
               {textMode ? '⌨️ 打字模式' : '🎙️ 语音模式'}

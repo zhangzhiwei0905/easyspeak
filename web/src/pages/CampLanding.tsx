@@ -59,9 +59,39 @@ export default function CampLanding() {
 
   const goBack = () => backTo(navigate, location, source === 'practice' ? '/practice/camp' : '/')
 
-  if (notFound) return <CampUnavailable title="7 天口语打卡营" />
-  if (loading) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><LoadingDots /></div>
-  if (error || !data) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+  if (notFound) {
+    return (
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <CampUnavailable title="7 天口语打卡营" />
+        </div>
+      </div>
+    )
+  }
+  if (loading) {
+    return (
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <div className="camp-page camp-page--in-shell">
+            <Navbar title="7 天口语打卡营" onBack={goBack} />
+            <LoadingDots />
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (error || !data) {
+    return (
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <div className="camp-page camp-page--in-shell">
+            <Navbar title="7 天口语打卡营" onBack={goBack} />
+            <ErrorState message={error || '加载失败'} onRetry={load} />
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const handleFreeEnroll = async () => {
     if (enrolling || data.preview_only) return
@@ -104,8 +134,10 @@ export default function CampLanding() {
   const isPaid = !isPreview && data.price_cents > 0
 
   return (
-    <div className="camp-page">
-      <Navbar title={data.title} onBack={goBack} />
+    <div className="camp-shell">
+      <div className="camp-scroll" data-scroll-root="true">
+        <div className="camp-page camp-page--in-shell">
+          <Navbar title={data.title} onBack={goBack} />
 
       <section className="camp-card camp-card--hero">
         <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
@@ -198,6 +230,8 @@ export default function CampLanding() {
           </div>
         </section>
       )}
+        </div>
+      </div>
 
       <div className="camp-sticky-foot">
         <div className="camp-sticky-foot__inner">

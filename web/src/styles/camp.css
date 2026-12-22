@@ -184,8 +184,9 @@ html[data-theme='dark'] .camp-card--dark {
 }
 .camp-promo-modal {
   width: min(440px, 100%);
-  max-height: calc(100dvh - 40px);
+  max-height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 14px;
   padding: 18px 18px 20px;
@@ -361,6 +362,26 @@ html[data-theme='dark'] .camp-promo-modal {
 }
 
 /* Full-screen camp pages */
+.camp-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-top: var(--sat);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.camp-shell--padded {
+  padding-bottom: var(--sab);
+}
+.camp-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .camp-page {
   min-height: 100dvh;
   max-width: 640px;
@@ -369,6 +390,11 @@ html[data-theme='dark'] .camp-promo-modal {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.camp-page--in-shell,
+.viewport-scroll > .camp-page {
+  min-height: 0;
+  padding: 14px var(--sp-md) 24px;
 }
 .camp-sticky-foot {
   position: fixed;
@@ -379,6 +405,14 @@ html[data-theme='dark'] .camp-promo-modal {
   background: var(--color-surface);
   border-top: 2px solid var(--color-outline);
   padding: 10px 16px calc(var(--sab) + 10px);
+}
+.camp-shell > .camp-sticky-foot {
+  position: static;
+  flex: none;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
 }
 .camp-sticky-foot__inner {
   max-width: 608px;
@@ -511,6 +545,58 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   background: var(--color-bg);
   padding: 6px 0 10px;
   border-bottom: 1px solid var(--color-border);
+}
+.camp-shell > .camp-day-head {
+  position: static;
+  top: auto;
+  flex: none;
+  width: 100%;
+  padding: 6px var(--sp-md) 10px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+.camp-day-head__inner {
+  max-width: 608px;
+  margin: 0 auto;
+  width: 100%;
+}
+.camp-roleplay-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px var(--sp-md) 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.camp-roleplay {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+.camp-roleplay__tasks {
+  flex: none;
+  max-height: min(220px, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.camp-roleplay .camp-chat-log {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 2px 8px;
+}
+.camp-roleplay__alert,
+.camp-roleplay__composer {
+  flex: none;
 }
 .camp-slot {
   display: inline-block;
@@ -1005,16 +1091,20 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding-top: max(16px, var(--sat));
 }
 @media (min-width: 640px) {
   .camp-modal-mask {
     align-items: center;
-    padding: 24px;
+    padding: max(24px, var(--sat)) 24px max(24px, var(--sab));
   }
 }
 .camp-modal-sheet {
   width: 100%;
   max-width: 460px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--color-surface);
   border: 2px solid var(--color-outline);
   border-radius: 16px 16px 0 0;
@@ -1152,6 +1242,12 @@ html[data-theme='dark'] .camp-route__dot.is-today {
 @media print {
   .camp-no-print {
     display: none !important;
+  }
+  .camp-shell,
+  .camp-scroll {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
   .camp-page {
     padding: 0;

@@ -1471,3 +1471,115 @@ test('14. Camp instant voice recorder reuses warm stream, cancels cleanly, and s
   expect(finalMicStats.gumCalls).toBe(3)
   expect(finalMicStats.trackStops).toBeGreaterThanOrEqual(3)
 })
+
+test('9. roleplay task checklist stays pinned above scrolling dialogue at 390px and 1440px', async ({ page }) => {
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+
+  let turnSeq = 0
+  await page.route('**/api/v1/camp/travel/days/1', async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: {
+        enrollment: {
+          status: 'active',
+          channel: 'free',
+          destination: 'London',
+          depart_window: '1m',
+          level: 'basic',
+          current_day: 1,
+          completed_days: 0,
+          start_date: '2026-12-17',
+          expires_on: '2026-12-23',
+          days_left: 7,
+          today_done: false,
+          today_steps_done: ['review', 'learn', 'listen', 'speak'],
+          makeup_used: false,
+          makeup_available: false,
+          unlock_all: false,
+          baseline: null,
+          final: null,
+          finished_at: null,
+        },
+        content: buildMockDay1(),
+        progress: { day: 1, steps: {}, steps_done: ['review', 'learn', 'listen', 'speak'], completed_at: null, score: null, attempts: {} },
+        retake_allowed: false,
+      },
+    })
+  })
+  await page.route('**/api/v1/camp/travel/roleplay/rp-1/turn', async (route) => {
+    turnSeq += 1
+    await route.fulfill({
+      status: 200,
+      json: {
+        reply: `Turn ${turnSeq} reply: Sure, let me confirm your flight to London and boarding gate details. Please double-check your passport and baggage tag.`,
+        transcript: `Turn ${turnSeq}: I would like a window seat and boarding time confirmation, please.`,
+        input_mode: 'text',
+        tasks: { t1: turnSeq >= 3, t2: false },
+        complication_fired: false,
+        complication_label: null,
+        lifesaver_used: false,
+        user_turns: turnSeq,
+        ended: false,
+      },
+    })
+  })
+
+  for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    turnSeq = 0
+    await page.setViewportSize(vp)
+    await page.goto('/camp/travel/day/1')
+
+    const header = page.locator('.camp-day-head')
+    const tasksCard = page.locator('.camp-roleplay__tasks')
+    const chatLog = page.locator('.camp-chat-log')
+    const composer = page.locator('.camp-roleplay__composer')
+
+    await expect(tasksCard).toBeVisible()
+    await expect(tasksCard).toContainText('任务清单（全部达成即通关）')
+    await expect(chatLog).toBeVisible()
+    await expect(composer).toBeVisible()
+
+    const headBoxInitial = (await header.boundingBox())!
+    const tasksBoxInitial = (await tasksCard.boundingBox())!
+    expect(tasksBoxInitial.y).toBeGreaterThanOrEqual(headBoxInitial.y + headBoxInitial.height - 1)
+    expect(tasksBoxInitial.y - (headBoxInitial.y + headBoxInitial.height)).toBeLessThan(20)
+
+    await page.getByRole('button', { name: /切换打字/ }).click()
+    const input = page.getByLabel('角色扮演回复输入')
+    for (let i = 1; i <= 8; i++) {
+      await input.fill(`Message ${i}: Could I have a window seat and gate info please?`)
+      await input.press('Enter')
+      await expect(page.locator('.camp-bubble--ai')).toHaveCount(i + 1)
+    }
+
+    const overflowMetrics = await page.evaluate(() => {
+      const log = document.querySelector<HTMLElement>('.camp-chat-log')!
+      return {
+        chatOverflow: log.scrollHeight > log.clientHeight,
+        rootOverflow: document.documentElement.scrollHeight <= window.innerHeight + 1,
+        windowScrollY: window.scrollY,
+      }
+    })
+    expect(overflowMetrics.chatOverflow).toBe(true)
+    expect(overflowMetrics.rootOverflow).toBe(true)
+    expect(overflowMetrics.windowScrollY).toBe(0)
+
+    const tasksBoxAfterTurns = (await tasksCard.boundingBox())!
+    expect(Math.abs(tasksBoxAfterTurns.y - tasksBoxInitial.y)).toBeLessThanOrEqual(1)
+
+    await chatLog.evaluate((el) => { el.scrollTop = 0 })
+    const tasksBoxTopScroll = (await tasksCard.boundingBox())!
+    expect(Math.abs(tasksBoxTopScroll.y - tasksBoxInitial.y)).toBeLessThanOrEqual(1)
+
+    await chatLog.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    const tasksBoxBottomScroll = (await tasksCard.boundingBox())!
+    expect(Math.abs(tasksBoxBottomScroll.y - tasksBoxInitial.y)).toBeLessThanOrEqual(1)
+
+    const chatBox = (await chatLog.boundingBox())!
+    const composerBox = (await composer.boundingBox())!
+    expect(chatBox.y).toBeGreaterThanOrEqual(tasksBoxBottomScroll.y + tasksBoxBottomScroll.height - 1)
+    expect(chatBox.y + chatBox.height).toBeLessThanOrEqual(composerBox.y + 1)
+    expect(composerBox.y + composerBox.height).toBeLessThanOrEqual(vp.height + 1)
+  }
+})

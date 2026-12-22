@@ -41,6 +41,7 @@ export default function CampDay() {
   const [doneSet, setDoneSet] = useState<Set<string>>(() => new Set())
   const completedRef = useRef(false)
   const activeStepRef = useRef<string>('')
+  const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const stepOrder = dayNum === 7
     ? ['weak_review', 'final', 'checkin']
@@ -106,31 +107,68 @@ export default function CampDay() {
     }
   }, [activeStep, data, dayNum, slug])
 
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0)
+    window.scrollTo(0, 0)
+  }, [stepIdx, dayNum, slug])
+
   useEffect(() => () => {
     if (data && !completedRef.current) {
       trackCamp('camp_lesson_exited', { camp: slug, day: dayNum, camp_step: activeStepRef.current })
     }
   }, [data, dayNum, slug])
 
-  if (notFound) return <CampUnavailable title={`Day ${dayNum}`} />
-  if (loading) return <div className="camp-page"><Navbar title={`Day ${dayNum}`} onBack={exitDay} /><LoadingDots /></div>
+  if (notFound) {
+    return (
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <CampUnavailable title={`Day ${dayNum}`} />
+        </div>
+      </div>
+    )
+  }
+  if (loading) {
+    return (
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <div className="camp-page camp-page--in-shell">
+            <Navbar title={`Day ${dayNum}`} onBack={exitDay} />
+            <LoadingDots />
+          </div>
+        </div>
+      </div>
+    )
+  }
   if (lockedMsg) {
     return (
-      <div className="camp-page">
-        <Navbar title={`Day ${dayNum}`} onBack={exitDay} />
-        <div className="camp-card" style={{ textAlign: 'center', padding: 28, marginTop: 20 }}>
-          <div style={{ fontSize: 32, marginBottom: 8 }} aria-hidden>🔒</div>
-          <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>{lockedMsg}</h2>
-          <p className="hint" style={{ fontSize: 13, margin: '0 0 16px' }}>按开营日期每日自动解锁一课</p>
-          <button type="button" className="camp-btn camp-btn--primary" onClick={exitDay}>
-            回到营地
-          </button>
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <div className="camp-page camp-page--in-shell">
+            <Navbar title={`Day ${dayNum}`} onBack={exitDay} />
+            <div className="camp-card" style={{ textAlign: 'center', padding: 28, marginTop: 20 }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }} aria-hidden>🔒</div>
+              <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>{lockedMsg}</h2>
+              <p className="hint" style={{ fontSize: 13, margin: '0 0 16px' }}>按开营日期每日自动解锁一课</p>
+              <button type="button" className="camp-btn camp-btn--primary" onClick={exitDay}>
+                回到营地
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     )
   }
   if (error || !data) {
-    return <div className="camp-page"><Navbar title={`Day ${dayNum}`} onBack={exitDay} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
+    return (
+      <div className="camp-shell camp-shell--padded">
+        <div className="camp-scroll" data-scroll-root="true">
+          <div className="camp-page camp-page--in-shell">
+            <Navbar title={`Day ${dayNum}`} onBack={exitDay} />
+            <ErrorState message={error || '加载失败'} onRetry={load} />
+          </div>
+        </div>
+      </div>
+    )
   }
 
   const { content, progress, enrollment, camp } = data
@@ -144,154 +182,167 @@ export default function CampDay() {
     setDoneSet((prev) => new Set(prev).add(completedStep))
     if (stepIdx + 1 < stepOrder.length) {
       setStepIdx(stepIdx + 1)
+      scrollRef.current?.scrollTo(0, 0)
       window.scrollTo(0, 0)
     }
   }
 
-  return (
-    <div className="camp-page">
-      <header className="camp-day-head">
-        <div className="row" style={{ alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="退出今日学习"
-            onClick={exitDay}
-          >
-            <X size={18} />
-          </button>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Day {dayNum} · {content.title}
-            </div>
-            <div className="hint" style={{ fontSize: 11 }}>{meta.label} · 约 {meta.minutes} 分钟</div>
-          </div>
-          <span className="hint" style={{ fontSize: 12, fontWeight: 700 }}>
-            {stepIdx + 1}/{stepOrder.length}
-          </span>
-        </div>
+  const isRoleplayStep = activeStep === 'roleplay' || activeStep === 'final'
 
-        <div className="camp-entry__segs" style={{ marginTop: 0 }}>
-          {stepOrder.map((key, idx) => {
-            const isDone = doneSet.has(key)
-            const isCurrent = idx === stepIdx
-            const canClick = isDone || idx <= stepIdx
-            return (
-              <button
-                key={key}
-                type="button"
-                className="camp-seg"
-                aria-label={STEP_META[key]?.label || key}
-                disabled={!canClick}
-                onClick={() => {
-                  if (canClick) setStepIdx(idx)
-                }}
-              >
-                <i style={{ width: isDone ? '100%' : isCurrent ? '40%' : '0%' }} />
-              </button>
-            )
-          })}
+  return (
+    <div className={`camp-shell camp-shell--padded${isRoleplayStep ? ' camp-shell--roleplay' : ''}`}>
+      <header className="camp-day-head">
+        <div className="camp-day-head__inner">
+          <div className="row" style={{ alignItems: 'center', gap: 10, marginBottom: 8 }}>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="退出今日学习"
+              onClick={exitDay}
+            >
+              <X size={18} />
+            </button>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Day {dayNum} · {content.title}
+              </div>
+              <div className="hint" style={{ fontSize: 11 }}>{meta.label} · 约 {meta.minutes} 分钟</div>
+            </div>
+            <span className="hint" style={{ fontSize: 12, fontWeight: 700 }}>
+              {stepIdx + 1}/{stepOrder.length}
+            </span>
+          </div>
+
+          <div className="camp-entry__segs" style={{ marginTop: 0 }}>
+            {stepOrder.map((key, idx) => {
+              const isDone = doneSet.has(key)
+              const isCurrent = idx === stepIdx
+              const canClick = isDone || idx <= stepIdx
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className="camp-seg"
+                  aria-label={STEP_META[key]?.label || key}
+                  disabled={!canClick}
+                  onClick={() => {
+                    if (canClick) setStepIdx(idx)
+                  }}
+                >
+                  <i style={{ width: isDone ? '100%' : isCurrent ? '40%' : '0%' }} />
+                </button>
+              )
+            })}
+          </div>
         </div>
       </header>
 
-      <div className="camp-card--flat" style={{ fontSize: 12 }}>
-        <strong>今日成果：</strong>{content.can_do}
-      </div>
+      {isRoleplayStep ? (
+        <div className="camp-roleplay-stage">
+          {activeStep === 'roleplay' && (
+            <RoleplayStep
+              slug={slug}
+              day={dayNum}
+              onDone={() => advanceAfterStep('roleplay')}
+            />
+          )}
 
-      {content.culture_tip_zh && (
-        <div className="camp-culture-tip" role="note">
-          <strong>🌍 跨文化提示：</strong>{content.culture_tip_zh}
+          {activeStep === 'final' && (
+            <RoleplayStep
+              slug={slug}
+              day={dayNum}
+              immersiveMode
+              onDone={() => advanceAfterStep('final')}
+            />
+          )}
         </div>
-      )}
+      ) : (
+        <div className="camp-scroll" ref={scrollRef} data-scroll-root="true">
+          <div className="camp-page camp-page--in-shell">
+            <div className="camp-card--flat" style={{ fontSize: 12 }}>
+              <strong>今日成果：</strong>{content.can_do}
+            </div>
 
-      {activeStep === 'review' && (
-        <ReviewStep
-          slug={slug}
-          day={dayNum}
-          stepName="review"
-          items={content.review_items ?? []}
-          onDone={() => advanceAfterStep('review')}
-        />
-      )}
+            {content.culture_tip_zh && (
+              <div className="camp-culture-tip" role="note">
+                <strong>🌍 跨文化提示：</strong>{content.culture_tip_zh}
+              </div>
+            )}
 
-      {activeStep === 'weak_review' && (
-        <ReviewStep
-          slug={slug}
-          day={dayNum}
-          stepName="weak_review"
-          items={content.review_items ?? []}
-          onDone={() => advanceAfterStep('weak_review')}
-        />
-      )}
+            {activeStep === 'review' && (
+              <ReviewStep
+                slug={slug}
+                day={dayNum}
+                stepName="review"
+                items={content.review_items ?? []}
+                onDone={() => advanceAfterStep('review')}
+              />
+            )}
 
-      {activeStep === 'learn' && (
-        <ExpressionStep
-          slug={slug}
-          day={dayNum}
-          expressions={content.expressions ?? []}
-          onDone={() => advanceAfterStep('learn')}
-        />
-      )}
+            {activeStep === 'weak_review' && (
+              <ReviewStep
+                slug={slug}
+                day={dayNum}
+                stepName="weak_review"
+                items={content.review_items ?? []}
+                onDone={() => advanceAfterStep('weak_review')}
+              />
+            )}
 
-      {activeStep === 'listen' && (
-        <ListeningStep
-          slug={slug}
-          day={dayNum}
-          stepName="listen"
-          items={content.listening ?? []}
-          onDone={() => advanceAfterStep('listen')}
-        />
-      )}
+            {activeStep === 'learn' && (
+              <ExpressionStep
+                slug={slug}
+                day={dayNum}
+                expressions={content.expressions ?? []}
+                onDone={() => advanceAfterStep('learn')}
+              />
+            )}
 
-      {activeStep === 'speak' && (
-        <SpeakStep
-          slug={slug}
-          day={dayNum}
-          stepName="speak"
-          items={content.speaking ?? []}
-          initialAttempts={progress.attempts}
-          onDone={() => advanceAfterStep('speak')}
-        />
-      )}
+            {activeStep === 'listen' && (
+              <ListeningStep
+                slug={slug}
+                day={dayNum}
+                stepName="listen"
+                items={content.listening ?? []}
+                onDone={() => advanceAfterStep('listen')}
+              />
+            )}
 
-      {activeStep === 'roleplay' && (
-        <RoleplayStep
-          slug={slug}
-          day={dayNum}
-          onDone={() => advanceAfterStep('roleplay')}
-        />
-      )}
+            {activeStep === 'speak' && (
+              <SpeakStep
+                slug={slug}
+                day={dayNum}
+                stepName="speak"
+                items={content.speaking ?? []}
+                initialAttempts={progress.attempts}
+                onDone={() => advanceAfterStep('speak')}
+              />
+            )}
 
-      {activeStep === 'final' && (
-        <RoleplayStep
-          slug={slug}
-          day={dayNum}
-          immersiveMode
-          onDone={() => advanceAfterStep('final')}
-        />
-      )}
-
-      {activeStep === 'checkin' && (
-        <CheckinStep
-          slug={slug}
-          day={dayNum}
-          dayTitle={content.title}
-          dayIcon={content.icon}
-          canDo={content.can_do}
-          expressions={content.expressions ?? []}
-          destination={enrollment.destination}
-          destinationLabel={destLabel}
-          campTitle={camp?.title}
-          eyebrowEn={camp?.eyebrow_en}
-          contextLabel={camp?.context_label_zh}
-          promptZh={content.checkin_task?.prompt_zh || '提交今日打卡'}
-          suggested={content.checkin_task?.suggested ?? []}
-          onDone={() => {
-            completedRef.current = true
-            trackCamp('camp_step_completed', { camp: slug, day: dayNum, camp_step: 'checkin' })
-            navigate(dayNum === 7 ? `/camp/${slug}/report` : `/camp/${slug}/home`, { replace: true })
-          }}
-        />
+            {activeStep === 'checkin' && (
+              <CheckinStep
+                slug={slug}
+                day={dayNum}
+                dayTitle={content.title}
+                dayIcon={content.icon}
+                canDo={content.can_do}
+                expressions={content.expressions ?? []}
+                destination={enrollment.destination}
+                destinationLabel={destLabel}
+                campTitle={camp?.title}
+                eyebrowEn={camp?.eyebrow_en}
+                contextLabel={camp?.context_label_zh}
+                promptZh={content.checkin_task?.prompt_zh || '提交今日打卡'}
+                suggested={content.checkin_task?.suggested ?? []}
+                onDone={() => {
+                  completedRef.current = true
+                  trackCamp('camp_step_completed', { camp: slug, day: dayNum, camp_step: 'checkin' })
+                  navigate(dayNum === 7 ? `/camp/${slug}/report` : `/camp/${slug}/home`, { replace: true })
+                }}
+              />
+            )}
+          </div>
+        </div>
       )}
     </div>
   )

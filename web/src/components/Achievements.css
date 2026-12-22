@@ -489,12 +489,12 @@
 
 .achievement-unlock {
   position: fixed;
-  inset: 16px;
+  inset: max(16px, var(--sat)) 16px max(16px, var(--sab)) 16px;
   margin: auto;
   width: min(440px, calc(100% - 32px));
   height: fit-content;
   max-width: 440px;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - max(16px, var(--sat)) - max(16px, var(--sab)));
   padding: 0;
   border: 2px solid var(--color-outline, #252b3a);
   border-radius: 8px;

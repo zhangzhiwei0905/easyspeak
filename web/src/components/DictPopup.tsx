@@ -83,8 +83,18 @@ export default function DictPopup({
     if (!el) return
     const w = el.offsetWidth
     const h = el.offsetHeight
+    const rootStyle = getComputedStyle(document.documentElement)
+    const parseInset = (prop: string) => {
+      const val = rootStyle.getPropertyValue(prop).trim()
+      const num = Number.parseFloat(val)
+      return Number.isFinite(num) && val.endsWith('px') ? num : 0
+    }
+    const minTop = Math.max(8, parseInset('--sat'))
+    const minBottom = Math.max(8, parseInset('--sab'))
     const left = Math.min(Math.max(8, x - w / 2), Math.max(8, window.innerWidth - w - 8))
-    const top = y + h + 14 > window.innerHeight ? Math.max(8, y - h - 14) : y + 14
+    const rawTop = y + h + 14 > window.innerHeight - minBottom ? y - h - 14 : y + 14
+    const maxTop = Math.max(minTop, window.innerHeight - minBottom - h)
+    const top = Math.min(Math.max(minTop, rawTop), maxTop)
     setPos({ left, top })
   }, [x, y, phase, activeWord])
 

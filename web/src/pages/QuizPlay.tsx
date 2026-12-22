@@ -71,6 +71,11 @@ export default function QuizPlay() {
   const memory = useRef<MemoryActivityDraft | undefined>(undefined)
   const finalBody = useRef<unknown>(undefined)
   const completedResult = useRef<QuizResult | undefined>(undefined)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0)
+  }, [idx])
 
   const isRandom = modeParam === 'random' || modeParam === 'lightning'
   const isWrong = modeParam === 'wrong_review'
@@ -359,52 +364,66 @@ export default function QuizPlay() {
 
   if (loadErr)
     return (
-      <div className="page page-full focus-page">
-        <Navbar title={title} onBack={exitToQuiz} />
-        <ErrorState message={loadErr} onRetry={retryLoad} />
-        <button className="btn btn-ghost btn-block" onClick={exitToQuiz}>返回练习中心</button>
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <div className="page page-full focus-page">
+            <Navbar title={title} onBack={exitToQuiz} />
+            <ErrorState message={loadErr} onRetry={retryLoad} />
+            <button className="btn btn-ghost btn-block" onClick={exitToQuiz}>返回练习中心</button>
+          </div>
+        </div>
       </div>
     )
   if (questions?.length === 0) return (
-    <div className="page page-full focus-page"><Navbar title={title} onBack={exitToQuiz} />
-      <EmptyState title={isWrong ? '暂无错题' : '当前没有可用题目'} desc={isWrong ? '所有错题已完成，继续保持。' : '换个主题再试试。'}
-        action={<button className="btn btn-primary" onClick={exitToQuiz}>返回测验</button>} />
+    <div className="viewport-shell">
+      <div className="viewport-scroll" data-scroll-root="true">
+        <div className="page page-full focus-page"><Navbar title={title} onBack={exitToQuiz} />
+          <EmptyState title={isWrong ? '暂无错题' : '当前没有可用题目'} desc={isWrong ? '所有错题已完成，继续保持。' : '换个主题再试试。'}
+            action={<button className="btn btn-primary" onClick={exitToQuiz}>返回测验</button>} />
+        </div>
+      </div>
     </div>
   )
   if (!questions || !q || !meta)
     return (
-      <div className="page page-full focus-page">
-        <Navbar title={title} onBack={exitToQuiz} />
-        {loadCancelled ? (
-          <EmptyState
-            title="已取消准备"
-            desc="还没有开始答题，也没有产生学习记录。"
-            action={<div className="quiz-load-actions">
-              <button className="btn btn-primary btn-block" onClick={retryLoad}>重新准备</button>
-              <button className="btn btn-ghost btn-block" onClick={exitToQuiz}>返回练习中心</button>
-            </div>}
-          />
-        ) : (
-          <section className="quiz-loading" aria-labelledby="quiz-loading-title">
-            <div className="quiz-loading__copy">
-              <span className="quiz-loading__icon"><LoaderCircle className="spin" size={26} aria-hidden /></span>
-              <h1 id="quiz-loading-title">正在准备本轮测验</h1>
-              <p role="status">出题范围已确定，正在准备题目与选项。</p>
-              <span className="quiz-loading__elapsed"><Clock3 size={15} aria-hidden />已等待 {waitSeconds} 秒</span>
-            </div>
-            <div className="quiz-loading__steps" aria-label="准备状态">
-              <span><Check size={15} aria-hidden />出题范围已确定</span>
-              <span><LoaderCircle className="spin" size={15} aria-hidden />题目与选项准备中</span>
-            </div>
-            <LoadingDots />
-            <button className="btn btn-outline btn-block" onClick={cancelLoad}>取消等待</button>
-          </section>
-        )}
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <div className="page page-full focus-page">
+            <Navbar title={title} onBack={exitToQuiz} />
+            {loadCancelled ? (
+              <EmptyState
+                title="已取消准备"
+                desc="还没有开始答题，也没有产生学习记录。"
+                action={<div className="quiz-load-actions">
+                  <button className="btn btn-primary btn-block" onClick={retryLoad}>重新准备</button>
+                  <button className="btn btn-ghost btn-block" onClick={exitToQuiz}>返回练习中心</button>
+                </div>}
+              />
+            ) : (
+              <section className="quiz-loading" aria-labelledby="quiz-loading-title">
+                <div className="quiz-loading__copy">
+                  <span className="quiz-loading__icon"><LoaderCircle className="spin" size={26} aria-hidden /></span>
+                  <h1 id="quiz-loading-title">正在准备本轮测验</h1>
+                  <p role="status">出题范围已确定，正在准备题目与选项。</p>
+                  <span className="quiz-loading__elapsed"><Clock3 size={15} aria-hidden />已等待 {waitSeconds} 秒</span>
+                </div>
+                <div className="quiz-loading__steps" aria-label="准备状态">
+                  <span><Check size={15} aria-hidden />出题范围已确定</span>
+                  <span><LoaderCircle className="spin" size={15} aria-hidden />题目与选项准备中</span>
+                </div>
+                <LoadingDots />
+                <button className="btn btn-outline btn-block" onClick={cancelLoad}>取消等待</button>
+              </section>
+            )}
+          </div>
+        </div>
       </div>
     )
 
   return (
-    <div className="page page-full focus-page">
+    <div className="focus-page--bounded">
+      <div className="focus-page__scroll" ref={scrollRef} data-scroll-root="true">
+        <div className="page page-full focus-page">
       <Navbar title={title} onBack={() => setConfirmExit(true)} />
 
       <div className="qplay-meta">
@@ -558,7 +577,10 @@ export default function QuizPlay() {
         )}
 
         {saveError && <div className="save-status save-status--error" role="alert">交卷失败，答案已保留。{saveError}</div>}
-        <div className="focus-actions">
+        </div>
+        </div>
+      </div>
+      <div className="focus-actions">
         {saveError ? <button className="btn btn-primary" disabled={saving} onClick={() => void finish()}>{saving ? '保存中…' : '重试交卷'}</button> : !submitted ? (
           <button
             className="btn btn-primary btn-block btn-lg"
@@ -576,7 +598,6 @@ export default function QuizPlay() {
             {saving ? '保存中…' : idx + 1 < questions.length ? '下一题' : '查看结果'}
           </button>
         )}
-        </div>
       </div>
       {confirmExit && <Confirm title="退出本轮测验？" desc="退出后当前进度不会保留，下次开始将重新随机出题。" confirmText="退出"
         onCancel={() => setConfirmExit(false)} onConfirm={confirmExitQuiz} />}

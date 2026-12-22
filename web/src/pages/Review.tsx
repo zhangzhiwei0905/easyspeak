@@ -196,9 +196,13 @@ export default function Review() {
   const pendingSkipRef = useRef<PendingReviewSkip | null>(null)
   const skipFlushPromiseRef = useRef<Promise<void>>(Promise.resolve())
   const sessionStartedAt = useRef<number>(Date.now())
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     clearStoredReviewKeys()
   }, [])
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0)
+  }, [mode, entryIdx])
   const [completionSession, setCompletionSession] = useState(0)
   const playCompletion = useCompletionAudio(`${mode === 'overview' ? 'overview' : 'session'}:${completionSession}`)
 
@@ -870,7 +874,9 @@ export default function Review() {
     const currentItemKey = `${current.item.item_type}:${current.item.id}`
     const canSkipMastered30d = !submitted && (itemStats[currentItemKey]?.done ?? 0) === 0
     return (
-      <div className="page page-full focus-page">
+      <div className="focus-page--bounded focus-page--in-shell">
+        <div className="focus-page__scroll" ref={scrollRef} data-scroll-root="true">
+          <div className="page page-full focus-page">
         <Navbar title="复习测验" backLabel="退出复习" onBack={() => setConfirmExit(true)} />
 
         <div>
@@ -1026,7 +1032,10 @@ export default function Review() {
               )}
             </div>
           )}
-          <div className="focus-actions">
+          </div>
+          </div>
+        </div>
+        <div className="focus-actions">
           {!submitted && (
             <button
               className="btn btn-primary btn-block"
@@ -1045,7 +1054,6 @@ export default function Review() {
               {submitting ? '保存中…' : sessionErr ? '重试保存' : '继续'}
             </button>
           )}
-          </div>
         </div>
         {undoSkip && mode === 'session' && (
           <div className="learn-undo-toast" role="status">

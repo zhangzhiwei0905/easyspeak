@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Flame } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
@@ -132,6 +132,7 @@ function LearnSessionInner() {
   const latestDraftRef = useRef<Draft | null>(null)
   const draftSyncTimerRef = useRef<number | undefined>(undefined)
   const lastKnownTapRef = useRef<number>(0)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const funnelRef = useRef<{
     started: boolean
     completed: boolean
@@ -168,6 +169,10 @@ function LearnSessionInner() {
     const id = recallOrder[recallIndex]
     return items.find((it) => it.id === id)
   }, [recallOrder, recallIndex, items])
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0)
+  }, [phase, exposureIndex, quizIndex, recallIndex])
   const answerAudioKey = phase === 'quiz'
     ? `quiz:${quizIndex}:${activeQuizEntry?.item.id ?? ''}:${activeQuizEntry?.stage ?? ''}`
     : phase === 'recall'
@@ -1105,66 +1110,82 @@ function LearnSessionInner() {
   /* ===== 渲染 ===== */
   if (loadErr)
     return (
-        <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" />
-        <ErrorState message={loadErr} onRetry={() => window.location.reload()} />
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <div className="page page-full learn-session-page">
+            <Navbar title="沉浸学习" />
+            <ErrorState message={loadErr} onRetry={() => window.location.reload()} />
+          </div>
+        </div>
       </div>
     )
   if (!session)
     return (
-      <div className="page page-full learn-session-page">
-        <LoadingDots />
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <div className="page page-full learn-session-page">
+            <LoadingDots />
+          </div>
+        </div>
       </div>
     )
   if (historical)
     return (
-      <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fallback="/" />
-        <EmptyState
-          title="历史内容不能重复学习"
-          desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
-          action={
-            <button className="btn btn-primary" onClick={() => backTo(navigate, routerLocation, '/')}>
-              回今天学习
-            </button>
-          }
-        />
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <div className="page page-full learn-session-page">
+            <Navbar title="沉浸学习" fallback="/" />
+            <EmptyState
+              title="历史内容不能重复学习"
+              desc="每天的内容当天学，养成打卡的习惯。历史主题可以在内容库里回顾详情。"
+              action={
+                <button className="btn btn-primary" onClick={() => backTo(navigate, routerLocation, '/')}>
+                  回今天学习
+                </button>
+              }
+            />
+          </div>
+        </div>
       </div>
     )
   if (alreadyDone)
     return (
-      <div className="page page-full learn-session-page">
-        <Navbar title="沉浸学习" fallback="/" />
-        <EmptyState
-          title={`今天已学完${learnType === 'phrase' ? '短语' : '单词'}`}
-          desc={session.other_type_completed
-            ? '今日该部分已学习完成，可以回首页查看或再练一遍。'
-            : `这部分今天已经学习过了，可以直接去学${nextTypeLabel}。`}
-          action={
-            <div className="row" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-              {!session.other_type_completed && (
-                <button
-                  className="btn btn-primary"
-                  onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`, { replace: true })}
-                >
-                  去学{nextTypeLabel}
-                </button>
-              )}
-              <button
-                className={session.other_type_completed ? 'btn btn-primary' : 'btn btn-outline'}
-                onClick={() => backTo(navigate, routerLocation, '/')}
-              >
-                回今天学习
-              </button>
-              <button
-                className="btn btn-outline"
-                onClick={() => navigate(`/learn/${contentId}/${learnType}?practice=1`, { replace: true })}
-              >
-                再练一遍
-              </button>
-            </div>
-          }
-        />
+      <div className="viewport-shell">
+        <div className="viewport-scroll" data-scroll-root="true">
+          <div className="page page-full learn-session-page">
+            <Navbar title="沉浸学习" fallback="/" />
+            <EmptyState
+              title={`今天已学完${learnType === 'phrase' ? '短语' : '单词'}`}
+              desc={session.other_type_completed
+                ? '今日该部分已学习完成，可以回首页查看或再练一遍。'
+                : `这部分今天已经学习过了，可以直接去学${nextTypeLabel}。`}
+              action={
+                <div className="row" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  {!session.other_type_completed && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => navigate(`/learn/${contentId}/${nextLearnType}`, { replace: true })}
+                    >
+                      去学{nextTypeLabel}
+                    </button>
+                  )}
+                  <button
+                    className={session.other_type_completed ? 'btn btn-primary' : 'btn btn-outline'}
+                    onClick={() => backTo(navigate, routerLocation, '/')}
+                  >
+                    回今天学习
+                  </button>
+                  <button
+                    className="btn btn-outline"
+                    onClick={() => navigate(`/learn/${contentId}/${learnType}?practice=1`, { replace: true })}
+                  >
+                    再练一遍
+                  </button>
+                </div>
+              }
+            />
+          </div>
+        </div>
       </div>
     )
 
@@ -1208,7 +1229,102 @@ function LearnSessionInner() {
     </div>
   )
 
-  return (
+  let activeFocusActions: ReactNode = null
+  if (phase === 'exposure' && exposureItem) {
+    activeFocusActions = (
+      <button
+        className="btn btn-primary btn-block btn-lg"
+        disabled={!exposureReady}
+        onClick={advanceExposure}
+      >
+        {exposureReady ? '继续' : '阅读中…'}
+      </button>
+    )
+  } else if (phase === 'quiz' && quiz && activeQuizEntry) {
+    activeFocusActions = (
+      <button
+        className={`btn btn-primary btn-block${submitted ? ' btn-wiggle' : ''}`}
+        disabled={!selectedKey}
+        onClick={() => { if (submitted) void answerAudio.advance(nextQuiz); else submitQuiz() }}
+      >
+        {submitted ? '继续' : '确认'}
+      </button>
+    )
+  } else if (phase === 'recall' && recallItem) {
+    if (slots.length === 0) {
+      activeFocusActions = flipped ? (
+        <div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
+          <button className="mastery-btn mastery-btn--0" onClick={() => void answerAudio.advance(() => rateMastery(0))}>还没记住</button>
+          <button className="mastery-btn mastery-btn--4" onClick={() => void answerAudio.advance(() => rateMastery(4))}>记住了</button>
+        </div>
+      ) : (
+        <button className="btn btn-primary btn-block" onClick={() => {
+          answerAudio.start(null, itemText(recallItem))
+          setFlipped(true)
+        }}>
+          揭示答案
+        </button>
+      )
+    } else {
+      activeFocusActions = (
+        <button
+          className={`btn btn-primary btn-block${wordSelectDone ? ' btn-wiggle' : ''}`}
+          disabled={!wordSelectDone && slots.some((s) => s === null)}
+          onClick={() => {
+            if (!wordSelectDone) checkWordSelect(slots)
+            else void answerAudio.advance(() => rateMastery(wordSelectOk ? 4 : 0))
+          }}
+        >
+          {wordSelectDone ? '继续' : '确认答案'}
+        </button>
+      )
+    }
+  }
+
+  const overlays = (
+    <>
+      {drillOpen && drillableWeakItems.length > 0 && (
+        <LearnWeakDrillModal
+          items={drillableWeakItems}
+          onClose={() => setDrillOpen(false)}
+          onComplete={(correctCount, totalCount) => {
+            setDrillDone(true)
+            setDrillOpen(false)
+            toast(`已完成 ${totalCount} 个卡壳表达巩固（答对 ${correctCount}/${totalCount}）`)
+          }}
+        />
+      )}
+
+      {undoKnown && phase !== 'report' && (
+        <div className="learn-undo-toast" role="status">
+          <span>已标记「{itemText(undoKnown.item)}」为已掌握，不再进入复习</span>
+          <button type="button" className="learn-undo-toast__btn" onClick={handleUndoKnown}>撤销</button>
+        </div>
+      )}
+      {confirmExit && (
+        <Confirm
+          title="退出学习？"
+          desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已自动同步，切换手机或网页端都可以继续学习。'}
+          confirmText="退出"
+          onConfirm={() => {
+            if (draftSyncTimerRef.current !== undefined) {
+              window.clearTimeout(draftSyncTimerRef.current)
+              draftSyncTimerRef.current = undefined
+            }
+            if (contentId && (learnType === 'word' || learnType === 'phrase') && latestDraftRef.current) {
+              const pendingDraft = latestDraftRef.current
+              latestDraftRef.current = null
+              void saveServerLearnDraft(contentId, learnType, pendingDraft, { keepalive: true })
+            }
+            safeBack(navigate, routerLocation, '/')
+          }}
+          onCancel={() => setConfirmExit(false)}
+        />
+      )}
+    </>
+  )
+
+  const sessionBody = (
     <div className="page page-full learn-session-page">
       {header}
       {resumed && phase !== 'report' && <div className="resume-note" role="status">已恢复上次学习进度 <button className="text-action" onClick={() => setResumed(false)}>知道了</button></div>}
@@ -1262,13 +1378,6 @@ function LearnSessionInner() {
               <SpeakButton text={exposureItem.example} source="fish" preload />
             </div>
           )}
-          <div className="focus-actions"><button
-            className="btn btn-primary btn-block btn-lg"
-            disabled={!exposureReady}
-            onClick={advanceExposure}
-          >
-            {exposureReady ? '继续' : '阅读中…'}
-          </button></div>
         </div>
       )}
 
@@ -1342,13 +1451,6 @@ function LearnSessionInner() {
               <AnswerDetails meaning={activeQuizEntry.item.meaning} hint={quiz.hint} />
             </AnswerFeedback>
           )}
-          <div className="focus-actions"><button
-            className={`btn btn-primary btn-block${submitted ? ' btn-wiggle' : ''}`}
-            disabled={!selectedKey}
-            onClick={() => { if (submitted) void answerAudio.advance(nextQuiz); else submitQuiz() }}
-          >
-            {submitted ? '继续' : '确认'}
-          </button></div>
         </div>
       )}
 
@@ -1392,10 +1494,6 @@ function LearnSessionInner() {
                     <SpeakButton text={recallItem.example} source="fish" preload />
                   </div>
                 )}
-                <div className="focus-actions"><div className="mastery-btns" onClick={(e) => e.stopPropagation()}>
-                  <button className="mastery-btn mastery-btn--0" onClick={() => void answerAudio.advance(() => rateMastery(0))}>还没记住</button>
-                  <button className="mastery-btn mastery-btn--4" onClick={() => void answerAudio.advance(() => rateMastery(4))}>记住了</button>
-                </div></div>
               </>
             ) : (
               <>
@@ -1470,25 +1568,7 @@ function LearnSessionInner() {
                   )}
                 </AnswerFeedback>
               )}
-              <div className="focus-actions"><button
-                className={`btn btn-primary btn-block${wordSelectDone ? ' btn-wiggle' : ''}`}
-                disabled={!wordSelectDone && slots.some((s) => s === null)}
-                onClick={() => {
-                  if (!wordSelectDone) checkWordSelect(slots)
-                  else void answerAudio.advance(() => rateMastery(wordSelectOk ? 4 : 0))
-                }}
-              >
-                {wordSelectDone ? '继续' : '确认答案'}
-              </button></div>
             </>
-          )}
-          {slots.length === 0 && !flipped && (
-            <div className="focus-actions"><button className="btn btn-primary btn-block" onClick={() => {
-              answerAudio.start(null, itemText(recallItem))
-              setFlipped(true)
-            }}>
-              揭示答案
-            </button></div>
           )}
         </div>
       )}
@@ -1765,44 +1845,6 @@ function LearnSessionInner() {
         </div>
       )}
 
-      {drillOpen && drillableWeakItems.length > 0 && (
-        <LearnWeakDrillModal
-          items={drillableWeakItems}
-          onClose={() => setDrillOpen(false)}
-          onComplete={(correctCount, totalCount) => {
-            setDrillDone(true)
-            setDrillOpen(false)
-            toast(`已完成 ${totalCount} 个卡壳表达巩固（答对 ${correctCount}/${totalCount}）`)
-          }}
-        />
-      )}
-
-      {undoKnown && phase !== 'report' && (
-        <div className="learn-undo-toast" role="status">
-          <span>已标记「{itemText(undoKnown.item)}」为已掌握，不再进入复习</span>
-          <button type="button" className="learn-undo-toast__btn" onClick={handleUndoKnown}>撤销</button>
-        </div>
-      )}
-      {confirmExit && (
-        <Confirm
-          title="退出学习？"
-          desc={draftError ? '当前设备无法保存草稿，退出将丢失进度。' : '进度已自动同步，切换手机或网页端都可以继续学习。'}
-          confirmText="退出"
-          onConfirm={() => {
-            if (draftSyncTimerRef.current !== undefined) {
-              window.clearTimeout(draftSyncTimerRef.current)
-              draftSyncTimerRef.current = undefined
-            }
-            if (contentId && (learnType === 'word' || learnType === 'phrase') && latestDraftRef.current) {
-              const pendingDraft = latestDraftRef.current
-              latestDraftRef.current = null
-              void saveServerLearnDraft(contentId, learnType, pendingDraft, { keepalive: true })
-            }
-            safeBack(navigate, routerLocation, '/')
-          }}
-          onCancel={() => setConfirmExit(false)}
-        />
-      )}
       {submitting && <div className="save-status hint" role="status">正在保存学习记录…</div>}
       {saved && <div className="save-status" role="status">学习记录已保存</div>}
       {saveError && (
@@ -1811,6 +1853,27 @@ function LearnSessionInner() {
           <button className="text-action" onClick={() => void saveSession()}>重试</button>
         </div>
       )}
+    </div>
+  )
+
+  if (activeFocusActions !== null) {
+    return (
+      <div className="focus-page--bounded">
+        <div className="focus-page__scroll" ref={scrollRef} data-scroll-root="true">
+          {sessionBody}
+        </div>
+        <div className="focus-actions">{activeFocusActions}</div>
+        {overlays}
+      </div>
+    )
+  }
+
+  return (
+    <div className="viewport-shell">
+      <div className="viewport-scroll" ref={scrollRef} data-scroll-root="true">
+        {sessionBody}
+      </div>
+      {overlays}
     </div>
   )
 }

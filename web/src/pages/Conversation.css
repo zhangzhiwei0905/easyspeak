@@ -2,12 +2,14 @@
   width: 100%;
   max-width: 680px;
   gap: 10px;
-  padding: calc(var(--sat) + 10px) 16px 14px;
+  padding: 10px 16px 14px;
 }
 .conversation-page--transcript {
-  height: 100dvh;
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 .conversation-page--transcript > :not(.conversation-transcript) {
   flex: none;
@@ -407,12 +409,12 @@
 }
 @media (min-width: 768px) {
   .page.conversation-page {
-    padding: calc(var(--sat) + 20px) 24px calc(var(--sab) + 20px);
+    padding: 20px 24px 20px;
   }
 }
 @media (max-width: 767px) {
   .page.conversation-page {
-    padding-bottom: calc(var(--sab) + var(--tabbar-h) + 14px);
+    padding-bottom: 14px;
   }
 }
 

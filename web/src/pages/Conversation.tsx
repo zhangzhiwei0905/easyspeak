@@ -155,6 +155,7 @@ function ConversationSession() {
   }, [])
   const isAccountCurrent = useCallback(() => mounted.current && accountRevision.current === getAuthSessionRevision(), [])
   const pendingStart = useRef(false)
+  const pageRef = useRef<HTMLDivElement | null>(null)
   const setupRef = useRef<HTMLElement | null>(null)
   const transcriptRef = useRef<HTMLElement | null>(null)
   const phaseFocus = useRef<'transcript' | 'setup' | null>(null)
@@ -550,23 +551,47 @@ function ConversationSession() {
     if (document.activeElement === document.body) destination.focus({ preventScroll: true })
   }, [showTranscript])
 
+  const scrollTranscriptToLatest = useCallback(() => {
+    const region = transcriptRef.current
+    if (!region) return
+    region.scrollTop = region.scrollHeight
+    const pageEl = pageRef.current
+    if (
+      pageEl
+      && pageEl.scrollHeight > pageEl.clientHeight + 1
+      && !pageEl.querySelector('.conversation-recap-entry.is-ready')
+    ) {
+      const bottomOverflow = region.getBoundingClientRect().bottom - pageEl.getBoundingClientRect().bottom
+      if (bottomOverflow > 0) {
+        pageEl.scrollTop += Math.ceil(bottomOverflow)
+      }
+    }
+  }, [])
+
   useLayoutEffect(() => {
-    if (!showTranscript || !transcriptRef.current) return
-    transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
-  }, [showTranscript, transcript])
+    if (!showTranscript) {
+      if (pageRef.current) pageRef.current.scrollTop = 0
+      return
+    }
+    scrollTranscriptToLatest()
+  }, [showTranscript, transcript, ended, summary, controlNotice, settlementNotice, error, endedSessionId, scrollTranscriptToLatest])
 
   useLayoutEffect(() => {
     if (!showTranscript) return
     const region = transcriptRef.current
     const content = transcriptContentRef.current
     if (!region || !content) return
-    const scrollToLatest = () => { region.scrollTop = region.scrollHeight }
-    scrollToLatest()
-    const observer = new ResizeObserver(scrollToLatest)
+    scrollTranscriptToLatest()
+    const observer = new ResizeObserver(scrollTranscriptToLatest)
     observer.observe(region)
     observer.observe(content)
+    if (pageRef.current) {
+      observer.observe(pageRef.current)
+      const recapEl = pageRef.current.querySelector('.conversation-recap-entry')
+      if (recapEl) observer.observe(recapEl)
+    }
     return () => observer.disconnect()
-  }, [showTranscript])
+  }, [showTranscript, endedSessionId, scrollTranscriptToLatest])
 
   useEffect(() => {
     if (!startedAt || conversation.status !== 'connected') return
@@ -972,7 +997,7 @@ function ConversationSession() {
   const lowQuota = quota !== null && quota.balance_seconds <= LOW_QUOTA_SECONDS
 
   return (
-    <div className={`page page-full conversation-page${showTranscript ? ' conversation-page--transcript' : ''}`}>
+    <div ref={pageRef} className={`page page-full conversation-page${showTranscript ? ' conversation-page--transcript' : ''}`}>
       <Navbar
         className="page-heading conversation-heading"
         title="口语对话"

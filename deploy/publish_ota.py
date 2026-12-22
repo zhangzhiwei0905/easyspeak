@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -28,8 +29,50 @@ import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WEB_DIST = REPO_ROOT / "web" / "dist"
+CHANGELOG_PATH = REPO_ROOT / "web" / "src" / "lib" / "changelog.ts"
+MAX_OTA_NOTES_CHARS = 2000
 DEFAULT_BASE_URL = "https://easyspeak.amazingzz.xyz"
 DEFAULT_REMOTE_DOWNLOADS = "~/apps/easyspeak/downloads"
+
+
+def _unescape_ts_string(raw: str) -> str:
+    return (
+        raw.replace("\\n", "\n")
+        .replace("\\r", "\r")
+        .replace("\\t", "\t")
+        .replace("\\'", "'")
+        .replace('\\"', '"')
+        .replace("\\\\", "\\")
+    )
+
+
+def format_changelog_summary_for_ota(summary: str) -> str:
+    """Format a changelog summary cleanly for the editable Admin OTA notes box."""
+    cleaned = summary.strip()
+    if not cleaned:
+        return ""
+    if re.search(r"(?:^|[：:；;。\s])1\.\s", cleaned):
+        cleaned = re.sub(r"[：:]\s*(?=1\.\s)", "：\n", cleaned, count=1)
+        cleaned = re.sub(r"[；;]\s*(?=\d+\.\s)", "\n", cleaned)
+        cleaned = re.sub(r"(?<=[^\n])\s+(?=\d+\.\s)", "\n", cleaned)
+    return cleaned[:MAX_OTA_NOTES_CHARS].strip()
+
+
+def load_changelog_summary(version: str, changelog_path: Path = CHANGELOG_PATH) -> str:
+    """Extract and format the matching version summary from web/src/lib/changelog.ts."""
+    if not changelog_path.is_file():
+        return ""
+    text = changelog_path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"\{\s*version:\s*(['\"])"
+        + re.escape(version)
+        + r"\1.*?\bsummary:\s*(['\"])((?:\\.|(?!\2).)*)\2",
+        re.DOTALL,
+    )
+    match = pattern.search(text)
+    if not match:
+        return ""
+    return format_changelog_summary_for_ota(_unescape_ts_string(match.group(3)))
 
 
 def sha256_file(path: Path) -> str:
@@ -163,9 +206,15 @@ def cmd_ota(args: argparse.Namespace) -> None:
         return
 
     existing_pending = current.get("pending_ota") or {}
-    draft_notes = args.notes
-    if draft_notes is None:
-        draft_notes = existing_pending.get("notes") or "" if existing_pending.get("version") == args.version else ""
+    if args.notes is not None:
+        draft_notes = args.notes.strip()
+        notes_source = "cli" if draft_notes else "empty"
+    elif existing_pending.get("version") == args.version and (existing_pending.get("notes") or "").strip():
+        draft_notes = (existing_pending.get("notes") or "").strip()
+        notes_source = "existing_pending"
+    else:
+        draft_notes = load_changelog_summary(args.version)
+        notes_source = "changelog_auto" if draft_notes else "empty"
     current["pending_ota"] = {
         "version": args.version,
         "url": ota_url,
@@ -180,10 +229,11 @@ def cmd_ota(args: argparse.Namespace) -> None:
     updated = admin_request("PUT", args.base_url, args.admin_key, current)
     print(json.dumps({
         "staged": "pending_ota",
+        "notes_source": notes_source,
         "url": ota_url,
         "sha256": checksum,
         "size_bytes": size_bytes,
-        "next_step": "请登录管理后台「热更新发布」填写用户更新日志、预览弹窗并点击「正式发布热更新」",
+        "next_step": "请登录管理后台「热更新发布」确认或修改更新说明、预览弹窗并点击「正式发布热更新」",
         "release": updated,
     }, ensure_ascii=False, indent=2))
 

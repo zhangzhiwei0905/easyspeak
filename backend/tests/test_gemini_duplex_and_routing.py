@@ -380,6 +380,104 @@ class GeminiDuplexAndRoutingTest(unittest.TestCase):
             quota = db.query(UserQuota).filter_by(openid="sms:13800008678").one()
             self.assertIsNone(quota.active_session_id)
 
+    def test_custom_prompts_route_separately_to_duplex_and_standard_gemini(self):
+        from datetime import date
+        from app.models.conversation_experience import UserConversationPreference
+        from app.models.daily import DailyContent
+        from app.models.phrase import Phrase
+        from app.models.word import Word
+
+        custom_gemini = "STANDARD_GEMINI_BASE_PROMPT"
+        custom_duplex = "DUPLEX_BASE_PROMPT"
+        custom_output = "[Output Rules]\nDUPLEX_STRICT_UNDER_20_WORDS"
+        custom_coach = "[Correction Mode: Real-time Coach]\nCUSTOM_TINY_RECAST"
+        custom_roleplay = "[Role-Play Rules]\nCUSTOM_ROLEPLAY_RULE"
+        custom_diff = "CUSTOM_INTERMEDIATE_LEVEL_GUIDE"
+        custom_open_topic = "Begin '{theme_en}' at {cefr} with literal {braces}."
+
+        with self.Session() as db:
+            providers.save_conversation_prompts(db, {
+                "gemini_system_prompt": custom_gemini,
+                "gemini_duplex_system_prompt": custom_duplex,
+                "output_rules": custom_output,
+                "coach_rules": custom_coach,
+                "roleplay_rules": custom_roleplay,
+                "difficulty_intermediate": custom_diff,
+                "opening_topic": custom_open_topic,
+            })
+            providers.set_user_provider_override(db, "sms:13800008678", "gemini_duplex")
+            db.add(UserConversationPreference(openid="sms:13800008678", correction_mode="coach"))
+            lesson = DailyContent(
+                date=date(2026, 12, 22),
+                status="published",
+                theme_zh="咖啡点单",
+                theme_en="Ordering Coffee",
+                category="life",
+                category_zh="生活场景",
+                difficulty="intermediate",
+                cefr_level="B1",
+                introduction="Order a drink at a cafe.",
+                phrases=[Phrase(phrase="could I get", meaning="我可以要", explanation="Polite order", sort_order=1)],
+                words=[Word(word="latte", meaning="拿铁", sort_order=1)],
+            )
+            db.add(lesson)
+            db.commit()
+            lesson_id = lesson.id
+
+        # 1. gemini_duplex topic session receives duplex base + all DB-customized layers
+        self.current_openid = "sms:13800008678"
+        duplex_boot = self.client.post(
+            "/api/v1/conversation/sessions",
+            json={"mode": "topic", "content_id": lesson_id},
+        )
+        self.assertEqual(duplex_boot.status_code, 200, duplex_boot.text)
+        duplex_sid = duplex_boot.json()["session_id"]
+        duplex_ticket = duplex_boot.json()["connection"]["ticket"]
+
+        with self.Session() as db:
+            row = db.query(ConversationSession).filter_by(session_id=duplex_sid).one()
+            policy = json.loads(row.policy_snapshot_json)
+            self.assertIn(custom_duplex, policy["system_prompt"])
+            self.assertNotIn(custom_gemini, policy["system_prompt"])
+            self.assertIn(custom_diff, policy["system_prompt"])
+            self.assertIn(custom_roleplay, policy["system_prompt"])
+            self.assertIn(custom_coach, policy["system_prompt"])
+            self.assertIn(custom_output, policy["system_prompt"])
+            self.assertEqual(
+                policy["opening_prompt"],
+                "Begin 'Ordering Coffee' at B1-B2 with literal {braces}.",
+            )
+
+        self.upstream = FakeDuplexUpstream()
+        with patch.object(gemini_duplex_relay, "connect", self.connect()):
+            with self.client.websocket_connect(
+                "/api/v1/conversation/relay",
+                headers={"origin": "http://testserver"},
+            ) as ws:
+                ws.send_json({"type": "authenticate", "ticket": duplex_ticket})
+                for _ in range(10):
+                    evt = ws.receive_json()
+                    if evt["type"] == "ready":
+                        ws.send_json({"type": "stop"})
+                    elif evt["type"] == "ended":
+                        break
+        sent_instruction = self.upstream.received[0]["system_instruction"]
+        self.assertIn(custom_duplex, sent_instruction)
+        self.assertIn(custom_output, sent_instruction)
+        self.assertIn("Begin 'Ordering Coffee' at B1-B2 with literal {braces}.", sent_instruction)
+
+        # 2. Regular gemini user receives gemini_system_prompt, NOT gemini_duplex_system_prompt
+        self.current_openid = "sms:13900002049"
+        std_boot = self.client.post("/api/v1/conversation/sessions", json={"mode": "free"})
+        self.assertEqual(std_boot.status_code, 200, std_boot.text)
+        std_sid = std_boot.json()["session_id"]
+        with self.Session() as db:
+            row = db.query(ConversationSession).filter_by(session_id=std_sid).one()
+            policy = json.loads(row.policy_snapshot_json)
+            self.assertIn(custom_gemini, policy["system_prompt"])
+            self.assertNotIn(custom_duplex, policy["system_prompt"])
+            self.assertIn(custom_output, policy["system_prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4120,6 +4120,13 @@ class GeminiPromptUpdate(BaseModel):
         extra = "forbid"
 
 
+class ConversationPromptsUpdate(BaseModel):
+    prompts: dict[str, Optional[str]]
+
+    class Config:
+        extra = "forbid"
+
+
 class AdminConversationTestStart(BaseModel):
     provider: ConversationProvider
     system_prompt: Optional[str] = None
@@ -4200,6 +4207,23 @@ def put_gemini_prompt(
         raise HTTPException(422, str(exc), headers={"Cache-Control": "no-store"}) from exc
 
 
+@router.put("/conversation/prompts")
+def put_conversation_prompts(
+    payload: ConversationPromptsUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    from app.utils.conversation_provider import provider_config, save_conversation_prompts
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        save_conversation_prompts(db, payload.prompts)
+        return provider_config(db)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc), headers={"Cache-Control": "no-store"}) from exc
+
+
 @router.post("/conversation/test-sessions")
 async def create_admin_voice_test_session(
     payload: AdminConversationTestStart,
@@ -4230,13 +4254,18 @@ async def create_admin_voice_test_session(
 
     effective_prompt = None
     if payload.provider in ("gemini", "gemini_duplex"):
+        default_prompt = (
+            config["gemini_duplex_system_prompt"]
+            if payload.provider == "gemini_duplex"
+            else config["gemini_system_prompt"]
+        )
         if payload.system_prompt is not None:
             cleaned_prompt = payload.system_prompt.strip()
             if len(cleaned_prompt) > MAX_GEMINI_PROMPT_CHARS:
                 raise HTTPException(422, f"系统提示词长度不能超过 {MAX_GEMINI_PROMPT_CHARS} 字符", headers=headers)
-            effective_prompt = cleaned_prompt or config["gemini_system_prompt"]
+            effective_prompt = cleaned_prompt or default_prompt
         else:
-            effective_prompt = config["gemini_system_prompt"]
+            effective_prompt = default_prompt
 
     settings = get_settings()
     if payload.provider == "elevenlabs":

@@ -1,12 +1,80 @@
 import { lazy, Suspense, useState } from 'react'
-import { Check, CheckCircle2, Circle, Loader2, Mic, Radio, RefreshCw, RotateCcw, Save, Search, Trash2, Users } from 'lucide-react'
+import { Check, CheckCircle2, Circle, Eye, EyeOff, Loader2, Mic, Radio, RefreshCw, RotateCcw, Save, Search, Trash2, Users } from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { useAdminApi } from '../hooks/useAdminApi'
 import { LoadingDots, ErrorState } from './States'
 import { conversationProviderNames as names } from '../lib/conversationProviders'
-import type { AdminVoiceUserLookupItem, ConversationConfig, ConversationProviderId } from '../types/api'
+import type {
+  AdminVoiceUserLookupItem,
+  ConversationConfig,
+  ConversationPromptGroup,
+  ConversationPromptItem,
+  ConversationProviderId,
+} from '../types/api'
 
 const AdminVoiceTestStudio = lazy(() => import('./AdminVoiceTestStudio'))
+
+const MAX_PROMPT_CHARS = 8000
+const MAX_POLICY_CHARS = 12000
+
+const PROMPT_GROUP_ORDER: Array<{ id: 'all' | ConversationPromptGroup; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'core', label: '核心模型提示词' },
+  { id: 'rules', label: '篇幅与对话规则' },
+  { id: 'difficulty', label: '难度等级适配' },
+  { id: 'opening', label: '开场白指令' },
+]
+
+const SAMPLE_TOPIC_SCENARIO = {
+  theme_en: 'Better Sleep Habits',
+  theme_zh: '更好的睡眠习惯',
+  cefr: { beginner: 'A1-A2', intermediate: 'B1-B2', advanced: 'C1-C2' },
+}
+
+function promptAriaLabel(item: ConversationPromptItem): string {
+  if (item.key === 'gemini_system_prompt') return 'Gemini 系统提示词输入框'
+  if (item.key === 'gemini_duplex_system_prompt') return 'Gemini 全双工系统提示词输入框'
+  return `${item.label}输入框`
+}
+
+function buildAssembledPreview(
+  getText: (key: string) => string,
+  options: {
+    model: 'gemini_duplex' | 'gemini'
+    mode: 'free' | 'topic'
+    correction: 'coach' | 'immersive'
+    difficulty: 'beginner' | 'intermediate' | 'advanced'
+  },
+): string {
+  const baseKey = options.model === 'gemini_duplex' ? 'gemini_duplex_system_prompt' : 'gemini_system_prompt'
+  const sections: string[] = [
+    getText(baseKey).trim(),
+    `[Learner English Level Adaptation]\n${getText(`difficulty_${options.difficulty}`).trim()}`,
+  ]
+  if (options.mode === 'topic') {
+    sections.push([
+      'You are EasySpeak, playing a realistic, warm conversational partner in a focused role-play scenario based on the learner\'s daily lesson.',
+      `[Scenario]\nTopic: ${SAMPLE_TOPIC_SCENARIO.theme_en} (${SAMPLE_TOPIC_SCENARIO.theme_zh})\nContext: Practice talking about sleep routines naturally.\nGoal: Help the Chinese-speaking English learner handle this exact real-life situation confidently and practice using today\'s target phrases and words naturally in context.`,
+      '[Today\'s Target Phrases to Encourage]\n- wind down (放松下来)\nKey words: bedtime, routine, sleep',
+      getText('roleplay_rules').trim(),
+    ].join('\n\n'))
+  }
+  sections.push(
+    getText(options.correction === 'immersive' ? 'immersive_rules' : 'coach_rules').trim(),
+    getText('hint_rules').trim(),
+    getText('wrap_rules').trim(),
+    getText('output_rules').trim(),
+  )
+  const assembled = sections.filter(Boolean).join('\n\n')
+  const opening = options.mode === 'topic'
+    ? getText('opening_topic')
+        .replace('{theme_en}', SAMPLE_TOPIC_SCENARIO.theme_en)
+        .replace('{cefr}', SAMPLE_TOPIC_SCENARIO.cefr[options.difficulty])
+        .trim()
+    : getText(`opening_free_${options.difficulty}`).trim()
+  if (!opening) return assembled
+  return `${assembled}\n\nBegin the conversation immediately with a brief opening aligned to: ${opening}`
+}
 
 const PROVIDER_DESC: Record<ConversationProviderId, string> = {
   elevenlabs: 'WebRTC 实时低延迟通话，自然英语女声/男声表现稳定。',
@@ -26,8 +94,15 @@ export default function ConversationSettingsPanel() {
   const [feedback, setFeedback] = useState('')
   const [feedbackKind, setFeedbackKind] = useState<'ok' | 'err'>('ok')
 
-  const [promptDraft, setPromptDraft] = useState<string | null>(null)
+  const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({})
+  const [promptGroup, setPromptGroup] = useState<'all' | ConversationPromptGroup>('all')
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewModel, setPreviewModel] = useState<'gemini_duplex' | 'gemini'>('gemini_duplex')
+  const [previewMode, setPreviewMode] = useState<'free' | 'topic'>('free')
+  const [previewCorrection, setPreviewCorrection] = useState<'coach' | 'immersive'>('coach')
+  const [previewDifficulty, setPreviewDifficulty] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate')
   const [promptSaving, setPromptSaving] = useState(false)
+  const [promptSavingKey, setPromptSavingKey] = useState<string | null>(null)
   const [promptFeedback, setPromptFeedback] = useState('')
   const [promptFeedbackKind, setPromptFeedbackKind] = useState<'ok' | 'err'>('ok')
 
@@ -39,9 +114,26 @@ export default function ConversationSettingsPanel() {
   const [overrideFeedback, setOverrideFeedback] = useState('')
   const [overrideFeedbackKind, setOverrideFeedbackKind] = useState<'ok' | 'err'>('ok')
 
+  const promptItems = config?.prompts ?? []
+  const promptByKey = new Map(promptItems.map((item) => [item.key, item]))
+  const getPromptDraft = (key: string, fallback = '') => promptDrafts[key] ?? promptByKey.get(key)?.value ?? fallback
+
   const serverPrompt = config?.gemini_system_prompt ?? ''
-  const effectivePromptDraft = promptDraft ?? serverPrompt
-  const promptDirty = promptDraft !== null && promptDraft.trim() !== serverPrompt.trim()
+  const effectivePromptDraft = getPromptDraft('gemini_system_prompt', serverPrompt)
+  const promptDirty = promptDrafts.gemini_system_prompt !== undefined
+    && promptDrafts.gemini_system_prompt.trim() !== serverPrompt.trim()
+
+  const dirtyPromptKeys = promptItems
+    .filter((item) => promptDrafts[item.key] !== undefined && promptDrafts[item.key].trim() !== item.value.trim())
+    .map((item) => item.key)
+
+  const clearDraftKeys = (keys: string[]) => {
+    setPromptDrafts((prev) => {
+      const next = { ...prev }
+      for (const key of keys) delete next[key]
+      return next
+    })
+  }
 
   if (loading && !config) return <LoadingDots />
   if (error || !config) return <ErrorState message={error || '语音配置不可用'} onRetry={refresh} />
@@ -76,10 +168,11 @@ export default function ConversationSettingsPanel() {
   const savePrompt = async (nextPrompt: string | null) => {
     if (promptSaving) return
     setPromptSaving(true)
+    setPromptSavingKey('gemini_system_prompt')
     setPromptFeedback('')
     try {
       await adminApi.put('/admin/conversation/gemini-prompt', { system_prompt: nextPrompt })
-      setPromptDraft(null)
+      clearDraftKeys(['gemini_system_prompt'])
       setPromptFeedbackKind('ok')
       setPromptFeedback(nextPrompt === null ? '已恢复 Gemini 默认系统提示词' : '已保存 Gemini 系统提示词，新对话立即生效')
       refresh()
@@ -88,6 +181,29 @@ export default function ConversationSettingsPanel() {
       setPromptFeedback(err instanceof Error ? err.message : '保存提示词失败')
     } finally {
       setPromptSaving(false)
+      setPromptSavingKey(null)
+    }
+  }
+
+  const savePromptBatch = async (updates: Record<string, string | null>, successMessage: string, savingKey: string) => {
+    if (promptSaving) return
+    const keys = Object.keys(updates)
+    if (!keys.length) return
+    setPromptSaving(true)
+    setPromptSavingKey(savingKey)
+    setPromptFeedback('')
+    try {
+      await adminApi.put('/admin/conversation/prompts', { prompts: updates })
+      clearDraftKeys(keys)
+      setPromptFeedbackKind('ok')
+      setPromptFeedback(successMessage)
+      refresh()
+    } catch (err) {
+      setPromptFeedbackKind('err')
+      setPromptFeedback(err instanceof Error ? err.message : '保存提示词失败')
+    } finally {
+      setPromptSaving(false)
+      setPromptSavingKey(null)
     }
   }
 
@@ -136,6 +252,26 @@ export default function ConversationSettingsPanel() {
   const defaultOverrideChoice: ConversationProviderId = config.providers.gemini_duplex?.ready
     ? 'gemini_duplex'
     : (readyProviderIds[0] ?? activeProvider)
+  const testPromptDraft = chosenProvider === 'gemini_duplex'
+    ? getPromptDraft('gemini_duplex_system_prompt', config.gemini_duplex_system_prompt ?? serverPrompt)
+    : effectivePromptDraft
+  const customPromptCount = promptItems.filter((item) => item.is_custom).length
+  const visiblePromptItems = promptGroup === 'all'
+    ? promptItems
+    : promptItems.filter((item) => item.group === promptGroup)
+  const previewText = previewOpen && promptItems.length > 0
+    ? buildAssembledPreview(
+        (key) => getPromptDraft(key),
+        {
+          model: previewModel,
+          mode: previewMode,
+          correction: previewCorrection,
+          difficulty: previewDifficulty,
+        },
+      )
+    : ''
+  const dirtyHasEmpty = dirtyPromptKeys.some((key) => !getPromptDraft(key).trim())
+  const dirtyTooLong = dirtyPromptKeys.some((key) => getPromptDraft(key).trim().length > MAX_PROMPT_CHARS)
 
   return (
     <section className="admin-panel admin-voice" aria-label="语音对话供应商">
@@ -231,7 +367,7 @@ export default function ConversationSettingsPanel() {
             provider={chosenProvider}
             activeProvider={activeProvider}
             ready={chosenReady}
-            geminiPromptDraft={effectivePromptDraft}
+            geminiPromptDraft={testPromptDraft}
             onClose={() => setTestingOpen(false)}
           />
         </Suspense>
@@ -371,7 +507,233 @@ export default function ConversationSettingsPanel() {
         )}
       </section>
 
-      {config.gemini_system_prompt !== undefined && (
+      {promptItems.length > 0 ? (
+        <section className="admin-voice-prompt admin-voice-prompts" aria-label="对话提示词配置">
+          <div className="admin-voice-prompt__head">
+            <div>
+              <h3 className="admin-voice-prompt__title">对话提示词配置（全量可查看 / 修改）</h3>
+              <p className="hint" style={{ margin: '2px 0 0', fontSize: 12 }}>
+                新会话按「模型基础提示词 → 难度等级适配 → 场景与角色扮演 → 纠错模式 → 提示/收尾规则 → 通用输出与篇幅控制 → 开场白」顺序拼接发给模型；越靠后优先级越高，仅影响新发起的对话。
+              </p>
+            </div>
+            <div className="admin-prompt-item__meta">
+              <span className="admin-pill is-neutral">共 {promptItems.length} 项</span>
+              <span className={`admin-pill ${customPromptCount > 0 ? 'is-published' : 'is-neutral'}`}>
+                已自定义 {customPromptCount} 项
+              </span>
+            </div>
+          </div>
+
+          <div className="admin-voice-prompt__actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={promptSaving || dirtyPromptKeys.length === 0 || dirtyHasEmpty || dirtyTooLong}
+              onClick={() => {
+                const updates: Record<string, string | null> = {}
+                for (const key of dirtyPromptKeys) updates[key] = getPromptDraft(key)
+                void savePromptBatch(
+                  updates,
+                  `已保存 ${dirtyPromptKeys.length} 项提示词改动，新对话立即生效`,
+                  '__all__',
+                )
+              }}
+            >
+              {promptSaving && promptSavingKey === '__all__' ? <Loader2 size={15} className="spin" /> : <Save size={15} />}
+              {promptSaving && promptSavingKey === '__all__'
+                ? '保存中…'
+                : dirtyPromptKeys.length > 0
+                  ? `保存全部改动（${dirtyPromptKeys.length}）`
+                  : '保存全部改动'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setPreviewOpen((open) => !open)}
+            >
+              {previewOpen ? <EyeOff size={15} /> : <Eye size={15} />}
+              {previewOpen ? '收起拼接预览' : '查看完整拼接预览'}
+            </button>
+          </div>
+
+          {previewOpen && (
+            <div className="admin-prompt-preview" aria-label="完整拼接效果预览">
+              <div className="admin-prompt-preview__controls">
+                <label className="admin-prompt-preview__field">
+                  <span>模型</span>
+                  <select
+                    className="admin-input"
+                    aria-label="预览模型"
+                    value={previewModel}
+                    onChange={(e) => setPreviewModel(e.target.value as 'gemini_duplex' | 'gemini')}
+                  >
+                    <option value="gemini_duplex">全双工 gemini-live-duplex-1</option>
+                    <option value="gemini">Gemini Live 1</option>
+                  </select>
+                </label>
+                <label className="admin-prompt-preview__field">
+                  <span>对话模式</span>
+                  <select
+                    className="admin-input"
+                    aria-label="预览对话模式"
+                    value={previewMode}
+                    onChange={(e) => setPreviewMode(e.target.value as 'free' | 'topic')}
+                  >
+                    <option value="free">自由对话</option>
+                    <option value="topic">场景实战（示例主题）</option>
+                  </select>
+                </label>
+                <label className="admin-prompt-preview__field">
+                  <span>纠错模式</span>
+                  <select
+                    className="admin-input"
+                    aria-label="预览纠错模式"
+                    value={previewCorrection}
+                    onChange={(e) => setPreviewCorrection(e.target.value as 'coach' | 'immersive')}
+                  >
+                    <option value="coach">实时教练</option>
+                    <option value="immersive">沉浸畅聊</option>
+                  </select>
+                </label>
+                <label className="admin-prompt-preview__field">
+                  <span>用户水平</span>
+                  <select
+                    className="admin-input"
+                    aria-label="预览用户水平"
+                    value={previewDifficulty}
+                    onChange={(e) => setPreviewDifficulty(e.target.value as 'beginner' | 'intermediate' | 'advanced')}
+                  >
+                    <option value="beginner">初级 A1–A2</option>
+                    <option value="intermediate">中级 B1–B2</option>
+                    <option value="advanced">高级 C1–C2</option>
+                  </select>
+                </label>
+                <span className={`admin-pill ${previewText.length > MAX_POLICY_CHARS ? 'is-warn' : 'is-neutral'}`}>
+                  总长度 {previewText.length} / {MAX_POLICY_CHARS} 字符
+                </span>
+              </div>
+              <pre className="admin-voice-prompt__preview-code">{previewText}</pre>
+            </div>
+          )}
+
+          <div className="admin-prompt-tabs" role="group" aria-label="筛选提示词分组">
+            {PROMPT_GROUP_ORDER.map((group) => {
+              const count = group.id === 'all'
+                ? promptItems.length
+                : promptItems.filter((item) => item.group === group.id).length
+              const active = promptGroup === group.id
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-pressed={active}
+                  className={`admin-prompt-tab${active ? ' is-active' : ''}`}
+                  onClick={() => setPromptGroup(group.id)}
+                >
+                  {group.label}（{count}）
+                </button>
+              )
+            })}
+          </div>
+
+          {promptFeedback && (
+            <div className={`admin-test-result ${promptFeedbackKind === 'ok' ? 'is-ok' : 'is-bad'}`} role="status">
+              {promptFeedback}
+            </div>
+          )}
+
+          <div className="admin-prompt-list">
+            {visiblePromptItems.map((item) => {
+              const draftValue = getPromptDraft(item.key, item.value)
+              const itemDirty = promptDrafts[item.key] !== undefined && promptDrafts[item.key].trim() !== item.value.trim()
+              const trimmedLen = draftValue.trim().length
+              const isTooLong = trimmedLen > MAX_PROMPT_CHARS
+              const isEmpty = trimmedLen === 0
+              const isLegacyGemini = item.key === 'gemini_system_prompt'
+              const isDuplex = item.key === 'gemini_duplex_system_prompt'
+              const itemBusy = promptSaving && (promptSavingKey === item.key || promptSavingKey === '__all__')
+              return (
+                <article
+                  key={item.key}
+                  className={`admin-prompt-item${isDuplex ? ' is-featured' : ''}`}
+                  aria-label={item.label}
+                >
+                  <div className="admin-prompt-item__head">
+                    <div className="admin-prompt-item__title-block">
+                      <div className="admin-prompt-item__title-row">
+                        <strong>{item.label}</strong>
+                        <code className="admin-prompt-item__key">{item.key}</code>
+                      </div>
+                      <p className="hint" style={{ margin: '3px 0 0', fontSize: 12 }}>
+                        {item.description}
+                        {item.placeholders.length > 0 && ` 支持变量：${item.placeholders.join('、')}`}
+                      </p>
+                    </div>
+                    <div className="admin-prompt-item__meta">
+                      {itemDirty && <span className="admin-pill is-warn">未保存改动</span>}
+                      <span className={`admin-pill ${item.is_custom ? 'is-published' : 'is-neutral'}`}>
+                        {item.is_custom ? '已自定义' : (isLegacyGemini ? '默认提示词' : '默认')}
+                      </span>
+                    </div>
+                  </div>
+                  <textarea
+                    className="admin-voice-prompt__input"
+                    aria-label={promptAriaLabel(item)}
+                    rows={item.group === 'core' ? 8 : 4}
+                    value={draftValue}
+                    onChange={(e) => {
+                      const nextValue = e.target.value
+                      setPromptDrafts((prev) => ({ ...prev, [item.key]: nextValue }))
+                      setPromptFeedback('')
+                    }}
+                  />
+                  <div className="admin-prompt-item__foot">
+                    <span className={`hint admin-prompt-item__count${isTooLong ? ' is-over' : ''}`}>
+                      {trimmedLen} / {MAX_PROMPT_CHARS} 字符
+                    </span>
+                    <div className="admin-voice-prompt__actions">
+                      <button
+                        type="button"
+                        className={isDuplex || isLegacyGemini ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'}
+                        disabled={promptSaving || !itemDirty || isEmpty || isTooLong}
+                        onClick={() => (
+                          isLegacyGemini
+                            ? void savePrompt(draftValue)
+                            : void savePromptBatch(
+                                { [item.key]: draftValue },
+                                `已保存「${item.label}」，新对话立即生效`,
+                                item.key,
+                              )
+                        )}
+                      >
+                        {itemBusy ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+                        {isLegacyGemini ? '保存提示词' : '保存此项'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={promptSaving || (!item.is_custom && !itemDirty)}
+                        onClick={() => (
+                          isLegacyGemini
+                            ? void savePrompt(null)
+                            : void savePromptBatch(
+                                { [item.key]: null },
+                                `已还原「${item.label}」为默认内容`,
+                                item.key,
+                              )
+                        )}
+                      >
+                        <RotateCcw size={14} />
+                        {isLegacyGemini ? '恢复默认' : '还原默认'}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      ) : config.gemini_system_prompt !== undefined && (
         <section className="admin-voice-prompt" aria-label="Gemini Live 系统提示词">
           <div className="admin-voice-prompt__head">
             <div>
@@ -390,7 +752,8 @@ export default function ConversationSettingsPanel() {
             rows={5}
             value={effectivePromptDraft}
             onChange={(e) => {
-              setPromptDraft(e.target.value)
+              const nextValue = e.target.value
+              setPromptDrafts((prev) => ({ ...prev, gemini_system_prompt: nextValue }))
               setPromptFeedback('')
             }}
           />

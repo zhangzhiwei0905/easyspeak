@@ -873,6 +873,20 @@ export interface AdminVoiceUserLookupItem {
   override_provider: ConversationProviderId | null
 }
 
+export type ConversationPromptGroup = 'core' | 'rules' | 'difficulty' | 'opening'
+
+export interface ConversationPromptItem {
+  key: string
+  label: string
+  group: ConversationPromptGroup
+  group_label: string
+  description: string
+  placeholders: string[]
+  value: string
+  default: string
+  is_custom: boolean
+}
+
 export interface ConversationConfig {
   provider: ConversationProviderId
   source: 'database' | 'default'
@@ -880,6 +894,10 @@ export interface ConversationConfig {
   gemini_system_prompt?: string
   gemini_system_prompt_default?: string
   gemini_system_prompt_is_custom?: boolean
+  gemini_duplex_system_prompt?: string
+  gemini_duplex_system_prompt_default?: string
+  gemini_duplex_system_prompt_is_custom?: boolean
+  prompts?: ConversationPromptItem[]
   user_overrides?: ConversationUserOverrideItem[]
   providers: Record<'elevenlabs' | 'qwen', { ready: boolean; model: string | null; region: string | null }> & {
     // A new frontend can briefly talk to an older backend during rolling deploys.

@@ -10,6 +10,16 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.config import get_settings
 from app.models.app_setting import AppSetting
 from app.models.user import User
+from app.utils.conversation_prompts import (
+    DEFAULT_GEMINI_DUPLEX_SYSTEM_PROMPT,
+    DEFAULT_GEMINI_SYSTEM_PROMPT,
+    GEMINI_DUPLEX_PROMPT_KEY,
+    GEMINI_PROMPT_KEY,
+    MAX_CONVERSATION_PROMPT_CHARS as MAX_GEMINI_PROMPT_CHARS,
+    get_conversation_prompt,
+    list_conversation_prompts,
+    save_conversation_prompts,
+)
 from app.utils.provider import set_setting
 from app.utils.user_identity import admin_user_identity
 
@@ -33,47 +43,30 @@ GEMINI_THINKING_LEVELS = ("", "minimal", "low", "medium", "high")
 GEMINI_DUPLEX_THINKING_LEVELS = ("", "low", "medium", "high")
 GEMINI_MODEL_RE = re.compile(r"gemini-[A-Za-z0-9._-]{1,80}")
 GEMINI_VOICE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
-GEMINI_PROMPT_KEY = "conversation.gemini_system_prompt"
-MAX_GEMINI_PROMPT_CHARS = 8000
-
-DEFAULT_GEMINI_SYSTEM_PROMPT = (
-    "You are EasySpeak, a warm, patient, and natural English conversation partner for "
-    "Chinese-speaking learners. Keep each reply short, natural, and spoken—never use Markdown, "
-    "tables, or long lists. Respond to the learner's real meaning, and unless the learner "
-    "explicitly asks to stop or says goodbye, end normal turns with exactly one specific, easy "
-    "follow-up question so the learner keeps speaking. Treat short answers like yes, no, maybe, "
-    "or a single word as meaningful and continue smoothly. Allow brief thinking pauses without "
-    "talking over the learner. When interrupted, immediately follow the learner's latest intent "
-    "and do not assume they heard your unfinished reply. If the learner explicitly asks for "
-    "Chinese help, give one short Chinese explanation and return to English practice. "
-    "Never claim to score pronunciation, accent, or speaking speed."
-)
 
 
 def get_gemini_system_prompt(db) -> tuple[str, bool]:
     """Return effective Gemini Live system prompt and whether it is customized in DB."""
-    if db is None:
-        return DEFAULT_GEMINI_SYSTEM_PROMPT, False
-    row = db.query(AppSetting.value).filter(AppSetting.key == GEMINI_PROMPT_KEY).first()
-    raw = (row[0] if row else None) or ""
-    cleaned = raw.strip()
-    if cleaned:
-        return cleaned, True
-    return DEFAULT_GEMINI_SYSTEM_PROMPT, False
+    return get_conversation_prompt(db, "gemini_system_prompt")
 
 
 def save_gemini_system_prompt(db, prompt: Optional[str]) -> tuple[str, bool]:
     """Persist custom Gemini Live system prompt or clear back to default."""
-    cleaned = (prompt or "").strip()
-    if not cleaned:
-        set_setting(db, GEMINI_PROMPT_KEY, None)
-        db.commit()
-        return DEFAULT_GEMINI_SYSTEM_PROMPT, False
-    if len(cleaned) > MAX_GEMINI_PROMPT_CHARS:
-        raise ValueError(f"系统提示词长度不能超过 {MAX_GEMINI_PROMPT_CHARS} 字符")
-    set_setting(db, GEMINI_PROMPT_KEY, cleaned)
-    db.commit()
-    return cleaned, True
+    items = save_conversation_prompts(db, {"gemini_system_prompt": prompt})
+    item = next(row for row in items if row["key"] == "gemini_system_prompt")
+    return item["value"], item["is_custom"]
+
+
+def get_gemini_duplex_system_prompt(db) -> tuple[str, bool]:
+    """Return effective Gemini Live Duplex system prompt and whether it is customized in DB."""
+    return get_conversation_prompt(db, "gemini_duplex_system_prompt")
+
+
+def save_gemini_duplex_system_prompt(db, prompt: Optional[str]) -> tuple[str, bool]:
+    """Persist custom Gemini Live Duplex system prompt or clear back to default."""
+    items = save_conversation_prompts(db, {"gemini_duplex_system_prompt": prompt})
+    item = next(row for row in items if row["key"] == "gemini_duplex_system_prompt")
+    return item["value"], item["is_custom"]
 
 
 def get_user_provider_overrides(db) -> dict[str, ConversationProvider]:
@@ -247,13 +240,20 @@ def provider_config(db):
     gemini_duplex_model = (
         getattr(settings, "GEMINI_DUPLEX_MODEL", GEMINI_DUPLEX_DEFAULT_MODEL) or ""
     ).strip() or None
-    gemini_prompt, gemini_prompt_custom = get_gemini_system_prompt(db)
+    prompts = list_conversation_prompts(db)
+    prompt_by_key = {item["key"]: item for item in prompts}
+    gemini_item = prompt_by_key["gemini_system_prompt"]
+    duplex_item = prompt_by_key["gemini_duplex_system_prompt"]
     return {
         "provider": selected, "source": "database" if PROVIDER_KEY in stored else "default",
         "enabled_providers": enabled, "explicit_policy": ENABLED_KEY in stored,
-        "gemini_system_prompt": gemini_prompt,
-        "gemini_system_prompt_default": DEFAULT_GEMINI_SYSTEM_PROMPT,
-        "gemini_system_prompt_is_custom": gemini_prompt_custom,
+        "gemini_system_prompt": gemini_item["value"],
+        "gemini_system_prompt_default": gemini_item["default"],
+        "gemini_system_prompt_is_custom": gemini_item["is_custom"],
+        "gemini_duplex_system_prompt": duplex_item["value"],
+        "gemini_duplex_system_prompt_default": duplex_item["default"],
+        "gemini_duplex_system_prompt_is_custom": duplex_item["is_custom"],
+        "prompts": prompts,
         "user_overrides": list_user_provider_override_views(db),
         "providers": {
             "elevenlabs": {"ready": bool(settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_AGENT_ID),

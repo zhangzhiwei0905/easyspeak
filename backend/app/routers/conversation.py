@@ -186,11 +186,17 @@ def _sanitize_audio_diagnostics(payload: Any) -> dict:
 
 
 def _policy_base_prompt(db: Session, provider: str) -> str:
-    from app.utils.conversation_provider import DEFAULT_GEMINI_SYSTEM_PROMPT, get_gemini_system_prompt
+    from app.utils.conversation_provider import (
+        DEFAULT_GEMINI_SYSTEM_PROMPT,
+        get_gemini_duplex_system_prompt,
+        get_gemini_system_prompt,
+    )
     from app.utils.fish_audio import TUTOR_INSTRUCTIONS as FISH_TUTOR_INSTRUCTIONS
     from app.utils.qwen_relay import TUTOR_INSTRUCTIONS as QWEN_TUTOR_INSTRUCTIONS
 
-    if provider in ("gemini", "gemini_duplex"):
+    if provider == "gemini_duplex":
+        return get_gemini_duplex_system_prompt(db)[0]
+    if provider == "gemini":
         return get_gemini_system_prompt(db)[0]
     if provider == "qwen":
         return QWEN_TUTOR_INSTRUCTIONS
@@ -219,6 +225,7 @@ def _build_pair_policy(
         mode=mode,
         correction_mode=resolved_mode,
         scenario=scenario if mode == "topic" else None,
+        db=db,
     )
 
 
@@ -656,9 +663,9 @@ async def create_conversation_session(response: Response, payload: Optional[Sess
             if content is None:
                 raise HTTPException(404, "暂无可用的学习主题", headers=NO_STORE)
         bound_content_id = content.id
-        snapshot = build_topic_scenario(content, learner_difficulty=learner_diff)
+        snapshot = build_topic_scenario(content, learner_difficulty=learner_diff, db=db)
     elif has_explicit_diff and provider in TOPIC_MODE_PROVIDERS:
-        snapshot = build_free_session_context(base_prompt, learner_difficulty=learner_diff)
+        snapshot = build_free_session_context(base_prompt, learner_difficulty=learner_diff, db=db)
 
     snapshot_json = json.dumps(snapshot, ensure_ascii=False) if snapshot is not None else None
     public_scenario = public_scenario_view(snapshot)

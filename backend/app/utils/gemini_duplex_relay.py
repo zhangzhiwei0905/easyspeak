@@ -19,12 +19,12 @@ from app.database import SessionLocal
 from app.models.quota import ConversationSession
 from app.utils.conversation_policy import parse_policy_snapshot
 from app.utils.conversation_provider import (
-    DEFAULT_GEMINI_SYSTEM_PROMPT,
+    DEFAULT_GEMINI_DUPLEX_SYSTEM_PROMPT,
     GEMINI_DUPLEX_DEFAULT_MODEL,
     gemini_duplex_thinking_level,
     gemini_duplex_url,
     gemini_proxy,
-    get_gemini_system_prompt,
+    get_gemini_duplex_system_prompt,
 )
 from app.utils.conversation_sessions import finalize_relay, lock_quota, now
 from app.utils.conversation_transcripts import RelayTranscript, queue_relay_snapshot
@@ -220,7 +220,7 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
             thinking_level = gemini_duplex_thinking_level(settings)
             voice = (getattr(settings, "GEMINI_DUPLEX_VOICE", "Fola") or "Fola").strip()
             language = (getattr(settings, "GEMINI_DUPLEX_LANGUAGE", "en-US") or "en-US").strip()
-            instructions = (admin_test.system_prompt or DEFAULT_GEMINI_SYSTEM_PROMPT).strip()
+            instructions = (admin_test.system_prompt or DEFAULT_GEMINI_DUPLEX_SYSTEM_PROMPT).strip()
             opening_prompt = GEMINI_OPENING_PROMPT
             limit = admin_test.limit_seconds
         else:
@@ -258,7 +258,7 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                     else:
                         opening_prompt = GEMINI_OPENING_PROMPT
                 else:
-                    instructions, _ = get_gemini_system_prompt(db)
+                    instructions, _ = get_gemini_duplex_system_prompt(db)
                     opening_prompt = GEMINI_OPENING_PROMPT
                 limit = session.session_limit_seconds
 

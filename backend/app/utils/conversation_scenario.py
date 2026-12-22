@@ -3,32 +3,20 @@ import json
 from typing import Optional
 
 from app.models.daily import DailyContent
+from app.utils.conversation_prompts import (
+    DEFAULT_ROLEPLAY_RULES,
+    DEFAULT_TOPIC_OPENING_TEMPLATE,
+    DIFFICULTY_CONVERSATION_GUIDANCE,
+    OPENING_BY_TIER,
+    get_all_conversation_prompt_values,
+    get_conversation_prompt,
+)
 from app.utils.difficulty import (
     DEFAULT_DIFFICULTY,
     cefr_for_difficulty,
     label_for_difficulty,
     normalize_difficulty,
 )
-
-DIFFICULTY_CONVERSATION_GUIDANCE = {
-    "beginner": (
-        "Learner level: Beginner (CEFR A1-A2). Speak slightly slower and clearer with short, "
-        "everyday sentences (around 6-12 words each). Use high-frequency basic vocabulary and "
-        "simple grammar. Ask one easy, concrete question at a time, and offer simple choices "
-        "when helpful. Keep explanations ultra-short and adapt the pace to the learner."
-    ),
-    "intermediate": (
-        "Learner level: Intermediate (CEFR B1-B2). Use natural everyday spoken English "
-        "(1-3 concise sentences per turn) with common idioms and phrasal verbs. Keep the "
-        "conversation flowing with one clear follow-up question per turn and vocabulary that "
-        "stretches the learner without becoming formal or academic."
-    ),
-    "advanced": (
-        "Learner level: Advanced (CEFR C1-C2). Speak at a natural native pace with rich, "
-        "authentic colloquial expressions, nuanced tone, and varied sentence structures. "
-        "Ask engaging follow-up questions that invite elaboration, opinion, or subtle negotiation."
-    ),
-}
 
 
 def resolve_learner_difficulty(difficulty: Optional[str]) -> tuple[str, str, str]:
@@ -37,35 +25,24 @@ def resolve_learner_difficulty(difficulty: Optional[str]) -> tuple[str, str, str
     return tier, cefr_for_difficulty(tier), label_for_difficulty(tier)
 
 
-def build_difficulty_guidance(difficulty: Optional[str]) -> str:
+def build_difficulty_guidance(difficulty: Optional[str], *, db=None) -> str:
     """Return English prompt guidance tailored to the user's current level."""
     tier, _, _ = resolve_learner_difficulty(difficulty)
+    if db is not None:
+        return get_conversation_prompt(db, f"difficulty_{tier}")[0]
     return DIFFICULTY_CONVERSATION_GUIDANCE[tier]
 
 
-def build_free_session_context(base_prompt: str, *, learner_difficulty: Optional[str]) -> dict:
+def build_free_session_context(base_prompt: str, *, learner_difficulty: Optional[str], db=None) -> dict:
     """Adapt free-talk system prompt and opening cue to the user's current English level."""
     tier, cefr, label_zh = resolve_learner_difficulty(learner_difficulty)
-    guidance = build_difficulty_guidance(tier)
+    values = get_all_conversation_prompt_values(db)
+    guidance = values[f"difficulty_{tier}"][0]
     cleaned_base = (base_prompt or "").strip()
     system_prompt = (
         f"{cleaned_base}\n\n"
         f"[Learner English Level Adaptation]\n{guidance}"
     ).strip()
-    opening_by_tier = {
-        "beginner": (
-            "Start our free English conversation with a warm, simple greeting in 1-2 short "
-            "easy sentences (CEFR A1-A2) and ask one very easy everyday question."
-        ),
-        "intermediate": (
-            "Start our free English conversation with a warm, natural greeting (CEFR B1-B2) "
-            "and ask one easy, open everyday question."
-        ),
-        "advanced": (
-            "Start our free English conversation with a natural, engaging greeting (CEFR C1-C2) "
-            "and ask one interesting conversational question."
-        ),
-    }
     return {
         "version": 1,
         "mode": "free",
@@ -73,7 +50,7 @@ def build_free_session_context(base_prompt: str, *, learner_difficulty: Optional
         "learner_cefr": cefr,
         "learner_difficulty_label": label_zh,
         "system_prompt": system_prompt,
-        "opening_prompt": opening_by_tier[tier],
+        "opening_prompt": values[f"opening_free_{tier}"][0],
     }
 
 
@@ -132,12 +109,15 @@ def scenario_preview_from_content(content: DailyContent, *, learner_difficulty: 
     }
 
 
-def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[str]) -> dict:
+def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[str], db=None) -> dict:
     """Build full role-play prompt + client-safe preview snapshot for a daily lesson."""
     preview = scenario_preview_from_content(content, learner_difficulty=learner_difficulty)
     tier = preview["learner_difficulty"]
     cefr = preview["learner_cefr"]
-    guidance = build_difficulty_guidance(tier)
+    values = get_all_conversation_prompt_values(db)
+    guidance = values[f"difficulty_{tier}"][0]
+    roleplay_rules = values["roleplay_rules"][0]
+    opening_template = values["opening_topic"][0]
 
     phrase_lines = "\n".join(
         f"- {item['phrase']}" + (f" ({item['meaning']})" if item["meaning"] else "")
@@ -156,25 +136,14 @@ def build_topic_scenario(content: DailyContent, *, learner_difficulty: Optional[
         "confidently and practice using today's target phrases and words naturally in context.\n\n"
         f"[Today's Target Phrases to Encourage]\n{phrase_lines}\n"
         f"Key words: {word_lines}\n\n"
-        "[Role-Play Rules]\n"
-        "1. Stay fully in character for this real-life situation from your very first word. "
-        "Never announce 'Let's start a role-play' or act like a quiz host.\n"
-        "2. Speak natural conversational English only. Never use Markdown, bullet points, or tables.\n"
-        "3. Keep each turn concise (1-3 spoken sentences) and end normal turns with exactly one "
-        "clear, scene-appropriate follow-up question.\n"
-        "4. Naturally weave in 1 target phrase or create openings where the learner can use them, "
-        "without dumping all phrases at once.\n"
-        "5. Treat short answers as meaningful and keep the scene moving smoothly. Allow brief "
-        "thinking pauses without talking over the learner; if interrupted, follow their latest intent.\n"
-        "6. If the learner explicitly asks for Chinese help, give one brief Chinese hint and return "
-        "immediately to the scene."
+        f"{roleplay_rules}"
     )
     system_prompt = f"{scenario_section}\n\n[Learner English Level Adaptation]\n{guidance}"
 
     opening_prompt = (
-        f"Begin the '{preview['theme_en']}' scenario right now, speaking strictly in character "
-        f"at CEFR {cefr} level. Open with a realistic 1-2 sentence line in this situation and ask "
-        "one easy question that invites the learner to respond."
+        opening_template
+        .replace("{theme_en}", str(preview["theme_en"]))
+        .replace("{cefr}", str(cefr))
     )
 
     return {

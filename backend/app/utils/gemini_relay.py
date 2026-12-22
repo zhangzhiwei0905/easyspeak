@@ -59,7 +59,8 @@ _running: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
 GEMINI_TUTOR_INSTRUCTIONS = DEFAULT_GEMINI_SYSTEM_PROMPT
 
 GEMINI_OPENING_PROMPT = (
-    "Start our English conversation with a short, warm greeting and one easy question."
+    "Start our English conversation with a warm 1-2 sentence greeting (under 20 words total) "
+    "and ask one easy question."
 )
 
 

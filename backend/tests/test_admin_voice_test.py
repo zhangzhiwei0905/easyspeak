@@ -336,3 +336,103 @@ class AdminVoiceTestSuite(unittest.TestCase):
             self.assertEqual(providers.provider_config(db)["provider"], "elevenlabs")
             self.assertEqual(db.query(ConversationSession).count(), 0)
             self.assertEqual(db.query(UserQuota).count(), 0)
+
+    def test_full_conversation_prompts_crud_validation_and_duplex_test_default(self):
+        from app.utils import conversation_prompts, gemini_duplex_relay
+
+        self.settings.GEMINI_DUPLEX_MODEL = "gemini-live-duplex-1"
+        self.settings.GEMINI_DUPLEX_VOICE = "Fola"
+        self.settings.GEMINI_DUPLEX_LANGUAGE = "en-US"
+        self.settings.GEMINI_DUPLEX_API_VERSION = "v1beta"
+        self.settings.GEMINI_DUPLEX_THINKING_LEVEL = "low"
+
+        res = self.client.get("/api/v1/admin/conversation/config", headers=self.headers)
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["gemini_duplex_system_prompt"], conversation_prompts.DEFAULT_GEMINI_DUPLEX_SYSTEM_PROMPT)
+        self.assertEqual(body["gemini_duplex_system_prompt_default"], conversation_prompts.DEFAULT_GEMINI_DUPLEX_SYSTEM_PROMPT)
+        self.assertFalse(body["gemini_duplex_system_prompt_is_custom"])
+        prompts = body["prompts"]
+        self.assertEqual(len(prompts), 15)
+        self.assertEqual(prompts[0]["key"], "gemini_duplex_system_prompt")
+        self.assertEqual(prompts[1]["key"], "gemini_system_prompt")
+
+        # Empty update rejected
+        self.assertEqual(
+            self.client.put("/api/v1/admin/conversation/prompts", headers=self.headers, json={"prompts": {}}).status_code,
+            422,
+        )
+        # Unknown key rejected atomically (no partial write)
+        bad_key = self.client.put(
+            "/api/v1/admin/conversation/prompts",
+            headers=self.headers,
+            json={"prompts": {"gemini_duplex_system_prompt": "Should not save", "unknown_prompt": "nope"}},
+        )
+        self.assertEqual(bad_key.status_code, 422)
+        after_bad = self.client.get("/api/v1/admin/conversation/config", headers=self.headers).json()
+        self.assertFalse(after_bad["gemini_duplex_system_prompt_is_custom"])
+
+        # Oversized string rejected atomically
+        too_long = "x" * (conversation_prompts.MAX_CONVERSATION_PROMPT_CHARS + 1)
+        bad_len = self.client.put(
+            "/api/v1/admin/conversation/prompts",
+            headers=self.headers,
+            json={"prompts": {"output_rules": "Should not save", "gemini_duplex_system_prompt": too_long}},
+        )
+        self.assertEqual(bad_len.status_code, 422)
+        after_len = self.client.get("/api/v1/admin/conversation/config", headers=self.headers).json()
+        output_item = next(item for item in after_len["prompts"] if item["key"] == "output_rules")
+        self.assertFalse(output_item["is_custom"])
+
+        # Batch save multiple prompts
+        custom_duplex = "DUPLEX_CUSTOM_PROMPT: reply in 1 tiny sentence."
+        custom_output = "[Output Rules]\nCUSTOM_OUTPUT_RULE: under 20 words."
+        custom_topic_open = "Start '{theme_en}' at {cefr} with {literal_braces}."
+        saved = self.client.put(
+            "/api/v1/admin/conversation/prompts",
+            headers=self.headers,
+            json={"prompts": {
+                "gemini_duplex_system_prompt": custom_duplex,
+                "output_rules": custom_output,
+                "opening_topic": custom_topic_open,
+            }},
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        saved_body = saved.json()
+        self.assertEqual(saved_body["gemini_duplex_system_prompt"], custom_duplex)
+        self.assertTrue(saved_body["gemini_duplex_system_prompt_is_custom"])
+        by_key = {item["key"]: item for item in saved_body["prompts"]}
+        self.assertEqual(by_key["output_rules"]["value"], custom_output)
+        self.assertTrue(by_key["output_rules"]["is_custom"])
+        self.assertEqual(by_key["opening_topic"]["value"], custom_topic_open)
+        self.assertTrue(by_key["opening_topic"]["is_custom"])
+
+        # Admin test-sessions for gemini_duplex without draft prompt uses saved duplex prompt (not gemini prompt)
+        with (
+            patch.object(gemini_duplex_relay, "get_settings", return_value=self.settings),
+            patch.object(gemini_duplex_relay, "SessionLocal", self.Session),
+        ):
+            boot = self.client.post(
+                "/api/v1/admin/conversation/test-sessions",
+                headers=self.headers,
+                json={"provider": "gemini_duplex"},
+            )
+            self.assertEqual(boot.status_code, 200, boot.text)
+            ticket = boot.json()["connection"]["ticket"]
+            entry = admin_voice_test.consume_admin_ticket(ticket)
+            self.assertIsNotNone(entry)
+            self.assertEqual(entry.system_prompt, custom_duplex)
+
+        # Reset via null / blank string
+        reset = self.client.put(
+            "/api/v1/admin/conversation/prompts",
+            headers=self.headers,
+            json={"prompts": {"gemini_duplex_system_prompt": None, "output_rules": "   "}},
+        )
+        self.assertEqual(reset.status_code, 200, reset.text)
+        reset_body = reset.json()
+        self.assertFalse(reset_body["gemini_duplex_system_prompt_is_custom"])
+        self.assertEqual(reset_body["gemini_duplex_system_prompt"], conversation_prompts.DEFAULT_GEMINI_DUPLEX_SYSTEM_PROMPT)
+        reset_output = next(item for item in reset_body["prompts"] if item["key"] == "output_rules")
+        self.assertFalse(reset_output["is_custom"])
+        self.assertEqual(reset_output["value"], conversation_prompts.OUTPUT_RULES)

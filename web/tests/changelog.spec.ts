@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.6 Ark thinking-off, Gemini audit proxy fix and evaluator resilience', () => {
+test('current release notes describe v0.29.7 ElevenLabs Bella v4/v4_turbo TTS, period fix and OSS cache', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.6')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-22 17:07:09')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.7')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-22 19:48:58')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['火山方舟', '关闭深度思考', '绕过代理', '独立思考开关', '无损归一化', '套用分层推荐']) {
+  for (const change of ['Bella', 'eleven_v4', 'eleven_v4_turbo', '误删陈述句末尾句号', '阿里云 OSS', '并发请求合并']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.6 release notes describe v0.29.6 Ark thinking-off, Gemini audit proxy fix and evaluator resilience', () => {
+  const v0296 = APP_CHANGELOG.find((entry) => entry.version === '0.29.6')
+  expect(v0296?.date).toBe('2026-12-22 17:07:09')
+  expect(v0296?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['火山方舟', '关闭深度思考', '绕过代理', '独立思考开关', '无损归一化', '套用分层推荐']) {
+    expect(v0296?.summary).toContain(change)
   }
 })
 

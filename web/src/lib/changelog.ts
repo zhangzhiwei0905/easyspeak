@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.7',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-22 19:48:58',
+    summary: '例句发音全面升级为 ElevenLabs Bella 女声并实现自然句尾降调：1. 短语与例句主源切换为 ElevenLabs 最新一代 v4 架构（美音 Bella / 英音 Alice），固定课程与训练营例句使用旗舰 eleven_v4、AI 复盘/角色扮演/即时反馈使用低延迟 eleven_v4_turbo，单词保留有道词典重音；2. 修复前端清理例句文案时误删陈述句末尾句号的问题，并为裸短语自动补齐句末停顿标点，彻底解决句尾声调悬空不降的问题；3. 后端升级为 L1 内存 + L2 阿里云 OSS 持久化三级缓存与并发请求合并，前端同步升级 PWA 语音缓存并支持发布预热，在保障最高音质的同时大幅提升加载速度。',
+  },
+  {
     version: '0.29.6',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-22 17:07:09',

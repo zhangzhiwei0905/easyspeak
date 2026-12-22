@@ -104,6 +104,7 @@ function AdminDayAuditModalInner({
   const [providers, setProviders] = useState<AIProviderItem[]>([])
   const [providerId, setProviderId] = useState('')
   const [modelName, setModelName] = useState('')
+  const [thinkingChoice, setThinkingChoice] = useState<'' | 'true' | 'false'>('')
 
   const [jobId, setJobId] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
@@ -221,6 +222,7 @@ function AdminDayAuditModalInner({
       }>(`/admin/content/day/${targetDate}/ai-audit`, {
         provider_id: providerId || undefined,
         model: modelName.trim() || undefined,
+        thinking_enabled: thinkingChoice === '' ? undefined : thinkingChoice === 'true',
       })
       setRunningModel(resp.model || modelName.trim() || defaultResolved?.model || '')
       setJobId(resp.job_id)
@@ -333,6 +335,21 @@ function AdminDayAuditModalInner({
                 onChange={(e) => setModelName(e.target.value)}
               />
             )}
+          </label>
+
+          <label className="admin-field">
+            <span className="admin-field__label">思考开关</span>
+            <select
+              className="admin-input"
+              aria-label="审核思考开关"
+              disabled={Boolean(jobId)}
+              value={thinkingChoice}
+              onChange={(e) => setThinkingChoice(e.target.value as '' | 'true' | 'false')}
+            >
+              <option value="">跟随供应商</option>
+              <option value="true">开启思考</option>
+              <option value="false">关闭思考（提速）</option>
+            </select>
           </label>
         </div>
 

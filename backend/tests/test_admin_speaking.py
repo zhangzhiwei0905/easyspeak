@@ -528,6 +528,25 @@ class AdminSpeakingApiTest(unittest.TestCase):
         self.assertEqual(len(result.questions), 20)
         self.assertEqual(model, "deepseek-chat")
 
+    def test_start_job_records_scene_routed_model_name(self):
+        with self.Session() as db:
+            category = db.query(SpeakingScene).first()
+            category_id = category.id
+            set_setting(
+                db,
+                "ai.scene_models",
+                '{"speaking_question_gen":{"provider_id":"default","model":"gemini-4-helium","thinking_enabled":true}}',
+            )
+            db.commit()
+
+        with (
+            patch.object(speaking_gen_jobs, "_run_job"),
+            patch.object(speaking_gen_jobs, "_report_progress"),
+        ):
+            job = speaking_gen_jobs.start_generation_job(category_id, focus="点餐")
+
+        self.assertEqual(job["model"], "gemini-4-helium")
+
 
 if __name__ == "__main__":
     unittest.main()

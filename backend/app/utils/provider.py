@@ -1268,7 +1268,13 @@ def _build_protocol_request(
         if not thinking_enabled:
             lower_url = base_url.lower()
             lower_model = (cfg.model or "").strip().lower()
-            if "bigmodel.cn" in lower_url or lower_model.startswith("glm"):
+            if (
+                "bigmodel.cn" in lower_url
+                or "volces.com" in lower_url
+                or "volcengine.com" in lower_url
+                or lower_model.startswith("glm")
+                or lower_model.startswith("doubao")
+            ):
                 payload["thinking"] = {"type": "disabled"}
             elif "dashscope" in lower_url or lower_model.startswith("qwen"):
                 payload["enable_thinking"] = False

@@ -368,7 +368,7 @@ def start_generation_job(
             running_id = _running.get(category_id)
             if running_id:
                 return dict(_jobs[running_id])
-            cfg = resolve_provider(session)
+            cfg = resolve_provider(session, scene_key="speaking_question_gen")
             job_id = uuid.uuid4().hex[:12]
             job = {
                 "id": job_id,

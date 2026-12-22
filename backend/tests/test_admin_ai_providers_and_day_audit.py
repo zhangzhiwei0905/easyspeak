@@ -529,6 +529,28 @@ class MultiProtocolUnitTest(unittest.IsolatedAsyncioTestCase):
         _, _, p_qwen_off = _build_protocol_request(qwen_off, msgs, max_tokens=1200, temperature=0.4, stream=False)
         self.assertIs(p_qwen_off.get("enable_thinking"), False)
 
+        ark_off = ProviderConfig(
+            "https://ark.cn-beijing.volces.com/api/plan/v3",
+            "ak-1",
+            "deepseek-v4.1-flash-1214",
+            0.4,
+            protocol="openai_compatible",
+            thinking_enabled=False,
+        )
+        _, _, p_ark_off = _build_protocol_request(ark_off, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertEqual(p_ark_off.get("thinking"), {"type": "disabled"})
+
+        ark_on = ProviderConfig(
+            "https://ark.cn-beijing.volces.com/api/plan/v3",
+            "ak-1",
+            "deepseek-v4.1-flash-1214",
+            0.4,
+            protocol="openai_compatible",
+            thinking_enabled=True,
+        )
+        _, _, p_ark_on = _build_protocol_request(ark_on, msgs, max_tokens=1200, temperature=0.4, stream=False)
+        self.assertNotIn("thinking", p_ark_on)
+
         other_off = ProviderConfig(
             "https://newapi.example.com/v1",
             "ok-1",
@@ -1534,6 +1556,75 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         self.assertEqual(len(seen_payloads), 2)
         self.assertEqual(seen_payloads[0]["response_format"], {"type": "json_object"})
         self.assertNotIn("response_format", seen_payloads[1])
+
+    def test_day_audit_uses_pooled_proxy_client_and_thinking_override(self):
+        import asyncio
+        from app.utils import content_audit
+
+        target = date(2026, 12, 28)
+        with self.SessionLocal() as db:
+            stage_content(db, ContentImport.model_validate(_build_day(target, difficulty="intermediate", cefr_level="B1-B2", seed="p")))
+            db.commit()
+            batch = content_audit.build_day_audit_batch(db, target)
+            item = batch["items"][0]
+
+        seen = []
+
+        async def fake_stream(cfg, messages, **kwargs):
+            seen.append({
+                "client": kwargs.get("client"),
+                "thinking_enabled": cfg.thinking_enabled,
+                "protocol": cfg.protocol,
+                "model": cfg.model,
+            })
+            return json.dumps({
+                "run_id": batch["run_id"],
+                "auditor_model": cfg.model,
+                "results": [{
+                    "revision_id": item["revision_id"],
+                    "expected_payload_hash": item["payload_hash"],
+                    "verdict": "pass",
+                    "overall_score": 88,
+                    "post_revision_score": 88,
+                    "dimension_scores": {
+                        "topic_relevance": 90,
+                        "difficulty_fit": 88,
+                        "authenticity": 86,
+                        "quiz_readiness": 88,
+                        "accuracy": 88,
+                    },
+                    "summary": "整体质量优良，符合目标难度标准。",
+                    "cross_tier_note": "",
+                    "phrase_reviews": [],
+                    "word_reviews": [],
+                    "meta_updates": {"introduction": None, "practice_tips": None},
+                }],
+            }, ensure_ascii=False)
+
+        fake_cfg = ProviderConfig(
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api_key="gk-test",
+            model="gemini-4-neon",
+            temperature=0.4,
+            protocol="gemini",
+            provider_id="gem-1",
+            provider_name="Gemini",
+            thinking_enabled=False,
+        )
+
+        with (
+            self.SessionLocal() as db,
+            patch.object(content_audit, "resolve_provider", return_value=fake_cfg),
+            patch.object(content_audit, "chat_completion_stream", side_effect=fake_stream),
+            patch.object(content_audit.httpx, "AsyncClient", side_effect=AssertionError("must not bypass pooled proxy client")),
+        ):
+            result = asyncio.run(content_audit.run_day_ai_audit(db, target, thinking_enabled=True))
+
+        self.assertEqual(result["audited_count"], 1)
+        self.assertEqual(len(seen), 1)
+        self.assertIsNone(seen[0]["client"])
+        self.assertIs(seen[0]["thinking_enabled"], True)
+        self.assertEqual(seen[0]["protocol"], "gemini")
 
 
 if __name__ == "__main__":

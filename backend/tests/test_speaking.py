@@ -540,18 +540,26 @@ class SpeakingApiTest(unittest.TestCase):
         noisy_payload = payload_for(modal=False).model_dump()
         noisy_payload["score"] = 99
         noisy_payload["verdict"] = "excellent"
+        noisy_payload["total"] = 99
         noisy_payload["dimension_scores"]["semantic_accuracy"] = 27.6
+        noisy_payload["dimension_scores"]["naturalness"] = 18
+        noisy_payload["dimension_scores"]["context_fit"] = 12
         noisy_payload["alternative_versions"] = ["Alt one.", "", "Alt two.", "Alt three."]
         noisy_payload["diagnoses"] = [
-            {"original": "a", "issue_type": "other", "problem_zh": "p1", "contrast": {}},
-            {"original": "b", "issue_type": "grammar", "problem_zh": "p2", "contrast": None},
+            {"original": "   ", "issue_type": "grammar", "problem_zh": "空原文应丢弃", "contrast": None},
+            {"original": "a", "issue_type": "vocabulary", "problem_zh": "p1", "contrast": {}},
+            {"original": "b", "issue_type": "fluency", "problem_zh": "p2", "contrast": None},
             {"original": "c", "issue_type": "word_choice", "problem_zh": "p3", "contrast": None},
             {"original": "d", "issue_type": "structure", "problem_zh": "p4", "contrast": None},
         ]
         parsed_noisy = speaking_evaluator._parse_payload(json.dumps(noisy_payload, ensure_ascii=False))
         self.assertEqual(parsed_noisy.dimension_scores.semantic_accuracy, 28)
+        self.assertEqual(parsed_noisy.dimension_scores.naturalness, 15)
+        self.assertEqual(parsed_noisy.dimension_scores.context_fit, 10)
         self.assertEqual(parsed_noisy.alternative_versions, ["Alt one.", "Alt two."])
         self.assertEqual(len(parsed_noisy.diagnoses), 3)
+        self.assertEqual(parsed_noisy.diagnoses[0].issue_type, "word_choice")
+        self.assertEqual(parsed_noisy.diagnoses[1].issue_type, "other")
         self.assertIsNone(parsed_noisy.diagnoses[0].contrast)
 
         audio_claim = payload_for().model_dump()

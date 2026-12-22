@@ -1415,6 +1415,7 @@ async def run_day_ai_audit(
     *,
     provider_id: Optional[str] = None,
     model: Optional[str] = None,
+    thinking_enabled: Optional[bool] = None,
     difficulties: Optional[list[str]] = None,
     on_progress: Optional[Callable[[int], None]] = None,
     on_status: Optional[Callable[..., None]] = None,
@@ -1428,6 +1429,8 @@ async def run_day_ai_audit(
         provider_id=provider_id,
         model=model,
     )
+    if isinstance(thinking_enabled, bool):
+        cfg.thinking_enabled = thinking_enabled
     if not cfg.api_key:
         raise ProviderError("所选模型供应商未配置 API Key，请先在「AI 模型与提示词」完善配置")
     if not (cfg.model or "").strip():
@@ -1503,7 +1506,7 @@ async def run_day_ai_audit(
             force_persist=True,
         )
 
-    async def _audit_one_tier(batch_item: dict, shared_client: httpx.AsyncClient) -> tuple[dict, RevisionAuditSubmitRequest]:
+    async def _audit_one_tier(batch_item: dict) -> tuple[dict, RevisionAuditSubmitRequest]:
         diff = batch_item["difficulty"]
         tier_label = _TIER_LABELS.get(diff, diff)
         clean_item = {k: v for k, v in batch_item.items() if not k.startswith("_")}
@@ -1576,7 +1579,7 @@ async def run_day_ai_audit(
                     item_count=1,
                     on_progress=_on_tier_delta,
                     on_thinking=_on_tier_thinking,
-                    client=shared_client,
+                    client=None,
                 )
             except ProviderError as exc:
                 msg = str(exc)
@@ -1655,10 +1658,9 @@ async def run_day_ai_audit(
 
         raise ProviderError(f"AI 审计失败：{last_error}")
 
-    async with httpx.AsyncClient(timeout=240.0) as shared_client:
-        validated_pairs = list(
-            await asyncio.gather(*(_audit_one_tier(item, shared_client) for item in batch["items"]))
-        )
+    validated_pairs = list(
+        await asyncio.gather(*(_audit_one_tier(item) for item in batch["items"]))
+    )
 
     _emit_status(
         stage="saving",

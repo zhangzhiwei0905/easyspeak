@@ -420,6 +420,46 @@ export default function AdminAISettingsPanel() {
     showToast(`已将 ${fastRoutes.length} 个效率场景设为「${zhipu.name} · glm-5.3-flash · 关思考」，点击右上角「保存全部配置」生效`)
   }
 
+  const arkProvider = enabledProviders.find(
+    (p) => p.base_url.toLowerCase().includes('volces.com') || p.base_url.toLowerCase().includes('volcengine.com') || p.name.includes('火山'),
+  )
+  const zhipuProvider = enabledProviders.find(
+    (p) => p.base_url.toLowerCase().includes('bigmodel.cn') || p.name.includes('智谱'),
+  )
+  const canApplyHybridPreset = Boolean(arkProvider && zhipuProvider)
+
+  const applyHybridDomesticPreset = () => {
+    if (!arkProvider || !zhipuProvider) return
+    const lightKeys = new Set(['conversation_hints', 'conversation_translation', 'camp_roleplay_turn'])
+    const fastRoutes = sceneRoutes.filter((item) => item.recommended_fast)
+    if (fastRoutes.length === 0) return
+    const arkModel = arkProvider.default_model || 'deepseek-v4.1-flash-1214'
+    const nextMap: Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null }> = {}
+    for (const item of fastRoutes) {
+      if (lightKeys.has(item.scene_key)) {
+        nextMap[item.scene_key] = {
+          provider_id: arkProvider.id,
+          model: arkModel,
+          thinking_enabled: false,
+        }
+      } else {
+        nextMap[item.scene_key] = {
+          provider_id: zhipuProvider.id,
+          model: 'glm-5.3-flash',
+          thinking_enabled: false,
+        }
+      }
+    }
+    setDraft((prev) => ({
+      ...prev,
+      scene_models: {
+        ...(prev.scene_models ?? {}),
+        ...nextMap,
+      },
+    }))
+    showToast(`已套用分层推荐：轻交互走「${arkProvider.name} · ${arkModel} · 关思考」，评分/复盘走「${zhipuProvider.name} · glm-5.3-flash · 关思考」，点击「保存全部配置」生效`)
+  }
+
   const overridingContentPrompts = (cfg?.prompts ?? []).filter((p) => {
     if (!CONTENT_PROMPT_KEYS.has(p.key)) return false
     const binding = effectivePromptBinding(p.key, p.model_binding)
@@ -1505,6 +1545,16 @@ export default function AdminAISettingsPanel() {
                 <Zap size={14} />
                 效率场景一键套用国内极速（glm-5.3-flash · 关思考）
               </button>
+              {canApplyHybridPreset && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={applyHybridDomesticPreset}
+                >
+                  <Zap size={14} />
+                  套用分层推荐（轻交互火山 / 评分智谱）
+                </button>
+              )}
               {draft.scene_models && Object.keys(draft.scene_models).length > 0 && (
                 <button
                   type="button"
@@ -2141,7 +2191,7 @@ export default function AdminAISettingsPanel() {
                 </div>
               </div>
               <p className="hint" style={{ fontSize: 12, margin: 0 }}>
-                关闭后对 Gemini 注入 thinkingBudget=0、对智谱 GLM 注入 thinking=disabled、对百炼 Qwen 关闭思考，显著降低响应耗时
+                关闭后对 Gemini 注入 thinkingBudget=0、对智谱 GLM 与火山方舟（DeepSeek/豆包）注入 thinking=disabled、对百炼 Qwen 关闭思考，显著降低响应耗时
               </p>
 
               {modalTestResult && (

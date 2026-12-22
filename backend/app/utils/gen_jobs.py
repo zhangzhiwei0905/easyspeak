@@ -798,6 +798,7 @@ def start_day_audit_job(
     *,
     provider_id: Optional[str] = None,
     model: Optional[str] = None,
+    thinking_enabled: Optional[bool] = None,
     difficulties: Optional[list[str]] = None,
 ) -> dict:
     """后台启动按日三档联合 AI 审核任务，立即返回 job_id 供前端轮询。"""
@@ -836,6 +837,7 @@ def start_day_audit_job(
                     target,
                     provider_id=provider_id,
                     model=model,
+                    thinking_enabled=thinking_enabled,
                     difficulties=difficulties,
                     on_progress=_progress_updater(job),
                     on_status=lambda **kw: update_audit_status(job, **kw),

@@ -546,4 +546,5 @@ class RevisionAuditSubmitRequest(BaseModel):
 class DayAIAuditRequest(BaseModel):
     provider_id: Optional[str] = None
     model: Optional[str] = None
+    thinking_enabled: Optional[bool] = None
     difficulties: Optional[list[Literal["beginner", "intermediate", "advanced"]]] = None

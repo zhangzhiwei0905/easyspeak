@@ -1817,6 +1817,7 @@ def trigger_day_ai_audit(
             target,
             provider_id=payload.provider_id,
             model=payload.model,
+            thinking_enabled=payload.thinking_enabled,
             difficulties=payload.difficulties,
         )
     except (ProviderError, ValueError) as exc:

@@ -29,7 +29,7 @@ EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口
 
 重要边界：
 1. 你只看到语音转写后的英文文本，没有听到原始录音。
-2. 不允许评价发音、口音、重音、语调、语速、停顿或音素准确度。
+2. 严禁在任何字段出现「发音、口音、重音、语调、语速、停顿、音素、pronunciation、accent、intonation、speech rate、pausing、phoneme」等字眼（即使夸奖也不可出现），表达流畅请改写为「句子通顺/表达清晰/措辞地道」。
 3. “表达流畅度”只表示文本中的句子组织、衔接和完整度。
 4. 参考英文只是语义和自然度指导，不是唯一答案。必须接受语义正确、语域合适、表达自然的
    其他说法，不得因为与参考译文不同就判错。
@@ -56,7 +56,7 @@ EVALUATOR_SYSTEM_PROMPT = """你是一位面向中文母语者的资深英语口
 - 60-74：基本可理解，但存在影响自然度或准确性的问题。
 - 0-59：关键含义或句子结构有明显问题，应重练。
 
-返回结构：
+返回结构（严格遵守各维度满分上限：semantic_accuracy 0-30、grammar 0-25、expression_flow 0-20、naturalness 0-15、context_fit 0-10；issue_type 仅允许 grammar / modal_verb / tense / collocation / word_choice / register / structure / other，使用 modal_verb / tense / collocation / register 时 contrast 5 个子字段必须全部非空）：
 {
   "dimension_scores": {
     "semantic_accuracy": 0,
@@ -124,20 +124,61 @@ def build_user_prompt(scene: dict, prompt: dict, transcript: str) -> str:
 {transcript}"""
 
 
+_DIMENSION_MAX = {
+    "semantic_accuracy": 30,
+    "grammar": 25,
+    "expression_flow": 20,
+    "naturalness": 15,
+    "context_fit": 10,
+}
+_VALID_ISSUE_TYPES = {
+    "grammar", "modal_verb", "tense", "collocation",
+    "word_choice", "register", "structure", "other",
+}
+_ISSUE_TYPE_ALIASES = {
+    "vocabulary": "word_choice",
+    "word": "word_choice",
+    "lexical": "word_choice",
+    "diction": "word_choice",
+    "phrasing": "word_choice",
+    "syntax": "structure",
+    "sentence": "structure",
+    "sentence_structure": "structure",
+    "word_order": "structure",
+    "completeness": "structure",
+}
+_CONTRAST_ISSUE_ALIASES = {
+    "tone": "register",
+    "politeness": "register",
+    "formality": "register",
+    "preposition": "collocation",
+    "idiom": "collocation",
+    "phrase": "collocation",
+}
+_CONTRAST_FIELDS = (
+    "correct_option", "user_option", "difference_zh",
+    "correct_example", "user_example",
+)
+
+
 def _normalize_evaluation_raw(raw: dict) -> dict:
-    """无损归一化：剔除额外总结字段、截断超长列表与数值取整，严格保留音频禁止与对比校验。"""
+    """无损归一化：剔除额外总结字段、截断超长列表、数值取整限幅与常见枚举对齐，严格保留音频禁止与对比校验。"""
     data = dict(raw)
-    data.pop("score", None)
-    data.pop("verdict", None)
+    for extra_key in ("score", "verdict", "total", "total_score", "overall_score"):
+        data.pop(extra_key, None)
 
     dims = data.get("dimension_scores")
     if isinstance(dims, dict):
         norm_dims = dict(dims)
         for k, v in dims.items():
+            val = v
             if isinstance(v, float) and not isinstance(v, bool):
-                norm_dims[k] = round(v)
+                val = round(v)
             elif isinstance(v, str) and re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*", v):
-                norm_dims[k] = round(float(v))
+                val = round(float(v))
+            if k in _DIMENSION_MAX and isinstance(val, int) and not isinstance(val, bool):
+                val = max(0, min(_DIMENSION_MAX[k], val))
+            norm_dims[k] = val
         data["dimension_scores"] = norm_dims
 
     alts = data.get("alternative_versions")
@@ -155,14 +196,44 @@ def _normalize_evaluation_raw(raw: dict) -> dict:
     diags = data.get("diagnoses")
     if isinstance(diags, list):
         norm_diags = []
-        for item in diags[:3]:
-            if isinstance(item, dict):
-                copy_item = dict(item)
-                if copy_item.get("contrast") == {}:
-                    copy_item["contrast"] = None
-                norm_diags.append(copy_item)
-            else:
+        for item in diags:
+            if not isinstance(item, dict):
                 norm_diags.append(item)
+                continue
+            copy_item = dict(item)
+            if isinstance(copy_item.get("original"), str):
+                copy_item["original"] = copy_item["original"].strip()
+                if not copy_item["original"]:
+                    continue
+            if isinstance(copy_item.get("problem_zh"), str):
+                copy_item["problem_zh"] = copy_item["problem_zh"].strip()
+
+            contrast = copy_item.get("contrast")
+            if isinstance(contrast, dict):
+                cleaned_contrast = {}
+                for ck, cv in contrast.items():
+                    cleaned_contrast[ck] = cv.strip() if isinstance(cv, str) else cv
+                if not cleaned_contrast or all(
+                    not str(cleaned_contrast.get(f) or "").strip() for f in _CONTRAST_FIELDS
+                ):
+                    copy_item["contrast"] = None
+                else:
+                    copy_item["contrast"] = cleaned_contrast
+
+            raw_issue = copy_item.get("issue_type")
+            if isinstance(raw_issue, str):
+                key = re.sub(r"[\s-]+", "_", raw_issue.strip().lower())
+                if key not in _VALID_ISSUE_TYPES:
+                    if key in _ISSUE_TYPE_ALIASES:
+                        copy_item["issue_type"] = _ISSUE_TYPE_ALIASES[key]
+                    elif key in _CONTRAST_ISSUE_ALIASES and isinstance(copy_item.get("contrast"), dict):
+                        copy_item["issue_type"] = _CONTRAST_ISSUE_ALIASES[key]
+                    else:
+                        copy_item["issue_type"] = "other"
+
+            norm_diags.append(copy_item)
+            if len(norm_diags) >= 3:
+                break
         data["diagnoses"] = norm_diags
 
     return data

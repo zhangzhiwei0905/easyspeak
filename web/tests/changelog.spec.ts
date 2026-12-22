@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.3 review lookup, 30d skip mastery, double-click submit, paced review and offline ECDICT', () => {
+test('current release notes describe v0.29.4 camp roleplay pinned task card and global scroll bounds', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.3')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-21 20:17:55')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.4')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-22 10:49:39')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['ECDICT', '已掌握 · 30天', '撤销', '双击选项', '负载均衡', '15/20/30']) {
+  for (const change of ['任务清单', '固定在顶部', '独立容器内滚动', '安全区', '滚动条始终不超出上下边界']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.3 release notes describe v0.29.3 review lookup, 30d skip mastery, double-click submit, paced review and offline ECDICT', () => {
+  const v0293 = APP_CHANGELOG.find((entry) => entry.version === '0.29.3')
+  expect(v0293?.date).toBe('2026-12-21 20:17:55')
+  expect(v0293?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['ECDICT', '已掌握 · 30天', '撤销', '双击选项', '负载均衡', '15/20/30']) {
+    expect(v0293?.summary).toContain(change)
   }
 })
 

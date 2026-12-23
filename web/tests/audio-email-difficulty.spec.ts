@@ -110,7 +110,10 @@ test('email OTP login opens 3-step level survey modal and submits scenarios', as
 
   // Step 2: real sample calibration
   await expect(onboarding).toContainText('2 / 3')
+  await expect(onboarding.getByRole('tab', { name: '日常生活' })).toHaveAttribute('aria-selected', 'true')
+  await expect(onboarding).toContainText("Let's get together for coffee this Sunday.")
   await onboarding.getByRole('tab', { name: '职场会议' }).click()
+  await expect(onboarding).toContainText("Here's a quick update on our plan.")
   await onboarding.getByRole('radio', { name: /A1–A2/ }).click()
   await onboarding.getByRole('button', { name: '查看我的推荐等级' }).click()
 

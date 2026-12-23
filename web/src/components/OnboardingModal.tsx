@@ -11,7 +11,7 @@ import { saveDifficultyPreference, skipOnboarding } from '../lib/auth'
 import { trackFunnel } from '../lib/funnel'
 import { toast } from '../lib/toast'
 
-type SampleTheme = 'drama' | 'work'
+type SampleTheme = 'daily' | 'work'
 
 interface SampleCardItem {
   tier: DifficultyTier
@@ -22,68 +22,68 @@ interface SampleCardItem {
 }
 
 const SAMPLE_SETS: Record<SampleTheme, SampleCardItem[]> = {
-  drama: [
+  daily: [
     {
       tier: 'beginner',
       cefr: 'A1–A2',
-      label: '初级 · 能直接开口的短表达',
+      label: '初级 · 简单直白，张嘴就能说',
       phrases: [
-        { en: 'no spoilers', zh: '别剧透', ex: "No spoilers, please — I'm only on episode two." },
-        { en: 'worth watching', zh: '值得一看', ex: 'This movie is really worth watching with your family.' },
+        { en: 'get together', zh: '聚一聚', ex: "Let's get together for coffee this Sunday." },
+        { en: 'up to you', zh: '你来定 / 随你', ex: "Pizza or noodles? It's up to you." },
       ],
-      words: 'episode（一集）· plot（剧情）· ending（结局）',
+      words: 'weekend（周末）· nearby（附近的）· order（点餐）',
     },
     {
       tier: 'intermediate',
       cefr: 'B1–B2',
-      label: '中级 · 自然地道的剧评表达',
+      label: '中级 · 自然地道，告别中式表达',
       phrases: [
-        { en: 'suspend disbelief', zh: '暂时放下怀疑去沉浸剧情', ex: 'If you suspend disbelief for two hours, the film is a wild ride.' },
-        { en: 'an ensemble cast', zh: '群戏阵容', ex: 'The show boasts an ensemble cast where every character shines.' },
+        { en: 'catch up', zh: '聚聚叙旧 / 聊聊近况', ex: "It's been ages — let's catch up over dinner soon." },
+        { en: 'play it by ear', zh: '到时候再看 / 见机行事', ex: "We don't need a strict plan — let's play it by ear." },
       ],
-      words: 'protagonist（主角）· foreshadowing（伏笔）· underrated（被低估）',
+      words: 'cozy（温馨舒适）· flexible（灵活的）· recommend（推荐）',
     },
     {
       tier: 'advanced',
       cefr: 'C1–C2',
-      label: '高级 · 母语级犀利点评与修辞',
+      label: '高级 · 细腻传神，母语级语感',
       phrases: [
-        { en: 'jump the shark', zh: '剧集质量开始走下坡路', ex: 'Fans argue the series jumped the shark once the showrunner left.' },
-        { en: 'live up to the hype', zh: '达到宣传造势的水准', ex: 'Critics ask whether the finale can live up to the hype.' },
+        { en: 'take a rain check', zh: '这次去不了，改天补约', ex: "I'm swamped tonight — mind if I take a rain check on dinner?" },
+        { en: 'off the beaten path', zh: '小众不落俗套的好去处', ex: "Let's skip the crowded spots and try somewhere off the beaten path." },
       ],
-      words: 'contrived（生硬拼凑）· nuanced（细腻有层次）· cathartic（酣畅淋漓）',
+      words: 'spontaneous（随性即兴的）· unwind（彻底放松）· ambiance（环境氛围）',
     },
   ],
   work: [
     {
       tier: 'beginner',
       cefr: 'A1–A2',
-      label: '初级 · 简单清楚地说明白',
+      label: '初级 · 简单清楚，把事说明白',
       phrases: [
-        { en: 'on the same page', zh: '达成一致 / 同步情况', ex: 'Let us make sure everyone is on the same page before we start.' },
-        { en: 'follow up on', zh: '跟进某事', ex: 'I will follow up on the client email tomorrow morning.' },
+        { en: 'quick update', zh: '简短同步一下', ex: "Here's a quick update on our plan." },
+        { en: 'take a look', zh: '看一下', ex: 'Could you take a look at this file?' },
       ],
-      words: 'agenda（议程）· schedule（日程）· deadline（截止日期）',
+      words: 'meeting（会议）· plan（计划）· report（报告）',
     },
     {
       tier: 'intermediate',
       cefr: 'B1–B2',
-      label: '中级 · 稳妥流畅的职场沟通',
+      label: '中级 · 流畅稳妥的职场沟通',
       phrases: [
-        { en: 'meet someone halfway', zh: '各退一步 / 折中协商', ex: 'We can meet the supplier halfway on the delivery timeline.' },
-        { en: 'put something on hold', zh: '暂时搁置', ex: 'Let us put the redesign on hold until Q2 budget is approved.' },
+        { en: 'on the same page', zh: '信息对齐 / 达成一致', ex: "Let's make sure we're on the same page before we start." },
+        { en: 'push back', zh: '推迟 / 往后延', ex: 'We may need to push back the launch until next Friday.' },
       ],
-      words: 'deliverable（交付物）· bottleneck（瓶颈）· align（对齐）',
+      words: 'deadline（截止日期）· feedback（反馈）· priority（优先级）',
     },
     {
       tier: 'advanced',
       cefr: 'C1–C2',
-      label: '高级 · 高阶协商与委婉博弈',
+      label: '高级 · 委婉博弈与精准表达',
       phrases: [
-        { en: "play devil's advocate", zh: '故意唱反调帮忙挑刺', ex: "Let me play devil's advocate and test our pricing assumption." },
-        { en: 'read between the lines', zh: '听出弦外之音', ex: 'Reading between the lines, legal is hesitant to sign off today.' },
+        { en: "play devil's advocate", zh: '故意唱反调帮忙挑刺', ex: "Let me play devil's advocate — are we sure this timeline is realistic?" },
+        { en: 'read between the lines', zh: '听出弦外之音', ex: "Reading between the lines, the client isn't ready to commit just yet." },
       ],
-      words: 'caveat（限制条件）· leverage（筹码/撬动）· ambiguity（模糊地带）',
+      words: 'consensus（共识）· trade-off（权衡取舍）· feasible（可行的）',
     },
   ],
 }
@@ -95,7 +95,7 @@ export default function OnboardingModal({
 } = {}) {
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [scenes, setScenes] = useState<LearningScenarioId[]>([])
-  const [sampleTheme, setSampleTheme] = useState<SampleTheme>('drama')
+  const [sampleTheme, setSampleTheme] = useState<SampleTheme>('daily')
   const [chosenSampleTier, setChosenSampleTier] = useState<DifficultyTier>('intermediate')
   const [selected, setSelected] = useState<DifficultyTier>('intermediate')
   const [busy, setBusy] = useState(false)
@@ -224,12 +224,12 @@ export default function OnboardingModal({
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={sampleTheme === 'drama'}
-                  className={sampleTheme === 'drama' ? 'is-active' : undefined}
+                  aria-selected={sampleTheme === 'daily'}
+                  className={sampleTheme === 'daily' ? 'is-active' : undefined}
                   disabled={busy}
-                  onClick={() => setSampleTheme('drama')}
+                  onClick={() => setSampleTheme('daily')}
                 >
-                  追剧聊剧情
+                  日常生活
                 </button>
                 <button
                   type="button"

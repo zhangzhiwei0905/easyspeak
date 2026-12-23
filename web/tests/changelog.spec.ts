@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.7 ElevenLabs Bella v4/v4_turbo TTS, period fix and OSS cache', () => {
+test('current release notes describe v0.29.8 dynamic TTS streaming, camp autoplay/SFX, button states and review counter', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.7')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-22 19:48:58')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.8')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-23 08:56:01')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['Bella', 'eleven_v4', 'eleven_v4_turbo', '误删陈述句末尾句号', '阿里云 OSS', '并发请求合并']) {
+  for (const change of ['eleven_v4_turbo 流式透传', '后台异步写入', '核心表达卡', '正误音效', '加载转圈', '今日已复习 X 项']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.7 release notes describe v0.29.7 ElevenLabs Bella v4/v4_turbo TTS, period fix and OSS cache', () => {
+  const v0297 = APP_CHANGELOG.find((entry) => entry.version === '0.29.7')
+  expect(v0297?.date).toBe('2026-12-22 19:48:58')
+  expect(v0297?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['Bella', 'eleven_v4', 'eleven_v4_turbo', '误删陈述句末尾句号', '阿里云 OSS', '并发请求合并']) {
+    expect(v0297?.summary).toContain(change)
   }
 })
 

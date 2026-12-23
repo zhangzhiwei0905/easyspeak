@@ -1884,3 +1884,13 @@ export interface AdminCampRedeemCodeItem {
   used_at: string | null
   created_at: string | null
 }
+
+export interface SentenceFavoriteOut {
+  id: number
+  text: string
+  translation: string | null
+  note: string | null
+  source_type: string
+  source_label: string | null
+  created_at: string | null
+}

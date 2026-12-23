@@ -10,6 +10,7 @@ import {
   stopCampAudio,
 } from '../../lib/camp'
 import type { CampListeningItem } from '../../types/api'
+import SentenceFavoriteStar from '../SentenceFavoriteStar'
 
 interface ShuffledOption {
   text: string
@@ -210,7 +211,16 @@ export default function ListeningStep({
         </div>
         {picked !== null && (
           <div className="camp-tip-box camp-tip-box--reply" style={{ marginTop: 12, textAlign: 'left' }}>
-            <div style={{ fontWeight: 700, fontSize: 13 }}>“{q.audio_en}”</div>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, flex: 1, minWidth: 0 }}>“{q.audio_en}”</div>
+              <SentenceFavoriteStar
+                text={q.audio_en}
+                note={q.explain_zh}
+                sourceType="camp_listen"
+                sourceLabel="打卡营 · 听力原句"
+                size={13}
+              />
+            </div>
             <div className="hint" style={{ fontSize: 12, marginTop: 4 }}>{q.explain_zh}</div>
           </div>
         )}

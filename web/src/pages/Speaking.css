@@ -741,6 +741,13 @@
   gap: 12px;
 }
 
+.speaking-copy-block__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .speaking-play {
   min-height: 36px;
   display: inline-flex;
@@ -863,6 +870,18 @@
 .speaking-contrast__examples b {
   color: var(--color-text-primary);
   font-weight: 500;
+}
+
+.speaking-contrast__example-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.speaking-contrast__example-row b {
+  flex: 1;
+  min-width: 0;
 }
 
 .speaking-feedback__clear {

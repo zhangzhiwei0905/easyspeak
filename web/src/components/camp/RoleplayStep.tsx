@@ -11,6 +11,8 @@ import {
   stopCampAudio,
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
+import SentenceFavoriteStar from '../SentenceFavoriteStar'
+import SpeakButton from '../SpeakButton'
 import type {
   CampRoleplayFinishResponse,
   CampRoleplayStartResponse,
@@ -345,7 +347,15 @@ export default function RoleplayStep({
               <div className="camp-bubble__status">发送失败，可点击下方重试</div>
             )}
             {msg.role === 'ai' && (
-              <RoleplayReplayButton text={msg.text} />
+              <div className="row" style={{ gap: 6, marginTop: 6, alignItems: 'center' }}>
+                <RoleplayReplayButton text={msg.text} />
+                <SentenceFavoriteStar
+                  text={msg.text}
+                  sourceType="camp_roleplay"
+                  sourceLabel="打卡营 · 对方回应"
+                  size={13}
+                />
+              </div>
             )}
           </div>
         ))}
@@ -376,7 +386,21 @@ export default function RoleplayStep({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {finishResult.corrections.map((c, idx) => (
                   <div key={idx} className="camp-tip-box camp-tip-box--reply" style={{ fontSize: 12 }}>
-                    <div>原句：<span style={{ textDecoration: 'line-through' }}>{c.said}</span> → <strong>{c.better}</strong></div>
+                    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        原句：<span style={{ textDecoration: 'line-through' }}>{c.said}</span> → <strong>{c.better}</strong>
+                      </div>
+                      <div className="row" style={{ gap: 6, flex: 'none' }}>
+                        <SentenceFavoriteStar
+                          text={c.better}
+                          note={`原句：${c.said}${c.why_zh ? ` · ${c.why_zh}` : ''}`}
+                          sourceType="camp_ai"
+                          sourceLabel="打卡营 · 角色扮演纠正"
+                          size={13}
+                        />
+                        <SpeakButton text={c.better} size={13} tier="dynamic" ariaLabel="播放纠正表达" />
+                      </div>
+                    </div>
                     <div className="hint">{c.why_zh}</div>
                   </div>
                 ))}

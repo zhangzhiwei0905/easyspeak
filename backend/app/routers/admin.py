@@ -3760,7 +3760,7 @@ def delete_user(
     _: str = Depends(verify_admin),
 ):
     """永久删除测试用户及其业务数据，保留已使用兑换码的核销事实。"""
-    from app.models.favorite import Favorite
+    from app.models.favorite import Favorite, FavoriteSentence
     from app.models.learn_session import LearnSession, LearnSessionDraft
     from app.models.learning_funnel import LearningFunnelEvent
     from app.models.quota import (
@@ -3819,6 +3819,7 @@ def delete_user(
             QuotaTransaction,
             UserQuota,
             Favorite,
+            FavoriteSentence,
             ReviewLog,
             QuizRecord,
             LearnSessionDraft,

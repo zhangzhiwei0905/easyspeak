@@ -1,7 +1,23 @@
-/** 生词本客户端状态：模块级缓存 + 订阅，星标在所有卡片间即时同步 */
+/** 收藏夹客户端状态：模块级缓存 + 订阅，星标在所有卡片与表述间即时同步 */
 import { api } from './api'
 
 export type FavType = 'phrase' | 'word'
+
+export interface SentenceFavoriteInput {
+  text: string
+  translation?: string | null
+  note?: string | null
+  sourceType?: string
+  sourceLabel?: string | null
+}
+
+export const normalizeSentenceKey = (text: string): string =>
+  text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .toLowerCase()
 
 interface FavState {
   phrases: Set<number>
@@ -10,10 +26,20 @@ interface FavState {
   dictWords: Set<string>
   wordForms: Set<string>
   hasWordForms: boolean
+  /** 收藏的完整例句与常用表述，按规范化文本存储 */
+  sentences: Set<string>
   loaded: boolean
 }
 
-let state: FavState = { phrases: new Set(), words: new Set(), dictWords: new Set(), wordForms: new Set(), hasWordForms: false, loaded: false }
+let state: FavState = {
+  phrases: new Set(),
+  words: new Set(),
+  dictWords: new Set(),
+  wordForms: new Set(),
+  hasWordForms: false,
+  sentences: new Set(),
+  loaded: false,
+}
 const listeners = new Set<() => void>()
 let loadPromise: Promise<void> | null = null
 
@@ -28,12 +54,18 @@ export function subscribeFavorites(fn: () => void): () => void {
   }
 }
 
-/** App 启动后调用一次；失败静默，下次进入生词本相关页面会重试 */
+/** App 启动后调用一次；失败静默，下次进入收藏夹相关页面会重试 */
 export async function ensureFavoritesLoaded(): Promise<void> {
   if (state.loaded) return
   if (!loadPromise) {
     loadPromise = api
-      .get<{ phrases: number[]; words: number[]; dict_words?: string[]; word_forms?: string[] }>('/favorites/ids')
+      .get<{
+        phrases: number[]
+        words: number[]
+        dict_words?: string[]
+        word_forms?: string[]
+        sentences?: string[]
+      }>('/favorites/ids')
       .then((d) => {
         state = {
           phrases: new Set(d.phrases),
@@ -41,6 +73,7 @@ export async function ensureFavoritesLoaded(): Promise<void> {
           dictWords: new Set((d.dict_words ?? []).map((w) => w.toLowerCase())),
           wordForms: new Set((d.word_forms ?? []).map(normalizeWord)),
           hasWordForms: Array.isArray(d.word_forms),
+          sentences: new Set((d.sentences ?? []).map(normalizeSentenceKey).filter(Boolean)),
           loaded: true,
         }
         emit()
@@ -69,6 +102,11 @@ export function isDictFavorited(word: string): boolean {
   const key = normalizeWord(word)
   return state.wordForms.has(key) || state.dictWords.has(key)
     || (!state.hasWordForms && [...knownWords].some(([id, value]) => value === key && state.words.has(id)))
+}
+
+export function isSentenceFavorited(text: string): boolean {
+  const key = normalizeSentenceKey(text)
+  return Boolean(key) && state.sentences.has(key)
 }
 
 export function favoritesLoaded(): boolean {
@@ -152,6 +190,50 @@ async function mutateDictFavorite(word: string): Promise<boolean> {
     return next
   } catch {
     restore()
+    emit()
+    throw new Error('收藏操作失败，请重试')
+  }
+}
+
+/** 收藏/取消完整例句与常用表述（按规范化文本去重，失败仅回滚自身条目） */
+export async function toggleSentenceFavorite(input: SentenceFavoriteInput): Promise<boolean> {
+  const cleaned = input.text.trim().replace(/\s+/g, ' ')
+  const key = normalizeSentenceKey(cleaned)
+  if (!key) return false
+  const operationKey = `sentence:${key}`
+  const existing = pending.get(operationKey)
+  if (existing) return existing
+  const operation = mutateSentenceFavorite({ ...input, text: cleaned }, key)
+  pending.set(operationKey, operation)
+  try {
+    return await operation
+  } finally {
+    pending.delete(operationKey)
+  }
+}
+
+async function mutateSentenceFavorite(input: SentenceFavoriteInput, key: string): Promise<boolean> {
+  const wasSaved = state.sentences.has(key)
+  const next = !wasSaved
+  if (next) state.sentences.add(key)
+  else state.sentences.delete(key)
+  emit()
+  try {
+    if (next) {
+      await api.post('/favorites/sentences', {
+        text: input.text,
+        translation: input.translation ?? null,
+        note: input.note ?? null,
+        source_type: input.sourceType ?? 'manual',
+        source_label: input.sourceLabel ?? null,
+      })
+    } else {
+      await api.del(`/favorites/sentences?text=${encodeURIComponent(input.text)}`)
+    }
+    return next
+  } catch {
+    if (wasSaved) state.sentences.add(key)
+    else state.sentences.delete(key)
     emit()
     throw new Error('收藏操作失败，请重试')
   }

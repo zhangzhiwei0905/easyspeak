@@ -10,7 +10,7 @@ from app.models.learning_funnel import LearningFunnelEvent
 from app.models.review_log import ReviewLog
 from app.models.distractor_cache import DistractorCache
 from app.models.dict_word import DictWord
-from app.models.favorite import Favorite
+from app.models.favorite import Favorite, FavoriteSentence
 from app.models.app_setting import AppSetting
 from app.models.ai_provider import AIProvider
 from app.models.ai_call_log import AICallLog

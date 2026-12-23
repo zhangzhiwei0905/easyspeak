@@ -168,7 +168,8 @@
 }
 
 /* ===== 收藏星标：点亮弹跳 ===== */
-.fav-star.is-active svg {
+.fav-star.is-active svg,
+.sentence-fav-btn.is-active svg {
   animation: favPop 0.5s var(--motion-spring);
 }
 

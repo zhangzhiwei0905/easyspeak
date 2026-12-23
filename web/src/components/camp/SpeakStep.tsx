@@ -10,6 +10,7 @@ import {
   prepareCampAudio,
   stopCampAudio,
 } from '../../lib/camp'
+import SentenceFavoriteStar from '../SentenceFavoriteStar'
 import SpeakButton from '../SpeakButton'
 import type { CampAttemptRecord, CampSpeakingItem, SpeakingFeedback } from '../../types/api'
 import CampAIProgress, { CAMP_SPEAK_TEXT_STAGES, CAMP_SPEAK_VOICE_STAGES } from './CampAIProgress'
@@ -250,7 +251,15 @@ export default function SpeakStep({
             {isSpeakingFeedback(currentResult.feedback) && (
               <div style={{ marginTop: 8, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div className="row" style={{ gap: 6, alignItems: 'center' }}>
-                  <span>地道说法：<strong>{currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation}</strong></span>
+                  <span style={{ flex: 1, minWidth: 0 }}>地道说法：<strong>{currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation}</strong></span>
+                  <SentenceFavoriteStar
+                    text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
+                    translation={item.zh_prompt}
+                    note={currentResult.feedback.overall_comment_zh}
+                    sourceType="camp_ai"
+                    sourceLabel="打卡营 · AI示范"
+                    size={13}
+                  />
                   <SpeakButton
                     text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
                     size={14}

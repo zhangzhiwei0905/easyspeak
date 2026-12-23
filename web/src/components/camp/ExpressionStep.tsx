@@ -10,6 +10,7 @@ import {
   stopCampAudio,
 } from '../../lib/camp'
 import DoubleClickLookupText from '../DoubleClickLookupText'
+import SentenceFavoriteStar from '../SentenceFavoriteStar'
 import SpeakButton from '../SpeakButton'
 import type { CampExpressionItem } from '../../types/api'
 
@@ -34,6 +35,15 @@ function renderSlotSentence(en: string, activeOption: string | null) {
     ),
     plain: `${before}${token}${after}`,
   }
+}
+
+function renderSlotZhPlain(zh: string, activeZh: string | null): string {
+  const match = /\[\[([^\]]+)\]\]/.exec(zh)
+  if (!match) return zh
+  const before = zh.slice(0, match.index)
+  const token = activeZh ?? match[1]
+  const after = zh.slice(match.index + match[0].length)
+  return `${before}${token}${after}`
 }
 
 function renderSlotZh(zh: string, activeZh: string | null) {
@@ -154,6 +164,14 @@ export default function ExpressionStep({
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span className="camp-eyebrow">{item.function_zh}</span>
           <div className="row" style={{ gap: 6 }}>
+            <SentenceFavoriteStar
+              text={plain}
+              translation={renderSlotZhPlain(item.zh, activeOptZh)}
+              note={item.tip_zh}
+              sourceType="camp_expression"
+              sourceLabel="打卡营 · 核心表达"
+              size={14}
+            />
             <SpeakButton text={plain} size={16} ariaLabel="正常语速播放" title="正常语速" />
             <SpeakButton
               text={plain}
@@ -197,31 +215,40 @@ export default function ExpressionStep({
         <div className="camp-tip-box camp-tip-box--reply">
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
             <strong style={{ fontSize: 12 }}>场景例句</strong>
-            <button
-              type="button"
-              className={`text-action${exampleTts.loading ? ' is-loading' : ''}${exampleTts.playing ? ' is-playing' : ''}`}
-              style={{ fontSize: 12 }}
-              aria-pressed={exampleTts.playing}
-              aria-busy={exampleTts.loading}
-              onClick={() => {
-                if (exampleTts.playing || exampleTts.loading) stopCampAudio()
-                else speakCampText(item.example)
-              }}
-            >
-              {exampleTts.loading ? (
-                <>
-                  <Loader2 size={13} className="speak-btn__spin" aria-hidden /> 加载中…
-                </>
-              ) : exampleTts.playing ? (
-                <>
-                  <Pause size={13} aria-hidden /> 播放中
-                </>
-              ) : (
-                <>
-                  <Volume2 size={13} aria-hidden /> 听例句
-                </>
-              )}
-            </button>
+            <div className="row" style={{ gap: 8 }}>
+              <SentenceFavoriteStar
+                text={item.example}
+                note={item.function_zh}
+                sourceType="camp_expression"
+                sourceLabel="打卡营 · 场景例句"
+                size={13}
+              />
+              <button
+                type="button"
+                className={`text-action${exampleTts.loading ? ' is-loading' : ''}${exampleTts.playing ? ' is-playing' : ''}`}
+                style={{ fontSize: 12 }}
+                aria-pressed={exampleTts.playing}
+                aria-busy={exampleTts.loading}
+                onClick={() => {
+                  if (exampleTts.playing || exampleTts.loading) stopCampAudio()
+                  else speakCampText(item.example)
+                }}
+              >
+                {exampleTts.loading ? (
+                  <>
+                    <Loader2 size={13} className="speak-btn__spin" aria-hidden /> 加载中…
+                  </>
+                ) : exampleTts.playing ? (
+                  <>
+                    <Pause size={13} aria-hidden /> 播放中
+                  </>
+                ) : (
+                  <>
+                    <Volume2 size={13} aria-hidden /> 听例句
+                  </>
+                )}
+              </button>
+            </div>
           </div>
           <DoubleClickLookupText text={item.example} />
         </div>
@@ -236,10 +263,17 @@ export default function ExpressionStep({
             {item.replies.map((rep, rIdx) => (
               <div key={rIdx} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
                 <SpeakButton text={rep.en} size={14} ariaLabel={`播放对方回复 ${rIdx + 1}`} />
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{rep.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>{rep.zh}</div>
                 </div>
+                <SentenceFavoriteStar
+                  text={rep.en}
+                  translation={rep.zh}
+                  sourceType="camp_expression"
+                  sourceLabel="打卡营 · 高频回应"
+                  size={13}
+                />
               </div>
             ))}
           </div>

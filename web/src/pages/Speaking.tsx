@@ -22,6 +22,7 @@ import AIStageProgress, {
 import PageHeader from '../components/PageHeader'
 import PracticeTabs from '../components/PracticeTabs'
 import Navbar from '../components/Navbar'
+import SentenceFavoriteStar from '../components/SentenceFavoriteStar'
 import './Speaking.css'
 
 const DIMENSIONS: { key: keyof SpeakingDimensionScores; label: string; max: number }[] = [
@@ -92,7 +93,7 @@ function ScoreDimensions({ scores }: { scores: SpeakingDimensionScores }) {
   )
 }
 
-function Diagnoses({ feedback }: { feedback: SpeakingFeedback }) {
+function Diagnoses({ feedback, promptZh }: { feedback: SpeakingFeedback; promptZh?: string | null }) {
   const [expanded, setExpanded] = useState<number | null>(0)
   if (feedback.diagnoses.length === 0) {
     return <p className="speaking-feedback__clear">这句没有需要修改的主要问题。</p>
@@ -124,7 +125,20 @@ function Diagnoses({ feedback }: { feedback: SpeakingFeedback }) {
                 </div>
                 <p>{diagnosis.contrast.difference_zh}</p>
                 <div className="speaking-contrast__examples">
-                  <p><span>正确例句</span><b lang="en">{diagnosis.contrast.correct_example}</b></p>
+                  <p>
+                    <span>正确例句</span>
+                    <span className="speaking-contrast__example-row">
+                      <b lang="en">{diagnosis.contrast.correct_example}</b>
+                      <SentenceFavoriteStar
+                        text={diagnosis.contrast.correct_example}
+                        translation={promptZh}
+                        note={diagnosis.contrast.difference_zh}
+                        sourceType="speaking"
+                        sourceLabel="口语翻译 · 辨析例句"
+                        size={13}
+                      />
+                    </span>
+                  </p>
                   <p><span>你的用法可用时</span><b lang="en">{diagnosis.contrast.user_example}</b></p>
                 </div>
               </div>
@@ -183,11 +197,15 @@ function FeedbackPanel({
   playingKey,
   playbackPhase,
   onPlay,
+  promptZh,
+  categoryTitle,
 }: {
   attempt: SpeakingAttemptResult
   playingKey: string | null
   playbackPhase: SpeakingPlaybackPhase
   onPlay: (variant: 'corrected' | 'natural' | 'alternative', index?: number) => void
+  promptZh?: string | null
+  categoryTitle?: string | null
 }) {
   const feedback = attempt.feedback
   return (
@@ -219,11 +237,21 @@ function FeedbackPanel({
       <div className="speaking-copy-block speaking-copy-block--primary">
         <div className="speaking-copy-block__head">
           <span>最小修改</span>
-          <PlaybackButton
-            label="最小修改"
-            phase={playingKey === 'corrected' ? playbackPhase : 'idle'}
-            onClick={() => onPlay('corrected')}
-          />
+          <div className="speaking-copy-block__actions">
+            <SentenceFavoriteStar
+              text={feedback.corrected_translation}
+              translation={promptZh}
+              note={attempt.transcript ? `原表达：${attempt.transcript}` : feedback.overall_comment_zh}
+              sourceType="speaking"
+              sourceLabel="口语翻译 · 最小修改"
+              size={13}
+            />
+            <PlaybackButton
+              label="最小修改"
+              phase={playingKey === 'corrected' ? playbackPhase : 'idle'}
+              onClick={() => onPlay('corrected')}
+            />
+          </div>
         </div>
         <p lang="en">{feedback.corrected_translation}</p>
       </div>
@@ -231,11 +259,21 @@ function FeedbackPanel({
       <div className="speaking-copy-block">
         <div className="speaking-copy-block__head">
           <span>最自然表达</span>
-          <PlaybackButton
-            label="最自然表达"
-            phase={playingKey === 'natural' ? playbackPhase : 'idle'}
-            onClick={() => onPlay('natural')}
-          />
+          <div className="speaking-copy-block__actions">
+            <SentenceFavoriteStar
+              text={feedback.most_natural_version}
+              translation={promptZh}
+              note={feedback.overall_comment_zh}
+              sourceType="speaking"
+              sourceLabel="口语翻译 · 地道表达"
+              size={13}
+            />
+            <PlaybackButton
+              label="最自然表达"
+              phase={playingKey === 'natural' ? playbackPhase : 'idle'}
+              onClick={() => onPlay('natural')}
+            />
+          </div>
         </div>
         <p lang="en">{feedback.most_natural_version}</p>
       </div>
@@ -244,11 +282,21 @@ function FeedbackPanel({
         <div className="speaking-copy-block" key={version}>
           <div className="speaking-copy-block__head">
             <span>替代表达 {index + 1}</span>
-            <PlaybackButton
-              label={`替代表达 ${index + 1}`}
-              phase={playingKey === `alternative-${index}` ? playbackPhase : 'idle'}
-              onClick={() => onPlay('alternative', index)}
-            />
+            <div className="speaking-copy-block__actions">
+              <SentenceFavoriteStar
+                text={version}
+                translation={promptZh}
+                note={categoryTitle ?? feedback.overall_comment_zh}
+                sourceType="speaking"
+                sourceLabel="口语翻译 · 替代表达"
+                size={13}
+              />
+              <PlaybackButton
+                label={`替代表达 ${index + 1}`}
+                phase={playingKey === `alternative-${index}` ? playbackPhase : 'idle'}
+                onClick={() => onPlay('alternative', index)}
+              />
+            </div>
           </div>
           <p lang="en">{version}</p>
         </div>
@@ -256,7 +304,7 @@ function FeedbackPanel({
 
       <div className="speaking-feedback__section">
         <h3>关键问题</h3>
-        <Diagnoses feedback={feedback} />
+        <Diagnoses feedback={feedback} promptZh={promptZh} />
       </div>
 
       <div className="speaking-retry-focus">
@@ -941,6 +989,8 @@ export function SpeakingSessionPage() {
               playingKey={playingKey}
               playbackPhase={playbackPhase}
               onPlay={(variant, index) => void play(variant, index)}
+              promptZh={prompt.chinese_text}
+              categoryTitle={categoryTitle}
             />
           ) : isStopping || submitting ? (
             <div className="speaking-result__progress">

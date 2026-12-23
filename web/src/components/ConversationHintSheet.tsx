@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw, Sparkles, X } from 'lucide-react'
 import type { HintAnchorState } from '../lib/conversationHints'
+import SentenceFavoriteStar from './SentenceFavoriteStar'
 import './ConversationHintSheet.css'
 
 interface Props {
@@ -45,14 +46,25 @@ export default function ConversationHintSheet({ open, state, onNext, onClose }: 
             {state.source === 'model' ? '贴合本轮对话' : '即时参考'}
           </span>
         </div>
-        <button
-          type="button"
-          className="conversation-hint-sheet__close"
-          aria-label="关闭表达提示"
-          onClick={onClose}
-        >
-          <X size={16} aria-hidden />
-        </button>
+        <div className="conversation-hint-sheet__actions">
+          {!state.loading && current.main && (
+            <SentenceFavoriteStar
+              text={current.main}
+              translation={current.zh}
+              sourceType="conversation_hint"
+              sourceLabel="实时对话 · 表达提示"
+              size={13}
+            />
+          )}
+          <button
+            type="button"
+            className="conversation-hint-sheet__close"
+            aria-label="关闭表达提示"
+            onClick={onClose}
+          >
+            <X size={16} aria-hidden />
+          </button>
+        </div>
       </div>
 
       {state.loading ? (

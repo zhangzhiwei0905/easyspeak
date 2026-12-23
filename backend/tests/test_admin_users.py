@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 import app.models  # noqa: F401
 from app.database import Base, get_db
 from app.models.checkin import LearningCheckIn
-from app.models.favorite import Favorite
+from app.models.favorite import Favorite, FavoriteSentence
 from app.models.learn_session import LearnSession
 from app.models.quota import (
     ConversationSession, ConversationStartAttempt, QuotaTransaction, RedeemCode, UserQuota,
@@ -135,6 +135,13 @@ class AdminUsersTest(unittest.TestCase):
         db.flush()
         db.add_all([
             Favorite(openid="sms:18162628678"),
+            FavoriteSentence(
+                openid="sms:18162628678",
+                text="Could I get an iced oat latte?",
+                normalized_text="could i get an iced oat latte?",
+                normalized_hash="admin-delete-test-hash",
+                source_type="speaking",
+            ),
             QuotaTransaction(
                 openid="sms:18162628678", kind="grant", amount_seconds=1500,
                 balance_after=1500, note="test",
@@ -185,6 +192,7 @@ class AdminUsersTest(unittest.TestCase):
         self.assertIsNone(db.query(User).filter_by(openid="sms:18162628678").first())
         for model in (
             UserProgress, UserAchievement, QuizRecord, LearnSession, ReviewLog, Favorite,
+            FavoriteSentence,
             UserQuota, QuotaTransaction, LearningCheckIn, ConversationSession,
             ConversationStartAttempt,
         ):

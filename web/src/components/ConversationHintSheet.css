@@ -15,6 +15,13 @@
   gap: 8px;
 }
 
+.conversation-hint-sheet__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .conversation-hint-sheet__title {
   display: inline-flex;
   align-items: center;

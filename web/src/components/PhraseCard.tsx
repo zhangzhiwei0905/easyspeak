@@ -49,7 +49,16 @@ export default function PhraseCard({
         expanded={expanded}
         onToggle={toggleExpanded}
         examples={phrase.examples.length > 0 ? phrase.examples.map((ex, i) => (
-          <VocabularyExample key={i} en={ex.en} cn={ex.cn} onLookup={openLookup} showLabel={false} />
+          <VocabularyExample
+            key={i}
+            en={ex.en}
+            cn={ex.cn}
+            onLookup={openLookup}
+            showLabel={false}
+            sourceType="learn_example"
+            sourceLabel="短语例句"
+            note={phrase.phrase}
+          />
         )) : null}
         source={phrase.source && (
           <span className={`src-badge${isFromShow ? ' src-badge--show' : ''}`}>

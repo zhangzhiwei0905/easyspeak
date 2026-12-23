@@ -15,6 +15,7 @@ import Navbar from '../components/Navbar'
 import { LoadingDots, ErrorState, EmptyState } from '../components/States'
 import { Confirm } from '../components/Toast'
 import FavoriteStar from '../components/FavoriteStar'
+import SentenceFavoriteStar from '../components/SentenceFavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import AchievementCelebration from '../components/AchievementCelebration'
 import LearnWeakDrillModal from '../components/LearnWeakDrillModal'
@@ -1368,14 +1369,34 @@ function LearnSessionInner() {
               <summary>语境例句</summary>
               <DoubleClickLookupText text={exposureItem.example_en} className="serif" />
               <div className="muted">{exposureItem.example_cn}</div>
-              <SpeakButton text={exposureItem.example_en} source="fish" preload />
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <SpeakButton text={exposureItem.example_en} source="fish" preload />
+                <SentenceFavoriteStar
+                  text={exposureItem.example_en}
+                  translation={exposureItem.example_cn}
+                  note={exposureItem.phrase}
+                  sourceType="learn_example"
+                  sourceLabel="每日学习 · 例句"
+                  size={14}
+                />
+              </div>
             </details>
           )}
           {exposureItem.type === 'word' && exposureItem.example && (
             <div className="learn-card__ex">
               <DoubleClickLookupText text={exposureItem.example} className="serif" />
               {exposureItem.example_cn && <div className="muted">{exposureItem.example_cn}</div>}
-              <SpeakButton text={exposureItem.example} source="fish" preload />
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <SpeakButton text={exposureItem.example} source="fish" preload />
+                <SentenceFavoriteStar
+                  text={exposureItem.example}
+                  translation={exposureItem.example_cn}
+                  note={exposureItem.word}
+                  sourceType="learn_example"
+                  sourceLabel="每日学习 · 例句"
+                  size={14}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1491,7 +1512,17 @@ function LearnSessionInner() {
                   <div className="learn-card__ex">
                     <DoubleClickLookupText text={recallItem.example} className="serif" />
                     {recallItem.example_cn && <div className="muted">{recallItem.example_cn}</div>}
-                    <SpeakButton text={recallItem.example} source="fish" preload />
+                    <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                      <SpeakButton text={recallItem.example} source="fish" preload />
+                      <SentenceFavoriteStar
+                        text={recallItem.example}
+                        translation={recallItem.example_cn}
+                        note={recallItem.word}
+                        sourceType="learn_example"
+                        sourceLabel="每日学习 · 例句"
+                        size={14}
+                      />
+                    </div>
                   </div>
                 )}
               </>
@@ -1689,7 +1720,17 @@ function LearnSessionInner() {
                                 <strong>例句：</strong>
                                 <DoubleClickLookupText text={w.exampleEn} />
                               </div>
-                              <SpeakButton text={w.exampleEn} source="fish" size={13} />
+                              <div className="row" style={{ gap: 6, flex: 'none' }}>
+                                <SentenceFavoriteStar
+                                  text={w.exampleEn}
+                                  translation={w.exampleCn}
+                                  note={w.text}
+                                  sourceType="learn_example"
+                                  sourceLabel="每日学习 · 例句"
+                                  size={13}
+                                />
+                                <SpeakButton text={w.exampleEn} source="fish" size={13} />
+                              </div>
                             </div>
                           )}
                           {w.exampleCn && <div className="muted">{w.exampleCn}</div>}

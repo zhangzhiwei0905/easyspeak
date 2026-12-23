@@ -64,8 +64,18 @@ export default function WordRow({
         expanded={expanded}
         onToggle={toggleExpanded}
         toggleLabel={`${expanded ? '收起' : '展开'} ${word.word}`}
-        examples={examples.length > 0 ? examples.map((example, i) =>
-          <VocabularyExample key={i} en={example.en} cn={example.cn} onLookup={openLookup} showLabel={false} />) : null}
+        examples={examples.length > 0 ? examples.map((example, i) => (
+          <VocabularyExample
+            key={i}
+            en={example.en}
+            cn={example.cn}
+            onLookup={openLookup}
+            showLabel={false}
+            sourceType="learn_example"
+            sourceLabel="单词例句"
+            note={word.word}
+          />
+        )) : null}
       />
       {dictQuery && (
         <DictPopup

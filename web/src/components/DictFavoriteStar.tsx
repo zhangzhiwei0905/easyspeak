@@ -8,7 +8,7 @@ export default function DictFavoriteStar({ word, size = 14 }: { word: string; si
     <button
       className={`fav-star${favorited ? ' is-active' : ''}`}
       aria-label={favorited ? `取消收藏 ${word}` : `收藏 ${word}`}
-      title={favorited ? '取消收藏' : '加入生词本'}
+      title={favorited ? '取消收藏' : '加入收藏夹'}
       aria-pressed={favorited}
       onClick={(e) => {
         e.stopPropagation()

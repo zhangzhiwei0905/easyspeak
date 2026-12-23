@@ -156,6 +156,13 @@
   gap: 6px;
 }
 
+.conversation-history-message__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+}
+
 .conversation-history-message__translation {
   padding: 8px 12px;
   border-radius: 8px;

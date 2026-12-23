@@ -343,6 +343,7 @@ def _ensure_performance_indexes():
         ("review_logs", "idx_review_logs_openid_item_reviewed", "review_logs (openid, item_type, item_id, reviewed_at)"),
         ("speaking_attempts", "idx_speaking_attempts_openid_status_prompt", "speaking_attempts (openid, status, prompt_id)"),
         ("user_notification_logs", "ix_user_notif_openid_status_sched", "user_notification_logs (openid, status, scheduled_at)"),
+        ("favorite_sentences", "idx_favorite_sentences_openid_created", "favorite_sentences (openid, created_at)"),
     ]
     with engine.begin() as conn:
         for table_name, idx_name, cols in index_ddls:

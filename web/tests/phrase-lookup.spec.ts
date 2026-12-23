@@ -18,8 +18,8 @@ test('phrase cards support one-click popup expansion to multi-word phrases and r
   await expect(expandedDialog).toContainText('短语释义：for here')
 
   // Favorite multi-word phrase
-  await expandedDialog.getByRole('button', { name: '加入生词本' }).click()
-  await expect(expandedDialog.getByRole('button', { name: '已在生词本' })).toBeVisible()
+  await expandedDialog.getByRole('button', { name: '加入收藏夹' }).click()
+  await expect(expandedDialog.getByRole('button', { name: '已在收藏夹' })).toBeVisible()
 
   // Reset back to original word
   await expandedDialog.getByRole('button', { name: '还原初始查词' }).click()
@@ -91,8 +91,8 @@ test('desktop LearnSession snaps hyphenated double-click and looks up dragged co
   const phraseDialog = page.getByRole('dialog', { name: '词典 as soon as', exact: true })
   await expect(phraseDialog).toBeVisible()
   await expect(phraseDialog).toContainText('短语释义：as soon as')
-  await phraseDialog.getByRole('button', { name: '加入生词本' }).click()
-  await expect(phraseDialog.getByRole('button', { name: '已在生词本' })).toBeVisible()
+  await phraseDialog.getByRole('button', { name: '加入收藏夹' }).click()
+  await expect(phraseDialog.getByRole('button', { name: '已在收藏夹' })).toBeVisible()
 })
 
 test.describe('mobile touch phrase lookup', () => {

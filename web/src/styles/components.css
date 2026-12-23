@@ -906,8 +906,42 @@
 .fav-star.is-active {
   color: var(--color-warning);
 }
+.sentence-fav-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-hint);
+  transition: transform 0.15s ease, color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.sentence-fav-btn::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 6px;
+}
+.sentence-fav-btn:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.sentence-fav-btn:active {
+  transform: scale(0.88);
+}
+.sentence-fav-btn.is-active {
+  color: var(--color-primary);
+  background: var(--tint-primary);
+  border-color: var(--color-primary);
+}
 
-/* ===== 生词本 tab ===== */
+/* ===== 收藏夹 tab ===== */
 .vocab-tabs {
   display: flex;
   gap: 6px;

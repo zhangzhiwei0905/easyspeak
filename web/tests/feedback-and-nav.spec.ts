@@ -147,7 +147,7 @@ test('top-level tabs are independent and back returns to active tab directly', a
   await expect(page).toHaveURL(/\/practice\/review$/)
   await page.getByRole('link', { name: '测验练习' }).click()
   await expect(page).toHaveURL(/\/practice\/quiz$/)
-  await page.getByRole('link', { name: '生词本' }).click()
+  await page.getByRole('link', { name: '收藏夹' }).click()
   await expect(page).toHaveURL(/\/vocab$/)
   await page.getByRole('button', { name: '单词', exact: true }).click()
   await expect(page).toHaveURL(/\/vocab\?type=word/)
@@ -438,12 +438,12 @@ test('vocab mobile back button and in-settings feedback banner keep history mini
   }))
   await page.route('**/api/v1/feedback/88/read', (route) => route.fulfill({ json: { ok: true, unread_count: 0 } }))
 
-  // Vocab mobile detail '返回生词本' pops idx cleanly back to 0
+  // Vocab mobile detail '返回收藏夹' pops idx cleanly back to 0
   await page.goto('/vocab?type=word')
   await page.getByRole('button', { name: '查看 barista' }).click()
   await expect(page).toHaveURL(/item=w1/)
   expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(1)
-  await page.getByRole('button', { name: '返回生词本' }).click()
+  await page.getByRole('button', { name: '返回收藏夹' }).click()
   await expect(page).toHaveURL(/\/vocab\?type=word$/)
   expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
 

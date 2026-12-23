@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Printer } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import SentenceFavoriteStar from '../components/SentenceFavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
@@ -120,12 +121,20 @@ export default function CampPhrasebook() {
                   className="camp-no-print"
                   ariaLabel={`播放 ${resolvedEn}`}
                 />
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 800, fontSize: 15 }}>
                     {resolvedEn}
                   </div>
                   <div className="hint" style={{ fontSize: 12 }}>{item.zh}</div>
                 </div>
+                <SentenceFavoriteStar
+                  text={resolvedEn}
+                  translation={item.zh}
+                  sourceType="camp_phrasebook"
+                  sourceLabel="打卡营 · 随身句卡"
+                  className="camp-no-print"
+                  size={13}
+                />
               </div>
             )
           })}
@@ -164,10 +173,18 @@ export default function CampPhrasebook() {
                 className="camp-no-print"
                 ariaLabel={`播放 ${ls.en}`}
               />
-              <div>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{ls.en}</div>
                 <div className="hint" style={{ fontSize: 12 }}>{ls.zh}</div>
               </div>
+              <SentenceFavoriteStar
+                text={ls.en}
+                translation={ls.zh}
+                sourceType="camp_phrasebook"
+                sourceLabel="打卡营 · 随身句卡"
+                className="camp-no-print"
+                size={13}
+              />
             </div>
           ))}
         </div>
@@ -187,10 +204,18 @@ export default function CampPhrasebook() {
                   className="camp-no-print"
                   ariaLabel={`播放 ${expr.en}`}
                 />
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{expr.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>
                 </div>
+                <SentenceFavoriteStar
+                  text={expr.en}
+                  translation={expr.zh}
+                  sourceType="camp_phrasebook"
+                  sourceLabel="打卡营 · 随身句卡"
+                  className="camp-no-print"
+                  size={13}
+                />
               </div>
             ))}
           </div>

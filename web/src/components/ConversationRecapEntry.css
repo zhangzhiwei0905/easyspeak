@@ -185,6 +185,13 @@
   gap: 8px;
 }
 
+.conversation-recap-upgrade-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .conversation-recap-upgrade-card__num {
   padding: 2px 8px;
   border-radius: 999px;

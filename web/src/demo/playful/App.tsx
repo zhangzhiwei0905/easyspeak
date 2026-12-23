@@ -22,7 +22,7 @@ const navigation = [
   { id: 'today', label: '今日', desktop: '今日学习', icon: Home },
   { id: 'library', label: '内容库', desktop: '内容库', icon: Library },
   { id: 'practice', label: '练习', desktop: '练习中心', icon: WandSparkles },
-  { id: 'vocab', label: '生词本', desktop: '生词本', icon: NotebookTabs },
+  { id: 'vocab', label: '收藏夹', desktop: '收藏夹', icon: NotebookTabs },
   { id: 'profile', label: '我的', desktop: '我的', icon: User },
 ] as const
 

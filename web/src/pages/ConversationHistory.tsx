@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, Clock3, Languages, MessageCircle, Trash2 } f
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ConversationRecapEntry from '../components/ConversationRecapEntry'
 import Navbar from '../components/Navbar'
+import SentenceFavoriteStar from '../components/SentenceFavoriteStar'
+import SpeakButton from '../components/SpeakButton'
 import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import { api, getAuthSessionRevision } from '../lib/api'
 import { onGateChange } from '../lib/auth'
@@ -281,6 +283,18 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
               <span>{message.role === 'user' ? '你' : 'AI'}</span>
               <div className="conversation-history-message__body">
                 <p>{message.text}{message.interrupted && <small>（已打断）</small>}</p>
+                {message.role === 'agent' && message.text.trim() && (
+                  <div className="conversation-history-message__actions">
+                    <SpeakButton text={message.text} source="fish" tier="dynamic" size={13} ariaLabel="播放 AI 句子" />
+                    <SentenceFavoriteStar
+                      text={message.text}
+                      translation={tr?.status === 'ready' ? tr.translation : undefined}
+                      sourceType="conversation"
+                      sourceLabel="AI 对话 · 原文"
+                      size={13}
+                    />
+                  </div>
+                )}
                 {showTr && (
                   <div className="conversation-history-message__translation">
                     {tr?.status === 'ready' && tr.translation ? (

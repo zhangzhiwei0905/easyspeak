@@ -10,7 +10,7 @@ const TABS = [
   { to: '/', label: '今日', desktop: '今日学习', icon: Home },
   { to: '/library', label: '内容库', desktop: '内容库', icon: Library },
   { to: '/practice/review', label: '练习', desktop: '练习中心', icon: BookOpen },
-  { to: '/vocab', label: '生词本', desktop: '生词本', icon: NotebookTabs },
+  { to: '/vocab', label: '收藏夹', desktop: '收藏夹', icon: NotebookTabs },
   { to: '/profile', label: '我的', desktop: '我的', icon: User },
 ]
 

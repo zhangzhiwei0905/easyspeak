@@ -164,7 +164,7 @@ test('five tabs navigate and legacy practice addresses remain compatible', async
   await page.goto('/quiz')
   await expect(page).toHaveURL(/practice\/quiz/)
   await expect(page.locator('.tabbar__item.is-active')).toHaveText(/练习/)
-  await page.getByRole('link', { name: '生词本' }).click()
+  await page.getByRole('link', { name: '收藏夹' }).click()
   await expect(page).toHaveURL(/vocab/)
   await page.goto('/review')
   await expect(page).toHaveURL(/practice\/review/)
@@ -535,13 +535,13 @@ test('single-tap lookup from an expanded phrase saves the word to the vocab book
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('n. 咖啡师')).toBeVisible()
 
-  // 加入生词本，按钮状态即时翻转
-  await dialog.getByRole('button', { name: '加入生词本' }).click()
-  await expect(dialog.getByRole('button', { name: '已在生词本' })).toBeVisible()
+  // 加入收藏夹，按钮状态即时翻转
+  await dialog.getByRole('button', { name: '加入收藏夹' }).click()
+  await expect(dialog.getByRole('button', { name: '已在收藏夹' })).toBeVisible()
   await dialog.getByRole('button', { name: '关闭词典' }).click()
   await expect(dialog).toBeHidden()
 
-  // 生词本单词页：内容词 + 查词条目各一行（重名），点查词那行
+  // 收藏夹单词页：内容词 + 查词条目各一行（重名），点查词那行
   await page.goto('/vocab?type=word')
   const row = page.getByRole('button', { name: '查看 for', exact: true })
   await expect(row).toHaveCount(1)

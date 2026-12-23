@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { campApi, getApiErrorMessage, prepareCampAudio, speakCampText } from '../../lib/camp'
+import SentenceFavoriteStar from '../SentenceFavoriteStar'
 import SpeakButton from '../SpeakButton'
 import type { CampReviewItem } from '../../types/api'
 
@@ -79,7 +80,15 @@ export default function ReviewStep({
           <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px dashed var(--color-border)' }}>
             <div className="row" style={{ gap: 10, alignItems: 'center' }}>
               <SpeakButton text={item.en} size={16} ariaLabel="播放发音" />
-              <strong style={{ fontSize: 16 }}>{item.en}</strong>
+              <strong style={{ fontSize: 16, flex: 1, minWidth: 0 }}>{item.en}</strong>
+              <SentenceFavoriteStar
+                text={item.en}
+                translation={item.zh}
+                note={item.hint_zh}
+                sourceType="camp_expression"
+                sourceLabel="打卡营 · 核心表达"
+                size={14}
+              />
             </div>
           </div>
         ) : (

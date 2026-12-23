@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, BookMarked, RotateCcw } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import SentenceFavoriteStar from '../components/SentenceFavoriteStar'
 import SpeakButton from '../components/SpeakButton'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
@@ -153,10 +154,18 @@ export default function CampReport() {
             {final.weak_items.map((w) => (
               <div key={w.id} className="camp-card--flat row" style={{ gap: 10, alignItems: 'center' }}>
                 <SpeakButton text={w.en} size={15} ariaLabel={`播放 ${w.en}`} />
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 700 }}>{w.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>Day{w.day} · {w.zh}</div>
                 </div>
+                <SentenceFavoriteStar
+                  text={w.en}
+                  translation={w.zh}
+                  note={`Day ${w.day}`}
+                  sourceType="camp_expression"
+                  sourceLabel="打卡营 · 重点复练"
+                  size={13}
+                />
               </div>
             ))}
           </div>

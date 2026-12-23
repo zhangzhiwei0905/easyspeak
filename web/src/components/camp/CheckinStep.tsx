@@ -16,6 +16,7 @@ import {
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
 import Confetti from '../Confetti'
+import SentenceFavoriteStar from '../SentenceFavoriteStar'
 import SpeakButton from '../SpeakButton'
 import type {
   CampCheckinFeedback,
@@ -275,12 +276,22 @@ export default function CheckinStep({
               <div className="camp-tip-box camp-tip-box--reply" style={{ marginTop: 4 }}>
                 <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="hint" style={{ fontSize: 11 }}>修正地道表述</span>
-                  <SpeakButton
-                    text={finalFeedback.model_expression || finalFeedback.corrected_expression}
-                    size={14}
-                    tier="dynamic"
-                    ariaLabel="播放修正表述"
-                  />
+                  <div className="row" style={{ gap: 6 }}>
+                    <SentenceFavoriteStar
+                      text={finalFeedback.model_expression || finalFeedback.corrected_expression}
+                      translation={promptZh}
+                      note={finalFeedback.comment_zh || (finalTranscript ? `原句：${finalTranscript}` : null)}
+                      sourceType="camp_ai"
+                      sourceLabel="打卡营 · 地道示范"
+                      size={13}
+                    />
+                    <SpeakButton
+                      text={finalFeedback.model_expression || finalFeedback.corrected_expression}
+                      size={14}
+                      tier="dynamic"
+                      ariaLabel="播放修正表述"
+                    />
+                  </div>
                 </div>
                 <div style={{ fontWeight: 700, marginTop: 2 }}>
                   {finalFeedback.model_expression || finalFeedback.corrected_expression}
@@ -322,7 +333,16 @@ export default function CheckinStep({
                       <div style={{ fontSize: 13, fontWeight: 700 }}>{expr.en}</div>
                       <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>
                     </div>
-                    <SpeakButton text={expr.en} size={14} ariaLabel={`播放 ${expr.en}`} />
+                    <div className="row" style={{ gap: 6, flex: 'none' }}>
+                      <SentenceFavoriteStar
+                        text={expr.en}
+                        translation={expr.zh}
+                        sourceType="camp_expression"
+                        sourceLabel="打卡营 · 核心表达"
+                        size={13}
+                      />
+                      <SpeakButton text={expr.en} size={14} ariaLabel={`播放 ${expr.en}`} />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -387,12 +407,22 @@ export default function CheckinStep({
             <div className="camp-tip-box camp-tip-box--reply">
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 12 }}>✏️ 语法与搭配修正</strong>
-                <SpeakButton
-                  text={fb.corrected_expression}
-                  size={14}
-                  tier="dynamic"
-                  ariaLabel="播放修正表达"
-                />
+                <div className="row" style={{ gap: 6 }}>
+                  <SentenceFavoriteStar
+                    text={fb.corrected_expression}
+                    translation={promptZh}
+                    note={evalResult.transcript ? `原句：${evalResult.transcript}` : fb.comment_zh}
+                    sourceType="camp_ai"
+                    sourceLabel="打卡营 · AI修正"
+                    size={13}
+                  />
+                  <SpeakButton
+                    text={fb.corrected_expression}
+                    size={14}
+                    tier="dynamic"
+                    ariaLabel="播放修正表达"
+                  />
+                </div>
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>{fb.corrected_expression}</div>
             </div>
@@ -402,12 +432,22 @@ export default function CheckinStep({
             <div className="camp-tip-box" style={{ background: 'var(--tint-success)' }}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 12 }}>🌟 更地道示范表述（推荐跟读）</strong>
-                <SpeakButton
-                  text={fb.model_expression}
-                  size={14}
-                  tier="dynamic"
-                  ariaLabel="播放地道示范"
-                />
+                <div className="row" style={{ gap: 6 }}>
+                  <SentenceFavoriteStar
+                    text={fb.model_expression}
+                    translation={promptZh}
+                    note={fb.comment_zh || (evalResult.transcript ? `原句：${evalResult.transcript}` : null)}
+                    sourceType="camp_ai"
+                    sourceLabel="打卡营 · 地道示范"
+                    size={13}
+                  />
+                  <SpeakButton
+                    text={fb.model_expression}
+                    size={14}
+                    tier="dynamic"
+                    ariaLabel="播放地道示范"
+                  />
+                </div>
               </div>
               <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>{fb.model_expression}</div>
             </div>

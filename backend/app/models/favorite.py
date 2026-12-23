@@ -1,4 +1,4 @@
-"""Favorite (生词本) — 收藏的单词/短语/查词生词，跨设备跟随账号。"""
+"""Favorite (收藏夹) — 收藏的单词/短语/查词生词/完整表述，跨设备跟随账号。"""
 from sqlalchemy import (
     Column,
     DateTime,
@@ -6,6 +6,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
@@ -38,3 +39,27 @@ class Favorite(Base):
     def __repr__(self) -> str:
         item = self.dict_word_id or self.word_id or self.phrase_id
         return f"<Favorite {self.openid} item={item}>"
+
+
+class FavoriteSentence(Base):
+    """用户收藏的完整例句与常用表述（学习例句、口语翻译 AI、打卡营纠正、对话复盘等）。"""
+
+    __tablename__ = "favorite_sentences"
+    __table_args__ = (
+        UniqueConstraint("openid", "normalized_hash", name="uq_favorite_sentence_user_hash"),
+        Index("idx_favorite_sentences_openid_created", "openid", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    openid = Column(String(64), ForeignKey("users.openid"), nullable=False, index=True)
+    text = Column(Text, nullable=False)
+    normalized_text = Column(Text, nullable=False)
+    normalized_hash = Column(String(64), nullable=False, index=True)
+    translation = Column(Text, nullable=True)
+    note = Column(Text, nullable=True)
+    source_type = Column(String(40), nullable=False, default="manual")
+    source_label = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def __repr__(self) -> str:
+        return f"<FavoriteSentence {self.openid} {self.source_type}:{self.id}>"

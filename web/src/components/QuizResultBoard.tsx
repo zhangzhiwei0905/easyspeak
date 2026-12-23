@@ -10,6 +10,7 @@ import { EmptyState } from './States'
 import CountUp from './CountUp'
 import Confetti from './Confetti'
 import SpeakButton from './SpeakButton'
+import SentenceFavoriteStar from './SentenceFavoriteStar'
 import AchievementCelebration from './AchievementCelebration'
 import { AchievementProgress, AchievementVisual } from './Achievements'
 import DoubleClickLookupText from './DoubleClickLookupText'
@@ -377,7 +378,21 @@ export default function QuizResultBoard({
                                 {item.correct ? '正确' : '答错'}
                               </span>
                             </div>
-                            {item.ttsText && <SpeakButton text={item.ttsText} size={15} />}
+                            {item.ttsText && (
+                              <div className="row" style={{ gap: 6, flex: 'none' }}>
+                                {(item.ttsText.trim().split(/\s+/).length >= 3 || /[.!?]$/.test(item.ttsText.trim())) && (
+                                  <SentenceFavoriteStar
+                                    text={item.ttsText}
+                                    translation={item.meaningText}
+                                    note={item.explainLines.join(' · ') || undefined}
+                                    sourceType={variant === 'review' ? 'review' : 'quiz'}
+                                    sourceLabel={variant === 'review' ? '复习 · 常用表述' : '测验 · 常用表述'}
+                                    size={13}
+                                  />
+                                )}
+                                <SpeakButton text={item.ttsText} size={15} />
+                              </div>
+                            )}
                           </div>
 
                           <div className="wrong-item__prompt"><DoubleClickLookupText text={item.prompt} /></div>

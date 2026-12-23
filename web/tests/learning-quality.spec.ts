@@ -268,7 +268,7 @@ test('dictionary favorite synchronizes the course-word star and survives reload'
   await page.getByRole('button', { name: '口语表达 · 1' }).click()
   await page.locator('.phrase-card').first().getByRole('button', { name: '展开', exact: true }).click()
   await page.locator('.word-lookup').filter({ hasText: /^barista$/ }).first().click()
-  await page.getByRole('dialog', { name: '词典 barista' }).getByRole('button', { name: '加入生词本' }).click()
+  await page.getByRole('dialog', { name: '词典 barista' }).getByRole('button', { name: '加入收藏夹' }).click()
   await page.getByRole('button', { name: '关闭词典' }).click()
   await page.getByRole('button', { name: '单词 · 16' }).click()
   await expect(word.locator('.fav-star')).toHaveAttribute('aria-pressed', 'true')

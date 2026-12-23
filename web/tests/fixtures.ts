@@ -88,6 +88,37 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
   const savedWords = new Set(favoriteWords.map((word) => word.id))
   const savedPhrases = new Set(phrases.map((phrase) => phrase.id))
   const savedDictWords = new Set<string>()
+  const normalizeSentence = (raw: string) =>
+    raw.trim().replace(/\s+/g, ' ').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').toLowerCase()
+  let nextSentenceId = 3
+  const savedSentences: Array<{
+    id: number
+    text: string
+    translation: string | null
+    note: string | null
+    source_type: string
+    source_label: string | null
+    created_at: string
+  }> = [
+    {
+      id: 1,
+      text: 'The barista remembers my order.',
+      translation: '咖啡师记得我点的饮品。',
+      note: 'barista',
+      source_type: 'learn_example',
+      source_label: '单词例句',
+      created_at: '2026-12-23T08:00:00Z',
+    },
+    {
+      id: 2,
+      text: 'Does three tomorrow afternoon work for you?',
+      translation: '你明天下午三点方便吗？',
+      note: '原表达：Are you free at three tomorrow afternoon?',
+      source_type: 'speaking',
+      source_label: '口语翻译 · 地道表达',
+      created_at: '2026-12-23T09:00:00Z',
+    },
+  ]
   let sessionSettled = false
   let activeCall: { session_id: string; provider: string } | null = null
   let conversationPreferences = {
@@ -134,7 +165,54 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
       }
       return json({ word: w, phonetic: '/bəˈriːstə/', translation: ['n. 咖啡师', '（咖啡馆）制作咖啡的人'], favorited: savedDictWords.has(w) })
     }
-    if (path === '/favorites/ids') return json({ phrases: [...savedPhrases], words: [...savedWords], dict_words: [...savedDictWords] })
+    if (path === '/favorites/ids') return json({
+      phrases: [...savedPhrases],
+      words: [...savedWords],
+      dict_words: [...savedDictWords],
+      sentences: savedSentences.map((item) => normalizeSentence(item.text)),
+    })
+    if (path === '/favorites/sentences' && request.method() === 'POST') {
+      const payload = (body ?? {}) as {
+        text?: string
+        translation?: string | null
+        note?: string | null
+        source_type?: string | null
+        source_label?: string | null
+      }
+      const cleaned = (payload.text ?? '').trim().replace(/\s+/g, ' ')
+      if (!cleaned) return json({ detail: '句子内容不能为空' }, 422)
+      const norm = normalizeSentence(cleaned)
+      const existing = savedSentences.find((item) => normalizeSentence(item.text) === norm)
+      if (existing) {
+        if (!existing.translation && payload.translation) existing.translation = payload.translation
+        if (!existing.note && payload.note) existing.note = payload.note
+        if (!existing.source_label && payload.source_label) existing.source_label = payload.source_label
+        return json({ ok: true, favorited: true, item: existing })
+      }
+      const created = {
+        id: nextSentenceId++,
+        text: cleaned,
+        translation: payload.translation ?? null,
+        note: payload.note ?? null,
+        source_type: payload.source_type ?? 'manual',
+        source_label: payload.source_label ?? null,
+        created_at: new Date().toISOString(),
+      }
+      savedSentences.unshift(created)
+      return json({ ok: true, favorited: true, item: created })
+    }
+    if (path === '/favorites/sentences' && request.method() === 'DELETE') {
+      const norm = normalizeSentence(url.searchParams.get('text') ?? '')
+      const idx = savedSentences.findIndex((item) => normalizeSentence(item.text) === norm)
+      if (idx >= 0) savedSentences.splice(idx, 1)
+      return json({ ok: true, favorited: false })
+    }
+    if (path.startsWith('/favorites/sentences/') && request.method() === 'DELETE') {
+      const sentenceId = Number(path.split('/')[3] ?? 0)
+      const idx = savedSentences.findIndex((item) => item.id === sentenceId)
+      if (idx >= 0) savedSentences.splice(idx, 1)
+      return json({ ok: true, favorited: false })
+    }
     if (path === '/favorites/dict' && request.method() === 'POST') {
       savedDictWords.add((url.searchParams.get('word') ?? '').toLowerCase())
       return json({ ok: true, favorited: true, dict_word_id: 90001 })
@@ -145,6 +223,15 @@ export async function mockApp(page: Page, options: { auth?: boolean; failReport?
     }
     if (path === '/favorites' && request.method() === 'GET') {
       const number = Number(url.searchParams.get('page') ?? 1)
+      if (url.searchParams.get('type') === 'sentence') {
+        return json({
+          items: savedSentences.slice((number - 1) * 100, number * 100),
+          total: savedSentences.length,
+          page: number,
+          size: 100,
+          pages: Math.ceil(savedSentences.length / 100),
+        })
+      }
       if (url.searchParams.get('type') === 'word') {
         const pool = [
           ...favoriteWords.filter((word) => savedWords.has(word.id)),

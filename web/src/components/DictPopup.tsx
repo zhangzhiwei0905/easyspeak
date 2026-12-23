@@ -191,7 +191,7 @@ export default function DictPopup({
             onClick={toggle}
           >
             <Star size={13} fill={favorited ? 'currentColor' : 'none'} />
-            {favorited ? '已在生词本' : '加入生词本'}
+            {favorited ? '已在收藏夹' : '加入收藏夹'}
           </button>
         </>
       )}

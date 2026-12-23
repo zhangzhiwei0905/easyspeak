@@ -353,7 +353,8 @@ img { display: block; max-width: 100%; }
   border-radius: 6px;
   background: color-mix(in srgb, var(--color-card) 76%, var(--color-surface));
 }
-.vocab-example__bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 30px; }
+.vocab-example__bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-height: 30px; }
+.vocab-example__actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .vocab-example__en { flex: 1; min-width: 0; color: var(--color-text-primary); font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
 .vocab-example__cn { color: var(--color-text-secondary); font-size: 14px; line-height: 1.6; }
 .word-row__detail > .vocab-example { margin: 2px 0; }
@@ -435,14 +436,32 @@ html[data-theme='dark'] .vocabulary-card { box-shadow: none; border-color: var(-
 .practice-note { border-left: 3px solid var(--color-primary); padding: 4px 0 4px 18px; }
 .detail-phrases { display: grid; gap: 20px; }
 .vocab-controls { display: flex; flex-direction: column; gap: 16px; }
-.vocab-tabs { max-width: 100%; width: auto; margin: 0; align-self: flex-start; background: var(--color-surface); border: 2px solid var(--color-outline); border-radius: 8px; padding: 4px; }
-.vocab-tab { min-height: 44px; min-width: 100px; border-radius: 5px; padding: 8px 18px; font-size: 14px; }
+.vocab-tabs { display: flex; width: 100%; max-width: 100%; margin: 0; align-self: stretch; background: var(--color-surface); border: 2px solid var(--color-outline); border-radius: 8px; padding: 4px; gap: 4px; }
+.vocab-tab { flex: 1; min-width: 0; min-height: 44px; border-radius: 5px; padding: 8px 10px; font-size: 14px; white-space: nowrap; }
 .vocab-tab.is-active { background: var(--color-primary); color: var(--color-on-primary); box-shadow: none; }
+.vocab-source-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
+.vocab-source-chip { min-height: 34px; padding: 4px 12px; border: 1.5px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-text-secondary); font-size: 13px; font-weight: 600; transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
+.vocab-source-chip.is-active { background: var(--tint-primary); border-color: var(--color-primary); color: var(--color-primary); }
 .vocab-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
 .vocab-list-row { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--color-border); padding: 12px 8px; }
 .vocab-list-select { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 7px; text-align: left; padding: 6px; }
 .vocab-list-select .serif { font-size: 22px; line-height: 1.4; }
 .vocab-list-select .muted { font-size: 14px; }
+.vocab-list-select .vocab-list-sentence__en { font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vocab-list-sentence__sub { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.vocab-list-sentence__meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.vocab-source-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px; background: var(--tint-primary); color: var(--color-primary); font-size: 11px; font-weight: 600; }
+.sentence-card { display: grid; gap: 16px; min-width: 0; width: 100%; padding: 20px; border: 2px solid var(--color-outline); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-offset); }
+.sentence-card__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sentence-card__actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.sentence-card__copy-btn { position: relative; width: 30px; height: 30px; min-width: 30px; min-height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); }
+.sentence-card__copy-btn::before { content: ''; position: absolute; inset: -7px; border-radius: 6px; }
+.sentence-card__en { font-size: 23px; font-weight: 600; line-height: 1.5; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.sentence-card__block { display: grid; gap: 5px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.sentence-card__translation { margin: 0; font-size: 15px; line-height: 1.65; color: var(--color-text-primary); }
+.sentence-card__note { margin: 0; font-size: 14px; line-height: 1.65; color: var(--color-text-secondary); }
+.sentence-card__meta { font-size: 12px; color: var(--color-text-hint); }
+html[data-theme='dark'] .sentence-card { box-shadow: none; border-color: var(--color-border); }
 .vocab-list-row.is-selected { background: var(--tint-primary); border-radius: 6px; border-left: 3px solid var(--color-primary); }
 .vocab-detail-pane { display: none; position: static; border: 0; padding: 0; }
 .vocab-page--detail .vocab-list-pane, .vocab-page--detail .vocab-controls { display: none; }
@@ -825,7 +844,7 @@ html[data-theme='dark'] .quiz-count-btn.is-active {
   .push-card__intro { max-width: 70ch; }
   .card-grid, .detail-phrases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 双列布局下例句展开改为覆盖式浮层：卡片自身高度不变，相邻卡片与后续行零位移。
-     单列上下文（<768px、生词本详情面板、详情页单词区）不命中这些选择器，维持文档流内展开。 */
+     单列上下文（<768px、收藏夹详情面板、详情页单词区）不命中这些选择器，维持文档流内展开。 */
   .detail-phrases .vocabulary-card.is-expanded,
   .card-grid .vocabulary-card.is-expanded {
     position: relative;
@@ -853,6 +872,8 @@ html[data-theme='dark'] .quiz-count-btn.is-active {
   .theme-tile > .grow { padding: 0 20px; }
   .theme-tile > .hint { display: none; }
   .vocab-controls { flex-direction: row; align-items: center; justify-content: space-between; }
+  .vocab-tabs { width: auto; align-self: flex-start; }
+  .vocab-tab { flex: none; min-width: 92px; padding: 8px 16px; }
   .vocab-controls .search-bar { max-width: 320px; }
   .vocab-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .vocab-detail-pane, .vocab-page--detail .vocab-detail-pane { display: block; position: sticky; top: 30px; border-left: 1px solid var(--color-border); padding-left: 28px; }

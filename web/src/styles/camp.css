@@ -81,9 +81,10 @@ html[data-theme='dark'] .camp-card--dark {
 }
 .camp-entry__plane {
   position: absolute;
-  right: 16px;
-  top: 18px;
-  font-size: 40px;
+  right: 48px;
+  top: 12px;
+  font-size: 32px;
+  line-height: 1.1;
   opacity: 0.9;
   pointer-events: none;
 }
@@ -94,6 +95,10 @@ html[data-theme='dark'] .camp-card--dark {
   line-height: 1.3;
   margin-top: 4px;
   padding-right: 36px;
+}
+.camp-entry--ad .camp-entry__title,
+.camp-entry--ad .camp-eyebrow {
+  padding-right: 84px;
 }
 .camp-entry__sub {
   font-size: 13px;
@@ -166,6 +171,10 @@ html[data-theme='dark'] .camp-card--dark {
     flex: 1;
   }
   .home-page > .camp-entry .camp-entry__title {
+    padding-right: 0;
+  }
+  .home-page > .camp-entry.camp-entry--ad .camp-entry__title,
+  .home-page > .camp-entry.camp-entry--ad .camp-eyebrow {
     padding-right: 0;
   }
   .home-page > .camp-entry .camp-entry__price-row {
@@ -1013,6 +1022,12 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.camp-checkin-celebrate > .confetti {
+  z-index: 2;
+}
+.camp-checkin-celebrate > .confetti i {
+  top: 6px;
 }
 .camp-checkin-badge {
   display: flex;

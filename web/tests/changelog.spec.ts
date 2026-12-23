@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.9 camp mobile card polish and confetti layering', () => {
+test('current release notes describe v0.29.10 admin camp merge, speaking text input and Kimi temperature compatibility', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.9')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-23 12:02:29')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.10')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-23 18:02:28')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['关闭按钮重叠', '左移避让', '彩纸动画被实心卡片遮挡', '层叠层级']) {
+  for (const change of ['用户管理', '学员搜索', '文字输入', 'kimi-k*', '自动回退缓存']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.9 release notes describe v0.29.9 camp mobile card polish and confetti layering', () => {
+  const v0299 = APP_CHANGELOG.find((entry) => entry.version === '0.29.9')
+  expect(v0299?.date).toBe('2026-12-23 12:02:29')
+  expect(v0299?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['关闭按钮重叠', '左移避让', '彩纸动画被实心卡片遮挡', '层叠层级']) {
+    expect(v0299?.summary).toContain(change)
   }
 })
 

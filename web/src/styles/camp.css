@@ -1252,6 +1252,282 @@ html[data-theme='dark'] .camp-route__dot.is-today {
   background: var(--tint-primary);
   box-shadow: 2px 2px 0 var(--color-outline);
 }
+.camp-admin-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.camp-admin-subbar .admin-tabs--sub {
+  margin: 0;
+}
+.camp-admin-search {
+  flex: 1 1 240px;
+  max-width: 340px;
+  min-width: 0;
+}
+.camp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.camp-status-pill.is-finished {
+  border-color: var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+.camp-status-pill.is-active {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+  color: var(--color-primary);
+}
+.camp-status-pill.is-expired {
+  border-color: var(--color-error);
+  background: var(--tint-error);
+  color: var(--color-error);
+}
+.camp-day-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 4px;
+}
+.camp-day-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-hint);
+}
+.camp-day-dot.is-completed {
+  border-color: var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+.camp-day-dot.is-in_progress {
+  border-color: var(--color-warning);
+  background: var(--tint-warning);
+  color: var(--color-warning);
+}
+.camp-admin-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+.camp-drawer-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.camp-drawer-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  min-width: 0;
+}
+.camp-drawer-kpi > span {
+  font-size: 11px;
+  color: var(--color-text-hint);
+}
+.camp-drawer-kpi > strong {
+  font-size: 16px;
+  color: var(--color-text-primary);
+}
+.camp-drawer-kpi > small {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+.camp-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.camp-progress-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.camp-progress-day.is-completed {
+  border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border));
+}
+.camp-progress-day.is-in_progress {
+  border-color: color-mix(in srgb, var(--color-warning) 50%, var(--color-border));
+}
+.camp-progress-day__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.camp-progress-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.camp-progress-badge.is-completed {
+  border-color: var(--color-success);
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+.camp-progress-badge.is-in_progress {
+  border-color: var(--color-warning);
+  background: var(--tint-warning);
+  color: var(--color-warning);
+}
+.camp-progress-track {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-border);
+}
+.camp-progress-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width 180ms ease;
+}
+.camp-progress-day.is-completed .camp-progress-track > i {
+  background: var(--color-success);
+}
+.camp-step-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.camp-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-text-hint);
+}
+.camp-step-chip.is-done {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  background: var(--tint-success);
+  color: var(--color-success);
+}
+.camp-step-chip b {
+  font-size: 10px;
+  opacity: 0.9;
+}
+.camp-attempt-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.camp-attempt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 12px;
+}
+.camp-attempt-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.camp-attempt-card__tags,
+.camp-attempt-card__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.camp-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+.camp-attempt-card__prompt {
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+.camp-attempt-card__transcript {
+  color: var(--color-text-primary);
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--color-bg);
+  overflow-wrap: anywhere;
+}
+.camp-roleplay-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.camp-roleplay-corrections {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+@media (max-width: 640px) {
+  .camp-admin-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .camp-drawer-kpis {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* Phrasebook print stylesheet */
 @media print {

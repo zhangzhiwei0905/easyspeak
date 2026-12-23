@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { safeBack } from '../lib/navigation'
 import {
-  ArrowRight, CheckCircle2, ChevronDown, ChevronUp, LoaderCircle, Mic,
-  LockKeyhole, Pause, Play, RotateCcw, Square, Volume2, X,
+  ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Keyboard, LoaderCircle, Mic,
+  LockKeyhole, Pause, Play, RotateCcw, Send, Square, Volume2, X,
 } from 'lucide-react'
 import { ApiError, api } from '../lib/api'
 import { acquirePlaybackAudioSession, notifyPlaybackAttemptForHints } from '../lib/audio'
@@ -17,6 +17,7 @@ import { EmptyState, ErrorState, LoadingDots } from '../components/States'
 import AIStageProgress, {
   SPEAKING_ATTEMPT_STAGES,
   SPEAKING_SUMMARY_STAGES,
+  SPEAKING_TEXT_ATTEMPT_STAGES,
 } from '../components/AIStageProgress'
 import PageHeader from '../components/PageHeader'
 import PracticeTabs from '../components/PracticeTabs'
@@ -51,6 +52,17 @@ function categoryStatusLabel(status: SpeakingCategorySummary['status']) {
   if (status === 'preparing') return '题库准备中'
   if (status === 'service_unavailable') return '服务暂不可用'
   return '可练习'
+}
+
+function createSpeakingAttemptId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16)
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
 }
 
 function errorMessage(caught: unknown, fallback: string) {
@@ -191,7 +203,14 @@ function FeedbackPanel({
       </header>
 
       <div className="speaking-transcript">
-        <span>你的表达</span>
+        <div className="speaking-transcript__head">
+          <span>你的表达</span>
+          {attempt.input_mode && (
+            <span className="speaking-transcript__mode">
+              {attempt.input_mode === 'text' ? '文字输入' : '语音转写'}
+            </span>
+          )}
+        </div>
         <p lang="en">{attempt.transcript}</p>
       </div>
 
@@ -379,8 +398,12 @@ export function SpeakingSessionPage() {
   )
   const [session, setSession] = useState<SpeakingSession | null>(null)
   const [attempt, setAttempt] = useState<SpeakingAttemptResult | null>(null)
+  const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice')
+  const [textInput, setTextInput] = useState('')
   const [pendingRecording, setPendingRecording] = useState<SpeakingRecording | null>(null)
+  const [pendingTextAttempt, setPendingTextAttempt] = useState<{ text: string; clientAttemptId: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [submittingMode, setSubmittingMode] = useState<'voice' | 'text' | null>(null)
   const [submitStartedAtMs, setSubmitStartedAtMs] = useState<number | undefined>(undefined)
   const [advancing, setAdvancing] = useState(false)
   const [advancingStartedAtMs, setAdvancingStartedAtMs] = useState<number | undefined>(undefined)
@@ -392,6 +415,7 @@ export function SpeakingSessionPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
   const playbackLeaseRef = useRef<(() => void) | null>(null)
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null)
 
   const releasePlaybackLease = useCallback(() => {
     const release = playbackLeaseRef.current
@@ -412,8 +436,10 @@ export function SpeakingSessionPage() {
   const submitRecording = useCallback(async (recording: NonNullable<typeof pendingRecording>) => {
     if (!session?.prompt || submitting) return
     setPendingRecording(recording)
+    setPendingTextAttempt(null)
     setSubmitStartedAtMs(Date.now())
     setSubmitting(true)
+    setSubmittingMode('voice')
     setError(null)
     setNotice(null)
     const form = new FormData()
@@ -442,9 +468,52 @@ export function SpeakingSessionPage() {
       setError(errorMessage(caught, '评价生成失败，请重试'))
     } finally {
       setSubmitting(false)
+      setSubmittingMode(null)
       setSubmitStartedAtMs(undefined)
     }
   }, [session, submitting])
+
+  const submitText = useCallback(async (retryPayload?: { text: string; clientAttemptId: string }) => {
+    const trimmed = (retryPayload?.text ?? textInput).trim()
+    if (!trimmed || !session?.prompt || submitting || advancing) return
+    stopPlayback()
+    const payload = {
+      text: trimmed,
+      clientAttemptId: retryPayload?.clientAttemptId ?? createSpeakingAttemptId(),
+    }
+    setPendingTextAttempt(payload)
+    setPendingRecording(null)
+    setSubmitStartedAtMs(Date.now())
+    setSubmitting(true)
+    setSubmittingMode('text')
+    setError(null)
+    setNotice(null)
+    const form = new FormData()
+    form.append('prompt_id', String(session.prompt.prompt_id))
+    form.append('client_attempt_id', payload.clientAttemptId)
+    form.append('text', trimmed)
+    try {
+      const result = await api.postForm<SpeakingAttemptResult>(
+        `/speaking/sessions/${session.session_id}/attempts`,
+        form,
+      )
+      setAttempt(result)
+      setPendingTextAttempt(null)
+    } catch (caught) {
+      const retryable = !(caught instanceof ApiError)
+        || caught.status === 0
+        || caught.status >= 500
+        || caught.status === 429
+        || caught.status === 408
+        || caught.status === 409
+      if (!retryable) setPendingTextAttempt(null)
+      setError(errorMessage(caught, '评价生成失败，请重试'))
+    } finally {
+      setSubmitting(false)
+      setSubmittingMode(null)
+      setSubmitStartedAtMs(undefined)
+    }
+  }, [advancing, session, stopPlayback, submitting, textInput])
 
   const recorder = useSpeakingRecorder({
     instant: true,
@@ -481,13 +550,33 @@ export function SpeakingSessionPage() {
     await recorder.start()
   }
 
-  const reRecord = () => {
+  const switchInputMode = (nextMode: 'voice' | 'text') => {
+    if (nextMode === inputMode || submitting || advancing || recorder.state === 'requesting' || recorder.state === 'stopping') return
     stopPlayback()
-    recorder.cancel()
-    setAttempt(null)
-    setPendingRecording(null)
     setError(null)
     setNotice(null)
+    if (nextMode === 'text') {
+      recorder.cancel()
+      releaseWarmRecorder()
+      setPendingRecording(null)
+      setInputMode('text')
+      requestAnimationFrame(() => textInputRef.current?.focus())
+    } else {
+      setInputMode('voice')
+    }
+  }
+
+  const reRecord = () => {
+    stopPlayback()
+    if (inputMode === 'voice') recorder.cancel()
+    setAttempt(null)
+    setPendingRecording(null)
+    setPendingTextAttempt(null)
+    setError(null)
+    setNotice(null)
+    if (inputMode === 'text') {
+      requestAnimationFrame(() => textInputRef.current?.focus())
+    }
   }
 
   const next = async () => {
@@ -500,7 +589,9 @@ export function SpeakingSessionPage() {
       const nextSession = await api.post<SpeakingSession>(`/speaking/sessions/${session.session_id}/advance`)
       setSession(nextSession)
       setAttempt(nextSession.attempt)
+      setTextInput('')
       setPendingRecording(null)
+      setPendingTextAttempt(null)
       setNotice(null)
     } catch (caught) {
       setError(errorMessage(caught, '暂时无法进入下一句，请重试'))
@@ -672,74 +763,169 @@ export function SpeakingSessionPage() {
             <p>{prompt.communicative_intent}</p>
           </div>
 
-          <div className={`speaking-recorder is-${recorder.state}`}>
-            <button
-              type="button"
-              className="speaking-recorder__button"
-              data-voice-capture-start="true"
-              aria-label={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
-              title={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
-              disabled={submitting || advancing || isRequesting || isStopping}
-              onClick={() => {
-                if (isRecording) recorder.stop()
-                else void beginRecording()
-              }}
-            >
-              {isRequesting || isStopping || submitting ? (
-                <LoaderCircle size={34} className="speaking-spin" aria-hidden />
-              ) : isRecording ? (
-                <Square size={28} fill="currentColor" aria-hidden />
-              ) : (
-                <Mic size={34} aria-hidden />
-              )}
-            </button>
-            <div className="speaking-recorder__status" role="status">
-              {submitting ? (
-                <><strong>AI 正在转写并评价</strong><span>详见右侧分析进度</span></>
-              ) : isStopping ? (
-                <><strong>正在整理录音</strong><span>即将开始转写与打分</span></>
-              ) : isRequesting ? (
-                <>
-                  <strong>正在开启麦克风</strong>
-                  <span>{recorder.slowPermissionHint ? '请允许麦克风权限，授权后将立即开始' : '首次开启后本轮保持热复用'}</span>
-                </>
-              ) : isRecording ? (
-                <>
-                  <div className="speaking-recorder__timer">
-                    <strong>{Math.floor(recorder.elapsedMs / 1000)}.{Math.floor(recorder.elapsedMs % 1000 / 100)} 秒</strong>
-                    <span className="speaking-mic-meter" aria-hidden="true">
-                      {[0.2, 0.42, 0.65, 0.88].map((threshold, idx) => (
-                        <i
-                          key={idx}
-                          className={recorder.level >= threshold ? 'is-active' : undefined}
-                        />
-                      ))}
-                    </span>
-                  </div>
-                  <span>最长 30 秒，说完点击方框结束</span>
-                </>
-              ) : (
-                <><strong>录下这句英文</strong><span>点击麦克风即点即录</span></>
-              )}
-            </div>
-            {isRecording && (
+          <div className="speaking-capture">
+            <div className="speaking-input-mode" role="tablist" aria-label="作答方式">
               <button
                 type="button"
-                className="speaking-recorder__cancel"
-                aria-label="取消录音"
-                onClick={() => recorder.cancel()}
+                role="tab"
+                aria-selected={inputMode === 'voice'}
+                className={`speaking-input-mode__btn${inputMode === 'voice' ? ' is-active' : ''}`}
+                disabled={submitting || advancing || isRequesting || isStopping}
+                onClick={() => switchInputMode('voice')}
               >
-                <X size={14} aria-hidden />
-                <span>取消</span>
+                <Mic size={14} aria-hidden />
+                <span>语音作答</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === 'text'}
+                className={`speaking-input-mode__btn${inputMode === 'text' ? ' is-active' : ''}`}
+                disabled={submitting || advancing || isRequesting || isStopping}
+                onClick={() => switchInputMode('text')}
+              >
+                <Keyboard size={14} aria-hidden />
+                <span>文字输入</span>
+              </button>
+            </div>
+
+            {inputMode === 'voice' ? (
+              <div className={`speaking-recorder is-${recorder.state}`}>
+                <button
+                  type="button"
+                  className="speaking-recorder__button"
+                  data-voice-capture-start="true"
+                  aria-label={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
+                  title={isRecording ? '停止录音' : isStopping ? '正在整理录音' : isRequesting ? '正在准备麦克风' : '开始录音'}
+                  disabled={submitting || advancing || isRequesting || isStopping}
+                  onClick={() => {
+                    if (isRecording) recorder.stop()
+                    else void beginRecording()
+                  }}
+                >
+                  {isRequesting || isStopping || submitting ? (
+                    <LoaderCircle size={34} className="speaking-spin" aria-hidden />
+                  ) : isRecording ? (
+                    <Square size={28} fill="currentColor" aria-hidden />
+                  ) : (
+                    <Mic size={34} aria-hidden />
+                  )}
+                </button>
+                <div className="speaking-recorder__status" role="status">
+                  {submitting ? (
+                    <><strong>AI 正在转写并评价</strong><span>详见右侧分析进度</span></>
+                  ) : isStopping ? (
+                    <><strong>正在整理录音</strong><span>即将开始转写与打分</span></>
+                  ) : isRequesting ? (
+                    <>
+                      <strong>正在开启麦克风</strong>
+                      <span>{recorder.slowPermissionHint ? '请允许麦克风权限，授权后将立即开始' : '首次开启后本轮保持热复用'}</span>
+                    </>
+                  ) : isRecording ? (
+                    <>
+                      <div className="speaking-recorder__timer">
+                        <strong>{Math.floor(recorder.elapsedMs / 1000)}.{Math.floor(recorder.elapsedMs % 1000 / 100)} 秒</strong>
+                        <span className="speaking-mic-meter" aria-hidden="true">
+                          {[0.2, 0.42, 0.65, 0.88].map((threshold, idx) => (
+                            <i
+                              key={idx}
+                              className={recorder.level >= threshold ? 'is-active' : undefined}
+                            />
+                          ))}
+                        </span>
+                      </div>
+                      <span>最长 30 秒，说完点击方框结束</span>
+                    </>
+                  ) : (
+                    <><strong>录下这句英文</strong><span>点击麦克风即点即录</span></>
+                  )}
+                </div>
+                {isRecording && (
+                  <button
+                    type="button"
+                    className="speaking-recorder__cancel"
+                    aria-label="取消录音"
+                    onClick={() => recorder.cancel()}
+                  >
+                    <X size={14} aria-hidden />
+                    <span>取消</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="speaking-text-composer">
+                <textarea
+                  ref={textInputRef}
+                  className="speaking-text-composer__input"
+                  aria-label="输入英文翻译"
+                  lang="en"
+                  rows={3}
+                  maxLength={2000}
+                  spellCheck={false}
+                  disabled={submitting || advancing}
+                  value={textInput}
+                  placeholder="输入这句中文的英文翻译…（Ctrl/⌘ + Enter 提交）"
+                  onChange={(e) => {
+                    setTextInput(e.target.value)
+                    setPendingTextAttempt(null)
+                    setError(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      void submitText()
+                    }
+                  }}
+                />
+                <div className="speaking-text-composer__foot">
+                  <span className="speaking-text-composer__count num">{textInput.length}/2000</span>
+                  <div className="speaking-text-composer__actions">
+                    {textInput && (
+                      <button
+                        type="button"
+                        className="speaking-text-composer__clear"
+                        disabled={submitting || advancing}
+                        onClick={() => {
+                          setTextInput('')
+                          setPendingTextAttempt(null)
+                          setError(null)
+                          textInputRef.current?.focus()
+                        }}
+                      >
+                        清空
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!textInput.trim() || submitting || advancing}
+                      onClick={() => void submitText()}
+                    >
+                      {submitting && submittingMode === 'text' ? (
+                        <LoaderCircle size={15} className="speaking-spin" aria-hidden />
+                      ) : (
+                        <Send size={14} aria-hidden />
+                      )}
+                      <span>{submitting && submittingMode === 'text' ? '评价中…' : '提交评价'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
 
           {visibleError && (
             <div className="speaking-alert" role="alert">
               <span>{visibleError}</span>
-              {pendingRecording && (
-                <button type="button" onClick={() => void submitRecording(pendingRecording)} disabled={submitting}>
+              {(pendingRecording || pendingTextAttempt) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingRecording) void submitRecording(pendingRecording)
+                    else if (pendingTextAttempt) void submitText(pendingTextAttempt)
+                  }}
+                  disabled={submitting}
+                >
                   <RotateCcw size={15} />重试评价
                 </button>
               )}
@@ -758,19 +944,32 @@ export function SpeakingSessionPage() {
             />
           ) : isStopping || submitting ? (
             <div className="speaking-result__progress">
-              <AIStageProgress
-                title="AI 正在转写并评价"
-                estimateText="约 4–10 秒"
-                stages={SPEAKING_ATTEMPT_STAGES}
-                startedAtMs={submitStartedAtMs}
-                forcedStageKey={isStopping ? 'prepare' : null}
-              />
+              {submittingMode === 'text' ? (
+                <AIStageProgress
+                  title="AI 正在评价你的英文"
+                  estimateText="约 3–8 秒"
+                  stages={SPEAKING_TEXT_ATTEMPT_STAGES}
+                  startedAtMs={submitStartedAtMs}
+                />
+              ) : (
+                <AIStageProgress
+                  title="AI 正在转写并评价"
+                  estimateText="约 4–10 秒"
+                  stages={SPEAKING_ATTEMPT_STAGES}
+                  startedAtMs={submitStartedAtMs}
+                  forcedStageKey={isStopping ? 'prepare' : null}
+                />
+              )}
             </div>
           ) : (
             <div className="speaking-result__empty">
               <span>EN</span>
-              <h2>说出英文翻译</h2>
-              <p>停止录音后，这里会显示转写、得分和更自然的说法。</p>
+              <h2>{inputMode === 'text' ? '输入英文翻译' : '说出英文翻译'}</h2>
+              <p>
+                {inputMode === 'text'
+                  ? '提交文字后，这里会显示得分、纠错和更自然的说法。'
+                  : '停止录音后，这里会显示转写、得分和更自然的说法。'}
+              </p>
             </div>
           )}
         </section>
@@ -789,7 +988,7 @@ export function SpeakingSessionPage() {
 
       <footer className="speaking-actions">
         <button type="button" className="btn btn-outline" onClick={reRecord} disabled={submitting || isRecording || advancing || !attempt}>
-          <RotateCcw size={16} aria-hidden />重录当前句
+          <RotateCcw size={16} aria-hidden />{inputMode === 'text' ? '重新输入' : '重录当前句'}
         </button>
         <button type="button" className="btn btn-primary" onClick={() => void next()} disabled={!attempt || submitting || advancing}>
           {advancing ? <LoaderCircle size={17} className="speaking-spin" /> : null}
@@ -895,7 +1094,7 @@ export default function Speaking() {
         <div>
           <span className="speaking-kicker">DAILY TRANSLATION</span>
           <h2>口语翻译</h2>
-          <p>选一个主题，把日常中文自然地说成英文。每句录完立即纠错，一轮 10 句。</p>
+          <p>选一个主题，把日常中文用语音或文字译成英文。每句提交后立即纠错，一轮 10 句。</p>
         </div>
         <div className="speaking-hub__stat"><strong>10</strong><span>句 / 轮</span></div>
       </header>

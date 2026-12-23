@@ -7,11 +7,13 @@ import {
   Flame,
   RefreshCw,
   Table2,
+  Tent,
   TrendingUp,
   UserPlus,
 } from 'lucide-react'
 import { LoadingDots, ErrorState } from '../States'
 import { Confirm } from '../Toast'
+import AdminCampPanel from '../AdminCampPanel'
 import { adminApi } from '../../lib/adminApi'
 import { useAdminApi } from '../../hooks/useAdminApi'
 import { durationText } from '../../lib/format'
@@ -30,7 +32,7 @@ import {
 } from './userColumns'
 import { pct, shortMonthDay, userIdentity } from './userFormatters'
 
-type WorkspaceTab = 'analytics' | 'funnel' | 'users'
+type WorkspaceTab = 'analytics' | 'funnel' | 'users' | 'camp'
 
 export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () => void }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('analytics')
@@ -293,8 +295,22 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
             <span>用户列表</span>
             <span className="au-subnav-tab__count num">{analytics.total}</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'camp'}
+            className={`au-subnav-tab${activeTab === 'camp' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('camp')}
+          >
+            <Tent size={15} aria-hidden />
+            <span>训练营</span>
+          </button>
         </div>
-        <div className="au-subnav-hint">点击总览指标或图表任意维度，可自动筛选并跳转至用户列表</div>
+        <div className="au-subnav-hint">
+          {activeTab === 'camp'
+            ? '可按期数切换训练营，搜索学员并查看每日/步骤级学习进度'
+            : '点击总览指标或图表任意维度，可自动筛选并跳转至用户列表'}
+        </div>
       </div>
 
       {activeTab === 'analytics' && (
@@ -327,6 +343,8 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
           onItemsLoaded={setCurrentItems}
         />
       )}
+
+      {activeTab === 'camp' && <AdminCampPanel refreshTick={listRefreshTick} />}
 
       {inspectingUser && (
         <AdminUserDrawer

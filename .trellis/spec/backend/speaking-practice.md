@@ -18,7 +18,7 @@ Learner API:
   `{category_key: str}` or `{scene_id: int}`
 - `GET /api/v1/speaking/sessions/{session_id}`
 - `POST /api/v1/speaking/sessions/{session_id}/attempts` as multipart:
-  `prompt_id`, `client_attempt_id`, `duration_ms`, `audio`
+  `prompt_id`, `client_attempt_id`, and either voice (`duration_ms`, `audio`) or text (`text`)
 - `POST /api/v1/speaking/sessions/{session_id}/advance`
 - `POST /api/v1/speaking/sessions/{session_id}/summary/retry`
 - `POST /api/v1/speaking/attempts/{attempt_id}/playback` with
@@ -81,8 +81,9 @@ key. `SpeakingGenerationJob` owns durable asynchronous AI generation state.
   Qwen, Youdao, Baidu or browser recognition. STT allowlist is
   `scribe_v2 | scribe_v3`; TTS allowlist is
   `eleven_multilingual_v2 | eleven_turbo_v2_5 | eleven_flash_v2_5 | eleven_v4 | eleven_v4_turbo`.
+- Text-mode attempts skip ElevenLabs STT, require only the evaluator provider to be ready, validate input with the shared `validate_english_transcript` check (empty/punctuation-only, non-English, >2000 chars -> `422`), persist `stt_provider="text"`, `stt_model="text_input"`, `stt_language="en"`, `audio_duration_seconds=0.0`, and return `input_mode="text"`.
 - A new attempt first reserves `(session_id, client_attempt_id)` as
-  `evaluating`, commits it, then calls STT and the text LLM. Audio is
+  `evaluating`, commits it, rolls back before awaiting network calls, then calls STT (voice only) and the text LLM. Audio is
   request-local and never persisted. Duplicate completed attempts return the
   saved result without another provider call.
 - Transcript evaluation returns five dimensions, sum-computed total, corrected

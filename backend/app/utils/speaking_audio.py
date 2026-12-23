@@ -89,6 +89,21 @@ def _normalize_english_language(language: object) -> Optional[str]:
     raise SpeakingAudioError("unsupported_language")
 
 
+def validate_english_transcript(raw_text: object) -> str:
+    """Validate spoken or typed English translation text."""
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        raise SpeakingAudioError("empty_transcript")
+    text = raw_text.strip()
+    if len(text) > 2000:
+        raise SpeakingAudioError("transcript_too_long")
+    if not _HAS_ENGLISH_LETTER_RE.search(text):
+        if not _HAS_WORD_CHAR_RE.search(text):
+            raise SpeakingAudioError("empty_transcript")
+        if not _HAS_ASCII_DIGIT_RE.search(text):
+            raise SpeakingAudioError("unsupported_language")
+    return text
+
+
 async def transcribe_audio(
     settings: Settings,
     audio: bytes,
@@ -150,9 +165,20 @@ async def transcribe_audio(
             model, len(audio), upload_mime, raw_language, probability, audio_secs,
         )
         raise SpeakingAudioError("empty_transcript")
-    text = raw_text.strip()
-    if len(text) > 2000:
-        raise SpeakingAudioError("transcript_too_long")
+    try:
+        text = validate_english_transcript(raw_text)
+    except SpeakingAudioError as exc:
+        if exc.code == "empty_transcript":
+            logger.warning(
+                "speaking STT punctuation_only model=%s bytes=%d mime=%s lang=%s stt_secs=%s text_len=%d",
+                model, len(audio), upload_mime, raw_language, audio_secs, len(raw_text.strip()),
+            )
+        elif exc.code == "unsupported_language":
+            logger.warning(
+                "speaking STT non_english_text model=%s bytes=%d mime=%s lang=%s prob=%s stt_secs=%s text_len=%d",
+                model, len(audio), upload_mime, raw_language, probability, audio_secs, len(raw_text.strip()),
+            )
+        raise
     try:
         normalized_lang = _normalize_english_language(raw_language)
     except SpeakingAudioError:
@@ -161,19 +187,6 @@ async def transcribe_audio(
             model, len(audio), upload_mime, raw_language, probability, audio_secs, len(text),
         )
         raise
-    if not _HAS_ENGLISH_LETTER_RE.search(text):
-        if not _HAS_WORD_CHAR_RE.search(text):
-            logger.warning(
-                "speaking STT punctuation_only model=%s bytes=%d mime=%s lang=%s stt_secs=%s text_len=%d",
-                model, len(audio), upload_mime, raw_language, audio_secs, len(text),
-            )
-            raise SpeakingAudioError("empty_transcript")
-        if not _HAS_ASCII_DIGIT_RE.search(text):
-            logger.warning(
-                "speaking STT non_english_text model=%s bytes=%d mime=%s lang=%s prob=%s stt_secs=%s text_len=%d",
-                model, len(audio), upload_mime, raw_language, probability, audio_secs, len(text),
-            )
-            raise SpeakingAudioError("unsupported_language")
     if probability is not None and not 0 <= probability <= 1:
         raise SpeakingAudioError("stt_failed")
     return TranscriptResult(

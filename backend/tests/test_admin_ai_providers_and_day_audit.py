@@ -39,6 +39,7 @@ from app.utils.provider import (  # noqa: E402
     ProviderConfig,
     ProviderError,
     _build_protocol_request,
+    _clear_temperature_compat_cache,
     _extract_sse_thinking_piece,
     chat_completion,
     chat_completion_stream,
@@ -1625,6 +1626,151 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         self.assertIsNone(seen[0]["client"])
         self.assertIs(seen[0]["thinking_enabled"], True)
         self.assertEqual(seen[0]["protocol"], "gemini")
+
+    def test_kimi_temperature_omission_and_400_temp_compat_cache(self):
+        import asyncio
+
+        _clear_temperature_compat_cache()
+        try:
+            msgs = [{"role": "user", "content": "hi"}]
+            # Proactive omission for kimi-k* in both thinking off and on
+            kimi_off = ProviderConfig(
+                "https://ark.cn-beijing.volces.com/api/plan/v3",
+                "ak-test",
+                "kimi-k3.2-flash",
+                0.6,
+                protocol="openai_compatible",
+                thinking_enabled=False,
+            )
+            _, _, body_off = _build_protocol_request(kimi_off, msgs, max_tokens=128, temperature=0.2, stream=False)
+            self.assertNotIn("temperature", body_off)
+            self.assertEqual(body_off.get("thinking"), {"type": "disabled"})
+
+            kimi_on = ProviderConfig(
+                "https://api.moonshot.cn/v1",
+                "mk-test",
+                "kimi-k3.2-flash",
+                0.6,
+                protocol="openai_compatible",
+                thinking_enabled=True,
+            )
+            _, _, body_on = _build_protocol_request(kimi_on, msgs, max_tokens=128, temperature=0.2, stream=False)
+            self.assertNotIn("temperature", body_on)
+            self.assertNotIn("thinking", body_on)
+
+            # Non-kimi models retain explicit temperature
+            _, _, body_glm = _build_protocol_request(
+                ProviderConfig("https://open.bigmodel.cn/api/coding/paas/v4", "k", "glm-5.3-flash", 0.6, thinking_enabled=False),
+                msgs, max_tokens=128, temperature=0.2, stream=False,
+            )
+            self.assertEqual(body_glm["temperature"], 0.2)
+
+            # Case A: Fixed temperature 400 -> retry with extracted value & cache for next call
+            seen_fixed = []
+
+            async def fake_post_fixed(*_args, **kwargs):
+                seen_fixed.append(dict(kwargs.get("json") or {}))
+                if len(seen_fixed) == 1:
+                    return SimpleNamespace(
+                        status_code=400,
+                        text='{"error":{"code":"InvalidParameter","message":"`temperature` only 0.6 is allowed for this model"}}',
+                    )
+                return SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]},
+                )
+
+            fixed_cfg = ProviderConfig("https://fixed.example/v1", "k", "custom-fixed", 0.2, thinking_enabled=False)
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post_fixed)
+                out1 = asyncio.run(chat_completion(fixed_cfg, msgs, temperature=0.2))
+                out2 = asyncio.run(chat_completion(fixed_cfg, msgs, temperature=0.2))
+            self.assertEqual(out1, "ok")
+            self.assertEqual(out2, "ok")
+            self.assertEqual([p.get("temperature") for p in seen_fixed], [0.2, 0.6, 0.6])
+
+            # Case B: Unsupported temperature 400 -> omit & cache for next call
+            seen_omit = []
+
+            async def fake_post_omit(*_args, **kwargs):
+                seen_omit.append(dict(kwargs.get("json") or {}))
+                if len(seen_omit) == 1:
+                    return SimpleNamespace(status_code=400, text="unsupported temperature parameter")
+                return SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]},
+                )
+
+            omit_cfg = ProviderConfig("https://omit.example/v1", "k", "custom-omit", 0.5)
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post_omit)
+                asyncio.run(chat_completion(omit_cfg, msgs, temperature=0.2))
+                asyncio.run(chat_completion(omit_cfg, msgs, temperature=0.2))
+            self.assertEqual(len(seen_omit), 3)
+            self.assertEqual(seen_omit[0].get("temperature"), 0.2)
+            self.assertNotIn("temperature", seen_omit[1])
+            self.assertNotIn("temperature", seen_omit[2])
+
+            # Case C: Combined json_mode 400 then temperature 400 then 200
+            seen_combo = []
+
+            async def fake_post_combo(*_args, **kwargs):
+                seen_combo.append(dict(kwargs.get("json") or {}))
+                if len(seen_combo) == 1:
+                    return SimpleNamespace(status_code=400, text="unsupported response_format parameter")
+                if len(seen_combo) == 2:
+                    return SimpleNamespace(status_code=400, text="temperature must be 1.0")
+                return SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]},
+                )
+
+            combo_cfg = ProviderConfig("https://combo.example/v1", "k", "custom-combo", 0.2)
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.post = AsyncMock(side_effect=fake_post_combo)
+                out_combo = asyncio.run(chat_completion(combo_cfg, msgs, temperature=0.2, json_mode=True))
+            self.assertEqual(out_combo, '{"ok": true}')
+            self.assertEqual(len(seen_combo), 3)
+            self.assertIn("response_format", seen_combo[0])
+            self.assertNotIn("response_format", seen_combo[1])
+            self.assertEqual(seen_combo[1].get("temperature"), 0.2)
+            self.assertNotIn("response_format", seen_combo[2])
+            self.assertEqual(seen_combo[2].get("temperature"), 1.0)
+
+            # Case D: Streaming 400 temperature fallback
+            seen_stream = []
+
+            class FakeStreamResp:
+                def __init__(self, idx):
+                    self.idx = idx
+                    self.status_code = 400 if idx == 0 else 200
+
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *_args):
+                    return False
+
+                async def aread(self):
+                    return b'{"error":{"message":"`temperature` only 0.6 is allowed for this model"}}'
+
+                async def aiter_lines(self):
+                    yield 'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":null}]}'
+                    yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}'
+                    yield "data: [DONE]"
+
+            def fake_stream(*_args, **kwargs):
+                seen_stream.append(dict(kwargs.get("json") or {}))
+                return FakeStreamResp(len(seen_stream) - 1)
+
+            stream_cfg = ProviderConfig("https://stream.example/v1", "k", "custom-stream", 0.2)
+            with patch("app.utils.provider.httpx.AsyncClient") as client_cls:
+                client_cls.return_value.__aenter__.return_value.stream = fake_stream
+                streamed = asyncio.run(chat_completion_stream(stream_cfg, msgs, temperature=0.2))
+            self.assertEqual(streamed, "hello")
+            self.assertEqual([p.get("temperature") for p in seen_stream], [0.2, 0.6])
+        finally:
+            _clear_temperature_compat_cache()
 
 
 if __name__ == "__main__":

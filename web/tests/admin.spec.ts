@@ -564,12 +564,13 @@ test('admin sidebar lists grouped sections and users tab supports search and det
   await page.goto('/admin')
   await expect(page.locator('.admin-sidebar__nav').getByRole('tab')).toHaveText([
     '每日课程', '口语题库', '大类封面',
-    '用户管理', '用户反馈', '兑换码', '训练营', '异常监控',
+    '用户管理', '用户反馈', '兑换码', '异常监控',
     '语音对话', 'AI 模型与提示词', 'AI 调用记录', 'Bark 通知', '热更新发布', '版本日志',
   ])
   await page.getByRole('tab', { name: '用户管理' }).click()
 
   await expect(page.getByText('共 2 位注册用户')).toBeVisible()
+  await expect(page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: '训练营' })).toBeVisible()
   await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: /用户列表/ }).click()
 
   const rows = page.locator('.admin-users__table tbody tr')

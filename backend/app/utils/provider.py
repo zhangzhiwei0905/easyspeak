@@ -1238,6 +1238,75 @@ def _extract_gemini_text(data: dict) -> tuple[str, Optional[str]]:
     return "".join(parts_out), cand.get("finishReason")
 
 
+_OMIT_TEMPERATURE = object()
+_TEMPERATURE_COMPAT_CACHE: dict[tuple[str, str, bool], object] = {}
+_TEMPERATURE_COMPAT_CACHE_MAX = 256
+_FIXED_TEMP_RE = re.compile(
+    r"(?:only|must\s+be|fixed\s+at|allowed\s*(?:value|temperature)?\s*(?:is|:)?)\s*([0-9]+(?:\.[0-9]+)?)",
+    re.IGNORECASE,
+)
+_OMIT_TEMP_PHRASES = (
+    "unsupported",
+    "not supported",
+    "does not support",
+    "cannot be modified",
+    "only the default",
+    "invalid temperature",
+)
+
+
+def _clear_temperature_compat_cache() -> None:
+    """Clear cached per-(base_url, model, thinking_enabled) temperature overrides."""
+    _TEMPERATURE_COMPAT_CACHE.clear()
+
+
+def _extract_temperature_compat(err_text: str) -> tuple[bool, object]:
+    """Parse HTTP 400 error text to derive a fixed temperature or omission override."""
+    err_lower = (err_text or "").lower()
+    if "temperature" not in err_lower:
+        return False, None
+    match = _FIXED_TEMP_RE.search(err_lower)
+    if match:
+        try:
+            val = float(match.group(1))
+        except ValueError:
+            val = -1.0
+        if 0.0 <= val <= 2.0:
+            return True, val
+    if any(phrase in err_lower for phrase in _OMIT_TEMP_PHRASES):
+        return True, _OMIT_TEMPERATURE
+    return False, None
+
+
+def _cache_temperature_compat(
+    base_url: str,
+    model: str,
+    thinking_enabled: bool,
+    compat: object,
+) -> None:
+    key = (base_url.lower(), (model or "").strip().lower(), thinking_enabled)
+    if key not in _TEMPERATURE_COMPAT_CACHE and len(_TEMPERATURE_COMPAT_CACHE) >= _TEMPERATURE_COMPAT_CACHE_MAX:
+        _TEMPERATURE_COMPAT_CACHE.pop(next(iter(_TEMPERATURE_COMPAT_CACHE)))
+    _TEMPERATURE_COMPAT_CACHE[key] = compat
+
+
+def _resolve_proactive_temperature(
+    cfg: ProviderConfig,
+    base_url: str,
+    requested: Optional[float],
+) -> object:
+    thinking_enabled = getattr(cfg, "thinking_enabled", True) is not False
+    lower_model = (cfg.model or "").strip().lower()
+    key = (base_url.lower(), lower_model, thinking_enabled)
+    if key in _TEMPERATURE_COMPAT_CACHE:
+        return _TEMPERATURE_COMPAT_CACHE[key]
+    if lower_model.startswith("kimi-k"):
+        # Verified live on Ark kimi-k3.2-flash: omitting temperature works in both
+        # thinking_enabled=False (0.6 fixed) and thinking_enabled=True (1.0 fixed).
+        return _OMIT_TEMPERATURE
+    return cfg.temperature if requested is None else requested
+
+
 def _build_protocol_request(
     cfg: ProviderConfig,
     messages: list[dict],
@@ -1246,10 +1315,15 @@ def _build_protocol_request(
     temperature: Optional[float],
     stream: bool,
     json_mode: bool = False,
+    temperature_override: object = None,
 ) -> tuple[str, dict[str, str], dict]:
     protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
-    temp = cfg.temperature if temperature is None else temperature
     base_url = normalize_base_url(cfg.base_url, protocol).rstrip("/")
+    temp = (
+        temperature_override
+        if temperature_override is not None
+        else _resolve_proactive_temperature(cfg, base_url, temperature)
+    )
 
     thinking_enabled = getattr(cfg, "thinking_enabled", True) is not False
 
@@ -1257,8 +1331,9 @@ def _build_protocol_request(
         payload: dict = {
             "model": cfg.model,
             "messages": messages,
-            "temperature": temp,
         }
+        if temp is not _OMIT_TEMPERATURE:
+            payload["temperature"] = temp
         if stream:
             payload["stream"] = True
         if max_tokens is not None:
@@ -1272,8 +1347,10 @@ def _build_protocol_request(
                 "bigmodel.cn" in lower_url
                 or "volces.com" in lower_url
                 or "volcengine.com" in lower_url
+                or "moonshot" in lower_url
                 or lower_model.startswith("glm")
                 or lower_model.startswith("doubao")
+                or lower_model.startswith("kimi-k")
             ):
                 payload["thinking"] = {"type": "disabled"}
             elif "dashscope" in lower_url or lower_model.startswith("qwen"):
@@ -1295,8 +1372,9 @@ def _build_protocol_request(
         payload = {
             "model": cfg.model,
             "input": input_items,
-            "temperature": temp,
         }
+        if temp is not _OMIT_TEMPERATURE:
+            payload["temperature"] = temp
         if system_text:
             payload["instructions"] = system_text
         if max_tokens is not None:
@@ -1321,8 +1399,9 @@ def _build_protocol_request(
             "model": cfg.model,
             "messages": anth_messages,
             "max_tokens": max_tokens if max_tokens is not None else 16384,
-            "temperature": max(0.0, min(1.0, float(temp))),
         }
+        if temp is not _OMIT_TEMPERATURE:
+            payload["temperature"] = max(0.0, min(1.0, float(temp)))
         if system_text:
             payload["system"] = system_text
         if stream:
@@ -1345,7 +1424,9 @@ def _build_protocol_request(
             }
             for m in turns
         ] or [{"role": "user", "parts": [{"text": ""}]}]
-        gen_cfg: dict = {"temperature": float(temp)}
+        gen_cfg: dict = {}
+        if temp is not _OMIT_TEMPERATURE:
+            gen_cfg["temperature"] = float(temp)
         if max_tokens is not None:
             gen_cfg["maxOutputTokens"] = max_tokens
         if not thinking_enabled:
@@ -1412,31 +1493,63 @@ async def chat_completion(
         if not model:
             raise ProviderError("未配置模型名称")
 
+        base_url = normalize_base_url(cfg.base_url, protocol).rstrip("/")
+        thinking_enabled = getattr(cfg, "thinking_enabled", True) is not False
+        active_json_mode = json_mode
+        temp_override: object = None
+        retried_json = False
+        retried_temp = False
+
         url, headers, payload = _build_protocol_request(
             cfg,
             messages,
             max_tokens=max_tokens,
             temperature=temperature,
             stream=False,
-            json_mode=json_mode,
+            json_mode=active_json_mode,
+            temperature_override=temp_override,
         )
         proxy = _resolve_request_proxy(url)
         try:
             client_ctx = _build_async_client(timeout, proxy, client)
             async with client_ctx as active_client:
-                resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
-                if json_mode and resp.status_code == 400:
-                    err_lower = (getattr(resp, "text", "") or "").lower()
-                    if any(k in err_lower for k in ("response_format", "responsemimetype", "json_object")):
+                for _ in range(3):
+                    resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
+                    if resp.status_code != 400:
+                        break
+                    err_text = getattr(resp, "text", "") or ""
+                    err_lower = err_text.lower()
+                    if active_json_mode and not retried_json and any(
+                        k in err_lower for k in ("response_format", "responsemimetype", "json_object")
+                    ):
+                        active_json_mode = False
+                        retried_json = True
                         url, headers, payload = _build_protocol_request(
                             cfg,
                             messages,
                             max_tokens=max_tokens,
                             temperature=temperature,
                             stream=False,
-                            json_mode=False,
+                            json_mode=active_json_mode,
+                            temperature_override=temp_override,
                         )
-                        resp = await active_client.post(url, headers=headers, json=payload, timeout=timeout)
+                        continue
+                    matched_temp, compat_temp = _extract_temperature_compat(err_text)
+                    if matched_temp and not retried_temp:
+                        _cache_temperature_compat(base_url, model, thinking_enabled, compat_temp)
+                        temp_override = compat_temp
+                        retried_temp = True
+                        url, headers, payload = _build_protocol_request(
+                            cfg,
+                            messages,
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            stream=False,
+                            json_mode=active_json_mode,
+                            temperature_override=temp_override,
+                        )
+                        continue
+                    break
         except httpx.HTTPError as exc:
             raise ProviderError(_redact_sensitive(f"连接失败：{_format_http_error(exc)}", api_key=api_key, proxy=proxy)) from exc
 
@@ -1713,12 +1826,18 @@ async def chat_completion_stream(
         if not model:
             raise ProviderError("未配置模型名称")
 
+        base_url = normalize_base_url(cfg.base_url, protocol).rstrip("/")
+        thinking_enabled = getattr(cfg, "thinking_enabled", True) is not False
+        temp_override: object = None
+        retried_temp = False
+
         url, headers, payload = _build_protocol_request(
             cfg,
             messages,
             max_tokens=max_tokens,
             temperature=temperature,
             stream=True,
+            temperature_override=temp_override,
         )
         chunks: list[str] = []
         finish_reason: Optional[str] = None
@@ -1726,22 +1845,43 @@ async def chat_completion_stream(
         try:
             client_ctx = _build_async_client(timeout, proxy, client)
             async with client_ctx as active_client:
-                async with active_client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
-                    if resp.status_code != 200:
-                        body = (await resp.aread()).decode("utf-8", "replace")
-                        raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{body[:200]}", api_key=api_key, proxy=proxy))
-                    async for line in resp.aiter_lines():
-                        if on_thinking is not None:
-                            thought = _extract_sse_thinking_piece(protocol, line)
-                            if thought:
-                                on_thinking(thought)
-                        for piece, finish in _iter_protocol_sse(protocol, [line]):
-                            if finish:
-                                finish_reason = finish
-                            if piece:
-                                chunks.append(piece)
-                                if on_delta:
-                                    on_delta(piece)
+                for _ in range(2):
+                    retry_stream = False
+                    async with active_client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
+                        if resp.status_code != 200:
+                            body = (await resp.aread()).decode("utf-8", "replace")
+                            if resp.status_code == 400 and not retried_temp:
+                                matched_temp, compat_temp = _extract_temperature_compat(body)
+                                if matched_temp:
+                                    _cache_temperature_compat(base_url, model, thinking_enabled, compat_temp)
+                                    temp_override = compat_temp
+                                    retried_temp = True
+                                    url, headers, payload = _build_protocol_request(
+                                        cfg,
+                                        messages,
+                                        max_tokens=max_tokens,
+                                        temperature=temperature,
+                                        stream=True,
+                                        temperature_override=temp_override,
+                                    )
+                                    retry_stream = True
+                            if not retry_stream:
+                                raise ProviderError(_redact_sensitive(f"上游返回 {resp.status_code}：{body[:200]}", api_key=api_key, proxy=proxy))
+                        else:
+                            async for line in resp.aiter_lines():
+                                if on_thinking is not None:
+                                    thought = _extract_sse_thinking_piece(protocol, line)
+                                    if thought:
+                                        on_thinking(thought)
+                                for piece, finish in _iter_protocol_sse(protocol, [line]):
+                                    if finish:
+                                        finish_reason = finish
+                                    if piece:
+                                        chunks.append(piece)
+                                        if on_delta:
+                                            on_delta(piece)
+                    if not retry_stream:
+                        break
         except ProviderError:
             raise
         except httpx.HTTPError as exc:

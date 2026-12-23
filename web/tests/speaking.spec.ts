@@ -397,3 +397,67 @@ test('hides retry evaluation button on 422 empty_transcript and keeps it on 502'
   await expect(page.getByRole('alert')).toContainText('语音转写失败，请重试')
   await expect(page.getByRole('button', { name: '重试评价' })).toBeVisible()
 })
+
+test('supports text input submission, feedback, playback, mode persistence, and retry rules', async ({ page }) => {
+  await mockSpeaking(page)
+  const capturedBodies: string[] = []
+  await page.route('**/api/v1/speaking/sessions/*/attempts', async (route) => {
+    capturedBodies.push(route.request().postData() ?? '')
+    return route.fulfill({
+      status: 200,
+      json: {
+        ...attempt,
+        input_mode: 'text',
+        transcript: 'Does three tomorrow afternoon work for you?',
+      },
+    })
+  })
+
+  await page.goto(`/practice/speaking/${session.session_id}`)
+  await page.getByRole('tablist', { name: '作答方式' }).getByRole('tab', { name: '文字输入' }).click()
+  const input = page.getByRole('textbox', { name: '输入英文翻译' })
+  await expect(input).toBeVisible()
+  await input.fill('Does three tomorrow afternoon work for you?')
+  await page.getByRole('button', { name: '提交评价' }).click()
+
+  await expect(page.getByText('91', { exact: true })).toBeVisible()
+  await expect(page.locator('.speaking-transcript__mode')).toHaveText('文字输入')
+  await expect(page.locator('.speaking-transcript p')).toHaveText('Does three tomorrow afternoon work for you?')
+  await expect(page.getByRole('button', { name: '重新输入' })).toBeVisible()
+  expect(capturedBodies[0]).toContain('name="text"')
+  expect(capturedBodies[0]).not.toContain('name="audio"')
+
+  // Advancing keeps text mode active and clears previous input.
+  await page.getByRole('button', { name: '下一句' }).click()
+  await expect(page.getByText('我今晚可能会晚一点回家。')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '输入英文翻译' })).toHaveValue('')
+
+  // 422 hides retry button; 502 keeps retry button in text mode.
+  await page.unroute('**/api/v1/speaking/sessions/*/attempts')
+  await page.route('**/api/v1/speaking/sessions/*/attempts', (route) =>
+    route.fulfill({ status: 422, json: { detail: { code: 'not_english', message: '请用英文完成这句翻译' } } }))
+  await page.getByRole('textbox', { name: '输入英文翻译' }).fill('今天有点晚')
+  await page.getByRole('button', { name: '提交评价' }).click()
+  await expect(page.getByRole('alert')).toContainText('请用英文完成这句翻译')
+  await expect(page.getByRole('button', { name: '重试评价' })).toHaveCount(0)
+
+  await page.unroute('**/api/v1/speaking/sessions/*/attempts')
+  await page.route('**/api/v1/speaking/sessions/*/attempts', (route) =>
+    route.fulfill({ status: 502, json: { detail: { code: 'evaluator_failed', message: '评价生成失败，请重试' } } }))
+  await page.getByRole('textbox', { name: '输入英文翻译' }).fill('I might come home late tonight.')
+  await page.getByRole('button', { name: '提交评价' }).click()
+  await expect(page.getByRole('alert')).toContainText('评价生成失败，请重试')
+  await expect(page.getByRole('button', { name: '重试评价' })).toBeVisible()
+})
+
+test('speaking text mode has no horizontal overflow at supported widths', async ({ page }) => {
+  await mockSpeaking(page)
+  for (const width of [360, 390, 768, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(`/practice/speaking/${session.session_id}`)
+    await page.getByRole('tablist', { name: '作答方式' }).getByRole('tab', { name: '文字输入' }).click()
+    await expect(page.getByRole('textbox', { name: '输入英文翻译' })).toBeVisible()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow, `text mode overflow at ${width}px`).toBeLessThanOrEqual(1)
+  }
+})

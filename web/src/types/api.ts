@@ -1061,6 +1061,7 @@ export interface SpeakingAttemptResult {
   attempt_id: string
   sequence: number
   transcript: string
+  input_mode?: 'voice' | 'text'
   feedback: SpeakingFeedback
   evaluator: {
     model: string | null
@@ -1752,6 +1753,8 @@ export interface AdminCampStudentItem {
   nickname: string
   account_label: string
   account_type: string
+  phone?: string | null
+  email?: string | null
   channel: string
   enrolled_at: string | null
   destination: string | null
@@ -1760,7 +1763,17 @@ export interface AdminCampStudentItem {
   level: CampLevel
   status: CampStatus
   completed_days: number
+  day0_completed?: boolean
   current_day: number
+  current_day_steps_done?: number
+  current_day_steps_total?: number
+  days_summary?: Array<{
+    day: number
+    status: 'completed' | 'in_progress' | 'not_started'
+    steps_done: number
+    steps_total: number
+    score: number | null
+  }>
   unlock_all: boolean
   expires_on: string | null
   last_active_at: string | null
@@ -1770,8 +1783,27 @@ export interface AdminCampStudentItem {
 }
 
 export interface AdminCampStudentDetail {
-  user: { openid: string; openid_masked: string; nickname: string; account_label: string; account_type: string }
+  user: {
+    openid: string
+    openid_masked: string
+    nickname: string
+    account_label: string
+    account_type: string
+    phone?: string | null
+    email?: string | null
+  }
   camp?: { slug: string; title: string; context_label_zh: string }
+  summary?: {
+    completed_days: number
+    day0_completed: boolean
+    current_day: number
+    total_steps_done: number
+    total_steps: number
+    total_attempts: number
+    total_roleplays: number
+    avg_day_score: number | null
+    days_left: number | null
+  }
   enrollment: {
     id: number
     status: CampStatus
@@ -1794,6 +1826,20 @@ export interface AdminCampStudentDetail {
     day: number
     title: string
     steps: Record<string, { done_at?: string; score?: number }>
+    required_steps?: string[]
+    steps_detail?: Array<{
+      key: string
+      label: string
+      done: boolean
+      done_at: string | null
+      score: number | null
+    }>
+    steps_done?: number
+    steps_total?: number
+    status?: 'completed' | 'in_progress' | 'not_started'
+    unlocked?: boolean
+    attempt_count?: number
+    roleplay_count?: number
     started_at: string | null
     completed_at: string | null
     score: number | null
@@ -1802,7 +1848,9 @@ export interface AdminCampStudentDetail {
     id: number
     day: number
     step: string
+    step_label?: string
     item_id: string
+    prompt_zh?: string | null
     correct: boolean | null
     score: number | null
     hint_level: number

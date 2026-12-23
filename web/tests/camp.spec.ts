@@ -523,16 +523,138 @@ test('3 & 4. active user sees Day1 entry and completes Day1 6-step flow includin
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08-day1-checkin-390.png') })
 })
 
-test('5. Admin camp panel renders overview, students drawer and settings', async ({ page }) => {
+function buildCampAdminAnalyticsMock(total = 2) {
+  return {
+    days: 14,
+    total,
+    new_count: 0,
+    today_count: 0,
+    last_seen_at: '2026-12-17T00:00:00+00:00',
+    dashboard: {
+      as_of_date: '2026-12-17',
+      checkin_date: '2026-12-17',
+      total_users: total,
+      new_today: 0,
+      new_yesterday: 0,
+      new_7d: total,
+      new_30d: total,
+      checked_in_today: 0,
+      checked_in_yesterday: 0,
+      checked_in_7d_users: 0,
+      total_checkin_users: 0,
+      active_today: 0,
+      active_yesterday: 0,
+      active_7d: 0,
+      streak_2_plus_users: 0,
+      streak_3_plus_users: 0,
+      streak_7_plus_users: 0,
+      max_active_streak: 0,
+      register_platform_counts: { ios: 0, android: 0, web: 0, unknown: total },
+      study_platform_counts: { ios: 0, android: 0, web: 0 },
+      total_conversation_seconds: 0,
+      conversation_users: 0,
+      reminder_enabled_users: 0,
+      app_version: '0.29.9',
+      latest_ota_version: '0.29.9',
+      latest_ios_native: '0.29.9 (9)',
+      latest_android_native: '0.29.9 (9)',
+      outdated_native_users: 0,
+      outdated_ota_users: 0,
+      daily_trend: [],
+    },
+    survey_summary: {
+      total_users: total,
+      completed_count: 0,
+      skipped_count: 0,
+      pending_count: total,
+      difficulty_counts: { beginner: 0, intermediate: 0, advanced: 0 },
+      scenario_counts: { daily: 0, work: 0, drama: 0, study: 0, habit: 0 },
+    },
+    retention_cohorts: [],
+    activity_breakdown: { active_today: 0, active_7d_only: 0, dormant: total },
+    streak_breakdown: { zero: total, one: 0, two_to_six: 0, seven_plus: 0 },
+    version_health: { latest: 0, outdated_native: 0, outdated_ota: 0, pending_report: total },
+    quota_buckets: { uninitialized: 0, zero: 0, low: 0, mid: total, high: 0 },
+  }
+}
+
+test('5. Admin camp panel renders inside user management with search, progress drawer and settings', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
+  const studentQueries: string[] = []
+  const allStudents = [
+    {
+      openid: 'sms:13800008678',
+      openid_masked: 'sms:138****8678',
+      nickname: '旅行测试8678',
+      account_label: '138****8678',
+      account_type: 'sms',
+      phone: '13800008678',
+      channel: 'free',
+      enrolled_at: '2026-12-17T01:00:00Z',
+      destination: 'Tokyo',
+      destination_zh: '东京',
+      level: 'basic',
+      status: 'active',
+      completed_days: 1,
+      day0_completed: true,
+      current_day: 2,
+      current_day_steps_done: 2,
+      current_day_steps_total: 6,
+      days_summary: [
+        { day: 0, status: 'completed', steps_done: 4, steps_total: 4, score: 78 },
+        { day: 1, status: 'completed', steps_done: 6, steps_total: 6, score: 88 },
+        { day: 2, status: 'in_progress', steps_done: 2, steps_total: 6, score: null },
+        { day: 3, status: 'not_started', steps_done: 0, steps_total: 6, score: null },
+        { day: 4, status: 'not_started', steps_done: 0, steps_total: 6, score: null },
+        { day: 5, status: 'not_started', steps_done: 0, steps_total: 6, score: null },
+        { day: 6, status: 'not_started', steps_done: 0, steps_total: 6, score: null },
+        { day: 7, status: 'not_started', steps_done: 0, steps_total: 3, score: null },
+      ],
+      unlock_all: false,
+      expires_on: '2026-12-26',
+      last_active_at: '2026-12-17T02:00:00Z',
+      baseline_score: 78,
+      final_score: null,
+      final_level: null,
+    },
+    {
+      openid: 'email:alice@example.com',
+      openid_masked: 'email:alice@example.com',
+      nickname: '安家学员Alice',
+      account_label: 'al***@example.com',
+      account_type: 'email',
+      email: 'alice@example.com',
+      channel: 'redeem',
+      enrolled_at: '2026-12-17T01:30:00Z',
+      destination: 'Sydney',
+      destination_zh: '悉尼',
+      level: 'advanced',
+      status: 'onboarding',
+      completed_days: 0,
+      day0_completed: false,
+      current_day: 0,
+      current_day_steps_done: 1,
+      current_day_steps_total: 4,
+      days_summary: [
+        { day: 0, status: 'in_progress', steps_done: 1, steps_total: 4, score: null },
+      ],
+      unlock_all: false,
+      expires_on: '2026-12-27',
+      last_active_at: '2026-12-17T02:10:00Z',
+      baseline_score: null,
+      final_score: null,
+      final_level: null,
+    },
+  ]
   await page.route('**/api/v1/admin/**', async (route) => {
     const url = new URL(route.request().url())
     const p = url.pathname
     const json = (data: unknown) => route.fulfill({ json: data })
     if (p.endsWith('/ai/config')) return json({ provider: 'deepseek', api_key: '***' })
-    if (p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
+    if (p.endsWith('/feedback/summary') || p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
     if (p.endsWith('/users/new-summary')) return json({ new_count: 0 })
+    if (p.endsWith('/users/analytics')) return json(buildCampAdminAnalyticsMock(2))
     if (p.endsWith('/camp/overview')) {
       return json({
         funnel: [
@@ -546,40 +668,77 @@ test('5. Admin camp panel renders overview, students drawer and settings', async
       })
     }
     if (p.endsWith('/camp/students')) {
-      return json({
-        total: 1,
-        page: 1,
-        size: 50,
-        items: [{
-          openid: 'sms:13800008678',
-          openid_masked: 'sms:138****8678',
-          nickname: '旅行测试8678',
-          account_label: '138****8678',
-          account_type: 'sms',
-          channel: 'free',
-          enrolled_at: '2026-12-17T01:00:00Z',
-          destination: 'Tokyo',
-          level: 'basic',
-          status: 'active',
-          completed_days: 1,
-          current_day: 2,
-          unlock_all: false,
-          expires_on: '2026-12-26',
-          last_active_at: '2026-12-17T02:00:00Z',
-          baseline_score: 78,
-          final_score: null,
-          final_level: null,
-        }],
-      })
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      studentQueries.push(q)
+      const items = q
+        ? allStudents.filter((s) => `${s.nickname} ${s.openid} ${s.account_label} ${s.phone ?? ''} ${s.email ?? ''} ${s.destination_zh}`.toLowerCase().includes(q))
+        : allStudents
+      return json({ total: items.length, all_total: allStudents.length, page: 1, size: 20, pages: 1, items })
     }
     if (p.includes('/camp/students/')) {
       return json({
-        user: { openid: 'sms:13800008678', openid_masked: 'sms:138****8678', nickname: '旅行测试8678', account_label: '138****8678', account_type: 'sms' },
-        enrollment: { id: 1, status: 'active', channel: 'free', destination: 'Tokyo', depart_window: '1m', level: 'basic', start_date: '2026-12-17', expires_on: '2026-12-26', makeup_used: false, unlock_all: false, baseline: null, final: null, finished_at: null, last_active_at: null, created_at: null },
-        days: [{ day: 1, title: '机场', steps: { learn: { done_at: '2026-12-17T01:10:00Z' } }, started_at: null, completed_at: '2026-12-17T01:20:00Z', score: 88 }],
-        attempts: [],
-        roleplays: [],
-        funnel_timeline: [{ event: 'camp_ad_viewed', at: '2026-12-17T01:00:00Z', metadata: {} }],
+        user: { openid: 'sms:13800008678', openid_masked: 'sms:138****8678', nickname: '旅行测试8678', account_label: '138****8678', account_type: 'sms', phone: '13800008678' },
+        summary: {
+          completed_days: 1,
+          day0_completed: true,
+          current_day: 2,
+          total_steps_done: 12,
+          total_steps: 43,
+          total_attempts: 1,
+          total_roleplays: 1,
+          avg_day_score: 88,
+          days_left: 9,
+        },
+        enrollment: { id: 1, status: 'active', channel: 'free', destination: 'Tokyo', destination_zh: '东京', depart_window: '1m', level: 'basic', start_date: '2026-12-17', expires_on: '2026-12-26', makeup_used: false, unlock_all: false, baseline: { score: 78 }, final: null, finished_at: null, last_active_at: null, created_at: null },
+        days: [{
+          day: 1,
+          title: '机场',
+          steps: { review: { done_at: '2026-12-17T01:05:00Z' }, learn: { done_at: '2026-12-17T01:10:00Z' } },
+          steps_detail: [
+            { key: 'review', label: '复习巩固', done: true, done_at: '2026-12-17T01:05:00Z', score: null },
+            { key: 'learn', label: '核心表达', done: true, done_at: '2026-12-17T01:10:00Z', score: null },
+            { key: 'listen', label: '听力辨认', done: false, done_at: null, score: null },
+          ],
+          steps_done: 2,
+          steps_total: 3,
+          status: 'in_progress',
+          unlocked: true,
+          attempt_count: 1,
+          roleplay_count: 1,
+          started_at: '2026-12-17T01:00:00Z',
+          completed_at: null,
+          score: 88,
+        }],
+        attempts: [{
+          id: 1,
+          day: 1,
+          step: 'speak',
+          step_label: '情景口语',
+          item_id: 'd1s1',
+          prompt_zh: '告诉工作人员你想办理去东京的航班值机。',
+          correct: true,
+          score: 88,
+          hint_level: 0,
+          skipped: false,
+          transcript: "I'd like to check in for the flight to Tokyo.",
+          input_mode: 'text',
+          created_at: '2026-12-17T01:15:00Z',
+        }],
+        roleplays: [{
+          id: 'rp-1',
+          day: 1,
+          status: 'completed',
+          turns: [{ role: 'ai', text: 'Passport please.', at: '2026-12-17T01:18:00Z' }],
+          tasks: { '递上护照': true, '选靠窗座': false },
+          complication_fired: false,
+          lifesaver_used: false,
+          user_turns: 2,
+          passed: true,
+          result: { score: 90, corrections: [] },
+          created_at: '2026-12-17T01:18:00Z',
+          ended_at: '2026-12-17T01:20:00Z',
+        }],
+        funnel_timeline: [{ event: 'camp_ad_viewed', at: '2026-12-17T01:00:00Z', metadata: { day: 1, source: 'home' } }],
       })
     }
     if (p.endsWith('/camp/settings')) {
@@ -599,16 +758,36 @@ test('5. Admin camp panel renders overview, students drawer and settings', async
 
   await page.setViewportSize({ width: 1280, height: 844 })
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '训练营' }).click()
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: '训练营' }).click()
   await expect(page.getByText('近 30 天转化漏斗')).toBeVisible()
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09-admin-overview.png') })
 
-  await page.getByRole('tab', { name: '学员' }).click()
+  // Typing in search switches straight to 学员 and filters via ?q=...
+  const campSearch = page.getByRole('textbox', { name: '搜索训练营学员' })
+  await campSearch.fill('alice')
+  await expect(page.getByText('安家学员Alice')).toBeVisible()
+  await expect(page.getByText('旅行测试8678')).toHaveCount(0)
+  await expect.poll(() => studentQueries.includes('alice')).toBe(true)
+
+  await page.getByRole('button', { name: '清空学员搜索' }).click()
   await expect(page.getByText('旅行测试8678')).toBeVisible()
-  await page.getByText('旅行测试8678').click()
-  await expect(page.getByRole('button', { name: /解锁全部天数/ })).toBeVisible()
+  await expect(page.getByText('安家学员Alice')).toBeVisible()
+
+  await page.getByRole('button', { name: '查看 旅行测试8678 学习进度' }).click()
+  const drawer = page.getByRole('dialog', { name: '学员详情' })
+  await expect(drawer.getByRole('button', { name: /解锁全部天数/ })).toBeVisible()
+  await expect(drawer.getByText('核心表达')).toBeVisible()
+  await expect(drawer.getByText('听力辨认')).toBeVisible()
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '10-admin-student-drawer.png') })
-  await page.getByRole('button', { name: '关闭详情' }).click()
+
+  await drawer.getByRole('tab', { name: /作答记录/ }).click()
+  await expect(drawer.getByText('告诉工作人员你想办理去东京的航班值机。')).toBeVisible()
+  await drawer.getByRole('tab', { name: /角色扮演/ }).click()
+  await expect(drawer.getByText('递上护照')).toBeVisible()
+  await drawer.getByRole('tab', { name: /埋点轨迹/ }).click()
+  await expect(drawer.getByText('看到训练营广告')).toBeVisible()
+  await drawer.getByRole('button', { name: '关闭详情' }).click()
 
   await page.getByRole('tab', { name: '设置' }).click()
   await expect(page.getByLabel(/白名单/)).toHaveValue('8678')
@@ -946,8 +1125,9 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
     const slug = url.searchParams.get('slug') || 'travel'
     const json = (data: unknown) => route.fulfill({ json: data })
     if (p.endsWith('/ai/config')) return json({ provider: 'deepseek', api_key: '***' })
-    if (p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
+    if (p.endsWith('/feedback/summary') || p.endsWith('/feedback/unread-summary')) return json({ pending_count: 0, unread_admin_count: 0 })
     if (p.endsWith('/users/new-summary')) return json({ new_count: 0 })
+    if (p.endsWith('/users/analytics')) return json(buildCampAdminAnalyticsMock(2))
     if (p.endsWith('/camp/catalog')) {
       return json({
         items: [
@@ -1038,7 +1218,8 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
 
   await page.setViewportSize({ width: 1280, height: 844 })
   await page.goto('/admin')
-  await page.getByRole('tab', { name: '训练营' }).click()
+  await page.getByRole('tab', { name: '用户管理' }).click()
+  await page.getByRole('tablist', { name: '用户管理视图' }).getByRole('tab', { name: '训练营' }).click()
   const ep2Card = page.getByRole('option', { name: /海外生活安家/ })
   await expect(ep2Card).toBeVisible()
   await ep2Card.click()

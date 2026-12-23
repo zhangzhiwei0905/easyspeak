@@ -917,6 +917,145 @@ class SpeakingApiTest(unittest.TestCase):
         self.assertEqual(rollbacks_before_llm, [2])
         self.assertIsNotNone(orig_evaluate)
 
+    def test_text_attempt_skips_stt_is_idempotent_and_works_without_elevenlabs(self):
+        session = self.start()
+        # Text submission only requires the evaluator, not ElevenLabs STT/TTS keys.
+        self.settings.ELEVENLABS_API_KEY = ""
+        evaluator = {"model": "deepseek-chat", "is_deepseek": True}
+        with patch.object(
+            speaking.speaking_audio, "transcribe_audio", AsyncMock(),
+        ) as stt, patch.object(
+            speaking.speaking_evaluator,
+            "evaluate_transcript",
+            AsyncMock(return_value=(feedback_from_payload(payload_for(89, modal=True)), evaluator)),
+        ) as llm:
+            resp = self.client.post(
+                f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                data={
+                    "prompt_id": str(session["prompt"]["prompt_id"]),
+                    "client_attempt_id": "66666666-6666-4666-8666-666666666666",
+                    "text": "  Could you send me the file today?  ",
+                },
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            body = resp.json()
+            self.assertEqual(body["input_mode"], "text")
+            self.assertEqual(body["transcript"], "Could you send me the file today?")
+            self.assertEqual(body["feedback"]["score"], 89)
+            stt.assert_not_awaited()
+            llm.assert_awaited_once()
+            self.assertEqual(llm.await_args.args[3], "Could you send me the file today?")
+
+            # Duplicate client_attempt_id returns stored result idempotently.
+            dup = self.client.post(
+                f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                data={
+                    "prompt_id": str(session["prompt"]["prompt_id"]),
+                    "client_attempt_id": "66666666-6666-4666-8666-666666666666",
+                    "text": "Could you send me the file today?",
+                },
+            )
+            self.assertEqual(dup.status_code, 200)
+            self.assertEqual(dup.json()["attempt_id"], body["attempt_id"])
+            self.assertEqual(dup.json()["input_mode"], "text")
+            llm.assert_awaited_once()
+
+        with self.Session() as db:
+            row = db.query(SpeakingAttempt).filter_by(attempt_id=body["attempt_id"]).one()
+            self.assertEqual(row.stt_provider, "text")
+            self.assertEqual(row.stt_model, "text_input")
+            self.assertEqual(row.stt_language, "en")
+            self.assertEqual(row.audio_duration_seconds, 0.0)
+
+        # Advance continues smoothly to sentence 2.
+        self.settings.ELEVENLABS_API_KEY = "eleven-secret"
+        adv = self.client.post(f"/api/v1/speaking/sessions/{session['session_id']}/advance")
+        self.assertEqual(adv.status_code, 200, adv.text)
+        self.assertEqual(adv.json()["current_sequence"], 2)
+
+    def test_text_attempt_validation_and_idle_tx_release(self):
+        session = self.start()
+        with patch.object(
+            speaking.speaking_evaluator, "evaluate_transcript", AsyncMock(),
+        ) as llm:
+            for bad_text, expected_code in [
+                ("   ", "empty_transcript"),
+                ("... !", "empty_transcript"),
+                ("你好世界", "not_english"),
+                ("a" * 2001, "transcript_too_long"),
+            ]:
+                with self.subTest(expected_code=expected_code):
+                    res = self.client.post(
+                        f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                        data={
+                            "prompt_id": str(session["prompt"]["prompt_id"]),
+                            "client_attempt_id": str(uuid4()),
+                            "text": bad_text,
+                        },
+                    )
+                    self.assertEqual(res.status_code, 422, res.text)
+                    self.assertEqual(res.json()["detail"]["code"], expected_code)
+
+            # Neither audio nor text
+            neither = self.client.post(
+                f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                data={
+                    "prompt_id": str(session["prompt"]["prompt_id"]),
+                    "client_attempt_id": str(uuid4()),
+                },
+            )
+            self.assertEqual(neither.status_code, 422)
+            self.assertEqual(neither.json()["detail"]["code"], "empty_input")
+
+            # Both audio and non-empty text
+            both = self.client.post(
+                f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                data={
+                    "prompt_id": str(session["prompt"]["prompt_id"]),
+                    "client_attempt_id": str(uuid4()),
+                    "duration_ms": "1200",
+                    "text": "Hello there",
+                },
+                files={"audio": ("speech.webm", WEBM, "audio/webm")},
+            )
+            self.assertEqual(both.status_code, 422)
+            self.assertEqual(both.json()["detail"]["code"], "invalid_input")
+            llm.assert_not_awaited()
+
+        # Confirm text mode releases idle DB transactions before awaiting evaluator LLM.
+        rollbacks_before_llm = []
+        async def spying_chat(_cfg, _messages, **_kwargs):
+            return json.dumps(payload_for(modal=False).model_dump())
+
+        with self.Session() as db:
+            rollback_calls = {"n": 0}
+            orig_rollback = db.rollback
+
+            def spy_rollback():
+                rollback_calls["n"] += 1
+                return orig_rollback()
+
+            db.rollback = spy_rollback
+
+            async def wrapped_chat(*args, **kwargs):
+                rollbacks_before_llm.append(rollback_calls["n"])
+                return await spying_chat(*args, **kwargs)
+
+            self.app.dependency_overrides[get_db] = lambda: db
+            with patch.object(
+                speaking.speaking_evaluator, "chat_completion", side_effect=wrapped_chat,
+            ):
+                ok = self.client.post(
+                    f"/api/v1/speaking/sessions/{session['session_id']}/attempts",
+                    data={
+                        "prompt_id": str(session["prompt"]["prompt_id"]),
+                        "client_attempt_id": "77777777-7777-4777-8777-777777777777",
+                        "text": "Excuse me, could you help me?",
+                    },
+                )
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(rollbacks_before_llm, [2])
+
 
 if __name__ == "__main__":
     unittest.main()

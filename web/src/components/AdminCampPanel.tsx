@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Copy, Loader2, Lock, Plus, RefreshCw, RotateCcw, Sparkles, Unlock, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Check, ChevronLeft, ChevronRight, Copy, Eye, Loader2, Lock, Plus, RefreshCw,
+  RotateCcw, Search, Sparkles, Unlock, X,
+} from 'lucide-react'
 import { adminApi } from '../lib/adminApi'
 import { toast } from '../lib/toast'
 import { formatDateTime } from '../lib/format'
@@ -22,11 +25,80 @@ import { formatCampYuan } from '../lib/camp'
 type SubTab = 'overview' | 'students' | 'orders' | 'codes' | 'settings'
 type DrawerTab = 'days' | 'attempts' | 'roleplays' | 'funnel'
 
+const STUDENT_PAGE_SIZE = 20
+
 const STATUS_LABELS: Record<string, string> = {
   onboarding: '待开营',
   active: '学习中',
   finished: '已结营',
   expired: '已过期',
+}
+
+const STEP_LABELS_ZH: Record<string, string> = {
+  goal: '定目标',
+  baseline_speak: '基线口语',
+  baseline_listen: '基线听力',
+  lifesavers: '救命句',
+  review: '复习巩固',
+  learn: '核心表达',
+  listen: '听力辨认',
+  speak: '情景口语',
+  roleplay: 'AI 实战演练',
+  checkin: '每日打卡',
+  weak_review: '薄弱复盘',
+  final: '结营实战考核',
+}
+
+const FALLBACK_STEPS_BY_DAY: Record<number, string[]> = {
+  0: ['goal', 'baseline_speak', 'baseline_listen', 'lifesavers'],
+  1: ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin'],
+  2: ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin'],
+  3: ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin'],
+  4: ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin'],
+  5: ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin'],
+  6: ['review', 'learn', 'listen', 'speak', 'roleplay', 'checkin'],
+  7: ['weak_review', 'final', 'checkin'],
+}
+
+const FUNNEL_EVENT_LABELS_ZH: Record<string, string> = {
+  camp_ad_viewed: '看到训练营广告',
+  camp_ad_clicked: '点击训练营广告',
+  camp_ad_dismissed: '关闭训练营广告',
+  camp_landing_viewed: '访问训练营落地页',
+  camp_enroll_clicked: '点击报名领取',
+  camp_redeem_submitted: '提交训练营兑换码',
+  camp_onboarding_step: '完成开营引导步骤',
+  camp_day_opened: '打开当天课程',
+  camp_step_entered: '进入学习步骤',
+  camp_step_completed: '完成学习步骤',
+  camp_lesson_exited: '退出课程学习',
+  camp_card_shared: '分享打卡海报',
+  camp_phrasebook_viewed: '查看随身句卡',
+  camp_report_viewed: '查看结营报告',
+}
+
+function inputModeLabel(mode: string | null | undefined, skipped?: boolean): string {
+  if (skipped || mode === 'skip') return '跳过'
+  if (mode === 'voice') return '语音'
+  if (mode === 'text') return '打字'
+  return '作答'
+}
+
+function formatFunnelMeta(meta: Record<string, unknown>): string {
+  const parts: string[] = []
+  if (typeof meta.day === 'number') parts.push(`Day ${meta.day}`)
+  if (typeof meta.camp_step === 'string' && meta.camp_step) {
+    parts.push(STEP_LABELS_ZH[meta.camp_step] || meta.camp_step)
+  }
+  if (typeof meta.source === 'string' && meta.source) parts.push(`来源 ${meta.source}`)
+  return parts.join(' · ')
+}
+
+function dayStatusLabel(status: 'completed' | 'in_progress' | 'not_started', stepsDone: number, stepsTotal: number, score: number | null, unlocked?: boolean): string {
+  if (status === 'completed') return score != null ? `已打卡 · ${score}分` : '已打卡'
+  if (status === 'in_progress') return `进行中 · ${stepsDone}/${stepsTotal} 步`
+  if (unlocked === false) return '未解锁'
+  return '未开始'
 }
 
 const RELEASE_STATUS_META: Record<CampReleaseStatus, { label: string; desc: string }> = {
@@ -49,13 +121,23 @@ function fmtTime(raw: string | null) {
   return formatDateTime(raw).slice(0, 16)
 }
 
-export default function AdminCampPanel() {
+export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: number }) {
   const [catalog, setCatalog] = useState<AdminCampCatalogItem[]>([])
   const [activeSlug, setActiveSlug] = useState<string>('travel')
   const [tab, setTab] = useState<SubTab>('overview')
   const [overview, setOverview] = useState<AdminCampOverview | null>(null)
-  const [students, setStudents] = useState<{ items: AdminCampStudentItem[]; total: number } | null>(null)
+  const [students, setStudents] = useState<{
+    items: AdminCampStudentItem[]
+    total: number
+    all_total?: number
+    page?: number
+    size?: number
+    pages?: number
+  } | null>(null)
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [studentSearch, setStudentSearch] = useState('')
+  const [debouncedStudentSearch, setDebouncedStudentSearch] = useState('')
+  const [studentPage, setStudentPage] = useState(1)
   const [orders, setOrders] = useState<{ items: AdminCampOrderItem[]; total: number } | null>(null)
   const [codes, setCodes] = useState<{ items: AdminCampRedeemCodeItem[]; total: number } | null>(null)
   const [codeFilter, setCodeFilter] = useState<'all' | 'unused' | 'used'>('all')
@@ -83,8 +165,28 @@ export default function AdminCampPanel() {
   const [detail, setDetail] = useState<AdminCampStudentDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('days')
+  const [attemptDayFilter, setAttemptDayFilter] = useState<'all' | number>('all')
   const [actionBusy, setActionBusy] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
+  const prevRefreshTickRef = useRef(refreshTick)
+
+  useEffect(() => {
+    const delay = studentSearch.trim() ? 220 : 0
+    const timer = window.setTimeout(() => {
+      setDebouncedStudentSearch(studentSearch.trim())
+      setStudentPage(1)
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [studentSearch])
+
+  useEffect(() => {
+    if (!selectedOpenid || confirmReset) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedOpenid(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [confirmReset, selectedOpenid])
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -118,8 +220,11 @@ export default function AdminCampPanel() {
       if (tab === 'overview') {
         setOverview(await adminApi.get<AdminCampOverview>(`/admin/camp/overview?days=30&${slugQuery}`))
       } else if (tab === 'students') {
-        const q = statusFilter !== 'all' ? `&status=${statusFilter}` : ''
-        setStudents(await adminApi.get(`/admin/camp/students?page=1&size=50${q}&${slugQuery}`))
+        const statusParam = statusFilter !== 'all' ? `&status=${encodeURIComponent(statusFilter)}` : ''
+        const qParam = debouncedStudentSearch ? `&q=${encodeURIComponent(debouncedStudentSearch)}` : ''
+        setStudents(
+          await adminApi.get(`/admin/camp/students?page=${studentPage}&size=${STUDENT_PAGE_SIZE}${statusParam}${qParam}&${slugQuery}`),
+        )
       } else if (tab === 'orders') {
         setOrders(await adminApi.get(`/admin/camp/orders?page=1&size=50&${slugQuery}`))
       } else if (tab === 'codes') {
@@ -133,15 +238,25 @@ export default function AdminCampPanel() {
     } finally {
       setLoading(false)
     }
-  }, [codeFilter, slugQuery, statusFilter, tab])
+  }, [codeFilter, debouncedStudentSearch, slugQuery, statusFilter, studentPage, tab])
 
   useEffect(() => {
     void loadTab()
   }, [loadTab])
 
+  useEffect(() => {
+    if (prevRefreshTickRef.current === refreshTick) return
+    prevRefreshTickRef.current = refreshTick
+    if (refreshTick > 0) {
+      void loadCatalog()
+      void loadTab()
+    }
+  }, [loadCatalog, loadTab, refreshTick])
+
   const openStudent = async (openid: string) => {
     setSelectedOpenid(openid)
     setDrawerTab('days')
+    setAttemptDayFilter('all')
     setDetailLoading(true)
     try {
       setDetail(await adminApi.get<AdminCampStudentDetail>(`/admin/camp/students/${encodeURIComponent(openid)}?${slugQuery}`))
@@ -325,6 +440,7 @@ export default function AdminCampPanel() {
                   onClick={() => {
                     if (activeSlug !== item.slug) {
                       setActiveSlug(item.slug)
+                      setStudentPage(1)
                       setSelectedOpenid(null)
                       setDetail(null)
                       setGeneratedCodes(null)
@@ -347,25 +463,59 @@ export default function AdminCampPanel() {
           </div>
         )}
 
-        <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="训练营管理分区">
-          {([
-            ['overview', '概览'],
-            ['students', '学员'],
-            ['orders', '订单'],
-            ['codes', '兑换码'],
-            ['settings', '设置'],
-          ] as const).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              className={`admin-tab${tab === key ? ' is-active' : ''}`}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="camp-admin-subbar">
+          <div className="admin-tabs admin-tabs--sub" role="tablist" aria-label="训练营管理分区">
+            {([
+              ['overview', '概览'],
+              ['students', '学员'],
+              ['orders', '订单'],
+              ['codes', '兑换码'],
+              ['settings', '设置'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                className={`admin-tab${tab === key ? ' is-active' : ''}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="admin-library__search au-search-box camp-admin-search">
+            <Search size={15} aria-hidden />
+            <input
+              aria-label="搜索训练营学员"
+              placeholder="搜索手机号、邮箱、昵称、账号或场景"
+              value={studentSearch}
+              maxLength={80}
+              onChange={(e) => {
+                const next = e.target.value
+                setStudentSearch(next)
+                if (next.trim() && tab !== 'students') setTab('students')
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && tab !== 'students') setTab('students')
+              }}
+            />
+            {studentSearch && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="清空学员搜索"
+                onClick={() => {
+                  setStudentSearch('')
+                  setDebouncedStudentSearch('')
+                  setStudentPage(1)
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
@@ -433,8 +583,11 @@ export default function AdminCampPanel() {
           {tab === 'students' && students && (
             <div className="admin-panel">
               <div className="admin-form__head" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
-                <span>学员列表（共 {students.total} 人）</span>
-                <div className="admin-segment admin-segment--compact" role="tablist">
+                <span>
+                  学员列表（共 {students.total} 人
+                  {students.all_total != null && students.all_total !== students.total ? ` / 全部 ${students.all_total} 人` : ''}）
+                </span>
+                <div className="admin-segment admin-segment--compact" role="tablist" aria-label="按学员状态筛选">
                   {([
                     ['all', '全部'],
                     ['onboarding', '待开营'],
@@ -446,7 +599,10 @@ export default function AdminCampPanel() {
                       key={val}
                       type="button"
                       className={`admin-segment__btn${statusFilter === val ? ' is-active' : ''}`}
-                      onClick={() => setStatusFilter(val)}
+                      onClick={() => {
+                        setStatusFilter(val)
+                        setStudentPage(1)
+                      }}
                     >
                       {label}
                     </button>
@@ -455,39 +611,130 @@ export default function AdminCampPanel() {
               </div>
 
               {students.items.length === 0 ? (
-                <div className="admin-empty">暂无学员报名记录</div>
-              ) : (
-                <div className="admin-users__scroll">
-                  <table className="admin-users__table">
-                    <thead>
-                      <tr>
-                        <th>用户</th>
-                        <th>渠道</th>
-                        <th>场景方向 / 难度</th>
-                        <th>状态</th>
-                        <th>进度</th>
-                        <th>基线 / 结营</th>
-                        <th>最近活跃</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {students.items.map((st) => (
-                        <tr key={st.openid} style={{ cursor: 'pointer' }} onClick={() => void openStudent(st.openid)}>
-                          <td>
-                            <div style={{ fontWeight: 700 }}>{st.nickname}</div>
-                            <div className="hint mono" style={{ fontSize: 11 }}>{st.account_label}</div>
-                          </td>
-                          <td>{st.channel === 'redeem' ? '兑换码' : '0元领取'}</td>
-                          <td>{st.destination_zh || (st.destination === 'undecided' ? '还没确定' : (st.destination || '—'))} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
-                          <td>{STATUS_LABELS[st.status] || st.status}{st.unlock_all ? ' (全解锁)' : ''}</td>
-                          <td>{st.completed_days}/7 · Day{st.current_day}</td>
-                          <td>{st.baseline_score ?? '—'} / {st.final_score ?? '—'}</td>
-                          <td>{fmtTime(st.last_active_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="admin-empty">
+                  {debouncedStudentSearch || statusFilter !== 'all' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                      <span>未找到匹配的学员</span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          setStudentSearch('')
+                          setDebouncedStudentSearch('')
+                          setStatusFilter('all')
+                          setStudentPage(1)
+                        }}
+                      >
+                        清空筛选
+                      </button>
+                    </div>
+                  ) : (
+                    '暂无学员报名记录'
+                  )}
                 </div>
+              ) : (
+                <>
+                  <div className="admin-users__scroll">
+                    <table className="admin-users__table">
+                      <thead>
+                        <tr>
+                          <th>用户</th>
+                          <th>渠道</th>
+                          <th>场景方向 / 难度</th>
+                          <th>状态</th>
+                          <th>学习进度</th>
+                          <th>基线 / 结营</th>
+                          <th>最近活跃</th>
+                          <th>操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {students.items.map((st) => {
+                          const hasStepInfo = st.current_day_steps_done != null && st.current_day_steps_total != null
+                          const destText = st.destination_zh || (st.destination === 'undecided' ? '还没确定' : (st.destination || '—'))
+                          return (
+                            <tr key={st.openid} style={{ cursor: 'pointer' }} onClick={() => void openStudent(st.openid)}>
+                              <td>
+                                <div style={{ fontWeight: 700 }}>{st.nickname}</div>
+                                <div className="hint mono" style={{ fontSize: 11 }}>
+                                  {st.account_label}
+                                  {st.phone && st.phone !== st.account_label ? ` · ${st.phone}` : ''}
+                                  {st.email && st.email !== st.account_label ? ` · ${st.email}` : ''}
+                                </div>
+                              </td>
+                              <td>{st.channel === 'redeem' ? '兑换码' : '0元领取'}</td>
+                              <td>{destText} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
+                              <td>
+                                <span className={`camp-status-pill is-${st.status}`}>
+                                  {STATUS_LABELS[st.status] || st.status}
+                                </span>
+                                {st.unlock_all && <span className="hint" style={{ fontSize: 11, marginLeft: 4 }}>全解锁</span>}
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 600 }}>
+                                  已完成 {st.completed_days}/7 天 · Day {st.current_day}
+                                  {hasStepInfo ? ` (${st.current_day_steps_done}/${st.current_day_steps_total} 步)` : ''}
+                                </div>
+                                {st.days_summary && st.days_summary.length > 0 && (
+                                  <div className="camp-day-dots" aria-label="每日完成情况">
+                                    {st.days_summary.map((ds) => (
+                                      <span
+                                        key={ds.day}
+                                        className={`camp-day-dot is-${ds.status}`}
+                                        title={`Day ${ds.day}：${dayStatusLabel(ds.status, ds.steps_done, ds.steps_total, ds.score)}`}
+                                      >
+                                        D{ds.day}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="num">{st.baseline_score ?? '—'} / {st.final_score ?? '—'}</td>
+                              <td className="mono" style={{ fontSize: 12 }}>{fmtTime(st.last_active_at)}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="text-action"
+                                  aria-label={`查看 ${st.nickname} 学习进度`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void openStudent(st.openid)
+                                  }}
+                                >
+                                  <Eye size={14} />
+                                  <span>查看进度</span>
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {(students.pages ?? 1) > 1 && (
+                    <div className="camp-admin-pager">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={studentPage <= 1 || loading}
+                        onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft size={14} /> 上一页
+                      </button>
+                      <span className="hint num">
+                        第 {students.page ?? studentPage} / {students.pages} 页
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={studentPage >= (students.pages ?? 1) || loading}
+                        onClick={() => setStudentPage((p) => p + 1)}
+                      >
+                        下一页 <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -734,131 +981,363 @@ export default function AdminCampPanel() {
         </>
       )}
 
-      {selectedOpenid && (
-        <div className="camp-modal-mask" onClick={() => setSelectedOpenid(null)}>
-          <div
-            className="camp-modal-sheet"
-            style={{ maxWidth: 680, maxHeight: '85dvh', overflowY: 'auto' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong>学员详情 · {detail?.user.nickname || selectedOpenid}</strong>
-              <button type="button" aria-label="关闭详情" onClick={() => setSelectedOpenid(null)}>
-                <X size={18} />
-              </button>
-            </div>
+      {selectedOpenid && (() => {
+        const studentItems = students?.items ?? []
+        const drawerIndex = studentItems.findIndex((item) => item.openid === selectedOpenid)
+        const hasPrev = drawerIndex > 0
+        const hasNext = drawerIndex !== -1 && drawerIndex < studentItems.length - 1
 
-            {detailLoading || !detail ? (
-              <LoadingDots />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div className="camp-card--flat" style={{ fontSize: 12 }}>
-                  <div>账号：{detail.user.account_label} · 渠道：{detail.enrollment.channel} · 状态：{STATUS_LABELS[detail.enrollment.status]}</div>
-                  <div>{detail.camp?.context_label_zh || '目的地'}：{detail.enrollment.destination_zh || (detail.enrollment.destination === 'undecided' ? '还没确定' : (detail.enrollment.destination || '—'))} · 营期至：{detail.enrollment.expires_on || '—'}</div>
+        const computedDays = detail?.days.map((d) => {
+          const reqKeys = d.required_steps ?? FALLBACK_STEPS_BY_DAY[d.day] ?? Object.keys(d.steps)
+          const stepsDetail = d.steps_detail ?? reqKeys.map((k) => {
+            const val = d.steps[k]
+            return {
+              key: k,
+              label: STEP_LABELS_ZH[k] || k,
+              done: k in d.steps,
+              done_at: val?.done_at ?? null,
+              score: val?.score ?? null,
+            }
+          })
+          const doneCnt = d.steps_done ?? stepsDetail.filter((s) => s.done).length
+          const totalCnt = d.steps_total ?? stepsDetail.length
+          const st: 'completed' | 'in_progress' | 'not_started' = d.status
+            ?? (d.completed_at ? 'completed' : (doneCnt > 0 || d.started_at ? 'in_progress' : 'not_started'))
+          return { ...d, stepsDetail, doneCnt, totalCnt, st }
+        }) ?? []
+
+        const fallbackTotalStepsDone = computedDays.reduce((acc, d) => acc + d.doneCnt, 0)
+        const fallbackTotalSteps = computedDays.reduce((acc, d) => acc + d.totalCnt, 0)
+        const fallbackCompletedDays = computedDays.filter((d) => d.day >= 1 && d.st === 'completed').length
+        const fallbackDay0Done = computedDays.some((d) => d.day === 0 && d.st === 'completed')
+        const dayScores = computedDays
+          .filter((d) => d.day >= 1 && d.st === 'completed' && d.score != null)
+          .map((d) => Number(d.score))
+        const fallbackAvgScore = dayScores.length > 0
+          ? Math.round(dayScores.reduce((a, b) => a + b, 0) / dayScores.length)
+          : null
+
+        const summary = detail?.summary ?? {
+          completed_days: fallbackCompletedDays,
+          day0_completed: fallbackDay0Done,
+          current_day: computedDays.find((d) => d.st !== 'completed')?.day ?? 7,
+          total_steps_done: fallbackTotalStepsDone,
+          total_steps: fallbackTotalSteps,
+          total_attempts: detail?.attempts.length ?? 0,
+          total_roleplays: detail?.roleplays.length ?? 0,
+          avg_day_score: fallbackAvgScore,
+          days_left: null,
+        }
+        const totalStepPct = summary.total_steps > 0
+          ? Math.round((summary.total_steps_done / summary.total_steps) * 100)
+          : 0
+        const attemptDays = Array.from(new Set((detail?.attempts ?? []).map((a) => a.day))).sort((a, b) => a - b)
+        const filteredAttempts = attemptDayFilter === 'all'
+          ? (detail?.attempts ?? [])
+          : (detail?.attempts ?? []).filter((a) => a.day === attemptDayFilter)
+
+        return (
+          <>
+            <div className="au-drawer-backdrop" onClick={() => setSelectedOpenid(null)} aria-hidden />
+            <aside
+              className="au-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="学员详情"
+            >
+              <div className="au-drawer__head">
+                <div className="au-drawer__top">
+                  <div>
+                    <div className="au-drawer__title-row">
+                      <h2>{detail?.user.nickname || selectedOpenid}</h2>
+                      {detail && (
+                        <span className={`camp-status-pill is-${detail.enrollment.status}`}>
+                          {STATUS_LABELS[detail.enrollment.status] || detail.enrollment.status}
+                        </span>
+                      )}
+                      {detail?.enrollment.unlock_all && (
+                        <span className="admin-pill is-published">全解锁</span>
+                      )}
+                    </div>
+                    {detail && (
+                      <p className="au-drawer__sub">
+                        {detail.user.account_label}
+                        {detail.user.phone && detail.user.phone !== detail.user.account_label ? ` · ${detail.user.phone}` : ''}
+                        {detail.user.email && detail.user.email !== detail.user.account_label ? ` · ${detail.user.email}` : ''}
+                        {` · ${detail.enrollment.channel === 'redeem' ? '兑换码' : '0元领取'}`}
+                        {` · ${detail.camp?.context_label_zh || '目的地'}：${detail.enrollment.destination_zh || (detail.enrollment.destination === 'undecided' ? '还没确定' : (detail.enrollment.destination || '—'))}`}
+                        {detail.enrollment.expires_on ? ` · 营期至 ${detail.enrollment.expires_on}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <button type="button" className="icon-button" aria-label="关闭详情" onClick={() => setSelectedOpenid(null)}>
+                    <X size={18} />
+                  </button>
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    disabled={actionBusy}
-                    onClick={() => void runStudentAction(detail.enrollment.unlock_all ? 'lock_normal' : 'unlock_all')}
-                  >
-                    {detail.enrollment.unlock_all ? <Lock size={13} /> : <Unlock size={13} />}
-                    {detail.enrollment.unlock_all ? '恢复按日解锁' : '解锁全部天数'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    disabled={actionBusy}
-                    onClick={() => void runStudentAction('extend_window')}
-                  >
-                    <Sparkles size={13} /> 延长 3 天
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    style={{ color: 'var(--color-error)' }}
-                    disabled={actionBusy}
-                    onClick={() => setConfirmReset(true)}
-                  >
-                    <RotateCcw size={13} /> 重置学员
-                  </button>
-                </div>
-
-                <div className="admin-tabs admin-tabs--sub">
-                  {([
-                    ['days', '每日进度'],
-                    ['attempts', '作答记录'],
-                    ['roleplays', '角色扮演'],
-                    ['funnel', '埋点轨迹'],
-                  ] as const).map(([k, l]) => (
+                <div className="au-drawer__actions">
+                  <div className="au-drawer__pager">
                     <button
-                      key={k}
                       type="button"
-                      className={`admin-tab${drawerTab === k ? ' is-active' : ''}`}
-                      onClick={() => setDrawerTab(k)}
+                      className="btn btn-outline btn-sm"
+                      disabled={!hasPrev}
+                      onClick={() => { if (hasPrev) void openStudent(studentItems[drawerIndex - 1].openid) }}
                     >
-                      {l}
+                      <ChevronLeft size={14} /> 上一位
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={!hasNext}
+                      onClick={() => { if (hasNext) void openStudent(studentItems[drawerIndex + 1].openid) }}
+                    >
+                      下一位 <ChevronRight size={14} />
+                    </button>
+                  </div>
+                  {detail && (
+                    <div className="au-drawer__pager">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={actionBusy}
+                        onClick={() => void runStudentAction(detail.enrollment.unlock_all ? 'lock_normal' : 'unlock_all')}
+                      >
+                        {detail.enrollment.unlock_all ? <Lock size={13} /> : <Unlock size={13} />}
+                        {detail.enrollment.unlock_all ? '恢复按日解锁' : '解锁全部天数'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={actionBusy}
+                        onClick={() => void runStudentAction('extend_window')}
+                      >
+                        <Sparkles size={13} /> 延长 3 天
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm is-danger"
+                        disabled={actionBusy}
+                        onClick={() => setConfirmReset(true)}
+                      >
+                        <RotateCcw size={13} /> 重置学员
+                      </button>
+                    </div>
+                  )}
                 </div>
+              </div>
 
-                {drawerTab === 'days' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
-                    {detail.days.map((d) => (
-                      <div key={d.day} className="camp-card--flat">
-                        <div className="row" style={{ justifyContent: 'space-between' }}>
-                          <strong>Day {d.day} · {d.title}</strong>
-                          <span>{d.completed_at ? `已打卡 (${d.score ?? 0}分)` : '未完成'}</span>
+              <div className="au-drawer__tabs" role="tablist" aria-label="学员详情分区">
+                {([
+                  ['days', '每日进度'],
+                  ['attempts', `作答记录 (${detail?.attempts.length ?? 0})`],
+                  ['roleplays', `角色扮演 (${detail?.roleplays.length ?? 0})`],
+                  ['funnel', `埋点轨迹 (${detail?.funnel_timeline.length ?? 0})`],
+                ] as const).map(([k, l]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === k}
+                    className={`au-drawer__tab${drawerTab === k ? ' is-active' : ''}`}
+                    onClick={() => setDrawerTab(k)}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+
+              <div className="au-drawer__body">
+                {detailLoading || !detail ? (
+                  <LoadingDots />
+                ) : (
+                  <>
+                    <div className="camp-drawer-kpis">
+                      <div className="camp-drawer-kpi">
+                        <span>已完课天数</span>
+                        <strong className="num">{summary.completed_days} / 7 天</strong>
+                        <small>{summary.day0_completed ? 'Day 0 已开营' : 'Day 0 未完成'}</small>
+                      </div>
+                      <div className="camp-drawer-kpi">
+                        <span>总步骤进度</span>
+                        <strong className="num">{summary.total_steps_done} / {summary.total_steps}</strong>
+                        <div className="camp-progress-track" aria-hidden>
+                          <i style={{ width: `${totalStepPct}%` }} />
                         </div>
-                        <div className="hint">已完成步骤：{Object.keys(d.steps).join(', ') || '无'}</div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <div className="camp-drawer-kpi">
+                        <span>基线 → 结营</span>
+                        <strong className="num">
+                          {detail.enrollment.baseline?.score ?? '—'} → {detail.enrollment.final?.total ?? '—'}
+                        </strong>
+                        <small>{summary.avg_day_score != null ? `打卡均分 ${summary.avg_day_score}` : '暂无打卡均分'}</small>
+                      </div>
+                      <div className="camp-drawer-kpi">
+                        <span>作答与实战</span>
+                        <strong className="num">{summary.total_attempts} / {summary.total_roleplays}</strong>
+                        <small>作答次数 / 演练次数</small>
+                      </div>
+                    </div>
 
-                {drawerTab === 'attempts' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
-                    {detail.attempts.length === 0 ? <div className="hint">暂无作答记录</div> : detail.attempts.map((a) => (
-                      <div key={a.id} className="camp-card--flat">
-                        <div>Day{a.day} · {a.step} ({a.item_id}) · {a.skipped ? '跳过' : `${a.score ?? 0}分`}</div>
-                        {a.transcript && <div className="hint">“{a.transcript}”</div>}
+                    {drawerTab === 'days' && (
+                      <div className="camp-progress-list">
+                        {computedDays.map((d) => {
+                          const pct = d.totalCnt > 0 ? Math.round((d.doneCnt / d.totalCnt) * 100) : 0
+                          return (
+                            <article key={d.day} className={`camp-progress-day is-${d.st}`}>
+                              <div className="camp-progress-day__head">
+                                <div>
+                                  <strong>Day {d.day} · {d.title}</strong>
+                                  <div className="hint" style={{ fontSize: 11, marginTop: 2 }}>
+                                    {d.started_at ? `开始 ${fmtTime(d.started_at)}` : '尚未开始'}
+                                    {d.completed_at ? ` · 完成 ${fmtTime(d.completed_at)}` : ''}
+                                    {(d.attempt_count ?? 0) > 0 ? ` · 作答 ${d.attempt_count} 次` : ''}
+                                    {(d.roleplay_count ?? 0) > 0 ? ` · 演练 ${d.roleplay_count} 次` : ''}
+                                  </div>
+                                </div>
+                                <span className={`camp-progress-badge is-${d.st}`}>
+                                  {dayStatusLabel(d.st, d.doneCnt, d.totalCnt, d.score, d.unlocked)}
+                                </span>
+                              </div>
+                              <div className="camp-progress-track" aria-hidden>
+                                <i style={{ width: `${pct}%` }} />
+                              </div>
+                              <div className="camp-step-chips">
+                                {d.stepsDetail.map((step) => (
+                                  <span key={step.key} className={`camp-step-chip${step.done ? ' is-done' : ''}`}>
+                                    {step.done && <Check size={11} aria-hidden />}
+                                    <span>{step.label}</span>
+                                    {step.score != null && <b className="num">{step.score}</b>}
+                                  </span>
+                                ))}
+                              </div>
+                            </article>
+                          )
+                        })}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    )}
 
-                {drawerTab === 'roleplays' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>
-                    {detail.roleplays.length === 0 ? <div className="hint">暂无角色扮演会话</div> : detail.roleplays.map((rp) => (
-                      <div key={rp.id} className="camp-card--flat">
-                        <div><strong>Day{rp.day}</strong> · {rp.passed ? '通过' : rp.status} · 轮次 {rp.user_turns}</div>
-                        <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          {rp.turns.map((t, i) => (
-                            <div key={i}><strong>{t.role === 'ai' ? 'AI' : '学员'}:</strong> {t.text}</div>
-                          ))}
-                        </div>
+                    {drawerTab === 'attempts' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {attemptDays.length > 1 && (
+                          <div className="camp-attempt-filters">
+                            <button
+                              type="button"
+                              className={`admin-segment__btn${attemptDayFilter === 'all' ? ' is-active' : ''}`}
+                              onClick={() => setAttemptDayFilter('all')}
+                            >
+                              全部
+                            </button>
+                            {attemptDays.map((dNum) => (
+                              <button
+                                key={dNum}
+                                type="button"
+                                className={`admin-segment__btn${attemptDayFilter === dNum ? ' is-active' : ''}`}
+                                onClick={() => setAttemptDayFilter(dNum)}
+                              >
+                                Day {dNum}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {filteredAttempts.length === 0 ? (
+                          <div className="admin-empty">暂无作答记录</div>
+                        ) : filteredAttempts.map((a) => (
+                          <article key={a.id} className="camp-attempt-card">
+                            <div className="camp-attempt-card__head">
+                              <div className="camp-attempt-card__tags">
+                                <strong>Day {a.day}</strong>
+                                <span className="camp-step-chip is-done">{a.step_label || STEP_LABELS_ZH[a.step] || a.step}</span>
+                                <span className="camp-mode-pill">{inputModeLabel(a.input_mode, a.skipped)}</span>
+                              </div>
+                              <div className="camp-attempt-card__right">
+                                <span className="num" style={{ fontWeight: 700 }}>
+                                  {a.skipped ? '跳过' : (a.score != null ? `${a.score} 分` : (a.correct ? '正确' : '待加强'))}
+                                </span>
+                                <span className="hint mono">{fmtTime(a.created_at)}</span>
+                              </div>
+                            </div>
+                            {a.prompt_zh && <div className="camp-attempt-card__prompt">{a.prompt_zh}</div>}
+                            {a.transcript && <div className="camp-attempt-card__transcript">“{a.transcript}”</div>}
+                          </article>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    )}
 
-                {drawerTab === 'funnel' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                    {detail.funnel_timeline.length === 0 ? <div className="hint">暂无埋点记录</div> : detail.funnel_timeline.map((ev, idx) => (
-                      <div key={idx} className="row" style={{ justifyContent: 'space-between' }}>
-                        <span className="mono">{ev.event}</span>
-                        <span className="hint">{fmtTime(ev.at)}</span>
+                    {drawerTab === 'roleplays' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {detail.roleplays.length === 0 ? (
+                          <div className="admin-empty">暂无角色扮演会话</div>
+                        ) : detail.roleplays.map((rp) => {
+                          const taskEntries = Object.entries(rp.tasks ?? {})
+                          return (
+                            <article key={rp.id} className="camp-attempt-card">
+                              <div className="camp-attempt-card__head">
+                                <div className="camp-attempt-card__tags">
+                                  <strong>Day {rp.day}</strong>
+                                  <span className={`camp-progress-badge is-${rp.passed ? 'completed' : 'in_progress'}`}>
+                                    {rp.passed ? '已通过' : (rp.status === 'completed' ? '已完成' : '进行中')}
+                                  </span>
+                                  {rp.result?.score != null && <span className="num" style={{ fontWeight: 700 }}>{rp.result.score} 分</span>}
+                                </div>
+                                <span className="hint mono">轮次 {rp.user_turns} · {fmtTime(rp.created_at)}</span>
+                              </div>
+                              {taskEntries.length > 0 && (
+                                <div className="camp-step-chips">
+                                  {taskEntries.map(([taskKey, ok]) => (
+                                    <span key={taskKey} className={`camp-step-chip${ok ? ' is-done' : ''}`}>
+                                      {ok && <Check size={11} aria-hidden />}
+                                      <span>{taskKey}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="camp-roleplay-turns">
+                                {rp.turns.map((t, i) => (
+                                  <div key={i}><strong>{t.role === 'ai' ? 'AI' : '学员'}:</strong> {t.text}</div>
+                                ))}
+                              </div>
+                              {rp.result?.corrections && rp.result.corrections.length > 0 && (
+                                <div className="camp-roleplay-corrections">
+                                  {rp.result.corrections.map((c, idx) => (
+                                    <div key={idx} className="hint">
+                                      <strong>纠错：</strong>{c.said} → <strong>{c.better}</strong>（{c.why_zh}）
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </article>
+                          )
+                        })}
                       </div>
-                    ))}
-                  </div>
+                    )}
+
+                    {drawerTab === 'funnel' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                        {detail.funnel_timeline.length === 0 ? (
+                          <div className="admin-empty">暂无埋点记录</div>
+                        ) : detail.funnel_timeline.map((ev, idx) => {
+                          const metaText = formatFunnelMeta(ev.metadata ?? {})
+                          return (
+                            <div key={idx} className="camp-attempt-card" style={{ padding: '8px 10px' }}>
+                              <div className="row" style={{ justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                                <div>
+                                  <strong>{FUNNEL_EVENT_LABELS_ZH[ev.event] || ev.event}</strong>
+                                  {metaText && <span className="hint" style={{ marginLeft: 8 }}>{metaText}</span>}
+                                </div>
+                                <span className="hint mono">{fmtTime(ev.at)}</span>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+            </aside>
+          </>
+        )
+      })()}
 
       {confirmReset && (
         <Confirm

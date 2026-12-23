@@ -15,6 +15,12 @@ export const SPEAKING_ATTEMPT_STAGES: AIStage[] = [
   { key: 'rewrite', label: '生成地道改写', detail: '正在整理修正表达与关键问题讲解…', atSec: 4.6 },
 ]
 
+export const SPEAKING_TEXT_ATTEMPT_STAGES: AIStage[] = [
+  { key: 'submit', label: '提交英文', detail: '正在发送你输入的英文表达…', atSec: 0 },
+  { key: 'evaluate', label: '五维语义打分', detail: '正在评估语义准确、语法与自然度…', atSec: 0.6 },
+  { key: 'rewrite', label: '生成地道改写', detail: '正在整理修正表达与关键问题讲解…', atSec: 2.8 },
+]
+
 export const SPEAKING_SUMMARY_STAGES: AIStage[] = [
   { key: 'collect', label: '汇总 10 句记录', detail: '正在整理本轮全部得分与转写文本…', atSec: 0 },
   { key: 'diagnose', label: '提炼高频弱项', detail: '正在分析语法搭配与表达薄弱点…', atSec: 2.0 },

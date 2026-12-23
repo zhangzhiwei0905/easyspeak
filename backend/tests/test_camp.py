@@ -1009,6 +1009,102 @@ class CampTests(CampTestBase):
         self.assertEqual(ok_redeem.json()["camp_slug"], "social")
         self.assertEqual(self.client.get("/api/v1/camp/social/home").status_code, 200)
 
+    def test_admin_students_search_and_detailed_progress(self):
+        # Allow all users to enroll in travel for search coverage.
+        self.client.put(
+            "/api/v1/admin/camp/settings",
+            headers=ADMIN_HEADERS,
+            json={"slug": "travel", "release_status": "public"},
+        )
+        # Alice8678 (phone sms:13800008678) -> Tokyo, completes Day 0
+        self.current_openid = OPENID_8678
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self._complete_day0()
+        # Submit Day 1 review step and one Day 1 speaking attempt via text to confirm prompt_zh enrichment.
+        rev_resp = self.client.post(
+            "/api/v1/camp/travel/days/1/steps/review",
+            json={"items": [{"item_id": "ls1", "self_grade": "known"}]},
+        )
+        self.assertEqual(rev_resp.status_code, 200, rev_resp.text)
+        with self.SessionLocal() as s:
+            enr = s.query(CampEnrollment).filter_by(openid=OPENID_8678, camp_slug="travel").one()
+            s.add(CampAttempt(
+                enrollment_id=enr.id,
+                day=1,
+                step="speak",
+                item_id="d1s1",
+                correct=True,
+                score=86,
+                hint_level=0,
+                skipped=False,
+                transcript="I'd like to check in for the flight to Tokyo.",
+                input_mode="text",
+                client_attempt_id="search-test-attempt-1",
+            ))
+            s.commit()
+
+        # EmailUser (email:traveler@example.com) -> enrolls in Sydney
+        self.current_openid = OPENID_EMAIL
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        self.client.post(
+            "/api/v1/camp/travel/onboarding",
+            json={"destination": "Sydney", "depart_window": "1m", "level": "basic"},
+        )
+
+        # Unfiltered returns both students with days_summary and pagination metadata.
+        all_resp = self.client.get("/api/v1/admin/camp/students?page=1&size=1", headers=ADMIN_HEADERS).json()
+        self.assertEqual(all_resp["total"], 2)
+        self.assertEqual(all_resp["all_total"], 2)
+        self.assertEqual(all_resp["pages"], 2)
+        self.assertEqual(len(all_resp["items"]), 1)
+        self.assertEqual(len(all_resp["items"][0]["days_summary"]), 8)
+
+        # Search by phone last-4, full phone, email, nickname, destination (English & Chinese).
+        for query, expected_openid in [
+            ("8678", OPENID_8678),
+            ("13800008678", OPENID_8678),
+            ("Alice8678", OPENID_8678),
+            ("东京", OPENID_8678),
+            ("traveler@example.com", OPENID_EMAIL),
+            ("EmailUser", OPENID_EMAIL),
+            ("sydney", OPENID_EMAIL),
+            ("悉尼", OPENID_EMAIL),
+        ]:
+            with self.subTest(query=query):
+                res = self.client.get(
+                    f"/api/v1/admin/camp/students?q={query}",
+                    headers=ADMIN_HEADERS,
+                ).json()
+                self.assertEqual(res["total"], 1)
+                self.assertEqual(res["all_total"], 2)
+                self.assertEqual(res["items"][0]["openid"], expected_openid)
+
+        # Combine search with status filter.
+        combo = self.client.get(
+            "/api/v1/admin/camp/students?q=8678&status=onboarding",
+            headers=ADMIN_HEADERS,
+        ).json()
+        self.assertEqual(combo["total"], 0)
+        self.assertEqual(combo["all_total"], 2)
+
+        # Detail includes summary, steps_detail, and prompt_zh enrichment.
+        detail = self.client.get(
+            f"/api/v1/admin/camp/students/{OPENID_8678}",
+            headers=ADMIN_HEADERS,
+        ).json()
+        self.assertTrue(detail["summary"]["day0_completed"])
+        self.assertEqual(detail["summary"]["total_attempts"], len(detail["attempts"]))
+        self.assertGreater(detail["summary"]["total_attempts"], 1)
+        day1 = next(d for d in detail["days"] if d["day"] == 1)
+        self.assertEqual(len(day1["steps_detail"]), 6)
+        self.assertEqual(day1["steps_detail"][0]["label"], "复习巩固")
+        self.assertTrue(day1["steps_detail"][0]["done"])
+        self.assertEqual(day1["attempt_count"], 2)
+        speak_attempt = next(a for a in detail["attempts"] if a["item_id"] == "d1s1")
+        self.assertEqual(speak_attempt["step_label"], "情景口语")
+        self.assertTrue(speak_attempt["prompt_zh"])
+        self.assertNotIn("[[", speak_attempt["prompt_zh"])
+
 
 if __name__ == "__main__":
     unittest.main()

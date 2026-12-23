@@ -32,8 +32,7 @@ conversation or pronunciation scoring.
 - The recorder starts only after user action, selects a supported browser MIME
   type, stops at 30 seconds, stops tracks on cleanup and keeps the audio Blob in
   memory only.
-- Stopping recording immediately uploads one attempt. Permission, upload, STT,
-  evaluator and playback failures remain retryable without advancing.
+- Stopping recording immediately uploads one attempt. Learners may also switch to `文字输入` mode (cancelling/releasing any warm mic session) to submit typed English text with `Ctrl/⌘ + Enter` or the submit button; text mode persists across sentences in the round and uses the same feedback, playback, and idempotency flow. Permission, upload, STT, evaluator and playback failures remain retryable without advancing.
 - `api.postForm` and `api.postAudio` use the same Bearer injection, auth
   revision invalidation and one-time silent re-login/retry path as ordinary API
   calls.

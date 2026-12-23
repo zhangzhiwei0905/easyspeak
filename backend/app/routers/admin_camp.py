@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import json
+import math
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -38,11 +39,13 @@ from app.schemas.camp import (
 from app.utils.activity import utc_iso
 from app.utils.camp import (
     CampActionError,
+    STEPS_BY_DAY,
     camp_today,
     completed_days_count,
     current_day_for,
     generate_camp_codes,
     get_camp_settings,
+    is_day_unlocked,
     parse_tasks_payload,
     progress_map_for,
     refresh_enrollment_expiry,
@@ -51,6 +54,63 @@ from app.utils.camp import (
 from app.utils.user_identity import admin_user_identity, mask_openid
 
 router = APIRouter(dependencies=[Depends(verify_admin)])
+
+STEP_LABELS: dict[str, str] = {
+    "goal": "定目标",
+    "baseline_speak": "基线口语",
+    "baseline_listen": "基线听力",
+    "lifesavers": "救命句",
+    "review": "复习巩固",
+    "learn": "核心表达",
+    "listen": "听力辨认",
+    "speak": "情景口语",
+    "roleplay": "AI 实战演练",
+    "checkin": "每日打卡",
+    "weak_review": "薄弱复盘",
+    "final": "结营实战考核",
+}
+
+
+def _parse_steps_json(raw: Optional[str]) -> dict[str, Any]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _strip_slot_markers(text: str) -> str:
+    return text.replace("[[", "").replace("]]", "")
+
+
+def _build_day_item_prompt_map(day_content: dict[str, Any]) -> dict[str, str]:
+    prompt_map: dict[str, str] = {}
+    for key in ("baseline_speaking", "speaking"):
+        for item in day_content.get(key) or []:
+            if isinstance(item, dict) and item.get("id"):
+                val = item.get("zh_prompt") or item.get("intent") or ""
+                if val:
+                    prompt_map[str(item["id"])] = _strip_slot_markers(str(val))
+    for key in ("baseline_listening", "listening"):
+        for item in day_content.get(key) or []:
+            if isinstance(item, dict) and item.get("id"):
+                val = item.get("question_zh") or item.get("audio_en") or ""
+                if val:
+                    prompt_map[str(item["id"])] = _strip_slot_markers(str(val))
+    for key in ("expressions", "lifesavers"):
+        for item in day_content.get(key) or []:
+            if isinstance(item, dict) and item.get("id"):
+                val = item.get("zh") or item.get("en") or ""
+                if val:
+                    prompt_map[str(item["id"])] = _strip_slot_markers(str(val))
+    checkin_task = day_content.get("checkin_task")
+    if isinstance(checkin_task, dict):
+        val = checkin_task.get("prompt_zh") or checkin_task.get("title") or ""
+        if val:
+            prompt_map["checkin"] = _strip_slot_markers(str(val))
+    return prompt_map
 
 
 def _mask_camp_code(code: Optional[str]) -> Optional[str]:
@@ -73,6 +133,8 @@ def _student_identity(user: Optional[User], openid: str) -> dict[str, Any]:
         "nickname": (user.nickname if user else None) or ident["account_label"],
         "account_label": masked_phone or ident["account_label"],
         "account_type": ident["account_type"],
+        "phone": ident["phone"],
+        "email": ident["email"],
     }
 
 
@@ -361,27 +423,64 @@ def admin_camp_students(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=200),
     status: Optional[str] = Query(None),
+    q: Optional[str] = Query(default=None, max_length=80),
     slug: str = Query(DEFAULT_CAMP_SLUG),
     db: Session = Depends(get_db),
 ):
     camp = _resolve_admin_camp(slug)
-    q = db.query(CampEnrollment).filter(CampEnrollment.camp_slug == camp["slug"])
+    base_q = db.query(CampEnrollment).filter(CampEnrollment.camp_slug == camp["slug"])
+    all_total = base_q.count()
+    filtered_q = base_q
     if status and status in ("onboarding", "active", "finished", "expired"):
-        q = q.filter(CampEnrollment.status == status)
-    total = q.count()
-    rows = (
-        q.order_by(CampEnrollment.created_at.desc(), CampEnrollment.id.desc())
-        .offset((page - 1) * size)
-        .limit(size)
-        .all()
+        filtered_q = filtered_q.filter(CampEnrollment.status == status)
+    enrollments = (
+        filtered_q.order_by(CampEnrollment.created_at.desc(), CampEnrollment.id.desc()).all()
     )
-    openids = list({r.openid for r in rows})
+    openids = list({e.openid for e in enrollments})
     users = {u.openid: u for u in db.query(User).filter(User.openid.in_(openids)).all()} if openids else {}
-    today = camp_today()
 
+    needle = (q or "").strip().lower()
+    matched: list[tuple[CampEnrollment, dict[str, Any]]] = []
+    for e in enrollments:
+        user = users.get(e.openid)
+        ident = _student_identity(user, e.openid)
+        if needle:
+            dest_zh = display_context_zh(camp, e.destination) if e.destination else ""
+            haystack = " ".join(
+                part
+                for part in (
+                    e.openid,
+                    ident["phone"] or "",
+                    ident["email"] or "",
+                    ident["account_label"],
+                    (user.nickname if user else "") or "",
+                    ident["nickname"],
+                    e.destination or "",
+                    dest_zh,
+                )
+                if part
+            ).lower()
+            if needle not in haystack:
+                continue
+        matched.append((e, ident))
+
+    total = len(matched)
+    pages = max(1, math.ceil(total / size)) if total > 0 else 1
+    page_rows = matched[(page - 1) * size : page * size]
+    page_ids = [e.id for e, _ in page_rows]
+    pmaps: dict[int, dict[int, CampDayProgress]] = {}
+    if page_ids:
+        for prog in (
+            db.query(CampDayProgress)
+            .filter(CampDayProgress.enrollment_id.in_(page_ids))
+            .all()
+        ):
+            pmaps.setdefault(prog.enrollment_id, {})[prog.day] = prog
+
+    today = camp_today()
     items = []
-    for e in rows:
-        pmap = progress_map_for(db, e.id)
+    for e, ident in page_rows:
+        pmap = pmaps.get(e.id, {})
         refresh_enrollment_expiry(db, e, today, pmap)
         base_score = None
         if e.baseline_json:
@@ -398,7 +497,29 @@ def admin_camp_students(
                 final_level = fin.get("level")
             except (TypeError, ValueError):
                 pass
-        ident = _student_identity(users.get(e.openid), e.openid)
+        cur_day = current_day_for(e, pmap, today)
+        days_summary = []
+        cur_day_steps_done = 0
+        cur_day_steps_total = len(STEPS_BY_DAY.get(cur_day, ()))
+        for d in range(0, 8):
+            prog = pmap.get(d)
+            steps = _parse_steps_json(prog.steps_json if prog else None)
+            req_steps = STEPS_BY_DAY.get(d, ())
+            done_cnt = sum(1 for s in req_steps if s in steps)
+            if d == cur_day:
+                cur_day_steps_done = done_cnt
+            day_status = (
+                "completed"
+                if (prog and prog.completed_at is not None)
+                else ("in_progress" if (done_cnt > 0 or (prog and prog.started_at is not None)) else "not_started")
+            )
+            days_summary.append({
+                "day": d,
+                "status": day_status,
+                "steps_done": done_cnt,
+                "steps_total": len(req_steps),
+                "score": prog.score if prog else None,
+            })
         items.append({
             **ident,
             "channel": e.channel,
@@ -409,7 +530,11 @@ def admin_camp_students(
             "level": e.level,
             "status": e.status,
             "completed_days": completed_days_count(pmap),
-            "current_day": current_day_for(e, pmap, today),
+            "day0_completed": bool(pmap.get(0) and pmap[0].completed_at is not None),
+            "current_day": cur_day,
+            "current_day_steps_done": cur_day_steps_done,
+            "current_day_steps_total": cur_day_steps_total,
+            "days_summary": days_summary,
             "unlock_all": e.unlock_all,
             "expires_on": e.expires_on.isoformat() if e.expires_on else None,
             "last_active_at": utc_iso(e.last_active_at),
@@ -418,7 +543,14 @@ def admin_camp_students(
             "final_level": final_level,
         })
 
-    return {"total": total, "page": page, "size": size, "items": items}
+    return {
+        "total": total,
+        "all_total": all_total,
+        "page": page,
+        "size": size,
+        "pages": pages,
+        "items": items,
+    }
 
 
 @router.get("/camp/students/{openid}")
@@ -440,24 +572,6 @@ def admin_camp_student_detail(
     today = camp_today()
     refresh_enrollment_expiry(db, enrollment, today, pmap)
 
-    days_progress = []
-    for d in range(0, 8):
-        prog = pmap.get(d)
-        steps = {}
-        if prog and prog.steps_json:
-            try:
-                steps = json.loads(prog.steps_json)
-            except (TypeError, ValueError):
-                steps = {}
-        days_progress.append({
-            "day": d,
-            "title": get_camp_day(camp["slug"], d, enrollment.destination)["title"],
-            "steps": steps,
-            "started_at": utc_iso(prog.started_at) if prog else None,
-            "completed_at": utc_iso(prog.completed_at) if prog else None,
-            "score": prog.score if prog else None,
-        })
-
     attempts = (
         db.query(CampAttempt)
         .filter(CampAttempt.enrollment_id == enrollment.id)
@@ -472,6 +586,65 @@ def admin_camp_student_detail(
         .limit(50)
         .all()
     )
+
+    attempt_counts_by_day: dict[int, int] = {}
+    for a in attempts:
+        attempt_counts_by_day[a.day] = attempt_counts_by_day.get(a.day, 0) + 1
+    roleplay_counts_by_day: dict[int, int] = {}
+    for r in roleplays:
+        roleplay_counts_by_day[r.day] = roleplay_counts_by_day.get(r.day, 0) + 1
+
+    prompt_maps: dict[int, dict[str, str]] = {}
+    days_progress = []
+    total_steps_done = 0
+    total_steps = 0
+    day_scores: list[int] = []
+    for d in range(0, 8):
+        prog = pmap.get(d)
+        steps = _parse_steps_json(prog.steps_json if prog else None)
+        day_content = get_camp_day(camp["slug"], d, enrollment.destination)
+        prompt_maps[d] = _build_day_item_prompt_map(day_content)
+        req_steps = STEPS_BY_DAY.get(d, ())
+        steps_detail = []
+        done_cnt = 0
+        for step_key in req_steps:
+            step_val = steps.get(step_key)
+            is_done = step_key in steps
+            if is_done:
+                done_cnt += 1
+            steps_detail.append({
+                "key": step_key,
+                "label": STEP_LABELS.get(step_key, step_key),
+                "done": is_done,
+                "done_at": step_val.get("done_at") if isinstance(step_val, dict) else None,
+                "score": step_val.get("score") if isinstance(step_val, dict) else None,
+            })
+        total_steps_done += done_cnt
+        total_steps += len(req_steps)
+        if d >= 1 and prog and prog.completed_at is not None and prog.score is not None:
+            day_scores.append(int(prog.score))
+        day_status = (
+            "completed"
+            if (prog and prog.completed_at is not None)
+            else ("in_progress" if (done_cnt > 0 or (prog and prog.started_at is not None)) else "not_started")
+        )
+        days_progress.append({
+            "day": d,
+            "title": day_content["title"],
+            "steps": steps,
+            "required_steps": list(req_steps),
+            "steps_detail": steps_detail,
+            "steps_done": done_cnt,
+            "steps_total": len(req_steps),
+            "status": day_status,
+            "unlocked": is_day_unlocked(enrollment, d, today),
+            "attempt_count": attempt_counts_by_day.get(d, 0),
+            "roleplay_count": roleplay_counts_by_day.get(d, 0),
+            "started_at": utc_iso(prog.started_at) if prog else None,
+            "completed_at": utc_iso(prog.completed_at) if prog else None,
+            "score": prog.score if prog else None,
+        })
+
     funnel_events = [
         ev
         for ev in (
@@ -487,6 +660,18 @@ def admin_camp_student_detail(
         if _funnel_event_camp_slug(ev.metadata_json) == camp["slug"]
     ]
 
+    summary = {
+        "completed_days": completed_days_count(pmap),
+        "day0_completed": bool(pmap.get(0) and pmap[0].completed_at is not None),
+        "current_day": current_day_for(enrollment, pmap, today),
+        "total_steps_done": total_steps_done,
+        "total_steps": total_steps,
+        "total_attempts": len(attempts),
+        "total_roleplays": len(roleplays),
+        "avg_day_score": round(sum(day_scores) / len(day_scores)) if day_scores else None,
+        "days_left": (enrollment.expires_on - today).days if enrollment.expires_on else None,
+    }
+
     return {
         "user": _student_identity(user, openid),
         "camp": {
@@ -494,6 +679,7 @@ def admin_camp_student_detail(
             "title": camp["title"],
             "context_label_zh": camp["context_label_zh"],
         },
+        "summary": summary,
         "enrollment": {
             "id": enrollment.id,
             "status": enrollment.status,
@@ -518,7 +704,12 @@ def admin_camp_student_detail(
                 "id": a.id,
                 "day": a.day,
                 "step": a.step,
+                "step_label": STEP_LABELS.get(a.step, a.step),
                 "item_id": a.item_id,
+                "prompt_zh": (
+                    prompt_maps.get(a.day, {}).get(a.item_id)
+                    or (prompt_maps.get(a.day, {}).get("checkin") if a.step == "checkin" else None)
+                ),
                 "correct": a.correct,
                 "score": a.score,
                 "hint_level": a.hint_level,

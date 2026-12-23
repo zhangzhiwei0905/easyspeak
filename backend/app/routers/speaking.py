@@ -65,6 +65,12 @@ def _providers_ready(db: Session, settings) -> bool:
     return speaking_audio.provider_ready(settings) and bool(resolve_provider(db, scene_key="speaking_eval").api_key)
 
 
+def _evaluator_ready(db: Session) -> bool:
+    return bool(resolve_provider(db, scene_key="speaking_eval").api_key) and (
+        db.query(SpeakingScene.id).filter(SpeakingScene.enabled.is_(True)).first() is not None
+    )
+
+
 def _require_ready(db: Session, settings) -> None:
     if not _providers_ready(db, settings):
         raise _safe_error(503, "speaking_unavailable", "口语练习暂不可用")
@@ -171,6 +177,7 @@ def _attempt_response(attempt: SpeakingAttempt) -> dict:
         "attempt_id": attempt.attempt_id,
         "sequence": attempt.sequence,
         "transcript": attempt.transcript,
+        "input_mode": "text" if attempt.stt_provider == "text" else "voice",
         "feedback": attempt.feedback_json,
         "evaluator": {
             "model": attempt.evaluator_model,
@@ -224,6 +231,7 @@ def _begin_evaluation(
     duration_ms: int,
     attempt_number: int,
     settings,
+    input_mode: str = "voice",
 ) -> tuple[SpeakingAttempt, bool]:
     """Reserve the idempotency key before any provider call.
 
@@ -260,17 +268,23 @@ def _begin_evaluation(
         active.status = "failed"
         db.flush()
 
+    is_text = input_mode == "text"
+    provider_tag = "text" if is_text else "elevenlabs"
+    model_tag = "text_input" if is_text else settings.ELEVENLABS_STT_MODEL
+    lang_tag = "en" if is_text else None
+    duration_secs = 0.0 if is_text else duration_ms / 1000
+
     if existing is not None:
         existing.status = "evaluating"
         existing.prompt_id = prompt_id
         existing.sequence = session.current_sequence
         existing.attempt_number = attempt_number
         existing.transcript = ""
-        existing.stt_provider = "elevenlabs"
-        existing.stt_model = settings.ELEVENLABS_STT_MODEL
-        existing.stt_language = None
+        existing.stt_provider = provider_tag
+        existing.stt_model = model_tag
+        existing.stt_language = lang_tag
         existing.stt_language_probability = None
-        existing.audio_duration_seconds = duration_ms / 1000
+        existing.audio_duration_seconds = duration_secs
         existing.evaluator_provider = ""
         existing.evaluator_model = ""
         existing.evaluator_is_deepseek = False
@@ -290,11 +304,11 @@ def _begin_evaluation(
         sequence=session.current_sequence,
         attempt_number=attempt_number,
         transcript="",
-        stt_provider="elevenlabs",
-        stt_model=settings.ELEVENLABS_STT_MODEL,
-        stt_language=None,
+        stt_provider=provider_tag,
+        stt_model=model_tag,
+        stt_language=lang_tag,
         stt_language_probability=None,
-        audio_duration_seconds=duration_ms / 1000,
+        audio_duration_seconds=duration_secs,
         evaluator_provider="",
         evaluator_model="",
         evaluator_is_deepseek=False,
@@ -628,18 +642,47 @@ async def submit_attempt(
     response: Response,
     prompt_id: int = Form(...),
     client_attempt_id: UUID = Form(...),
-    duration_ms: int = Form(...),
-    audio: UploadFile = File(...),
+    duration_ms: Optional[int] = Form(None),
+    audio: Optional[UploadFile] = File(None),
+    text: Optional[str] = Form(None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _no_store(response)
     _require_enabled()
     settings = get_settings()
-    _require_ready(db, settings)
-    _rate_or_429(f"speaking-attempt:{user.openid}", 30)
-    _validate_duration(duration_ms, settings)
-    audio_bytes, filename, content_type = await _read_audio(audio)
+    has_audio = audio is not None
+    has_text_field = text is not None
+    if has_audio and has_text_field and text.strip():
+        raise _safe_error(422, "invalid_input", "请仅选择语音或文字其中一种方式提交")
+    if not has_audio and not has_text_field:
+        raise _safe_error(422, "empty_input", "请录音或输入英文翻译")
+
+    audio_bytes = b""
+    filename = "speech.webm"
+    content_type = "audio/webm"
+    validated_text = ""
+    if has_audio:
+        _require_ready(db, settings)
+        _rate_or_429(f"speaking-attempt:{user.openid}", 30)
+        if duration_ms is None:
+            raise _safe_error(422, "audio_too_short", "录音时间太短")
+        _validate_duration(duration_ms, settings)
+        audio_bytes, filename, content_type = await _read_audio(audio)
+        input_mode = "voice"
+    else:
+        if not _evaluator_ready(db):
+            raise _safe_error(503, "speaking_unavailable", "口语练习暂不可用")
+        _rate_or_429(f"speaking-attempt:{user.openid}", 30)
+        try:
+            validated_text = speaking_audio.validate_english_transcript(text)
+        except speaking_audio.SpeakingAudioError as exc:
+            if exc.code == "empty_transcript":
+                raise _safe_error(422, "empty_transcript", "请输入你的英文翻译") from exc
+            if exc.code == "transcript_too_long":
+                raise _safe_error(422, "transcript_too_long", "这段表达太长，请精简后再提交") from exc
+            raise _safe_error(422, "not_english", "请用英文完成这句翻译") from exc
+        input_mode = "text"
 
     session = (
         db.query(SpeakingSession)
@@ -673,44 +716,59 @@ async def submit_attempt(
         session,
         prompt_id=prompt_id,
         client_attempt_id=str(client_attempt_id),
-        duration_ms=duration_ms,
+        duration_ms=duration_ms or 0,
         attempt_number=attempt_number,
         settings=settings,
+        input_mode=input_mode,
     )
     if already_ready:
         return _attempt_response(attempt)
     attempt_id = attempt.attempt_id
     db.rollback()
 
-    try:
-        transcript = await speaking_audio.transcribe_audio(
-            settings,
-            audio_bytes,
-            filename=filename,
-            content_type=content_type,
-        )
-    except speaking_audio.SpeakingAudioError as exc:
-        logger.warning(
-            "speaking attempt stt failed attempt_id=%s code=%s duration_ms=%s bytes=%d mime=%s",
-            attempt_id, exc.code, duration_ms, len(audio_bytes), content_type,
-        )
-        _mark_attempt_failed(db, attempt_id)
-        if exc.code == "empty_transcript":
-            raise _safe_error(422, "empty_transcript", "没有识别到英文内容，请重录") from exc
-        if exc.code == "transcript_too_long":
-            raise _safe_error(422, "transcript_too_long", "这段表达太长，请精简后重录") from exc
-        if exc.code == "unsupported_language":
-            raise _safe_error(422, "not_english", "请用英文完成这句翻译") from exc
-        raise _safe_error(502, "stt_failed", "语音转写失败，请重试") from exc
+    if input_mode == "voice":
+        try:
+            transcript = await speaking_audio.transcribe_audio(
+                settings,
+                audio_bytes,
+                filename=filename,
+                content_type=content_type,
+            )
+        except speaking_audio.SpeakingAudioError as exc:
+            logger.warning(
+                "speaking attempt stt failed attempt_id=%s code=%s duration_ms=%s bytes=%d mime=%s",
+                attempt_id, exc.code, duration_ms, len(audio_bytes), content_type,
+            )
+            _mark_attempt_failed(db, attempt_id)
+            if exc.code == "empty_transcript":
+                raise _safe_error(422, "empty_transcript", "没有识别到英文内容，请重录") from exc
+            if exc.code == "transcript_too_long":
+                raise _safe_error(422, "transcript_too_long", "这段表达太长，请精简后重录") from exc
+            if exc.code == "unsupported_language":
+                raise _safe_error(422, "not_english", "请用英文完成这句翻译") from exc
+            raise _safe_error(502, "stt_failed", "语音转写失败，请重试") from exc
 
-    max_seconds = int(getattr(settings, "SPEAKING_MAX_AUDIO_SECONDS", 30) or 30)
-    if transcript.audio_duration_seconds is not None and transcript.audio_duration_seconds > max_seconds + 0.75:
-        _mark_attempt_failed(db, attempt_id)
-        raise _safe_error(413, "audio_too_long", "单句录音不能超过 30 秒")
+        max_seconds = int(getattr(settings, "SPEAKING_MAX_AUDIO_SECONDS", 30) or 30)
+        if transcript.audio_duration_seconds is not None and transcript.audio_duration_seconds > max_seconds + 0.75:
+            _mark_attempt_failed(db, attempt_id)
+            raise _safe_error(413, "audio_too_long", "单句录音不能超过 30 秒")
+        transcript_text = transcript.text
+        stt_language = transcript.language_code
+        stt_language_probability = transcript.language_probability
+        resolved_duration = (
+            transcript.audio_duration_seconds
+            if transcript.audio_duration_seconds is not None
+            else (duration_ms or 0) / 1000
+        )
+    else:
+        transcript_text = validated_text
+        stt_language = "en"
+        stt_language_probability = None
+        resolved_duration = 0.0
 
     try:
         feedback, evaluator = await speaking_evaluator.evaluate_transcript(
-            db, snapshot, prompt, transcript.text,
+            db, snapshot, prompt, transcript_text,
         )
     except speaking_evaluator.SpeakingEvaluatorError as exc:
         _mark_attempt_failed(db, attempt_id)
@@ -724,14 +782,10 @@ async def submit_attempt(
     if attempt is None:
         raise HTTPException(status_code=404, detail="attempt not found")
     attempt.status = "ready"
-    attempt.transcript = transcript.text
-    attempt.stt_language = transcript.language_code
-    attempt.stt_language_probability = transcript.language_probability
-    attempt.audio_duration_seconds = (
-        transcript.audio_duration_seconds
-        if transcript.audio_duration_seconds is not None
-        else duration_ms / 1000
-    )
+    attempt.transcript = transcript_text
+    attempt.stt_language = stt_language
+    attempt.stt_language_probability = stt_language_probability
+    attempt.audio_duration_seconds = resolved_duration
     attempt.evaluator_provider = resolve_provider(db, scene_key="speaking_eval").base_url
     attempt.evaluator_model = evaluator["model"]
     attempt.evaluator_is_deepseek = bool(evaluator["is_deepseek"])

@@ -72,7 +72,7 @@ Allowed camp events: `camp_ad_viewed`, `camp_ad_clicked`, `camp_ad_dismissed`, `
 
 ## 10. Admin Endpoints (`backend/app/routers/admin_camp.py`)
 
-Protected by `verify_admin` under `/api/v1/admin/camp/*`: `GET / PUT /camp/settings`, `GET /camp/overview`, `GET /camp/orders`, `GET /camp/students`, `GET /camp/students/{openid}`, `POST /camp/students/{openid}/actions`, `POST / GET /camp/redeem-codes`.
+Protected by `verify_admin` under `/api/v1/admin/camp/*`: `GET /camp/catalog`, `GET / PUT /camp/settings`, `GET /camp/overview`, `GET /camp/orders`, `GET /camp/students` (supports `q` search across phone/email/openid/nickname/destination, `status`, `page`/`size`, returns `all_total`, `pages`, `days_summary`, `current_day_steps_done/total`), `GET /camp/students/{openid}` (returns `summary`, ordered `steps_detail`, per-day attempt/roleplay counts, and attempt `step_label`/`prompt_zh`), `POST /camp/students/{openid}/actions`, `POST / GET /camp/redeem-codes`. In the admin UI, Training Camp is mounted as the `训练营` sub-tab inside `用户管理` (`AdminUsersWorkspace`).
 
 ## 11. Tests
 

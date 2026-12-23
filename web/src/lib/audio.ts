@@ -650,14 +650,13 @@ function playIOSSfx(name: keyof typeof SFX_SRC, signal?: AbortSignal, volumeOver
     safetyTimer = window.setTimeout(finish, 3000)
     signal?.addEventListener('abort', finish, { once: true })
 
-    void ensureIOSAudioRunning({ allowRecreate: userInitiated, timeoutMs: 500 })
+    void waitForPendingAmbientRestore()
+      .then(() => {
+        if (settled || signal?.aborted) return null
+        return ensureIOSAudioRunning({ allowRecreate: userInitiated, timeoutMs: 500 })
+      })
       .then(async (ctx) => {
         if (!ctx || settled || signal?.aborted) {
-          finish()
-          return
-        }
-        await waitForPendingAmbientRestore()
-        if (settled || signal?.aborted) {
           finish()
           return
         }
@@ -939,7 +938,8 @@ async function playIOSTts(
     mediaMuted: readyInfo.mediaMuted,
   })
 
-  const ctx = await ensureIOSAudioRunning({ allowRecreate: userInitiated, timeoutMs: userInitiated ? 700 : 300 })
+  const recentGesture = userInitiated || (Date.now() - iosLastGestureAt < 5000)
+  const ctx = await ensureIOSAudioRunning({ allowRecreate: recentGesture, timeoutMs: recentGesture ? 700 : 300 })
   if (token !== iosTtsToken || abort.signal.aborted) {
     playbackLease?.release()
     onFinished?.()
@@ -1101,6 +1101,7 @@ if (typeof document !== 'undefined' && isIOSAudioEnv()) {
 /* ===== 非 iOS HTMLAudioElement 路径 ===== */
 let ttsEl: HTMLAudioElement | null = null
 let ttsElUnlocked = false
+let unlockingNonIOSSilence = false
 let activeTtsRate = 1
 
 function getTtsEl(): HTMLAudioElement {
@@ -1116,15 +1117,26 @@ function getTtsEl(): HTMLAudioElement {
     // playing 前可能有 1-3s 的 Fish 合成等待；loading 由 speak()/stopAudio() 显式管理，
     // 'pause' 事件不碰 loading（旧一次播放的 pause 事件晚到时不能清掉新一次的加载态）
     ttsEl.addEventListener('playing', () => {
+      if (unlockingNonIOSSilence || ttsEl?.src === SILENCE_WAV) {
+        ttsElUnlocked = true
+        return
+      }
       ttsElUnlocked = true
       if (ttsEl && ttsEl.playbackRate !== activeTtsRate) {
         ttsEl.playbackRate = activeTtsRate
       }
       patchAudio({ playing: true, loading: false })
     })
-    ttsEl.addEventListener('ended', () => patchAudio({ playing: false, loading: false }))
-    ttsEl.addEventListener('pause', () => patchAudio({ playing: false }))
+    ttsEl.addEventListener('ended', () => {
+      if (unlockingNonIOSSilence || ttsEl?.src === SILENCE_WAV) return
+      patchAudio({ playing: false, loading: false })
+    })
+    ttsEl.addEventListener('pause', () => {
+      if (unlockingNonIOSSilence || ttsEl?.src === SILENCE_WAV) return
+      patchAudio({ playing: false })
+    })
     ttsEl.addEventListener('error', () => {
+      if (unlockingNonIOSSilence || ttsEl?.src === SILENCE_WAV) return
       patchAudio({ playing: false, loading: false })
       reportBrowserException('browser.audio.playback_failed', audioDiagnostics({
         stage: 'media_element',
@@ -1140,70 +1152,37 @@ function getTtsEl(): HTMLAudioElement {
   return ttsEl
 }
 
+function unlockNonIOSTtsEl() {
+  if (isIOSAudioEnv() || typeof document === 'undefined' || ttsElUnlocked) return
+  const el = getTtsEl()
+  if (!el.paused || audioState.loading || audioState.playing) return
+  unlockingNonIOSSilence = true
+  el.muted = true
+  el.src = SILENCE_WAV
+  el.play()
+    .then(() => {
+      ttsElUnlocked = true
+      document.removeEventListener('click', unlockNonIOSTtsEl, true)
+    })
+    .catch(() => {
+      if (el.src === SILENCE_WAV) el.removeAttribute('src')
+    })
+    .finally(() => {
+      if (unlockingNonIOSSilence) {
+        el.muted = false
+        unlockingNonIOSSilence = false
+      }
+    })
+}
+
 if (typeof document !== 'undefined' && !isIOSAudioEnv()) {
-  const unlockNonIOS = () => {
-    if (ttsElUnlocked) {
-      document.removeEventListener('click', unlockNonIOS)
-      return
-    }
-    const el = getTtsEl()
-    if (!el.src) {
-      el.src = SILENCE_WAV
-      el.play()
-        .then(() => {
-          ttsElUnlocked = true
-          document.removeEventListener('click', unlockNonIOS)
-        })
-        .catch(() => {
-          if (el.src === SILENCE_WAV) el.removeAttribute('src')
-        })
-    }
-  }
-  document.addEventListener('click', unlockNonIOS)
+  document.addEventListener('click', unlockNonIOSTtsEl, true)
 }
 
 /* ===== SFX ===== */
 
-const sfxPool: Record<'correct' | 'wrong', HTMLAudioElement[]> = {
-  correct: [],
-  wrong: [],
-}
-
 function sfx(name: 'correct' | 'wrong') {
-  const vol = effectiveSfxVolume(name)
-  if (vol <= 0) {
-    reportMutedOnce('sfx', 'sfx')
-    return
-  }
-  if (isIOSAudioEnv()) {
-    unlockIOSAudioContext(isRecentUserGesture())
-    void playIOSSfx(name, undefined, vol)
-    return
-  }
-  const pool = sfxPool[name]
-  if (pool.length === 0) {
-    for (let i = 0; i < 2; i++) {
-      const a = new Audio(SFX_SRC[name])
-      a.preload = 'auto'
-      pool.push(a)
-    }
-  }
-  const idle = pool.find((a) => a.paused)
-  if (idle) {
-    idle.volume = vol
-    idle.currentTime = 0
-    idle.play().catch((error: unknown) => reportPlaybackError(error, 'sfx', 'sfx', {
-      sfx_name: name,
-      source_kind: 'local_asset',
-    }))
-  } else {
-    const a = new Audio(SFX_SRC[name])
-    a.volume = vol
-    a.play().catch((error: unknown) => reportPlaybackError(error, 'sfx', 'sfx', {
-      sfx_name: name,
-      source_kind: 'local_asset',
-    }))
-  }
+  void playSfx(name)
 }
 
 export const sfxCorrect = () => sfx('correct')
@@ -1260,6 +1239,8 @@ interface CuedTts {
 function cueTts(text: string, accent: Accent = 2, source?: TtsSource, playbackRate = 1, tier?: TtsTier): CuedTts | null {
   const el = getTtsEl()
   el.pause()
+  unlockingNonIOSSilence = false
+  el.muted = false
   const t = cleanTtsText(text)
   if (!t) return null
   const rate = normalizePlaybackRate(playbackRate)
@@ -1514,9 +1495,11 @@ export function speak(
 }
 
 export function prepareTtsPlayback(): void {
-  if (isIOSAudioEnv() && iosCaptureSessionCount === 0) {
-    unlockIOSAudioContext(isRecentUserGesture())
+  if (isIOSAudioEnv()) {
+    if (iosCaptureSessionCount === 0) unlockIOSAudioContext(true)
+    return
   }
+  unlockNonIOSTtsEl()
 }
 
 export function stopAudio() {

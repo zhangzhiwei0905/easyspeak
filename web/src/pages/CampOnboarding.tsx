@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, Volume2 } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import SpeakButton from '../components/SpeakButton'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import ListeningStep from '../components/camp/ListeningStep'
@@ -11,7 +12,6 @@ import {
   campApi,
   getApiErrorMessage,
   invalidateCampMe,
-  speakCampText,
   trackCamp,
 } from '../lib/camp'
 import { backTo, getPreviousRouteEntry } from '../lib/navigation'
@@ -244,14 +244,7 @@ export default function CampOnboarding() {
           </div>
           {lifesavers.map((ls) => (
             <div key={ls.id} className="camp-card--flat row" style={{ gap: 10, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="speak-btn"
-                aria-label={`播放 ${ls.en}`}
-                onClick={() => speakCampText(ls.en)}
-              >
-                <Volume2 size={15} />
-              </button>
+              <SpeakButton text={ls.en} size={15} ariaLabel={`播放 ${ls.en}`} />
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{ls.en}</div>
                 <div className="hint" style={{ fontSize: 12 }}>{ls.zh} · {ls.when_zh}</div>

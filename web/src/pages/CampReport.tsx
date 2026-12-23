@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, BookMarked, RotateCcw, Volume2 } from 'lucide-react'
+import { ArrowRight, BookMarked, RotateCcw } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import SpeakButton from '../components/SpeakButton'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import { ApiError } from '../lib/api'
-import { campApi, getApiErrorCode, getApiErrorMessage, speakCampText, trackCamp } from '../lib/camp'
+import { campApi, getApiErrorCode, getApiErrorMessage, trackCamp } from '../lib/camp'
 import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import type { CampReportResponse } from '../types/api'
 
@@ -151,14 +152,7 @@ export default function CampReport() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {final.weak_items.map((w) => (
               <div key={w.id} className="camp-card--flat row" style={{ gap: 10, alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="speak-btn"
-                  aria-label={`播放 ${w.en}`}
-                  onClick={() => speakCampText(w.en)}
-                >
-                  <Volume2 size={15} />
-                </button>
+                <SpeakButton text={w.en} size={15} ariaLabel={`播放 ${w.en}`} />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 14, fontWeight: 700 }}>{w.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>Day{w.day} · {w.zh}</div>

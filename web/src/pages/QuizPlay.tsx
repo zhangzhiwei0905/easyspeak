@@ -4,7 +4,8 @@ import { Check, X, Volume2, Flame, Clock3, LoaderCircle } from 'lucide-react'
 import { api } from '../lib/api'
 import { backTo } from '../lib/navigation'
 import type { QuizQuestion, QuizResult } from '../types/api'
-import { speak, stopAudio } from '../lib/audio'
+import { stopAudio } from '../lib/audio'
+import { ListeningAudioButton } from '../components/SpeakButton'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { shuffle, quizTypeMeta } from '../lib/format'
@@ -461,16 +462,7 @@ export default function QuizPlay() {
         </span>
 
         {q.interaction_type === 'listening_choice' && (
-          <div className="audio-area">
-            <button
-              className="audio-btn"
-              aria-label="播放发音"
-              onClick={() => speak(q.tts_text || '')}
-            >
-              <Volume2 size={24} />
-            </button>
-            <span className="audio-label">点击重新播放</span>
-          </div>
+          <ListeningAudioButton text={q.tts_text || ''} />
         )}
 
         <div className="prompt"><DoubleClickLookupText text={q.prompt} /></div>

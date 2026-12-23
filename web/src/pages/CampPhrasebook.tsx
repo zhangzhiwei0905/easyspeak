@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Printer, Volume2 } from 'lucide-react'
+import { Printer } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import SpeakButton from '../components/SpeakButton'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import { ApiError } from '../lib/api'
-import { campApi, getApiErrorCode, getApiErrorMessage, speakCampText, trackCamp } from '../lib/camp'
+import { campApi, getApiErrorCode, getApiErrorMessage, trackCamp } from '../lib/camp'
 import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import type { CampPhrasebookResponse } from '../types/api'
 
@@ -113,14 +114,12 @@ export default function CampPhrasebook() {
               : item.en
             return (
               <div key={item.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="speak-btn camp-no-print"
-                  aria-label={`播放 ${resolvedEn}`}
-                  onClick={() => speakCampText(resolvedEn)}
-                >
-                  <Volume2 size={14} />
-                </button>
+                <SpeakButton
+                  text={resolvedEn}
+                  size={14}
+                  className="camp-no-print"
+                  ariaLabel={`播放 ${resolvedEn}`}
+                />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 800, fontSize: 15 }}>
                     {resolvedEn}
@@ -159,14 +158,12 @@ export default function CampPhrasebook() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {data.lifesavers.map((ls) => (
             <div key={ls.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="speak-btn camp-no-print"
-                aria-label={`播放 ${ls.en}`}
-                onClick={() => speakCampText(ls.en)}
-              >
-                <Volume2 size={14} />
-              </button>
+              <SpeakButton
+                text={ls.en}
+                size={14}
+                className="camp-no-print"
+                ariaLabel={`播放 ${ls.en}`}
+              />
               <div>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{ls.en}</div>
                 <div className="hint" style={{ fontSize: 12 }}>{ls.zh}</div>
@@ -184,14 +181,12 @@ export default function CampPhrasebook() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {day.expressions.map((expr) => (
               <div key={expr.id} className="row" style={{ gap: 8, alignItems: 'flex-start', paddingBottom: 6, borderBottom: '1px solid var(--color-border)' }}>
-                <button
-                  type="button"
-                  className="speak-btn camp-no-print"
-                  aria-label={`播放 ${expr.en}`}
-                  onClick={() => speakCampText(expr.en)}
-                >
-                  <Volume2 size={14} />
-                </button>
+                <SpeakButton
+                  text={expr.en}
+                  size={14}
+                  className="camp-no-print"
+                  ariaLabel={`播放 ${expr.en}`}
+                />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{expr.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>

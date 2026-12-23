@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, CheckCircle2, Circle, Keyboard, RotateCcw, Send, Volume2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, Keyboard, Loader2, Pause, RotateCcw, Send, Volume2 } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
+import { useTtsState } from '../../hooks/useTtsState'
 import {
   campApi,
   getApiErrorCode,
@@ -38,6 +39,38 @@ const NON_RETRYABLE_AUDIO_CODES = new Set([
   'audio_too_large',
   'audio_unsupported',
 ])
+
+function RoleplayReplayButton({ text }: { text: string }) {
+  const { loading, playing } = useTtsState(text)
+  return (
+    <button
+      type="button"
+      className={`text-action${loading ? ' is-loading' : ''}${playing ? ' is-playing' : ''}`}
+      style={{ fontSize: 11, marginTop: 4 }}
+      aria-label={playing ? '暂停这句话' : loading ? '加载这句话' : '重播这句话'}
+      aria-pressed={playing}
+      aria-busy={loading}
+      onClick={() => {
+        if (playing || loading) stopCampAudio()
+        else speakCampText(text, false, { tier: 'dynamic' })
+      }}
+    >
+      {loading ? (
+        <>
+          <Loader2 size={12} className="speak-btn__spin" aria-hidden /> 加载中…
+        </>
+      ) : playing ? (
+        <>
+          <Pause size={12} aria-hidden /> 播放中
+        </>
+      ) : (
+        <>
+          <Volume2 size={12} aria-hidden /> 重播
+        </>
+      )}
+    </button>
+  )
+}
 
 export default function RoleplayStep({
   slug = 'travel',
@@ -312,15 +345,7 @@ export default function RoleplayStep({
               <div className="camp-bubble__status">发送失败，可点击下方重试</div>
             )}
             {msg.role === 'ai' && (
-              <button
-                type="button"
-                className="text-action"
-                style={{ fontSize: 11, marginTop: 4 }}
-                aria-label="重播这句话"
-                onClick={() => speakCampText(msg.text, false, { tier: 'dynamic' })}
-              >
-                <Volume2 size={12} /> 重播
-              </button>
+              <RoleplayReplayButton text={msg.text} />
             )}
           </div>
         ))}

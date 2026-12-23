@@ -5,7 +5,7 @@ import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import { ApiError } from '../lib/api'
-import { campApi, getApiErrorMessage, invalidateCampMe } from '../lib/camp'
+import { campApi, getApiErrorMessage, invalidateCampMe, prepareCampAudio } from '../lib/camp'
 import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import { toast } from '../lib/toast'
 import type { CampHomeResponse } from '../types/api'
@@ -164,6 +164,7 @@ export default function CampHome() {
                   className={`${d.state === 'today' ? 'camp-card' : 'camp-card--flat'} camp-route__btn${d.state === 'locked' ? ' is-locked' : ''}`}
                   onClick={() => {
                     if (d.day === 0) {
+                      prepareCampAudio()
                       navigate(`/camp/${slug}/start`)
                       return
                     }
@@ -171,6 +172,7 @@ export default function CampHome() {
                       toast('按天解锁 · 届时自动开放')
                       return
                     }
+                    prepareCampAudio()
                     navigate(`/camp/${slug}/day/${d.day}`)
                   }}
                 >

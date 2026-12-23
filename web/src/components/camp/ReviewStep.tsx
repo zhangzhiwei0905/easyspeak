@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Volume2 } from 'lucide-react'
-import { campApi, getApiErrorMessage, speakCampText } from '../../lib/camp'
+import { campApi, getApiErrorMessage, prepareCampAudio, speakCampText } from '../../lib/camp'
+import SpeakButton from '../SpeakButton'
 import type { CampReviewItem } from '../../types/api'
 
 export default function ReviewStep({
@@ -30,7 +30,10 @@ export default function ReviewStep({
           type="button"
           className="camp-btn camp-btn--primary camp-btn--block"
           style={{ marginTop: 14 }}
-          onClick={onDone}
+          onClick={() => {
+            prepareCampAudio()
+            onDone()
+          }}
         >
           进入下一步
         </button>
@@ -42,6 +45,7 @@ export default function ReviewStep({
 
   const pickGrade = async (grade: 'forgot' | 'fuzzy' | 'known') => {
     if (submitting) return
+    prepareCampAudio()
     const nextGrades = [...grades, { item_id: item.id, self_grade: grade }]
     setError(null)
     if (idx + 1 < items.length) {
@@ -74,14 +78,7 @@ export default function ReviewStep({
         {revealed ? (
           <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px dashed var(--color-border)' }}>
             <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="speak-btn"
-                aria-label="播放发音"
-                onClick={() => speakCampText(item.en)}
-              >
-                <Volume2 size={16} />
-              </button>
+              <SpeakButton text={item.en} size={16} ariaLabel="播放发音" />
               <strong style={{ fontSize: 16 }}>{item.en}</strong>
             </div>
           </div>

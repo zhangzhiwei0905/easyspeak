@@ -623,6 +623,13 @@
   border-radius: 50%;
   border: 1.5px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
 }
+.audio-btn.is-loading {
+  opacity: 0.85;
+}
+.audio-btn.is-playing {
+  transform: scale(1.03);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
 .audio-label {
   font-size: var(--fs-xs);
   color: var(--color-text-hint);
@@ -1454,6 +1461,14 @@
   color: var(--color-primary);
   font-size: 13px;
   font-weight: 600;
+}
+.text-action.is-loading {
+  opacity: 0.8;
+}
+.text-action.is-playing {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .preview-grid {

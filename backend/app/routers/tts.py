@@ -24,6 +24,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import StreamingResponse
 import httpx
 
 from app.config import get_settings
@@ -55,6 +56,9 @@ _cache: OrderedDict[tuple[str, int, str, str], bytes] = OrderedDict()
 
 # Singleflight：同一未命中键的并发请求共享一次上游合成，避免重复计费
 _inflight: dict[tuple[str, int, str, str], asyncio.Future] = {}
+
+# 后台 L2 持久化写入强引用集合，防止 Task 在执行前被 GC 回收
+_bg_tasks: set[asyncio.Task] = set()
 
 
 def _current_loop() -> Optional[asyncio.AbstractEventLoop]:
@@ -118,6 +122,23 @@ def _put_l1(key: tuple[str, int, str, str], content: bytes) -> None:
     _cache.move_to_end(key)
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
+
+
+def _schedule_l2_write(rel_path: str, oss_key: str, data: bytes) -> None:
+    """异步投递 L2 持久化写入，不阻塞在线音频响应；无事件循环时同步落盘。"""
+    loop = _current_loop()
+    if loop is None:
+        _write_l2(rel_path, oss_key, data)
+        return
+    task = loop.create_task(asyncio.to_thread(_write_l2, rel_path, oss_key, data))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+
+
+async def _drain_bg_tasks() -> None:
+    """等待后台 L2 写入任务完成（仅测试用）。"""
+    while _bg_tasks:
+        await asyncio.gather(*list(_bg_tasks), return_exceptions=True)
 
 
 def _prepare_neural_text(text: str) -> str:
@@ -269,6 +290,47 @@ async def _fetch_elevenlabs(spec: dict) -> Optional[bytes]:
     return None
 
 
+async def _open_elevenlabs_stream(spec: dict):
+    """打开 ElevenLabs /stream 流式响应并预读首块；首块前失败返回 None 以便无缝兜底。"""
+    model = spec["model"]
+    cm = _get_el_client().stream(
+        "POST",
+        f"{spec['base']}/v1/text-to-speech/{spec['voice']}/stream",
+        params={"output_format": "mp3_44100_128"},
+        headers={
+            "xi-api-key": spec["api_key"],
+            "Accept": "audio/mpeg",
+            "Content-Type": "application/json",
+        },
+        json={"text": spec["tts_text"], "model_id": model},
+    )
+    try:
+        resp = await cm.__aenter__()
+    except httpx.HTTPError as exc:
+        logger.warning("elevenlabs stream error model=%s err=%s", model, type(exc).__name__)
+        return None
+    if resp.status_code != 200:
+        logger.warning("elevenlabs stream failed model=%s status=%d", model, resp.status_code)
+        await cm.__aexit__(None, None, None)
+        return None
+    aiter = resp.aiter_bytes(chunk_size=4096)
+    first_chunk = b""
+    try:
+        async for chunk in aiter:
+            if chunk:
+                first_chunk = bytes(chunk)
+                break
+    except httpx.HTTPError as exc:
+        logger.warning("elevenlabs stream read error model=%s err=%s", model, type(exc).__name__)
+        await cm.__aexit__(None, None, None)
+        return None
+    if not first_chunk:
+        logger.warning("elevenlabs stream empty model=%s", model)
+        await cm.__aexit__(None, None, None)
+        return None
+    return cm, resp, aiter, first_chunk
+
+
 async def _fetch_fish(t: str, type_: int) -> Optional[bytes]:
     """Fish Audio 生成式 TTS 兜底。返回 mp3 字节，未配置/失败返回 None。"""
     cfg = get_settings()
@@ -352,7 +414,7 @@ async def _resolve_audio(
         el_bytes = await _fetch_elevenlabs(spec)
         if el_bytes is not None:
             _put_l1(key, el_bytes)
-            await asyncio.to_thread(_write_l2, spec["rel_path"], spec["oss_key"], el_bytes)
+            _schedule_l2_write(spec["rel_path"], spec["oss_key"], el_bytes)
             return el_bytes, f"elevenlabs-{spec['model']}"
 
     fallback = await _fetch_fallback(t, type_, use_fish=True)
@@ -419,8 +481,75 @@ async def tts(text: str, type: int = 2, source: str = "", tier: str = ""):
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
         _inflight[key] = fut
+        stream_handed_off = False
         try:
-            result = await _resolve_audio(t, type, src, resolved_tier, key)
+            if src != "dict" and resolved_tier == "dynamic":
+                spec = _resolve_elevenlabs_spec(t, type, resolved_tier)
+                if spec is not None:
+                    l2_bytes = await asyncio.to_thread(_read_l2, spec["rel_path"], spec["oss_key"])
+                    if l2_bytes is not None:
+                        _put_l1(key, l2_bytes)
+                        result = (l2_bytes, "cache-l2")
+                        if not fut.done():
+                            fut.set_result(result)
+                        return _audio(l2_bytes, source_header="cache-l2")
+                    opened = await _open_elevenlabs_stream(spec)
+                    if opened is not None:
+                        cm, _resp, aiter, first_chunk = opened
+                        stream_handed_off = True
+
+                        async def _stream_body():
+                            buf = bytearray()
+                            completed = False
+                            try:
+                                if len(first_chunk) <= _MAX_AUDIO_BYTES:
+                                    buf.extend(first_chunk)
+                                yield first_chunk
+                                try:
+                                    async for chunk in aiter:
+                                        if not chunk:
+                                            continue
+                                        if len(buf) + len(chunk) <= _MAX_AUDIO_BYTES:
+                                            buf.extend(chunk)
+                                        yield chunk
+                                    completed = True
+                                except httpx.HTTPError as exc:
+                                    logger.warning(
+                                        "elevenlabs stream interrupted model=%s err=%s",
+                                        spec["model"], type(exc).__name__,
+                                    )
+                            finally:
+                                await cm.__aexit__(None, None, None)
+                                if completed and _MIN_AUDIO_BYTES < len(buf) <= _MAX_AUDIO_BYTES:
+                                    data = bytes(buf)
+                                    _put_l1(key, data)
+                                    _schedule_l2_write(spec["rel_path"], spec["oss_key"], data)
+                                    if not fut.done():
+                                        fut.set_result((data, f"elevenlabs-{spec['model']}"))
+                                elif not fut.done():
+                                    fut.set_result(None)
+                                _inflight.pop(key, None)
+
+                        return StreamingResponse(
+                            _stream_body(),
+                            media_type="audio/mpeg",
+                            headers={
+                                "Cache-Control": "public, max-age=2592000",
+                                "X-TTS-Source": f"elevenlabs-{spec['model']}-stream",
+                                "X-Accel-Buffering": "no",
+                            },
+                        )
+                    fallback = await _fetch_fallback(t, type, use_fish=True)
+                    if fallback is not None:
+                        fb_bytes, fb_origin = fallback
+                        _put_l1(key, fb_bytes)
+                        result = (fb_bytes, fb_origin)
+                    else:
+                        result = None
+                else:
+                    result = await _resolve_audio(t, type, src, resolved_tier, key)
+            else:
+                result = await _resolve_audio(t, type, src, resolved_tier, key)
             if not fut.done():
                 fut.set_result(result)
         except Exception as exc:
@@ -428,7 +557,8 @@ async def tts(text: str, type: int = 2, source: str = "", tier: str = ""):
                 fut.set_exception(exc)
             raise
         finally:
-            _inflight.pop(key, None)
+            if not stream_handed_off:
+                _inflight.pop(key, None)
 
     if result is None:
         logger.warning(

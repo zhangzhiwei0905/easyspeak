@@ -58,6 +58,24 @@ def _settings(cache_dir: str = "", **overrides) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
+def _fake_stream(chunks: list[bytes]):
+    class _FakeCM:
+        def __init__(self):
+            self.closed = False
+
+        async def __aenter__(self):
+            return SimpleNamespace(status_code=200)
+
+        async def __aexit__(self, exc_type, exc, tb):
+            self.closed = True
+
+    async def _aiter():
+        for chunk in chunks[1:]:
+            yield chunk
+
+    return _FakeCM(), SimpleNamespace(status_code=200), _aiter(), chunks[0]
+
+
 class TtsRouterTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -108,10 +126,22 @@ class TtsRouterTest(unittest.TestCase):
             self.assertEqual(tts._prepare_neural_text(sent), sent)
 
     def test_dynamic_tier_and_uk_voice_routing(self):
+        chunks = [FAKE_EL_AUDIO[:300], FAKE_EL_AUDIO[300:]]
         with patch.object(tts, "get_settings", return_value=_settings(self.tmp.name)), \
              patch.object(tts.oss, "oss_configured", return_value=False), \
+             patch.object(tts, "_open_elevenlabs_stream", AsyncMock(return_value=_fake_stream(chunks))) as stream_mock, \
              patch.object(tts, "_fetch_elevenlabs", AsyncMock(return_value=FAKE_EL_AUDIO)) as el_mock:
             r_dyn = self.client.get(
+                "/api/v1/tts",
+                params={"text": "Let's wrap up early today.", "type": 2, "tier": "dynamic"},
+            )
+            r_dyn_l1 = self.client.get(
+                "/api/v1/tts",
+                params={"text": "Let's wrap up early today.", "type": 2, "tier": "dynamic"},
+            )
+            asyncio.run(tts._drain_bg_tasks())
+            tts._clear_caches()
+            r_dyn_l2 = self.client.get(
                 "/api/v1/tts",
                 params={"text": "Let's wrap up early today.", "type": 2, "tier": "dynamic"},
             )
@@ -120,16 +150,55 @@ class TtsRouterTest(unittest.TestCase):
                 params={"text": "Mind the gap please.", "type": 1},
             )
         self.assertEqual(r_dyn.status_code, 200)
-        self.assertEqual(r_dyn.headers["x-tts-source"], "elevenlabs-eleven_v4_turbo")
-        dyn_spec = el_mock.await_args_list[0].args[0]
+        self.assertEqual(r_dyn.content, FAKE_EL_AUDIO)
+        self.assertEqual(r_dyn.headers["x-tts-source"], "elevenlabs-eleven_v4_turbo-stream")
+        self.assertEqual(r_dyn.headers["x-accel-buffering"], "no")
+        dyn_spec = stream_mock.await_args_list[0].args[0]
         self.assertEqual(dyn_spec["model"], "eleven_v4_turbo")
         self.assertEqual(dyn_spec["voice"], "hpp4J3VqNfWAUOO0d1Us")
+        self.assertEqual(stream_mock.await_count, 1)
+        self.assertEqual(r_dyn_l1.headers["x-tts-source"], "cache-l1")
+        self.assertEqual(r_dyn_l2.headers["x-tts-source"], "cache-l2")
+        self.assertEqual(r_dyn_l2.content, FAKE_EL_AUDIO)
 
         self.assertEqual(r_uk.status_code, 200)
         self.assertEqual(r_uk.headers["x-tts-source"], "elevenlabs-eleven_v4")
-        uk_spec = el_mock.await_args_list[1].args[0]
+        uk_spec = el_mock.await_args_list[0].args[0]
         self.assertEqual(uk_spec["model"], "eleven_v4")
         self.assertEqual(uk_spec["voice"], "Xb7hH8MSUJpSbSDYk0k2")
+
+    def test_dynamic_l2_hit_skips_stream(self):
+        with patch.object(tts, "get_settings", return_value=_settings(self.tmp.name)), \
+             patch.object(tts.oss, "oss_configured", return_value=True), \
+             patch.object(tts.oss, "oss_get", return_value=FAKE_L2_AUDIO) as oss_get, \
+             patch.object(tts, "_open_elevenlabs_stream", AsyncMock()) as stream_mock:
+            r = self.client.get(
+                "/api/v1/tts",
+                params={"text": "Nice job on that answer.", "type": 2, "tier": "dynamic"},
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, FAKE_L2_AUDIO)
+        self.assertEqual(r.headers["x-tts-source"], "cache-l2")
+        oss_get.assert_called_once()
+        stream_mock.assert_not_awaited()
+
+    def test_dynamic_stream_failure_falls_back_to_fish_without_l2_write(self):
+        with patch.object(tts, "get_settings", return_value=_settings(self.tmp.name)), \
+             patch.object(tts.oss, "oss_configured", return_value=False), \
+             patch.object(tts, "_open_elevenlabs_stream", AsyncMock(return_value=None)) as stream_mock, \
+             patch.object(tts, "_fetch_elevenlabs", AsyncMock()) as el_mock, \
+             patch.object(tts, "_fetch_fish", AsyncMock(return_value=FAKE_FISH_AUDIO)) as fish_mock:
+            r = self.client.get(
+                "/api/v1/tts",
+                params={"text": "Fallback works for dynamic too.", "type": 2, "tier": "dynamic"},
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, FAKE_FISH_AUDIO)
+        self.assertEqual(r.headers["x-tts-source"], "fish")
+        stream_mock.assert_awaited_once()
+        el_mock.assert_not_awaited()
+        fish_mock.assert_awaited_once()
+        self.assertEqual(list(Path(self.tmp.name).rglob("*.mp3")), [])
 
     def test_l2_oss_hit_skips_elevenlabs_and_promotes_to_l1(self):
         with patch.object(tts, "get_settings", return_value=_settings(self.tmp.name)), \
@@ -151,6 +220,7 @@ class TtsRouterTest(unittest.TestCase):
              patch.object(tts, "_fetch_elevenlabs", AsyncMock(return_value=FAKE_EL_AUDIO)) as el_mock:
             r1 = self.client.get("/api/v1/tts", params={"text": "It comes and goes.", "type": 2})
             self.assertEqual(r1.headers["x-tts-source"], "elevenlabs-eleven_v4")
+            asyncio.run(tts._drain_bg_tasks())
             tts._clear_caches()
             r2 = self.client.get("/api/v1/tts", params={"text": "It comes and goes.", "type": 2})
         self.assertEqual(r2.status_code, 200)

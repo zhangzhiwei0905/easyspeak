@@ -316,8 +316,9 @@ test('Review overview calms large backlogs, persists 15/20/30 batch selection, a
       await page.goto('/practice/review')
       await expect(page.locator('.practice-start')).toContainText('本轮建议复习')
       await expect(page.locator('.practice-start')).toContainText('20项')
-      await expect(page.locator('.practice-start')).toContainText('今日已完成 5/20 项')
-      await expect(page.locator('.practice-start')).toContainText('全部待复习 214 项')
+      await expect(page.locator('.practice-start')).toContainText('今日已复习 5 项')
+      await expect(page.locator('.practice-start')).toContainText('全部待复习还剩 214 项')
+      await expect(page.locator('.practice-start')).not.toContainText('/20')
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     }
   }
@@ -326,6 +327,37 @@ test('Review overview calms large backlogs, persists 15/20/30 batch selection, a
   await expect(page.locator('.practice-start')).toContainText('15项')
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
   await expect.poll(() => limits[0]).toBe('15')
+})
+
+test('Review overview shows reviewed count >20 without /20 and remaining due count when no backlog', async ({ page }) => {
+  await installInstantMedia(page)
+  await mockApp(page)
+  await page.route('**/api/v1/review/overview?*', (route) => route.fulfill({
+    json: {
+      policy_mode: 'active',
+      due_count: 12,
+      recommended_batch_size: 20,
+      daily_target: 20,
+      today_review_count: 50,
+      calendar_dates: [],
+      memory: {
+        total: 300, unlearned: 20, consolidating: 12, mastered: 268,
+        mastered_words: 150, mastered_phrases: 118, due: 12, overdue: 0,
+        pending_error: 2, legacy_pending: 0, correction_today: 1,
+        checked_today: 50, passed_today: 48, review_excluded: 0,
+      },
+      review_schedule: [],
+      memory_summary: { forgetting_count: 0, consolidating_count: 12, mastered_count: 268, new_count: 20 },
+    },
+  }))
+
+  await page.goto('/practice/review')
+  await expect(page.locator('.practice-start')).toContainText('今日待复习')
+  await expect(page.locator('.practice-start')).toContainText('12项')
+  await expect(page.locator('.practice-start')).toContainText('今日已复习 50 项')
+  await expect(page.locator('.practice-start')).toContainText('全部待复习还剩 12 项')
+  await expect(page.locator('.practice-start')).not.toContainText('50/20')
+  await expect(page.locator('.practice-start')).not.toContainText('/20')
 })
 
 test.describe('mobile coarse pointer skips double-click submit', () => {

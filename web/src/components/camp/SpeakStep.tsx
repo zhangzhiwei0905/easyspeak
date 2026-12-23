@@ -1,14 +1,16 @@
 import { useCallback, useState } from 'react'
-import { ArrowRight, Keyboard, Lightbulb, RotateCcw, Volume2 } from 'lucide-react'
+import { ArrowRight, Keyboard, Lightbulb, RotateCcw } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
 import {
   campApi,
   createClientAttemptId,
   getApiErrorCode,
   getApiErrorMessage,
-  speakCampText,
+  prefetchCampText,
+  prepareCampAudio,
   stopCampAudio,
 } from '../../lib/camp'
+import SpeakButton from '../SpeakButton'
 import type { CampAttemptRecord, CampSpeakingItem, SpeakingFeedback } from '../../types/api'
 import CampAIProgress, { CAMP_SPEAK_TEXT_STAGES, CAMP_SPEAK_VOICE_STAGES } from './CampAIProgress'
 import CampVoiceRecorder from './CampVoiceRecorder'
@@ -79,6 +81,7 @@ export default function SpeakStep({
         text: opts.text,
         recording: opts.recording,
       })
+      const fb = isSpeakingFeedback(res.feedback) ? res.feedback : null
       setResults((prev) => ({
         ...prev,
         [`${stepName}:${item.id}`]: {
@@ -90,9 +93,11 @@ export default function SpeakStep({
           skipped: res.skipped,
           transcript: res.transcript,
           input_mode: res.input_mode,
-          feedback: isSpeakingFeedback(res.feedback) ? res.feedback : null,
+          feedback: fb,
         },
       }))
+      const naturalExpr = fb?.most_natural_version || fb?.corrected_translation || ''
+      if (naturalExpr) prefetchCampText(naturalExpr, 'dynamic')
       setPendingRecording(null)
     } catch (caught) {
       const code = getApiErrorCode(caught)
@@ -143,6 +148,7 @@ export default function SpeakStep({
     }
     recorder.cancel()
     recorder.releaseWarm()
+    prepareCampAudio()
     setCompletingStep(true)
     try {
       await campApi.submitStep(day, stepName, {}, slug)
@@ -245,14 +251,12 @@ export default function SpeakStep({
               <div style={{ marginTop: 8, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div className="row" style={{ gap: 6, alignItems: 'center' }}>
                   <span>地道说法：<strong>{currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation}</strong></span>
-                  <button
-                    type="button"
-                    className="speak-btn"
-                    aria-label="听地道示范"
-                    onClick={() => speakCampText(currentResult.feedback?.most_natural_version || currentResult.feedback?.corrected_translation || '', false, { tier: 'dynamic' })}
-                  >
-                    <Volume2 size={14} />
-                  </button>
+                  <SpeakButton
+                    text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
+                    size={14}
+                    tier="dynamic"
+                    ariaLabel="听地道示范"
+                  />
                 </div>
                 <div className="hint">{currentResult.feedback.overall_comment_zh}</div>
               </div>

@@ -1,7 +1,16 @@
-import { useState } from 'react'
-import { ArrowRight, Turtle, Volume2 } from 'lucide-react'
-import { campApi, getApiErrorMessage, prepareCampAudio, speakCampText } from '../../lib/camp'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Loader2, Pause, Turtle, Volume2 } from 'lucide-react'
+import { useTtsState } from '../../hooks/useTtsState'
+import {
+  campApi,
+  getApiErrorMessage,
+  prefetchCampText,
+  prepareCampAudio,
+  speakCampText,
+  stopCampAudio,
+} from '../../lib/camp'
 import DoubleClickLookupText from '../DoubleClickLookupText'
+import SpeakButton from '../SpeakButton'
 import type { CampExpressionItem } from '../../types/api'
 
 function renderSlotSentence(en: string, activeOption: string | null) {
@@ -48,11 +57,13 @@ export default function ExpressionStep({
   slug = 'travel',
   day,
   expressions,
+  nextListeningAudioEn,
   onDone,
 }: {
   slug?: string
   day: number
   expressions: CampExpressionItem[]
+  nextListeningAudioEn?: string
   onDone: () => void
 }) {
   const [idx, setIdx] = useState(0)
@@ -62,8 +73,50 @@ export default function ExpressionStep({
   )
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const slotChoicesRef = useRef(slotChoices)
+  slotChoicesRef.current = slotChoices
 
   const item = expressions[idx]
+  const currentItemId = item?.id ?? ''
+  const currentItemEn = item?.en ?? ''
+  const currentDefaultToken = item?.slot?.token ?? null
+  const currentExample = item?.example ?? ''
+  const currentFirstReply = item?.replies[0]?.en ?? ''
+  const nextItem = expressions[idx + 1]
+  const nextItemPlain = nextItem
+    ? renderSlotSentence(
+        nextItem.en,
+        nextItem.slot ? (slotChoicesRef.current[nextItem.id] ?? nextItem.slot.token) : null,
+      ).plain
+    : ''
+  const isLastItem = idx === expressions.length - 1
+  const exampleTts = useTtsState(currentExample)
+
+  useEffect(() => {
+    if (!currentItemId || !currentItemEn) return
+    const initialOpt = currentDefaultToken
+      ? (slotChoicesRef.current[currentItemId] ?? currentDefaultToken)
+      : null
+    const initialPlain = renderSlotSentence(currentItemEn, initialOpt).plain
+    speakCampText(initialPlain, false, { silentAutoplay: true })
+    if (currentExample) prefetchCampText(currentExample)
+    if (currentFirstReply) prefetchCampText(currentFirstReply)
+    if (nextItemPlain) prefetchCampText(nextItemPlain)
+    if (isLastItem && nextListeningAudioEn) prefetchCampText(nextListeningAudioEn)
+    return () => {
+      stopCampAudio()
+    }
+  }, [
+    currentItemId,
+    currentItemEn,
+    currentDefaultToken,
+    currentExample,
+    currentFirstReply,
+    nextItemPlain,
+    isLastItem,
+    nextListeningAudioEn,
+  ])
+
   if (!item) return null
 
   const activeOpt = item.slot ? (slotChoices[item.id] ?? item.slot.token) : null
@@ -74,13 +127,13 @@ export default function ExpressionStep({
 
   const goNext = async () => {
     setError(null)
+    prepareCampAudio()
     if (idx + 1 < expressions.length) {
       const nextIdx = idx + 1
       setIdx(nextIdx)
       setViewedIds((prev) => new Set(prev).add(expressions[nextIdx].id))
       return
     }
-    prepareCampAudio()
     setSubmitting(true)
     try {
       await campApi.submitStep(day, 'learn', { viewed: [...viewedIds] }, slug)
@@ -101,24 +154,15 @@ export default function ExpressionStep({
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span className="camp-eyebrow">{item.function_zh}</span>
           <div className="row" style={{ gap: 6 }}>
-            <button
-              type="button"
-              className="speak-btn"
-              aria-label="正常语速播放"
-              title="正常语速"
-              onClick={() => speakCampText(plain, false)}
-            >
-              <Volume2 size={16} />
-            </button>
-            <button
-              type="button"
-              className="speak-btn"
-              aria-label="慢速播放"
+            <SpeakButton text={plain} size={16} ariaLabel="正常语速播放" title="正常语速" />
+            <SpeakButton
+              text={plain}
+              size={15}
+              playbackRate={0.72}
+              idleIcon={<Turtle size={15} aria-hidden />}
+              ariaLabel="慢速播放"
               title="慢速播放"
-              onClick={() => speakCampText(plain, true)}
-            >
-              <Turtle size={15} />
-            </button>
+            />
           </div>
         </div>
 
@@ -137,6 +181,7 @@ export default function ExpressionStep({
                   type="button"
                   className={`camp-chip${activeOpt === opt ? ' is-active' : ''}`}
                   onClick={() => {
+                    prepareCampAudio()
                     setSlotChoices((prev) => ({ ...prev, [item.id]: opt }))
                     const nextPlain = renderSlotSentence(item.en, opt).plain
                     speakCampText(nextPlain, false)
@@ -154,11 +199,28 @@ export default function ExpressionStep({
             <strong style={{ fontSize: 12 }}>场景例句</strong>
             <button
               type="button"
-              className="text-action"
+              className={`text-action${exampleTts.loading ? ' is-loading' : ''}${exampleTts.playing ? ' is-playing' : ''}`}
               style={{ fontSize: 12 }}
-              onClick={() => speakCampText(item.example)}
+              aria-pressed={exampleTts.playing}
+              aria-busy={exampleTts.loading}
+              onClick={() => {
+                if (exampleTts.playing || exampleTts.loading) stopCampAudio()
+                else speakCampText(item.example)
+              }}
             >
-              <Volume2 size={13} /> 听例句
+              {exampleTts.loading ? (
+                <>
+                  <Loader2 size={13} className="speak-btn__spin" aria-hidden /> 加载中…
+                </>
+              ) : exampleTts.playing ? (
+                <>
+                  <Pause size={13} aria-hidden /> 播放中
+                </>
+              ) : (
+                <>
+                  <Volume2 size={13} aria-hidden /> 听例句
+                </>
+              )}
             </button>
           </div>
           <DoubleClickLookupText text={item.example} />
@@ -173,14 +235,7 @@ export default function ExpressionStep({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {item.replies.map((rep, rIdx) => (
               <div key={rIdx} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-                <button
-                  type="button"
-                  className="speak-btn"
-                  aria-label={`播放对方回复 ${rIdx + 1}`}
-                  onClick={() => speakCampText(rep.en)}
-                >
-                  <Volume2 size={14} />
-                </button>
+                <SpeakButton text={rep.en} size={14} ariaLabel={`播放对方回复 ${rIdx + 1}`} />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{rep.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>{rep.zh}</div>
@@ -202,7 +257,10 @@ export default function ExpressionStep({
           <button
             type="button"
             className="camp-btn camp-btn--ghost"
-            onClick={() => setIdx(idx - 1)}
+            onClick={() => {
+              prepareCampAudio()
+              setIdx(idx - 1)
+            }}
           >
             上一张
           </button>

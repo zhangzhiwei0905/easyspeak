@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowRight, Loader2, Pause, Play, Turtle } from 'lucide-react'
-import { cleanTtsText, getAudioState, sfxCorrect, sfxWrong, subscribeAudio } from '../../lib/audio'
+import { cleanTtsText, getAudioState, playSfx, subscribeAudio } from '../../lib/audio'
 import {
   campApi,
   getApiErrorMessage,
@@ -48,6 +48,7 @@ export default function ListeningStep({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [blockedItemId, setBlockedItemId] = useState<string | null>(null)
+  const sfxAbortRef = useRef<AbortController | null>(null)
   const audio = useSyncExternalStore(subscribeAudio, getAudioState)
 
   const shuffledLists = useMemo<ShuffledOption[][]>(() => {
@@ -78,6 +79,8 @@ export default function ListeningStep({
     })
     if (nextAudioEn) prefetchCampText(nextAudioEn)
     return () => {
+      sfxAbortRef.current?.abort()
+      sfxAbortRef.current = null
       stopCampAudio()
     }
   }, [currentId, currentAudioEn, nextAudioEn])
@@ -95,17 +98,23 @@ export default function ListeningStep({
 
   const choose = (optIdx: number) => {
     if (picked !== null) return
+    prepareCampAudio()
     stopCampAudio()
     setPicked(optIdx)
     const ok = Boolean(currentOpts[optIdx]?.isCorrect)
-    if (ok) sfxCorrect()
-    else sfxWrong()
+    sfxAbortRef.current?.abort()
+    const controller = new AbortController()
+    sfxAbortRef.current = controller
+    void playSfx(ok ? 'correct' : 'wrong', controller.signal)
+    if (navigator.vibrate) navigator.vibrate(ok ? 15 : 40)
     setAnswers((prev) => [...prev, { item_id: q.id, correct: ok, replays: slowCount }])
   }
 
   const next = async () => {
     if (picked === null || submitting) return
     prepareCampAudio()
+    sfxAbortRef.current?.abort()
+    sfxAbortRef.current = null
     stopCampAudio()
     setError(null)
     if (idx + 1 < items.length) {

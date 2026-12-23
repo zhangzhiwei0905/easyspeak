@@ -1583,3 +1583,143 @@ test('9. roleplay task checklist stays pinned above scrolling dialogue at 390px 
     expect(composerBox.y + composerBox.height).toBeLessThanOrEqual(vp.height + 1)
   }
 })
+
+test('16. ExpressionStep auto-plays cards, camp buttons show loading/playing states, ListeningStep auto-plays after async transition and plays correct/wrong SFX', async ({ page }) => {
+  const sfxPlayed: string[] = []
+  await page.addInitScript(() => {
+    const plays: string[] = []
+    Object.assign(window, { __campSfxPlays: plays })
+    const origPlay = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.currentSrc || this.src || ''
+      if (src.includes('/audio/')) {
+        plays.push(src)
+        this.dispatchEvent(new Event('playing'))
+        window.setTimeout(() => this.dispatchEvent(new Event('ended')), 20)
+        return Promise.resolve()
+      }
+      return origPlay.call(this)
+    }
+  })
+
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+
+  const ttsRequests: string[] = []
+  const longWav = buildLongSilentWav(2)
+  let delayNextTts = false
+  let releaseDelayedTts: (() => void) | null = null
+
+  await page.route('**/api/v1/camp/travel/days/1', async (route) => {
+    const day1 = buildMockDay1()
+    day1.expressions.push({
+      id: 'd1e5',
+      en: 'Where is the boarding gate?',
+      zh: '登机口在哪里？',
+      function_zh: '询问登机口',
+      slot: undefined as unknown as typeof day1.expressions[0]['slot'],
+      example: 'Excuse me, where is the boarding gate for London?',
+      tip_zh: '注意 boarding gate 连读。',
+      replies: [{ en: 'Gate 24, straight ahead.', zh: '24 号登机口，直走。' }],
+    })
+    day1.listening.push({
+      id: 'd1l4',
+      audio_en: 'Please take off your belt and place your laptop in the tray.',
+      question_zh: '安检时需要做什么？',
+      options_zh: ['脱下皮带并取出笔记本电脑', '出示登机牌和护照', '托运行李箱'],
+      answer: 0,
+      explain_zh: 'take off your belt and place your laptop in the tray。',
+    })
+    await route.fulfill({
+      status: 200,
+      json: {
+        enrollment: {
+          status: 'active',
+          channel: 'free',
+          destination: 'London',
+          depart_window: '1m',
+          level: 'basic',
+          current_day: 1,
+          completed_days: 0,
+          start_date: '2026-12-17',
+          expires_on: '2026-12-23',
+          days_left: 7,
+          today_done: false,
+          today_steps_done: ['review'],
+          makeup_used: false,
+          makeup_available: false,
+          unlock_all: false,
+          baseline: null,
+          final: null,
+          finished_at: null,
+        },
+        content: day1,
+        progress: { day: 1, steps: {}, steps_done: ['review'], completed_at: null, score: null, attempts: {} },
+        retake_allowed: false,
+      },
+    })
+  })
+  await page.route('**/api/v1/camp/travel/days/1/steps/learn', async (route) => {
+    await new Promise((r) => setTimeout(r, 150))
+    await route.fulfill({ status: 200, json: { day: 1, step: 'learn', steps_done: ['review', 'learn'] } })
+  })
+  await page.route('**/api/v1/tts*', async (route) => {
+    const decoded = decodeURIComponent(route.request().url())
+    ttsRequests.push(decoded)
+    if (delayNextTts && decoded.includes('Excuse me, where is the boarding gate')) {
+      delayNextTts = false
+      await new Promise<void>((resolve) => {
+        releaseDelayedTts = resolve
+      })
+    }
+    await route.fulfill({ status: 200, contentType: 'audio/wav', body: longWav })
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/camp/travel/day/1')
+
+  // Part 2 (ExpressionStep) auto-plays first card on mount
+  await expect(page.getByText('核心表达卡 1/2')).toBeVisible()
+  await expect.poll(() => ttsRequests.some((u) => u.includes('Could I have a window seat, please?'))).toBe(true)
+
+  // Advancing to card 2 auto-plays card 2
+  await page.getByRole('button', { name: '下一张' }).click()
+  await expect(page.getByText('核心表达卡 2/2')).toBeVisible()
+  await expect.poll(() => ttsRequests.some((u) => u.includes('Where is the boarding gate?'))).toBe(true)
+
+  // Clicking "听例句" while TTS is delayed shows loading state, then playing state, then stops on re-click
+  delayNextTts = true
+  const exampleBtn = page.getByRole('button', { name: /听例句/ })
+  await exampleBtn.click()
+  await expect(page.getByRole('button', { name: /加载中/ })).toHaveClass(/is-loading/)
+  await expect(page.getByRole('button', { name: /加载中/ })).toHaveAttribute('aria-busy', 'true')
+  await expect.poll(() => Boolean(releaseDelayedTts)).toBe(true)
+  releaseDelayedTts!()
+  const playingExampleBtn = page.getByRole('button', { name: /播放中/ })
+  await expect(playingExampleBtn).toHaveClass(/is-playing/)
+  await expect(playingExampleBtn).toHaveAttribute('aria-pressed', 'true')
+  await playingExampleBtn.click()
+  await expect(page.getByRole('button', { name: /听例句/ })).toBeVisible()
+
+  // Advance from ExpressionStep -> ListeningStep with async submitStep delay -> auto-plays item 1
+  await page.getByRole('button', { name: '学完了，去听力辨认' }).click()
+  await expect(page.getByText('听对方回复选下一步 · 1/2')).toBeVisible()
+  await expect.poll(() => ttsRequests.some((u) => u.includes('Your flight is delayed by two hours'))).toBe(true)
+
+  // Choose correct answer -> plays correct SFX
+  await page.getByRole('button', { name: '8:40', exact: true }).click()
+  await expect.poll(async () => {
+    const plays = await page.evaluate(() => (window as unknown as { __campSfxPlays: string[] }).__campSfxPlays)
+    sfxPlayed.splice(0, sfxPlayed.length, ...plays)
+    return plays.some((u) => u.includes('/audio/correct-20261110.mp3'))
+  }).toBe(true)
+
+  // Next item -> choose wrong answer -> plays wrong SFX
+  await page.getByRole('button', { name: '下一题' }).click()
+  await expect(page.getByText('安检时需要做什么？')).toBeVisible()
+  await page.getByRole('button', { name: '出示登机牌和护照', exact: true }).click()
+  await expect.poll(async () => {
+    const plays = await page.evaluate(() => (window as unknown as { __campSfxPlays: string[] }).__campSfxPlays)
+    return plays.some((u) => u.includes('/audio/error-20261106.mp3'))
+  }).toBe(true)
+})

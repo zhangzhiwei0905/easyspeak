@@ -1,8 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
-import { Calendar, Check, ChevronDown, Sparkles, Volume2, X } from 'lucide-react'
+import { Calendar, Check, ChevronDown, Loader2, Pause, Sparkles, Volume2, X } from 'lucide-react'
+import { useTtsState } from '../hooks/useTtsState'
 import { difficultyMeta } from '../lib/difficulty'
-import { speak } from '../lib/audio'
+import { speak, stopAudio } from '../lib/audio'
 import type { ConversationScenarioPreview } from '../types/api'
+
+function ScenarioPhraseChip({ phrase, meaning }: { phrase: string; meaning?: string }) {
+  const { loading, playing } = useTtsState(phrase)
+  return (
+    <button
+      type="button"
+      className={`scenario-phrase-chip${loading ? ' is-loading' : ''}${playing ? ' is-playing' : ''}`}
+      aria-pressed={playing}
+      aria-busy={loading}
+      onClick={() => {
+        if (playing || loading) stopAudio()
+        else speak(phrase, 2, 'fish')
+      }}
+      title={meaning || phrase}
+    >
+      {loading
+        ? <Loader2 size={13} className="speak-btn__spin" aria-hidden />
+        : playing
+          ? <Pause size={13} aria-hidden />
+          : <Volume2 size={13} aria-hidden />}
+      <span className="scenario-phrase-chip__en">{phrase}</span>
+      {meaning && (
+        <span className="scenario-phrase-chip__cn">{meaning}</span>
+      )}
+    </button>
+  )
+}
 
 interface Props {
   scenario: ConversationScenarioPreview
@@ -128,19 +156,7 @@ export default function ScenarioBriefingCard({
           </div>
           <div className="scenario-briefing__chips">
             {scenario.target_phrases.slice(0, 5).map((item) => (
-              <button
-                key={item.phrase}
-                type="button"
-                className="scenario-phrase-chip"
-                onClick={() => speak(item.phrase, 2, 'fish')}
-                title={item.meaning || item.phrase}
-              >
-                <Volume2 size={13} aria-hidden />
-                <span className="scenario-phrase-chip__en">{item.phrase}</span>
-                {item.meaning && (
-                  <span className="scenario-phrase-chip__cn">{item.meaning}</span>
-                )}
-              </button>
+              <ScenarioPhraseChip key={item.phrase} phrase={item.phrase} meaning={item.meaning} />
             ))}
           </div>
         </div>

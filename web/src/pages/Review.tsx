@@ -9,7 +9,8 @@ import type {
 } from '../types/api'
 import { shuffle, todayStr, parseDate, quizTypeMeta } from '../lib/format'
 import { buildInterleavedReviewQueue, type ReviewQueueEntry } from '../lib/reviewQueue'
-import { speak, stopAudio } from '../lib/audio'
+import { stopAudio } from '../lib/audio'
+import { ListeningAudioButton } from '../components/SpeakButton'
 import { useAnswerAudio } from '../hooks/useAnswerAudio'
 import { useCompletionAudio } from '../hooks/useCompletionAudio'
 import { LoadingDots, ErrorState } from '../components/States'
@@ -639,7 +640,6 @@ export default function Review() {
         )}
 
         {ov && !overview.error && (() => {
-          const dailyTarget = ov.daily_target ?? 20
           const todayDone = ov.memory ? ov.memory.checked_today : 0
           const hasBacklog = ov.due_count > batchSize
           return (
@@ -648,9 +648,9 @@ export default function Review() {
               <div className="practice-start__copy">
                 <div className="muted">{hasBacklog ? '本轮建议复习' : '今日待复习'}</div>
                 <strong>{hasBacklog ? batchSize : ov.due_count}<small>项</small></strong>
-                {hasBacklog && (
+                {(ov.memory || hasBacklog) && (
                   <div className="practice-start__sub muted">
-                    {ov.memory ? `今日已完成 ${todayDone}/${dailyTarget} 项 · ` : ''}全部待复习 {ov.due_count} 项
+                    {ov.memory ? `今日已复习 ${todayDone} 项 · ` : ''}全部待复习还剩 {ov.due_count} 项
                   </div>
                 )}
               </div>
@@ -926,16 +926,7 @@ export default function Review() {
           </div>
 
           {quiz.interaction_type === 'listening_choice' && (
-            <div className="audio-area">
-              <button
-                className="audio-btn"
-                aria-label="播放发音"
-                onClick={() => speak(quiz.tts_text || current.item.text)}
-              >
-                <Volume2 size={24} />
-              </button>
-              <span className="audio-label">点击重新播放</span>
-            </div>
+            <ListeningAudioButton text={quiz.tts_text || current.item.text} />
           )}
 
           <div className="prompt" style={{ textAlign: isReorder ? 'left' : 'center' }}>

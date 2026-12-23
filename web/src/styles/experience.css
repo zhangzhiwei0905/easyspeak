@@ -628,6 +628,8 @@ html[data-theme='dark'] .quiz-count-btn.is-active {
 .feedback__sub { font-size: 14px; line-height: 1.7; margin-top: 8px; }
 .audio-btn { box-shadow: none; width: 64px; height: 64px; }
 .audio-btn::after { content: none; }
+.audio-btn.is-loading { opacity: 0.85; }
+.audio-btn.is-playing { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-primary) 22%, transparent); }
 .result-hero__title { font-size: 26px; }
 .result-hero__streak { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 14px 0 0; color: var(--color-success); font-size: 14px; }
 .result-hero__completion-mark--ceremony { animation: achievement-checkin-pop .55s cubic-bezier(.2, .9, .3, 1.35) both; }

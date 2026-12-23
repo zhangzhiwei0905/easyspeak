@@ -613,6 +613,22 @@
   transform: scale(0.98);
 }
 
+.scenario-phrase-chip.is-loading {
+  opacity: 0.82;
+}
+
+.scenario-phrase-chip.is-playing {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: var(--color-primary);
+}
+
+.scenario-phrase-chip.is-playing svg,
+.scenario-phrase-chip.is-playing .scenario-phrase-chip__cn {
+  color: inherit;
+  opacity: 0.9;
+}
+
 .scenario-phrase-chip svg {
   flex: none;
   color: var(--color-accent);

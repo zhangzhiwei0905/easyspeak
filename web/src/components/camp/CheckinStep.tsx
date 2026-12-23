@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Check, Copy, Keyboard, RotateCcw, Sparkles, Volume2 } from 'lucide-react'
+import { ArrowRight, Check, Copy, Keyboard, RotateCcw, Sparkles } from 'lucide-react'
 import { useSpeakingRecorder, type SpeakingRecording } from '../../hooks/useSpeakingRecorder'
 import { playSfx } from '../../lib/audio'
 import {
@@ -8,6 +8,7 @@ import {
   getApiErrorCode,
   getApiErrorMessage,
   invalidateCampMe,
+  prefetchCampText,
   prepareCampAudio,
   speakCampText,
   stopCampAudio,
@@ -15,6 +16,7 @@ import {
 } from '../../lib/camp'
 import { toast } from '../../lib/toast'
 import Confetti from '../Confetti'
+import SpeakButton from '../SpeakButton'
 import type {
   CampCheckinFeedback,
   CampCheckinResponse,
@@ -127,6 +129,9 @@ export default function CheckinStep({
       })
       if (fb?.model_expression) {
         speakCampText(fb.model_expression, false, { tier: 'dynamic' })
+      }
+      if (fb?.corrected_expression && fb.corrected_expression !== fb.model_expression) {
+        prefetchCampText(fb.corrected_expression, 'dynamic')
       }
     } catch (caught) {
       const code = getApiErrorCode(caught)
@@ -270,14 +275,12 @@ export default function CheckinStep({
               <div className="camp-tip-box camp-tip-box--reply" style={{ marginTop: 4 }}>
                 <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="hint" style={{ fontSize: 11 }}>修正地道表述</span>
-                  <button
-                    type="button"
-                    className="speak-btn"
-                    aria-label="播放修正表述"
-                    onClick={() => speakCampText(finalFeedback.model_expression || finalFeedback.corrected_expression, false, { tier: 'dynamic' })}
-                  >
-                    <Volume2 size={14} />
-                  </button>
+                  <SpeakButton
+                    text={finalFeedback.model_expression || finalFeedback.corrected_expression}
+                    size={14}
+                    tier="dynamic"
+                    ariaLabel="播放修正表述"
+                  />
                 </div>
                 <div style={{ fontWeight: 700, marginTop: 2 }}>
                   {finalFeedback.model_expression || finalFeedback.corrected_expression}
@@ -319,14 +322,7 @@ export default function CheckinStep({
                       <div style={{ fontSize: 13, fontWeight: 700 }}>{expr.en}</div>
                       <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>
                     </div>
-                    <button
-                      type="button"
-                      className="speak-btn"
-                      aria-label={`播放 ${expr.en}`}
-                      onClick={() => speakCampText(expr.en)}
-                    >
-                      <Volume2 size={14} />
-                    </button>
+                    <SpeakButton text={expr.en} size={14} ariaLabel={`播放 ${expr.en}`} />
                   </div>
                 ))}
               </div>
@@ -391,14 +387,12 @@ export default function CheckinStep({
             <div className="camp-tip-box camp-tip-box--reply">
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 12 }}>✏️ 语法与搭配修正</strong>
-                <button
-                  type="button"
-                  className="speak-btn"
-                  aria-label="播放修正表达"
-                  onClick={() => speakCampText(fb.corrected_expression, false, { tier: 'dynamic' })}
-                >
-                  <Volume2 size={14} />
-                </button>
+                <SpeakButton
+                  text={fb.corrected_expression}
+                  size={14}
+                  tier="dynamic"
+                  ariaLabel="播放修正表达"
+                />
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>{fb.corrected_expression}</div>
             </div>
@@ -408,14 +402,12 @@ export default function CheckinStep({
             <div className="camp-tip-box" style={{ background: 'var(--tint-success)' }}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 12 }}>🌟 更地道示范表述（推荐跟读）</strong>
-                <button
-                  type="button"
-                  className="speak-btn"
-                  aria-label="播放地道示范"
-                  onClick={() => speakCampText(fb.model_expression, false, { tier: 'dynamic' })}
-                >
-                  <Volume2 size={14} />
-                </button>
+                <SpeakButton
+                  text={fb.model_expression}
+                  size={14}
+                  tier="dynamic"
+                  ariaLabel="播放地道示范"
+                />
               </div>
               <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>{fb.model_expression}</div>
             </div>

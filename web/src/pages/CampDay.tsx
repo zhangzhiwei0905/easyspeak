@@ -11,7 +11,7 @@ import ReviewStep from '../components/camp/ReviewStep'
 import RoleplayStep from '../components/camp/RoleplayStep'
 import SpeakStep from '../components/camp/SpeakStep'
 import { ApiError } from '../lib/api'
-import { campApi, getApiErrorCode, getApiErrorMessage, trackCamp } from '../lib/camp'
+import { campApi, getApiErrorCode, getApiErrorMessage, prefetchCampText, prepareCampAudio, trackCamp } from '../lib/camp'
 import { backTo } from '../lib/navigation'
 import type { CampDayResponse } from '../types/api'
 
@@ -104,6 +104,16 @@ export default function CampDay() {
     activeStepRef.current = activeStep
     if (data && activeStep) {
       trackCamp('camp_step_entered', { camp: slug, day: dayNum, camp_step: activeStep })
+      if (activeStep === 'review') {
+        const firstExpr = data.content.expressions?.[0]
+        if (firstExpr?.en) {
+          const initialPlain = firstExpr.en.replace(/\[\[([^\]]+)\]\]/g, (_, tok) => firstExpr.slot?.token || tok)
+          prefetchCampText(initialPlain)
+        }
+      } else if (activeStep === 'learn') {
+        const firstListen = data.content.listening?.[0]?.audio_en
+        if (firstListen) prefetchCampText(firstListen)
+      }
     }
   }, [activeStep, data, dayNum, slug])
 
@@ -226,7 +236,10 @@ export default function CampDay() {
                   aria-label={STEP_META[key]?.label || key}
                   disabled={!canClick}
                   onClick={() => {
-                    if (canClick) setStepIdx(idx)
+                    if (canClick) {
+                      prepareCampAudio()
+                      setStepIdx(idx)
+                    }
                   }}
                 >
                   <i style={{ width: isDone ? '100%' : isCurrent ? '40%' : '0%' }} />
@@ -294,6 +307,7 @@ export default function CampDay() {
                 slug={slug}
                 day={dayNum}
                 expressions={content.expressions ?? []}
+                nextListeningAudioEn={content.listening?.[0]?.audio_en}
                 onDone={() => advanceAfterStep('learn')}
               />
             )}

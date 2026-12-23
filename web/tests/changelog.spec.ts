@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.8 dynamic TTS streaming, camp autoplay/SFX, button states and review counter', () => {
+test('current release notes describe v0.29.9 camp mobile card polish and confetti layering', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.8')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-23 08:56:01')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.9')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-23 12:02:29')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['eleven_v4_turbo 流式透传', '后台异步写入', '核心表达卡', '正误音效', '加载转圈', '今日已复习 X 项']) {
+  for (const change of ['关闭按钮重叠', '左移避让', '彩纸动画被实心卡片遮挡', '层叠层级']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.8 release notes describe v0.29.8 dynamic TTS streaming, camp autoplay/SFX, button states and review counter', () => {
+  const v0298 = APP_CHANGELOG.find((entry) => entry.version === '0.29.8')
+  expect(v0298?.date).toBe('2026-12-23 08:56:01')
+  expect(v0298?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['eleven_v4_turbo 流式透传', '后台异步写入', '核心表达卡', '正误音效', '加载转圈', '今日已复习 X 项']) {
+    expect(v0298?.summary).toContain(change)
   }
 })
 

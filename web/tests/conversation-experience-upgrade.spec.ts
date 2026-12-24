@@ -483,3 +483,64 @@ test('hidden wrap cue, non-blocking hangup, async recap auto-open, 1080x1350 car
   await expect(page.locator('.conversation-history-message--user .conversation-history-message__translation')).toHaveCount(0)
   expect(calls.some((c) => c.path.startsWith('/conversation/sessions/hist-') && c.path.endsWith('/translations'))).toBe(true)
 })
+
+test('streaming transcript updates do not duplicate inflight translations and 429 shows rate-limit message', async ({ page }) => {
+  await mockApp(page)
+  await fakeAudioAndRelay(page)
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: qwenBootstrap }))
+
+  const seenBatches: string[][] = []
+  let returnRateLimit = false
+  await page.route('**/api/v1/conversation/sessions/exp-qwen-1/translations', async (route) => {
+    const body = route.request().postDataJSON() as { items: Array<{ message_id: string; text: string }> }
+    seenBatches.push(body.items.map((item) => item.message_id))
+    if (returnRateLimit) {
+      await route.fulfill({ status: 429, json: { detail: '请求过于频繁，请稍后再试' } })
+      return
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await route.fulfill({
+      json: {
+        session_id: 'exp-qwen-1',
+        target_lang: 'zh-CN',
+        items: body.items.map((item) => ({
+          message_id: item.message_id,
+          status: 'ready',
+          translation: `译文：${item.text}`,
+        })),
+      },
+    })
+  })
+
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect.poll(() => page.evaluate(() => Boolean(Reflect.get(window, 'audioTest').socket))).toBe(true)
+
+  await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'ready' })
+    state.socket.event({ type: 'transcript', role: 'agent', item_id: 'a1', text: 'How is your week going?', final: true })
+  })
+
+  await page.getByRole('button', { name: 'AI 译文' }).click()
+  await expect.poll(() => seenBatches.length).toBe(1)
+
+  // Emit streaming transcript chunks while a1 translation is still inflight (300ms delay).
+  await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'transcript', role: 'user', item_id: 'u1', text: 'Pretty', final: false })
+    state.socket.event({ type: 'transcript', role: 'user', item_id: 'u1', text: 'Pretty busy', final: false })
+    state.socket.event({ type: 'transcript', role: 'user', item_id: 'u1', text: 'Pretty busy this week.', final: true })
+  })
+
+  await expect(page.locator('.conversation-line--agent .conversation-line__translation').first()).toContainText('译文：How is your week going?')
+  expect(seenBatches).toEqual([['a1']])
+
+  // Verify 429 displays explicit rate-limit copy instead of generic failure text.
+  returnRateLimit = true
+  await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'transcript', role: 'agent', item_id: 'a2', text: 'Hope you get some rest soon.', final: true })
+  })
+  await expect(page.locator('.conversation-line--agent .conversation-line__translation').nth(1)).toContainText('请求过快，请稍后重试')
+})

@@ -654,6 +654,7 @@ export interface ConversationTranslationItem {
   message_id: string
   status: 'ready' | 'failed' | 'too_long'
   translation?: string
+  error?: string
 }
 
 export interface ConversationTranslationsResponse {

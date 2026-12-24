@@ -124,6 +124,8 @@ function ConversationSession() {
   const [translations, setTranslations] = useState<Record<string, TranslationEntry>>({})
   const translationsRef = useRef<Record<string, TranslationEntry>>({})
   const translationInflightRef = useRef<Set<string>>(new Set())
+  const translationEpochRef = useRef(0)
+  const translationMountedRef = useRef(true)
   const hintControllerRef = useRef<ConversationHintController | null>(null)
   const wrapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sessionLimitRef = useRef(MAX_SESSION_SECONDS)
@@ -723,6 +725,16 @@ function ConversationSession() {
   }, [showCallActions, activeSessionId, latestFinalAgent, recentHintMessages])
 
   useEffect(() => {
+    translationMountedRef.current = true
+    const inflight = translationInflightRef.current
+    return () => {
+      translationMountedRef.current = false
+      translationEpochRef.current += 1
+      inflight.clear()
+    }
+  }, [])
+
+  useEffect(() => {
     const sid = activeSessionId ?? conversationIdRef.current
     if (!preferences.translation_enabled || !sid) return
     const pending = transcript
@@ -736,7 +748,7 @@ function ConversationSession() {
         && !translationInflightRef.current.has(String(line.id)),
       )
     if (!pending.length) return
-    let cancelled = false
+    const epoch = translationEpochRef.current
     const inflight = translationInflightRef.current
     pending.forEach(({ line }) => inflight.add(String(line.id)))
     const requestItems = pending.map(({ line, idx }) => ({
@@ -745,21 +757,23 @@ function ConversationSession() {
       text: line.text,
     }))
     void fetchSessionTranslations(sid, requestItems).then((results) => {
-      pending.forEach(({ line }) => inflight.delete(String(line.id)))
-      if (cancelled || !isAccountCurrent()) return
+      if (epoch === translationEpochRef.current) {
+        pending.forEach(({ line }) => inflight.delete(String(line.id)))
+      }
+      if (epoch !== translationEpochRef.current || !translationMountedRef.current || !isAccountCurrent()) return
       setTranslations((current) => {
         const next = { ...current }
         for (const item of results) {
-          next[item.message_id] = { status: item.status, translation: item.translation }
+          next[item.message_id] = {
+            status: item.status,
+            translation: item.translation,
+            ...(item.error ? { error: item.error } : {}),
+          }
         }
         translationsRef.current = next
         return next
       })
     })
-    return () => {
-      cancelled = true
-      pending.forEach(({ line }) => inflight.delete(String(line.id)))
-    }
   }, [preferences.translation_enabled, activeSessionId, transcript, isAccountCurrent])
 
   const changeCorrectionMode = (nextMode: CorrectionMode) => {
@@ -782,17 +796,28 @@ function ConversationSession() {
     const sid = activeSessionId ?? conversationIdRef.current
     if (!sid) return
     const key = String(line.id)
+    if (translationInflightRef.current.has(key)) return
+    const epoch = translationEpochRef.current
+    const inflight = translationInflightRef.current
+    inflight.add(key)
     setTranslations((current) => {
       const next: Record<string, TranslationEntry> = { ...current, [key]: { status: 'loading' } }
       translationsRef.current = next
       return next
     })
     void fetchSessionTranslations(sid, [{ message_id: key, sequence, text: line.text }]).then((results) => {
-      if (!isAccountCurrent()) return
+      if (epoch === translationEpochRef.current) {
+        inflight.delete(key)
+      }
+      if (epoch !== translationEpochRef.current || !translationMountedRef.current || !isAccountCurrent()) return
       setTranslations((current) => {
         const next = { ...current }
         for (const item of results) {
-          next[item.message_id] = { status: item.status, translation: item.translation }
+          next[item.message_id] = {
+            status: item.status,
+            translation: item.translation,
+            ...(item.error ? { error: item.error } : {}),
+          }
         }
         translationsRef.current = next
         return next
@@ -895,6 +920,7 @@ function ConversationSession() {
     setSessionFullDuplex(Boolean(choices?.full_duplex || choices?.default_provider === 'gemini_duplex'))
     setConnectStartedAtMs(Date.now())
     setConnectStage('mic')
+    translationEpochRef.current += 1
     translationsRef.current = {}
     setTranslations({})
     translationInflightRef.current.clear()
@@ -1104,7 +1130,7 @@ function ConversationSession() {
                               <span className="is-muted">内容较长，暂不翻译</span>
                             ) : tr?.status === 'failed' ? (
                               <span className="is-error">
-                                翻译失败
+                                {tr.error || '翻译失败'}
                                 <button type="button" onClick={() => retryLineTranslation(line, index)}>重试</button>
                               </span>
                             ) : (

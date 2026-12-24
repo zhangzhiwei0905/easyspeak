@@ -74,10 +74,6 @@ def _parse_translations(content: str, expected: set[str]):
 async def translate_items(db, session, target_lang: str, items: list[dict]):
     if target_lang != "zh-CN":
         return [{"message_id": item["message_id"], "status": "failed"} for item in items], "unsupported_language"
-    if rate_limited(f"translations:user:{session.openid}:requests", 20, 60_000) or rate_limited(
-        f"translations:user:{session.openid}:items", 80, 60_000, cost=len(items)
-    ):
-        return [{"message_id": item["message_id"], "status": "failed"} for item in items], "rate_limited"
 
     hashes = [source_hash(item["text"]) for item in items]
     existing_rows = (
@@ -109,6 +105,13 @@ async def translate_items(db, session, target_lang: str, items: list[dict]):
         for index, _, _, _ in missing[MAX_BATCH_ITEMS:]:
             results[index] = {"message_id": results[index]["message_id"], "status": "failed"}
         missing = missing[:MAX_BATCH_ITEMS]
+
+    if rate_limited(f"translations:user:{session.openid}:requests", 40, 60_000) or rate_limited(
+        f"translations:user:{session.openid}:items", 120, 60_000, cost=len(missing)
+    ):
+        for result_index, message_id, _, _ in missing:
+            results[result_index] = {"message_id": message_id, "status": "failed"}
+        return results, "rate_limited"
 
     provider_name = None
     error_code = None

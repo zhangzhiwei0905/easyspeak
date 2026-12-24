@@ -350,6 +350,35 @@ class DistractorUpgradeTest(unittest.TestCase):
         self.assertEqual(len(r50.json()), 50)
         self.assertEqual(r51.status_code, 422, r51.text)
 
+    def test_ai_client_routes_hard_distractor_and_protects_thinking_budget(self):
+        from types import SimpleNamespace
+        from app.utils import ai_client
+
+        ai_client.reset_config_cache()
+        fake_cfg_on = SimpleNamespace(api_key="k", model="gemini-4-helium", thinking_enabled=True)
+        fake_cfg_off = SimpleNamespace(api_key="k", model="kimi-k3.2-flash", thinking_enabled=False)
+
+        with patch("app.utils.provider.resolve_provider", return_value=fake_cfg_on) as mock_resolve, \
+                patch("app.utils.provider.get_setting", return_value=None), \
+                patch("app.database.SessionLocal", return_value=SimpleNamespace(close=lambda: None)):
+            cfg, _ = ai_client._current_config()
+            self.assertIs(cfg, fake_cfg_on)
+            self.assertEqual(mock_resolve.call_args.kwargs.get("scene_key"), "hard_distractor")
+            self.assertEqual(mock_resolve.call_args.kwargs.get("prompt_key"), ai_client.HARD_DISTRACTOR_PROMPT_KEY)
+
+        chat_mock = AsyncMock(return_value='["a", "b", "c"]')
+        with patch.object(ai_client, "_current_config", return_value=(fake_cfg_on, None)), \
+                patch("app.utils.provider.chat_completion", chat_mock):
+            asyncio.run(ai_client._call_deepseek("sys", "user", max_tokens=1200))
+        self.assertGreaterEqual(chat_mock.await_args.kwargs["max_tokens"], 4096)
+
+        chat_mock.reset_mock()
+        with patch.object(ai_client, "_current_config", return_value=(fake_cfg_off, None)), \
+                patch("app.utils.provider.chat_completion", chat_mock):
+            asyncio.run(ai_client._call_deepseek("sys", "user", max_tokens=1200))
+        self.assertEqual(chat_mock.await_args.kwargs["max_tokens"], 1200)
+        ai_client.reset_config_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

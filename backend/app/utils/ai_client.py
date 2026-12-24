@@ -139,7 +139,11 @@ def _current_config() -> tuple[object, Optional[str]]:
         from app.database import SessionLocal
         db = SessionLocal()
         try:
-            cfg = resolve_provider(db, prompt_key=HARD_DISTRACTOR_PROMPT_KEY)
+            cfg = resolve_provider(
+                db,
+                scene_key="hard_distractor",
+                prompt_key=HARD_DISTRACTOR_PROMPT_KEY,
+            )
             raw = get_setting(db, HARD_DISTRACTOR_PROMPT_KEY)
             hard_prompt = (raw or "").strip() or None
         finally:
@@ -171,6 +175,10 @@ async def _call_deepseek(
     if not cfg.api_key:
         return None
 
+    effective_max_tokens = max_tokens
+    if getattr(cfg, "thinking_enabled", True) is not False and effective_max_tokens < 4096:
+        effective_max_tokens = 4096
+
     # 供应商对并发敏感（百炼 dashscope 并发超限会直接拒连）：失败后串行重试一次
     async with _SEMAPHORE:
         for attempt in (1, 2):
@@ -182,7 +190,7 @@ async def _call_deepseek(
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_message},
                         ],
-                        max_tokens=max_tokens,
+                        max_tokens=effective_max_tokens,
                         timeout=read_timeout,
                     )
             except ProviderError as exc:

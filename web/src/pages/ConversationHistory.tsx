@@ -139,6 +139,8 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
   const [translations, setTranslations] = useState<Record<string, TranslationEntry>>({})
   const translationsRef = useRef<Record<string, TranslationEntry>>({})
   const inflightRef = useRef<Set<string>>(new Set())
+  const translationEpochRef = useRef(0)
+  const translationMountedRef = useRef(true)
   const request = useRef(0)
   const load = useCallback(async () => {
     const id = ++request.current
@@ -171,6 +173,20 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
     return () => { requests.current++ }
   }, [load])
   useEffect(() => {
+    translationMountedRef.current = true
+    translationEpochRef.current += 1
+    const inflight = inflightRef.current
+    inflight.clear()
+    translationsRef.current = {}
+    // oxlint-disable-next-line react/set-state-in-effect
+    setTranslations({})
+    return () => {
+      translationMountedRef.current = false
+      translationEpochRef.current += 1
+      inflight.clear()
+    }
+  }, [sessionId])
+  useEffect(() => {
     if (!preferences.translation_enabled || !data?.messages.length) return
     const pending = data.messages
       .map((message, index) => ({ message, seq: message.sequence ?? index, id: `msg-${message.sequence ?? index}` }))
@@ -181,28 +197,30 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
         && !inflightRef.current.has(id),
       )
     if (!pending.length) return
-    let cancelled = false
+    const epoch = translationEpochRef.current
     const inflight = inflightRef.current
     pending.forEach(({ id }) => inflight.add(id))
     void fetchSessionTranslations(
       sessionId,
       pending.map(({ id, seq, message }) => ({ message_id: id, sequence: seq, text: message.text })),
     ).then((results) => {
-      pending.forEach(({ id }) => inflight.delete(id))
-      if (cancelled) return
+      if (epoch === translationEpochRef.current) {
+        pending.forEach(({ id }) => inflight.delete(id))
+      }
+      if (epoch !== translationEpochRef.current || !translationMountedRef.current) return
       setTranslations((current) => {
         const next = { ...current }
         for (const item of results) {
-          next[item.message_id] = { status: item.status, translation: item.translation }
+          next[item.message_id] = {
+            status: item.status,
+            translation: item.translation,
+            ...(item.error ? { error: item.error } : {}),
+          }
         }
         translationsRef.current = next
         return next
       })
     })
-    return () => {
-      cancelled = true
-      pending.forEach(({ id }) => inflight.delete(id))
-    }
   }, [preferences.translation_enabled, data, sessionId])
   const toggleTranslation = () => {
     const next = !preferences.translation_enabled
@@ -210,16 +228,28 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
     void updateConversationPreferences({ translation_enabled: next }).catch(() => {})
   }
   const retryMessageTranslation = (id: string, seq: number, text: string) => {
+    if (inflightRef.current.has(id)) return
+    const epoch = translationEpochRef.current
+    const inflight = inflightRef.current
+    inflight.add(id)
     setTranslations((current) => {
       const next: Record<string, TranslationEntry> = { ...current, [id]: { status: 'loading' } }
       translationsRef.current = next
       return next
     })
     void fetchSessionTranslations(sessionId, [{ message_id: id, sequence: seq, text }]).then((results) => {
+      if (epoch === translationEpochRef.current) {
+        inflight.delete(id)
+      }
+      if (epoch !== translationEpochRef.current || !translationMountedRef.current) return
       setTranslations((current) => {
         const next = { ...current }
         for (const item of results) {
-          next[item.message_id] = { status: item.status, translation: item.translation }
+          next[item.message_id] = {
+            status: item.status,
+            translation: item.translation,
+            ...(item.error ? { error: item.error } : {}),
+          }
         }
         translationsRef.current = next
         return next
@@ -303,7 +333,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
                       <span>内容较长，暂不翻译</span>
                     ) : tr?.status === 'failed' ? (
                       <span className="is-error">
-                        翻译失败
+                        {tr.error || '翻译失败'}
                         <button type="button" onClick={() => retryMessageTranslation(msgId, seq, message.text)}>重试</button>
                       </span>
                     ) : (

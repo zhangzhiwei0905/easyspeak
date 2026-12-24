@@ -1399,7 +1399,8 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         self.assertIs(zhipu["thinking_enabled"], True)
 
         cfg_init = self.client.get("/api/v1/admin/ai/config", headers=ADMIN_KEY).json()
-        self.assertEqual(len(cfg_init["scene_routes"]), 9)
+        self.assertEqual(len(cfg_init["scene_routes"]), 10)
+        self.assertIn("hard_distractor", {r["scene_key"] for r in cfg_init["scene_routes"]})
 
         # Invalid scene_key rejected
         bad_resp = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
@@ -1407,10 +1408,15 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
         })
         self.assertEqual(bad_resp.status_code, 400)
 
-        # Bind conversation_hints with explicit thinking_enabled=False and camp_roleplay_turn inheriting provider
+        # Bind conversation_hints + hard_distractor with explicit thinking_enabled=False and camp_roleplay_turn inheriting provider
         ok_resp = self.client.put("/api/v1/admin/ai/config", headers=ADMIN_KEY, json={
             "scene_models": {
                 "conversation_hints": {
+                    "provider_id": zhipu["id"],
+                    "model": "glm-5.3-flash",
+                    "thinking_enabled": False,
+                },
+                "hard_distractor": {
                     "provider_id": zhipu["id"],
                     "model": "glm-5.3-flash",
                     "thinking_enabled": False,
@@ -1432,6 +1438,11 @@ class AdminProvidersAndDayAuditTest(unittest.TestCase):
             self.assertEqual(hints_cfg.provider_id, zhipu["id"])
             self.assertEqual(hints_cfg.model, "glm-5.3-flash")
             self.assertIs(hints_cfg.thinking_enabled, False)
+
+            distractor_cfg = resolve_provider(db, scene_key="hard_distractor")
+            self.assertEqual(distractor_cfg.provider_id, zhipu["id"])
+            self.assertEqual(distractor_cfg.model, "glm-5.3-flash")
+            self.assertIs(distractor_cfg.thinking_enabled, False)
 
             rp_cfg = resolve_provider(db, scene_key="camp_roleplay_turn")
             self.assertEqual(rp_cfg.model, "glm-5.3-flash")

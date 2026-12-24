@@ -94,6 +94,13 @@ SCENE_ROUTING_SPECS: tuple[dict, ...] = (
         "description": "通话结束后后台生成复盘卡片与地道升级",
     },
     {
+        "scene_key": "hard_distractor",
+        "label": "测验题库 · 干扰项生成",
+        "group": "efficiency",
+        "recommended_fast": True,
+        "description": "每日课程预热与学习/测验出题时生成选择题干扰项（JSON 数组）",
+    },
+    {
         "scene_key": "speaking_question_gen",
         "label": "口语题库 · 批量出题",
         "group": "quality",

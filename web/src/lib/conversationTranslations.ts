@@ -1,9 +1,10 @@
-import { api } from './api'
+import { ApiError, api } from './api'
 import type { ConversationTranslationItem, ConversationTranslationsResponse } from '../types/api'
 
 export type TranslationEntry = {
   status: 'loading' | 'ready' | 'failed' | 'too_long'
   translation?: string
+  error?: string
 }
 
 export interface TranslationSourceItem {
@@ -43,11 +44,25 @@ export async function fetchSessionTranslations(
         },
       )
       if (Array.isArray(res.items)) {
-        output.push(...res.items)
+        const rateLimited = res.error_code === 'rate_limited'
+        output.push(
+          ...res.items.map((item) => (
+            rateLimited && item.status === 'failed'
+              ? { ...item, error: '请求过快，请稍后重试' }
+              : item
+          )),
+        )
       }
-    } catch {
+    } catch (err) {
+      const rateLimitedError = err instanceof ApiError && err.status === 429
+        ? '请求过快，请稍后重试'
+        : undefined
       for (const item of sendable) {
-        output.push({ message_id: item.message_id, status: 'failed' })
+        output.push({
+          message_id: item.message_id,
+          status: 'failed',
+          ...(rateLimitedError ? { error: rateLimitedError } : {}),
+        })
       }
     }
   }

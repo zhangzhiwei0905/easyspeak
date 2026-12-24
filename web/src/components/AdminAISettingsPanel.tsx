@@ -292,6 +292,10 @@ export default function AdminAISettingsPanel() {
   const [togglingThinkingId, setTogglingThinkingId] = useState<string | null>(null)
   const [settingDefaultModelId, setSettingDefaultModelId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AIProviderItem | null>(null)
+  const [batchScope, setBatchScope] = useState<'all' | 'efficiency' | 'quality'>('all')
+  const [batchProviderId, setBatchProviderId] = useState('')
+  const [batchModel, setBatchModel] = useState('')
+  const [batchThinking, setBatchThinking] = useState<'' | 'false' | 'true'>('')
 
   const providers = cfg?.providers ?? []
   const sceneRoutes = cfg?.scene_routes ?? []
@@ -392,61 +396,31 @@ export default function AdminAISettingsPanel() {
     }))
   }
 
-  const applyDomesticFastPreset = () => {
-    const zhipu = enabledProviders.find(
-      (p) => p.base_url.toLowerCase().includes('bigmodel.cn') || p.name.includes('智谱'),
-    )
-    if (!zhipu) {
-      showToast('未找到已启用的智谱供应商，请先添加或开启智谱（bigmodel.cn）供应商')
-      return
-    }
-    const fastRoutes = sceneRoutes.filter((item) => item.recommended_fast)
-    if (fastRoutes.length === 0) return
-    const nextMap: Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null }> = {}
-    for (const item of fastRoutes) {
-      nextMap[item.scene_key] = {
-        provider_id: zhipu.id,
-        model: 'glm-5.3-flash',
-        thinking_enabled: false,
+  const batchProvider = batchProviderId && batchProviderId !== 'default'
+    ? providers.find((item) => item.id === batchProviderId)
+    : undefined
+  const batchProviderModels = batchProvider?.models ?? []
+
+  const applyBatchSceneBinding = () => {
+    const targets = sceneRoutes.filter((item) => {
+      if (batchScope === 'efficiency') return item.group === 'efficiency'
+      if (batchScope === 'quality') return item.group !== 'efficiency'
+      return true
+    })
+    if (targets.length === 0) return
+    const nextMap: Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null } | null> = {}
+    if (!batchProviderId) {
+      for (const item of targets) {
+        nextMap[item.scene_key] = null
       }
-    }
-    setDraft((prev) => ({
-      ...prev,
-      scene_models: {
-        ...(prev.scene_models ?? {}),
-        ...nextMap,
-      },
-    }))
-    showToast(`已将 ${fastRoutes.length} 个效率场景设为「${zhipu.name} · glm-5.3-flash · 关思考」，点击右上角「保存全部配置」生效`)
-  }
-
-  const arkProvider = enabledProviders.find(
-    (p) => p.base_url.toLowerCase().includes('volces.com') || p.base_url.toLowerCase().includes('volcengine.com') || p.name.includes('火山'),
-  )
-  const zhipuProvider = enabledProviders.find(
-    (p) => p.base_url.toLowerCase().includes('bigmodel.cn') || p.name.includes('智谱'),
-  )
-  const canApplyHybridPreset = Boolean(arkProvider && zhipuProvider)
-
-  const applyHybridDomesticPreset = () => {
-    if (!arkProvider || !zhipuProvider) return
-    const lightKeys = new Set(['conversation_hints', 'conversation_translation', 'camp_roleplay_turn'])
-    const fastRoutes = sceneRoutes.filter((item) => item.recommended_fast)
-    if (fastRoutes.length === 0) return
-    const arkModel = arkProvider.default_model || 'deepseek-v4.1-flash-1214'
-    const nextMap: Record<string, { provider_id: string; model: string; thinking_enabled?: boolean | null }> = {}
-    for (const item of fastRoutes) {
-      if (lightKeys.has(item.scene_key)) {
+    } else {
+      const resolvedModel = batchModel.trim() || batchProvider?.default_model || cfg?.model || ''
+      const resolvedThinking = batchThinking === 'false' ? false : batchThinking === 'true' ? true : null
+      for (const item of targets) {
         nextMap[item.scene_key] = {
-          provider_id: arkProvider.id,
-          model: arkModel,
-          thinking_enabled: false,
-        }
-      } else {
-        nextMap[item.scene_key] = {
-          provider_id: zhipuProvider.id,
-          model: 'glm-5.3-flash',
-          thinking_enabled: false,
+          provider_id: batchProviderId,
+          model: resolvedModel,
+          thinking_enabled: resolvedThinking,
         }
       }
     }
@@ -457,7 +431,7 @@ export default function AdminAISettingsPanel() {
         ...nextMap,
       },
     }))
-    showToast(`已套用分层推荐：轻交互走「${arkProvider.name} · ${arkModel} · 关思考」，评分/复盘走「${zhipuProvider.name} · glm-5.3-flash · 关思考」，点击「保存全部配置」生效`)
+    showToast(`已将 ${targets.length} 个场景更新到草稿，点击「保存路由修改」生效`)
   }
 
   const overridingContentPrompts = (cfg?.prompts ?? []).filter((p) => {
@@ -1533,29 +1507,11 @@ export default function AdminAISettingsPanel() {
             <div>
               <h3 style={{ fontSize: 16 }}>按场景分流模型与思考开关</h3>
               <p className="hint" style={{ fontSize: 12.5 }}>
-                优先级高于默认供应商：实时对话与打卡评分等高频交互可指定国内极速模型（如 glm-5.3-flash + 关思考），后台出题保留高智商模型
+                按业务场景手动指定执行供应商、模型与思考开关；未单独指定时自动跟随全局默认供应商。
               </p>
             </div>
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={applyDomesticFastPreset}
-              >
-                <Zap size={14} />
-                效率场景一键套用国内极速（glm-5.3-flash · 关思考）
-              </button>
-              {canApplyHybridPreset && (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={applyHybridDomesticPreset}
-                >
-                  <Zap size={14} />
-                  套用分层推荐（轻交互火山 / 评分智谱）
-                </button>
-              )}
-              {draft.scene_models && Object.keys(draft.scene_models).length > 0 && (
+            {draft.scene_models && Object.keys(draft.scene_models).length > 0 && (
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
@@ -1565,7 +1521,128 @@ export default function AdminAISettingsPanel() {
                   {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
                   保存路由修改
                 </button>
-              )}
+              </div>
+            )}
+          </div>
+
+          <div className="admin-scene-batch" aria-label="批量配置场景路由">
+            <div className="admin-scene-batch__head">
+              <strong>批量配置（可选）</strong>
+              <span className="hint" style={{ fontSize: 12 }}>先选定目标范围与供应商/模型，再一次性写入草稿</span>
+            </div>
+            <div className="admin-scene-batch__controls">
+              <label className="admin-field">
+                <span className="admin-field__label">目标场景范围</span>
+                <select
+                  className="admin-input"
+                  aria-label="批量配置 目标场景范围"
+                  value={batchScope}
+                  onChange={(e) => setBatchScope(e.target.value as 'all' | 'efficiency' | 'quality')}
+                >
+                  <option value="all">全部场景（{sceneRoutes.length}）</option>
+                  <option value="efficiency">
+                    高频与实时交互场景（{sceneRoutes.filter((item) => item.group === 'efficiency').length}）
+                  </option>
+                  <option value="quality">
+                    后台异步生成场景（{sceneRoutes.filter((item) => item.group !== 'efficiency').length}）
+                  </option>
+                </select>
+              </label>
+
+              <label className="admin-field">
+                <span className="admin-field__label">执行供应商</span>
+                <select
+                  className="admin-input"
+                  aria-label="批量配置 供应商"
+                  value={batchProviderId}
+                  onChange={(e) => {
+                    const nextPid = e.target.value
+                    setBatchProviderId(nextPid)
+                    if (!nextPid) {
+                      setBatchModel('')
+                      setBatchThinking('')
+                      return
+                    }
+                    if (nextPid === 'default') {
+                      setBatchModel(cfg.model)
+                      return
+                    }
+                    const prov = providers.find((item) => item.id === nextPid)
+                    setBatchModel(prov?.default_model || prov?.models[0] || '')
+                  }}
+                >
+                  <option value="">跟随全局默认（清除绑定）</option>
+                  <option value="default">跟随当前默认配置</option>
+                  {enabledProviders.map((prov) => (
+                    <option key={prov.id} value={prov.id}>
+                      {prov.name}（{PROTOCOL_LABELS[prov.protocol] ?? prov.protocol}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="admin-field">
+                <span className="admin-field__label">指定模型</span>
+                {batchProviderModels.length > 0 ? (
+                  <div className="admin-prompt-model-combo">
+                    <select
+                      className="admin-input"
+                      aria-label="批量配置 预设模型"
+                      value={batchProviderModels.includes(batchModel) ? batchModel : '__custom__'}
+                      disabled={!batchProviderId}
+                      onChange={(e) => {
+                        if (e.target.value !== '__custom__') setBatchModel(e.target.value)
+                      }}
+                    >
+                      {batchProviderModels.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                      <option value="__custom__">自定义输入…</option>
+                    </select>
+                    <input
+                      className="admin-input"
+                      aria-label="批量配置 模型名"
+                      disabled={!batchProviderId}
+                      value={batchModel}
+                      placeholder="输入该供应商下的模型名"
+                      onChange={(e) => setBatchModel(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <input
+                    className="admin-input"
+                    aria-label="批量配置 模型名"
+                    disabled={!batchProviderId}
+                    value={batchModel}
+                    placeholder={batchProviderId ? '输入该供应商下的模型名' : '跟随全局默认模型'}
+                    onChange={(e) => setBatchModel(e.target.value)}
+                  />
+                )}
+              </label>
+
+              <label className="admin-field">
+                <span className="admin-field__label">思考开关</span>
+                <select
+                  className="admin-input"
+                  aria-label="批量配置 思考开关"
+                  disabled={!batchProviderId}
+                  value={batchThinking}
+                  onChange={(e) => setBatchThinking(e.target.value as '' | 'false' | 'true')}
+                >
+                  <option value="">跟随供应商</option>
+                  <option value="false">关闭思考</option>
+                  <option value="true">开启思考</option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ alignSelf: 'end', whiteSpace: 'nowrap' }}
+                onClick={applyBatchSceneBinding}
+              >
+                批量应用到所选场景
+              </button>
             </div>
           </div>
 
@@ -1578,7 +1655,7 @@ export default function AdminAISettingsPanel() {
               <div key={groupKey} className="admin-scene-route-group">
                 <div className="admin-scene-route-group__head">
                   <strong>
-                    {groupKey === 'efficiency' ? '效率优先（实时交互 · 建议国内极速模型 + 关思考）' : '质量优先（后台异步生成）'}
+                    {groupKey === 'efficiency' ? '高频与实时交互场景' : '后台异步生成场景'}
                   </strong>
                   <span className="hint" style={{ fontSize: 12 }}>{groupItems.length} 个场景</span>
                 </div>
@@ -1682,7 +1759,7 @@ export default function AdminAISettingsPanel() {
                                   aria-label={`${route.label} 模型名`}
                                   disabled={!binding}
                                   value={binding?.model ?? ''}
-                                  placeholder="输入模型名，如 glm-5.3-flash"
+                                  placeholder="输入该供应商下的模型名"
                                   onChange={(e) => {
                                     if (!binding) return
                                     updateSceneBinding(route.scene_key, { ...binding, model: e.target.value })
@@ -1695,7 +1772,7 @@ export default function AdminAISettingsPanel() {
                                 aria-label={`${route.label} 模型名`}
                                 disabled={!binding}
                                 value={binding?.model ?? ''}
-                                placeholder={binding ? '输入该供应商下的模型名，如 glm-5.3-flash' : '跟随全局默认模型'}
+                                placeholder={binding ? '输入该供应商下的模型名' : '跟随全局默认模型'}
                                 onChange={(e) => {
                                   if (!binding) return
                                   updateSceneBinding(route.scene_key, { ...binding, model: e.target.value })
@@ -1721,7 +1798,7 @@ export default function AdminAISettingsPanel() {
                               }}
                             >
                               <option value="">跟随供应商</option>
-                              <option value="false">关闭思考（极速）</option>
+                              <option value="false">关闭思考</option>
                               <option value="true">开启思考</option>
                             </select>
                           </label>

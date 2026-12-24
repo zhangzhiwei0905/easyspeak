@@ -4695,6 +4695,31 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   gap: 16px;
 }
 
+.admin-scene-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border-strong);
+}
+
+.admin-scene-batch__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-scene-batch__controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(0, 1fr) minmax(0, 1.35fr) minmax(120px, 0.7fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
 .admin-scene-route-group {
   display: flex;
   flex-direction: column;
@@ -5667,6 +5692,7 @@ html[data-theme='dark'] .admin-ios-switch.is-on {
   .admin-provider-modal__row,
   .admin-prompt-binding-box__fields,
   .admin-prompt-model-combo,
+  .admin-scene-batch__controls,
   .admin-scene-route-row__controls,
   .admin-day-audit__controls,
   .admin-day-audit__tiers,

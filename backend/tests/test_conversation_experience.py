@@ -508,6 +508,42 @@ class ConversationExperienceTest(unittest.TestCase):
         self.assertEqual(t2.json()["items"], [{"message_id": "a1-again", "status": "ready", "translation": "你今天过得怎么样？"}])
         self.assertEqual(chat_mock.await_count, 1)
 
+    def test_translations_cached_items_bypass_rate_limit(self):
+        from app.utils import ratelimit
+
+        ratelimit._buckets.clear()
+        created = self.client.post("/api/v1/conversation/sessions", json={"start_attempt_id": str(uuid.uuid4())}).json()
+        sid = created["session_id"]
+
+        provider_cfg = SimpleNamespace(provider_name="openai", api_key="k", model="gpt-test")
+        chat_mock = AsyncMock(return_value=json.dumps({"translations": {"0": "早上好！"}}))
+        with patch("app.utils.provider.resolve_provider", return_value=provider_cfg), \
+                patch("app.utils.provider.chat_completion", chat_mock):
+            seeded = self.client.post(f"/api/v1/conversation/sessions/{sid}/translations", json={
+                "target_lang": "zh-CN",
+                "items": [{"message_id": "a1", "sequence": 0, "text": "Good morning!"}],
+            })
+            self.assertEqual(seeded.status_code, 200)
+            # Exhaust uncached rate limit for this user.
+            with patch("app.utils.conversation_translations.rate_limited", return_value=True) as rl_mock:
+                cached = self.client.post(f"/api/v1/conversation/sessions/{sid}/translations", json={
+                    "target_lang": "zh-CN",
+                    "items": [{"message_id": "a1-cached", "sequence": 0, "text": "Good morning!"}],
+                })
+                self.assertEqual(cached.status_code, 200)
+                self.assertEqual(cached.json()["items"], [
+                    {"message_id": "a1-cached", "status": "ready", "translation": "早上好！"},
+                ])
+                rl_mock.assert_not_called()
+
+                uncached = self.client.post(f"/api/v1/conversation/sessions/{sid}/translations", json={
+                    "target_lang": "zh-CN",
+                    "items": [{"message_id": "a2", "sequence": 1, "text": "How are you today?"}],
+                })
+                self.assertEqual(uncached.status_code, 429)
+        self.assertEqual(chat_mock.await_count, 1)
+        ratelimit._buckets.clear()
+
     def test_audio_diagnostics_allowlist_size_and_storage(self):
         created = self.client.post("/api/v1/conversation/sessions", json={"start_attempt_id": str(uuid.uuid4())}).json()
         sid = created["session_id"]

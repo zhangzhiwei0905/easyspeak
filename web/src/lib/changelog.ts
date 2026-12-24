@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.15',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-24 10:25:19',
+    summary: '统一全站「活跃」口径、同步连续学习天数与成就判定并修正历史数据：1. 将每日学习、复习、测验、每日打卡、打卡营（作答、有效进度与角色扮演）、口语翻译（ready 评分）与 AI 实时对话（有效结算会话）共 7 类行为全部纳入统一活跃日与 04:00 切日计算，排除未开始/失败/0 秒噪声记录；2. 同步补全「我的」页面今日活跃态判定及打卡营、口语翻译、AI 对话与测验写入后的 study_streak、total_study_days、last_study_date 和成就判定，不改变非连续类成就门槛且永不撤销已解锁成就；3. 管理后台用户列表、抽屉、分析趋势与留存队列及学习轨迹全部对齐 7 类活跃口径，修复 PostgreSQL TIMESTAMPTZ（speaking_attempts.created_at）时区偏移并新增真实最近活跃日期/时间（last_active_date / last_active_at）与排序支持；4. 提供幂等回填脚本批量修正存量用户连续学习天数并补发符合条件的成就。',
+  },
+  {
     version: '0.29.14',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-24 09:34:42',

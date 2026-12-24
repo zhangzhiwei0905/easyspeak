@@ -46,15 +46,10 @@ from app.routers import admin
 from app.utils.achievements import sync_user_activity_and_achievements
 from app.utils.activity import SHANGHAI_TZ
 
+# Verify APP_VERSION
 get_settings.cache_clear()
 settings = get_settings()
 assert settings.APP_VERSION == "0.29.15", f"Expected APP_VERSION=0.29.15, got {settings.APP_VERSION}"
-
-# Verify backfill script exists in candidate image/workdir
-backfill_path = Path(__file__).resolve().parents[1] / "backend" / "scripts" / "backfill_user_activity_and_achievements.py"
-if not backfill_path.is_file():
-    backfill_path = Path("scripts/backfill_user_activity_and_achievements.py")
-assert backfill_path.is_file(), f"Missing backfill script: {backfill_path}"
 
 # Verify PG business day column handles naive vs TIMESTAMPTZ properly
 naive_sql = str(

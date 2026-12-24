@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.16 camp finished state fix and read-only graduation flow', () => {
+test('current release notes describe v0.29.17 mobile right-hand playback and favorite ergonomics', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.16')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-24 11:03:09')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.17')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-24 19:00:35')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['grant_camp_completion_reward', '首页不再展示', '只读结营记录', '查看成绩单', '随身句卡', 'camp_finished']) {
+  for (const change of ['右手拇指', '左收藏、右播放', '36px', '随身句卡', '角色扮演', 'VocabularyCard']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.16 release notes describe v0.29.16 camp finished state fix and read-only graduation flow', () => {
+  const v02916 = APP_CHANGELOG.find((entry) => entry.version === '0.29.16')
+  expect(v02916?.date).toBe('2026-12-24 11:03:09')
+  expect(v02916?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['grant_camp_completion_reward', '首页不再展示', '只读结营记录', '查看成绩单', '随身句卡', 'camp_finished']) {
+    expect(v02916?.summary).toContain(change)
   }
 })
 

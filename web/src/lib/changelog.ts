@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.13',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-24 09:00:26',
+    summary: '对齐新用户「新手体验课」与注册难度评估的三档内容：1. 中级（B1–B2）体验课将与评估页重复的 catch up 替换为 call it a day，串联买咖啡、迟到、收工的完整日常场景；2. 高级（C1–C2）体验课将偏中级与错位的 touch base、on the same page 升级为 cut to the chase 与 bite the bullet，与评估页难度梯度保持一致且全档位零重复。',
+  },
+  {
     version: '0.29.12',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-23 23:37:39',

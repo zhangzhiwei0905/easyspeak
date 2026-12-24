@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.16',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-24 11:03:09',
+    summary: '修复打卡营结营状态未持久化及结营后仍展示进度/可重学的问题：1. 修复 grant_camp_completion_reward() 在已存在额度账户时因 lock_quota() 触发 expire_all() 抹掉未 flush 的 status=\'finished\' 和 finished_at 的问题，并在 refresh_enrollment_expiry() 中对已完成 7 天的存量记录自动自愈结营状态；2. 结营后首页不再展示该训练营的打卡进度卡片（pickPrimaryCamp 与 CampEntryCard 排除 finished）；3. 练习中心「训练营」将已结营课程从「正在开放」移除，在「我的训练营」中展示只读结营记录（结营日期、7/7 课、结营得分）并提供「查看成绩单」与「随身句卡」入口；4. 后端对已结营课程的 Day 0–7 读取、提交、角色扮演与开营保存统一返回 403 camp_finished（保留 Day 7 结营打卡重试幂等），关闭重测入口，前端 CampHome / CampDay / CampOnboarding / CampLanding / CampReport 同步收口为只读结营体验。',
+  },
+  {
     version: '0.29.15',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-24 10:25:19',

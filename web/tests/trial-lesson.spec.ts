@@ -265,3 +265,29 @@ test('completing 3-item trial lesson isolates check-in/learn records and opens f
   await expect(trial).toBeHidden()
   await expect(page).toHaveURL(/\/learn\/1\/phrase$/)
 })
+
+test('all three trial lesson packs have aligned phrases and valid spelling tile pools', () => {
+  expect(TRIAL_PACKS.intermediate.items.map((item) => item.phrase)).toEqual([
+    'grab a coffee',
+    'run late',
+    'call it a day',
+  ])
+  expect(TRIAL_PACKS.advanced.items.map((item) => item.phrase)).toEqual([
+    'cut to the chase',
+    'bite the bullet',
+    'a ballpark figure',
+  ])
+
+  for (const pack of Object.values(TRIAL_PACKS)) {
+    expect(pack.items).toHaveLength(3)
+    for (const item of pack.items) {
+      const remaining = [...item.tiles]
+      for (const token of item.answerTiles) {
+        const idx = remaining.indexOf(token)
+        expect(idx, `${item.id} missing tile "${token}"`).toBeGreaterThanOrEqual(0)
+        remaining.splice(idx, 1)
+      }
+      expect(remaining.length, `${item.id} should include distractor tiles`).toBeGreaterThanOrEqual(1)
+    }
+  }
+})

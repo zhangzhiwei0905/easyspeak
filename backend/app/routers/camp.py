@@ -40,6 +40,7 @@ from app.schemas.camp import (
     CampStepSubmitRequest,
 )
 from app.utils import speaking_audio, speaking_evaluator
+from app.utils.achievements import sync_user_activity_and_achievements
 from app.utils.ai_call_log import ai_call_scene
 from app.utils.camp import (
     CAMP_SLUG,
@@ -646,6 +647,8 @@ def submit_camp_step(
     else:
         raise _err(400, "invalid_step", "不支持的步骤")
 
+    db.flush()
+    sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
     db.commit()
     db.refresh(prog)
     steps = _load_steps(prog)
@@ -758,6 +761,8 @@ async def submit_camp_speak(
         )
         db.add(att)
         try:
+            db.flush()
+            sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
             db.commit()
         except IntegrityError:
             db.rollback()
@@ -878,6 +883,8 @@ async def submit_camp_speak(
     )
     db.add(att)
     try:
+        db.flush()
+        sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -1084,6 +1091,8 @@ async def roleplay_user_turn(
     session.user_turns = next_user_turn
     session.turns_json = json.dumps(turns, ensure_ascii=False)
     session.tasks_json = dump_tasks_payload(tasks_state, meta)
+    db.flush()
+    sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
     db.commit()
 
     ended = session.user_turns >= MAX_ROLEPLAY_TURNS or bool(ai_res["should_end"])
@@ -1163,6 +1172,8 @@ async def finish_roleplay(
                 prog = get_or_create_day_progress(db, enrollment.id, 7)
                 prog.score = new_final["total"]
 
+    db.flush()
+    sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
     db.commit()
     return {"session_id": session.id, "passed": passed, "tasks": tasks_state, **eval_result}
 
@@ -1198,6 +1209,8 @@ def checkin_camp_day(
             )
         prog.completed_at = prog.completed_at or utc_now()
         prog.score = baseline["score"]
+        db.flush()
+        sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
         db.commit()
         return {
             "completed": True,
@@ -1277,6 +1290,8 @@ def checkin_camp_day(
             "completed_days": completed_days_count(pmap),
             "total_days": 7,
         }
+        db.flush()
+        sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
         db.commit()
         return {
             "completed": True,
@@ -1329,6 +1344,8 @@ def checkin_camp_day(
         enrollment.status = "finished"
         enrollment.finished_at = enrollment.finished_at or utc_now()
         reward_seconds = grant_camp_completion_reward(db, enrollment)
+    db.flush()
+    sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
     db.commit()
     return {
         "completed": True,

@@ -128,7 +128,7 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/quiz/stats").json()["wrong_count"], 0)
         self.assertEqual(self.overview()["memory"], counts)
         self.assertEqual(self.db.query(LearnSession).count(), 0)
-        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
+        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 1)
         correction = self.get("review/queue?queue_filter=correction_today")
         self.assertEqual(correction["total"], 1)
         self.assertEqual(correction["items"][0]["quiz_type_history"], ["word_meaning_choice"])

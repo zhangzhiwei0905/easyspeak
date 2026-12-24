@@ -148,7 +148,7 @@ class MemoryActivityTests(unittest.TestCase):
         self.assertEqual(self.db.query(MemoryState).one().step, 3)
         self.assertEqual(self.db.query(MemoryEvent).count(), 1)
         self.assertEqual(self.db.query(QuizRecord).count(), 2)
-        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 0)
+        self.assertEqual(self.db.get(User, self.auth).total_study_days or 0, 1)
         self.assertEqual(self.db.query(LearnSession).count(), 0)
         self.assertEqual(self.db.query(UserProgress).count(), 0)
         again = self.post("quiz/submit", self.quiz_body(envelope))

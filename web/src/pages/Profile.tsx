@@ -46,7 +46,15 @@ export default function Profile() {
   const activity = data?.today_activity
   const list = achievements.data?.achievements ?? []
   const unlockedCount = list.filter((item) => item.unlocked).length
-  const todayActive = hasSummary && !!(activity?.learn_sessions || activity?.review_items || activity?.quiz_answers)
+  const todayActive = hasSummary && !!(
+    activity?.learn_sessions
+    || activity?.review_items
+    || activity?.quiz_answers
+    || activity?.camp_activities
+    || activity?.speaking_attempts
+    || activity?.conversation_sessions
+    || activity?.checkins
+  )
   const mastered = hasSummary ? data.memory?.mastered ?? ((data.mastered_phrases ?? 0) + (data.mastered_words ?? 0)) : 0
   const refreshing = summary.loading || achievements.loading || checkin.loading
 

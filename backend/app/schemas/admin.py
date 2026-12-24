@@ -316,6 +316,8 @@ class AdminUserOut(BaseModel):
     study_streak: int = 0
     total_study_days: int = 0
     last_study_date: Optional[str] = None
+    last_active_date: Optional[str] = None
+    last_active_at: Optional[str] = None
     learned_items: int = 0
     avg_mastery: Optional[float] = None
     learn_sessions: int = 0

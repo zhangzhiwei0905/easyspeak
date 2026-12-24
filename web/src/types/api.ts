@@ -473,6 +473,10 @@ export interface ProgressSummary {
     learn_sessions: number
     review_items: number
     quiz_answers: number
+    camp_activities?: number
+    speaking_attempts?: number
+    conversation_sessions?: number
+    checkins?: number
   }
   streak_sources: string[]
 }

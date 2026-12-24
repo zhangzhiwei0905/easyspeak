@@ -22,6 +22,7 @@ from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.speaking import PlaybackRequest, StartSessionRequest
 from app.utils import speaking_audio, speaking_evaluator
+from app.utils.achievements import sync_user_activity_and_achievements
 from app.utils.provider import resolve_provider
 from app.utils.ratelimit import rate_limited
 from app.utils.speaking_question_bank import (
@@ -792,6 +793,8 @@ async def submit_attempt(
     attempt.feedback_json = feedback
     attempt.score = feedback["score"]
     try:
+        db.flush()
+        sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
         db.commit()
     except Exception:
         _mark_attempt_failed(db, attempt_id)

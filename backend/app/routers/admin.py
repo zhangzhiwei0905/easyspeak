@@ -2720,28 +2720,111 @@ def _admin_users_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _pg_study_business_day_col(ts_col):
+def _pg_study_business_day_col(ts_col, *, tz_aware: Optional[bool] = None):
     from app.utils.activity import LATE_NIGHT_CUTOFF_HOUR
 
-    return func.date(
-        func.timezone("Asia/Shanghai", func.timezone("UTC", ts_col))
-        - text(f"INTERVAL '{LATE_NIGHT_CUTOFF_HOUR} hours'")
+    is_tz_aware = (
+        bool(getattr(getattr(ts_col, "type", None), "timezone", False))
+        if tz_aware is None
+        else bool(tz_aware)
     )
+    local_ts = (
+        func.timezone("Asia/Shanghai", ts_col)
+        if is_tz_aware
+        else func.timezone("Asia/Shanghai", func.timezone("UTC", ts_col))
+    )
+    return func.date(local_ts - text(f"INTERVAL '{LATE_NIGHT_CUTOFF_HOUR} hours'"))
+
+
+def _track_last_active(
+    bucket: dict[str, datetime],
+    openid: str,
+    ts: Optional[datetime],
+    study_today_end: datetime,
+) -> None:
+    if ts is None:
+        return
+    from app.utils.activity import _as_utc_datetime
+
+    utc_dt = _as_utc_datetime(ts)
+    if utc_dt >= study_today_end:
+        return
+    prev = bucket.get(openid)
+    if prev is None or utc_dt > _as_utc_datetime(prev):
+        bucket[openid] = ts
 
 
 def _load_activity_aggregates(db: Session, study_today: date, study_today_end: datetime):
-    """Load per-user learn/quiz/review summaries + 04:00-cutoff study business dates in 3 queries."""
+    """Load per-user activity summaries across all 7 sources with 04:00-cutoff dates in O(1) queries."""
     from collections import defaultdict
 
+    from sqlalchemy import case, select, union_all
+
+    from app.models.camp import (
+        CampAttempt,
+        CampDayProgress,
+        CampEnrollment,
+        CampRoleplaySession,
+    )
     from app.models.learn_session import LearnSession
     from app.models.quiz import QuizRecord
+    from app.models.quota import ConversationSession
     from app.models.review_log import ReviewLog
-    from app.utils.activity import _as_utc_datetime, study_business_date
+    from app.models.speaking import SpeakingAttempt
+    from app.utils.activity import (
+        _as_utc_datetime,
+        camp_progress_active_filter,
+        camp_roleplay_active_filter,
+        conversation_active_filter,
+        conversation_activity_ts_col,
+        is_active_conversation_session,
+        study_business_date,
+    )
 
     learns: dict[str, tuple[int, int, Optional[datetime]]] = {}
     quizzes: dict[str, tuple[int, Optional[datetime]]] = {}
     reviews: dict[str, int] = {}
+    conv_sessions: dict[str, int] = {}
     active_dates_by_user: dict[str, set[date]] = defaultdict(set)
+    last_active_at_by_user: dict[str, datetime] = {}
+
+    camp_union = union_all(
+        select(
+            CampEnrollment.openid.label("openid"),
+            CampAttempt.created_at.label("ts"),
+        )
+        .select_from(CampAttempt)
+        .join(CampEnrollment, CampAttempt.enrollment_id == CampEnrollment.id)
+        .where(CampAttempt.created_at.isnot(None)),
+        select(
+            CampEnrollment.openid.label("openid"),
+            CampDayProgress.started_at.label("ts"),
+        )
+        .select_from(CampDayProgress)
+        .join(CampEnrollment, CampDayProgress.enrollment_id == CampEnrollment.id)
+        .where(camp_progress_active_filter(), CampDayProgress.started_at.isnot(None)),
+        select(
+            CampEnrollment.openid.label("openid"),
+            CampDayProgress.completed_at.label("ts"),
+        )
+        .select_from(CampDayProgress)
+        .join(CampEnrollment, CampDayProgress.enrollment_id == CampEnrollment.id)
+        .where(camp_progress_active_filter(), CampDayProgress.completed_at.isnot(None)),
+        select(
+            CampEnrollment.openid.label("openid"),
+            CampRoleplaySession.created_at.label("ts"),
+        )
+        .select_from(CampRoleplaySession)
+        .join(CampEnrollment, CampRoleplaySession.enrollment_id == CampEnrollment.id)
+        .where(camp_roleplay_active_filter(), CampRoleplaySession.created_at.isnot(None)),
+        select(
+            CampEnrollment.openid.label("openid"),
+            CampRoleplaySession.ended_at.label("ts"),
+        )
+        .select_from(CampRoleplaySession)
+        .join(CampEnrollment, CampRoleplaySession.enrollment_id == CampEnrollment.id)
+        .where(camp_roleplay_active_filter(), CampRoleplaySession.ended_at.isnot(None)),
+    ).subquery("camp_activity_union")
 
     is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
     if is_pg:
@@ -2766,6 +2849,7 @@ def _load_activity_aggregates(db: Session, study_today: date, study_today_end: d
             learns[openid] = (prev_cnt + int(cnt), prev_secs + int(secs or 0), best_ts)
             if day is not None and day <= study_today:
                 active_dates_by_user[openid].add(day)
+            _track_last_active(last_active_at_by_user, openid, max_ts, study_today_end)
 
         quiz_day_col = _pg_study_business_day_col(QuizRecord.answered_at)
         for openid, day, cnt, max_ts in (
@@ -2787,17 +2871,78 @@ def _load_activity_aggregates(db: Session, study_today: date, study_today_end: d
             quizzes[openid] = (prev_cnt + int(cnt), best_ts)
             if day is not None and day <= study_today:
                 active_dates_by_user[openid].add(day)
+            _track_last_active(last_active_at_by_user, openid, max_ts, study_today_end)
 
         review_day_col = _pg_study_business_day_col(ReviewLog.reviewed_at)
-        for openid, day, cnt in (
-            db.query(ReviewLog.openid, review_day_col, func.count(ReviewLog.id))
+        for openid, day, cnt, max_ts in (
+            db.query(
+                ReviewLog.openid,
+                review_day_col,
+                func.count(ReviewLog.id),
+                func.max(ReviewLog.reviewed_at),
+            )
             .group_by(ReviewLog.openid, review_day_col)
             .all()
         ):
             reviews[openid] = reviews.get(openid, 0) + int(cnt)
             if day is not None and day <= study_today:
                 active_dates_by_user[openid].add(day)
-        return learns, quizzes, reviews, active_dates_by_user
+            _track_last_active(last_active_at_by_user, openid, max_ts, study_today_end)
+
+        conv_ts_col = conversation_activity_ts_col()
+        conv_active = conversation_active_filter()
+        conv_day_col = _pg_study_business_day_col(conv_ts_col, tz_aware=False)
+        for openid, day, cnt, active_cnt, max_active_ts in (
+            db.query(
+                ConversationSession.openid,
+                conv_day_col,
+                func.count(ConversationSession.id),
+                func.sum(case((conv_active, 1), else_=0)),
+                func.max(case((conv_active, conv_ts_col), else_=None)),
+            )
+            .filter(ConversationSession.status.in_(("settled", "settled_unverified")))
+            .group_by(ConversationSession.openid, conv_day_col)
+            .all()
+        ):
+            conv_sessions[openid] = conv_sessions.get(openid, 0) + int(cnt or 0)
+            if int(active_cnt or 0) > 0:
+                if day is not None and day <= study_today:
+                    active_dates_by_user[openid].add(day)
+                _track_last_active(last_active_at_by_user, openid, max_active_ts, study_today_end)
+
+        camp_day_col = _pg_study_business_day_col(camp_union.c.ts, tz_aware=False)
+        for openid, day, max_ts in (
+            db.query(
+                camp_union.c.openid,
+                camp_day_col,
+                func.max(camp_union.c.ts),
+            )
+            .group_by(camp_union.c.openid, camp_day_col)
+            .all()
+        ):
+            if day is not None and day <= study_today:
+                active_dates_by_user[openid].add(day)
+            _track_last_active(last_active_at_by_user, openid, max_ts, study_today_end)
+
+        speaking_day_col = _pg_study_business_day_col(SpeakingAttempt.created_at)
+        for openid, day, max_ts in (
+            db.query(
+                SpeakingAttempt.openid,
+                speaking_day_col,
+                func.max(SpeakingAttempt.created_at),
+            )
+            .filter(
+                SpeakingAttempt.status == "ready",
+                SpeakingAttempt.created_at.isnot(None),
+            )
+            .group_by(SpeakingAttempt.openid, speaking_day_col)
+            .all()
+        ):
+            if day is not None and day <= study_today:
+                active_dates_by_user[openid].add(day)
+            _track_last_active(last_active_at_by_user, openid, max_ts, study_today_end)
+
+        return learns, quizzes, reviews, conv_sessions, active_dates_by_user, last_active_at_by_user
 
     learn_agg: dict[str, list] = {}
     for openid, duration_seconds, created_at in db.query(
@@ -2812,6 +2957,7 @@ def _load_activity_aggregates(db: Session, study_today: date, study_today_end: d
                 entry[2] = created_at
             if utc_dt < study_today_end:
                 active_dates_by_user[openid].add(study_business_date(utc_dt))
+                _track_last_active(last_active_at_by_user, openid, created_at, study_today_end)
     learns = {openid: (v[0], v[1], v[2]) for openid, v in learn_agg.items()}
 
     quiz_agg: dict[str, list] = {}
@@ -2824,6 +2970,7 @@ def _load_activity_aggregates(db: Session, study_today: date, study_today_end: d
                 entry[1] = answered_at
             if utc_dt < study_today_end:
                 active_dates_by_user[openid].add(study_business_date(utc_dt))
+                _track_last_active(last_active_at_by_user, openid, answered_at, study_today_end)
     quizzes = {openid: (v[0], v[1]) for openid, v in quiz_agg.items()}
 
     for openid, reviewed_at in db.query(ReviewLog.openid, ReviewLog.reviewed_at).all():
@@ -2832,8 +2979,50 @@ def _load_activity_aggregates(db: Session, study_today: date, study_today_end: d
             utc_dt = _as_utc_datetime(reviewed_at)
             if utc_dt < study_today_end:
                 active_dates_by_user[openid].add(study_business_date(utc_dt))
+                _track_last_active(last_active_at_by_user, openid, reviewed_at, study_today_end)
 
-    return learns, quizzes, reviews, active_dates_by_user
+    for session in (
+        db.query(ConversationSession)
+        .filter(ConversationSession.status.in_(("settled", "settled_unverified")))
+        .all()
+    ):
+        conv_sessions[session.openid] = conv_sessions.get(session.openid, 0) + 1
+        if not is_active_conversation_session(session):
+            continue
+        ts = (
+            session.voice_connected_at
+            or session.started_at
+            or session.ended_at
+            or session.settled_at
+            or session.token_issued_at
+        )
+        if ts is not None:
+            utc_dt = _as_utc_datetime(ts)
+            if utc_dt < study_today_end:
+                active_dates_by_user[session.openid].add(study_business_date(utc_dt))
+                _track_last_active(last_active_at_by_user, session.openid, ts, study_today_end)
+
+    for openid, ts in db.query(camp_union.c.openid, camp_union.c.ts).all():
+        if ts is not None:
+            utc_dt = _as_utc_datetime(ts)
+            if utc_dt < study_today_end:
+                active_dates_by_user[openid].add(study_business_date(utc_dt))
+                _track_last_active(last_active_at_by_user, openid, ts, study_today_end)
+
+    for openid, created_at in (
+        db.query(SpeakingAttempt.openid, SpeakingAttempt.created_at)
+        .filter(
+            SpeakingAttempt.status == "ready",
+            SpeakingAttempt.created_at.isnot(None),
+        )
+        .all()
+    ):
+        utc_dt = _as_utc_datetime(created_at)
+        if utc_dt < study_today_end:
+            active_dates_by_user[openid].add(study_business_date(utc_dt))
+            _track_last_active(last_active_at_by_user, openid, created_at, study_today_end)
+
+    return learns, quizzes, reviews, conv_sessions, active_dates_by_user, last_active_at_by_user
 
 
 def _platform_search_tokens(platform: Optional[str]) -> str:
@@ -3069,7 +3258,12 @@ def _sort_admin_users(
         return _nullable_sort(lambda item: _iso_key(item.created_at))
     if sort_by == "last_active":
         return _nullable_sort(
-            lambda item: item.last_learn_at or (f"{item.last_study_date}T00:00:00Z" if item.last_study_date else None),
+            lambda item: (
+                item.last_active_at
+                or (f"{item.last_active_date}T00:00:00Z" if item.last_active_date else None)
+                or item.last_learn_at
+                or (f"{item.last_study_date}T00:00:00Z" if item.last_study_date else None)
+            ),
         )
     if sort_by == "avg_mastery":
         return _nullable_sort(lambda item: item.avg_mastery)
@@ -3240,7 +3434,9 @@ def _build_admin_users_snapshot(
             ).group_by(UserProgress.openid).all()
         }
 
-    learns, quizzes, reviews, active_dates_by_user = _load_activity_aggregates(db, study_today, study_today_end)
+    learns, quizzes, reviews, conv_sessions, active_dates_by_user, last_active_at_by_user = (
+        _load_activity_aggregates(db, study_today, study_today_end)
+    )
     achievements = dict(
         db.query(UserAchievement.openid, func.count(UserAchievement.id))
         .group_by(UserAchievement.openid)
@@ -3253,16 +3449,6 @@ def _build_admin_users_snapshot(
     ):
         quota_balances[openid] = int(balance_seconds or 0)
         quota_consumed[openid] = int(consumed_seconds or 0)
-
-    conv_sessions = {
-        openid: int(cnt or 0)
-        for openid, cnt in (
-            db.query(ConversationSession.openid, func.count(ConversationSession.id))
-            .filter(ConversationSession.status.in_(("settled", "settled_unverified")))
-            .group_by(ConversationSession.openid)
-            .all()
-        )
-    }
 
     checkin_dates_by_user: dict[str, set[date]] = defaultdict(set)
     checkins_by_date: Counter[date] = Counter()
@@ -3278,6 +3464,7 @@ def _build_admin_users_snapshot(
             utc_dt = _as_utc_datetime(checkin_created_at)
             if utc_dt < study_today_end:
                 active_dates_by_user[openid].add(study_business_date(utc_dt))
+                _track_last_active(last_active_at_by_user, openid, checkin_created_at, study_today_end)
 
     def _iso(value):
         return utc_iso(value)
@@ -3453,6 +3640,8 @@ def _build_admin_users_snapshot(
         if ota_latest is False:
             outdated_ota_users += 1
 
+        user_last_active_date = max(user_active_dates) if user_active_dates else user.last_study_date
+        user_last_active_at = last_active_at_by_user.get(user.openid)
         items.append(AdminUserOut(
             user_id=user.openid,
             openid=mask_openid(user.openid),
@@ -3472,6 +3661,8 @@ def _build_admin_users_snapshot(
             study_streak=user.study_streak or 0,
             total_study_days=max(user.total_study_days or 0, len(user_active_dates)),
             last_study_date=str(user.last_study_date) if user.last_study_date else None,
+            last_active_date=str(user_last_active_date) if user_last_active_date else None,
+            last_active_at=_iso(user_last_active_at),
             learned_items=progress.get(user.openid, (0, None))[0],
             avg_mastery=(
                 round(progress[user.openid][1], 1)

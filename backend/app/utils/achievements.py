@@ -1,14 +1,22 @@
 """Permanent awards evaluated inside the caller's activity transaction."""
+import logging
 from dataclasses import dataclass
+from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from datetime import datetime
+from datetime import datetime, timezone
 from app.models.user import User, UserProgress, UserAchievement
 from app.models.quiz import QuizRecord
 from app.schemas.achievement import Achievement, AchievementFeedback
 from app.utils.activity import (
-    ActivitySnapshot, activity_snapshot, _as_utc_datetime, _study_business_day_range,
+    ActivitySnapshot,
+    activity_snapshot,
+    _as_utc_datetime,
+    _study_business_day_range,
+    sync_user_activity_fields,
 )
+
+logger = logging.getLogger(__name__)
 
 ULTIMATE_ACHIEVEMENT_ID = "ultimate_all"
 
@@ -208,6 +216,7 @@ class AchievementEvent:
             )
         db.flush()
         after = activity_snapshot(self.user.openid, db, self.now)
+        sync_user_activity_fields(self.user, after)
         _, newly = collect_achievements(self.user, db, self.now, after)
         return AchievementFeedback(
             newly_unlocked=newly,
@@ -217,3 +226,32 @@ class AchievementEvent:
             ),
             active_streak_days=after.current_streak,
         )
+
+
+def sync_user_activity_and_achievements(
+    user: User, db: Session, now: datetime,
+) -> tuple[ActivitySnapshot, bool, list[Achievement]]:
+    """Lock user row, sync legacy activity fields, and stage newly unlocked awards."""
+    locked = lock_achievement_user(user, db)
+    snapshot = activity_snapshot(locked.openid, db, now)
+    fields_changed = sync_user_activity_fields(locked, snapshot)
+    _, newly = collect_achievements(locked, db, now, snapshot)
+    return snapshot, fields_changed, newly
+
+
+def safe_sync_user_activity_by_openid(
+    db: Session, openid: str, now: Optional[datetime] = None,
+) -> None:
+    """Best-effort post-commit sync without holding locks across external calls."""
+    try:
+        user = db.query(User).filter(User.openid == openid).first()
+        if user is None:
+            return
+        sync_user_activity_and_achievements(user, db, now or datetime.now(timezone.utc))
+        db.commit()
+    except Exception:
+        logger.warning("Failed to sync activity and achievements for openid suffix=%s", openid[-6:], exc_info=True)
+        try:
+            db.rollback()
+        except Exception:
+            pass

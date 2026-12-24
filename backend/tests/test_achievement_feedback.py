@@ -212,7 +212,13 @@ class AchievementFeedbackTest(unittest.TestCase):
         self.assertEqual(summary["last_active_date"], "2026-11-03")
         self.assertEqual(summary["streak_sources"], ["learn"])
         self.assertEqual(summary["today_activity"], {
-            "learn_sessions": 1, "review_items": 0, "quiz_answers": 0,
+            "learn_sessions": 1,
+            "review_items": 0,
+            "quiz_answers": 0,
+            "camp_activities": 0,
+            "speaking_attempts": 0,
+            "conversation_sessions": 0,
+            "checkins": 0,
         })
         self.assertEqual(self.collection()["streak_7"]["progress"], 3)
 

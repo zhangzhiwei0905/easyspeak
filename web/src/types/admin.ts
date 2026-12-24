@@ -856,6 +856,8 @@ export interface AdminUser {
   study_streak: number
   total_study_days: number
   last_study_date?: string | null
+  last_active_date?: string | null
+  last_active_at?: string | null
   learned_items: number
   avg_mastery?: number | null
   learn_sessions: number

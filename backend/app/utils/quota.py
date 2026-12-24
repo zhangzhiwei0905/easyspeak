@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.models.quota import ConversationSession, QuotaTransaction, RedeemCode, UserQuota
+from app.utils.activity import is_active_conversation_session
 from app.utils.provider import get_setting
 
 logger = logging.getLogger("easyspeak.quota")
@@ -403,9 +404,15 @@ async def settle_session(db: Session, openid: str, conversation_id: str,
             note=f"对账修正：暂扣 {previous}s → 权威 {server_duration}s",
         )
         _mark_settled(session, server_duration, detail)
+        should_sync_activity = is_active_conversation_session(session)
+        balance = quota.balance_seconds
         db.commit()
+        if should_sync_activity:
+            from app.utils.achievements import safe_sync_user_activity_by_openid
+
+            safe_sync_user_activity_by_openid(db, openid)
         return {"consumed_seconds": previous + adjusted, "verified": True,
-                "balance_seconds": quota.balance_seconds}
+                "balance_seconds": balance}
 
     # pending：三分支结算
     if server_duration is not None:
@@ -426,11 +433,18 @@ async def settle_session(db: Session, openid: str, conversation_id: str,
         return {"consumed_seconds": 0, "verified": False,
                 "balance_seconds": quota.balance_seconds}
 
+    should_sync_activity = is_active_conversation_session(session)
+    verified = session.status == "settled"
     db.commit()
     db.refresh(quota)
+    balance = quota.balance_seconds
+    if should_sync_activity:
+        from app.utils.achievements import safe_sync_user_activity_by_openid
+
+        safe_sync_user_activity_by_openid(db, openid)
     return {"consumed_seconds": consumed,
-            "verified": session.status == "settled",
-            "balance_seconds": quota.balance_seconds}
+            "verified": verified,
+            "balance_seconds": balance}
 
 
 def _mark_settled(session: ConversationSession, server_duration: int,

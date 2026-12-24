@@ -110,6 +110,10 @@ class TodayActivity(BaseModel):
     learn_sessions: int = 0
     review_items: int = 0
     quiz_answers: int = 0
+    camp_activities: int = 0
+    speaking_attempts: int = 0
+    conversation_sessions: int = 0
+    checkins: int = 0
 
 
 class MemoryCounts(BaseModel):

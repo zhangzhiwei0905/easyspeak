@@ -309,8 +309,8 @@ export default function AdminUsersTableTab({
       case 'last_active':
         return (
           <>
-            <div className="au-cell-main mono">{u.last_study_date ?? '-'}</div>
-            <div className="au-cell-sub">{fmtDateTime(u.last_learn_at)}</div>
+            <div className="au-cell-main mono">{u.last_active_date ?? u.last_study_date ?? '-'}</div>
+            <div className="au-cell-sub">{fmtDateTime(u.last_active_at ?? u.last_learn_at)}</div>
           </>
         )
 

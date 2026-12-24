@@ -199,12 +199,12 @@ export default function AdminUserDrawer({
                     </>
                   )}
                   <div className="au-kv"><span>累计学习天数</span><strong>{user.total_study_days} 天</strong></div>
-                  <div className="au-kv"><span>最近学习日</span><strong>{user.last_study_date ?? '-'}</strong></div>
+                  <div className="au-kv"><span>最近活跃日</span><strong>{user.last_active_date ?? user.last_study_date ?? '-'}</strong></div>
                   <div className="au-kv"><span>已学条目</span><strong>{user.learned_items}</strong></div>
                   <div className="au-kv"><span>平均记忆等级</span><strong>{user.avg_mastery ?? '-'}</strong></div>
                   <div className="au-kv"><span>学习次数</span><strong>{user.learn_sessions}</strong></div>
                   <div className="au-kv"><span>学习时长</span><strong>{durationText(user.learn_seconds)}</strong></div>
-                  <div className="au-kv"><span>最近学习</span><strong>{fmtDateTime(user.last_learn_at)}</strong></div>
+                  <div className="au-kv"><span>最近活跃</span><strong>{fmtDateTime(user.last_active_at ?? user.last_learn_at)}</strong></div>
                   <div className="au-kv"><span>测验答题</span><strong>{user.quiz_answers}</strong></div>
                   <div className="au-kv"><span>复习次数</span><strong>{user.review_count}</strong></div>
                   <div className="au-kv"><span>已获成就</span><strong>{user.achievements}</strong></div>

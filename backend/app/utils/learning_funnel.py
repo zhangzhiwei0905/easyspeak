@@ -8,10 +8,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
+from app.models.camp import (
+    CampAttempt,
+    CampDayProgress,
+    CampEnrollment,
+    CampRoleplaySession,
+)
 from app.models.checkin import LearningCheckIn
 from app.models.learn_session import LearnSession
 from app.models.learning_funnel import LearningFunnelEvent
+from app.models.quiz import QuizRecord
+from app.models.quota import ConversationSession
 from app.models.review_log import ReviewLog
+from app.models.speaking import SpeakingAttempt
 from app.models.user import User
 from app.models.user_exception import UserExceptionLog
 from app.schemas.learning_funnel import (
@@ -25,7 +34,17 @@ from app.schemas.learning_funnel import (
     AdminUserLearningJourney,
     FunnelEventIn,
 )
-from app.utils.activity import _as_utc_datetime, _shanghai_date, _shanghai_day_range, shanghai_today, utc_iso
+from app.utils.activity import (
+    _as_utc_datetime,
+    _shanghai_date,
+    _shanghai_day_range,
+    camp_progress_active_filter,
+    camp_roleplay_active_filter,
+    conversation_active_filter,
+    conversation_activity_ts_col,
+    shanghai_today,
+    utc_iso,
+)
 from app.utils.publication import study_business_date
 from app.utils.user_exceptions import retention_cutoff
 
@@ -504,6 +523,56 @@ def build_user_learning_journey(db: Session, user: User) -> AdminUserLearningJou
         else:
             review_groups[-1].append(rl)
         prev_review_dt = dt
+    for (answered_at,) in db.query(QuizRecord.answered_at).filter(QuizRecord.openid == openid, QuizRecord.answered_at.isnot(None)).all():
+        activity_times.append(_as_utc_datetime(answered_at))
+    for (created_at,) in (
+        db.query(CampAttempt.created_at)
+        .join(CampEnrollment, CampAttempt.enrollment_id == CampEnrollment.id)
+        .filter(CampEnrollment.openid == openid, CampAttempt.created_at.isnot(None))
+        .all()
+    ):
+        activity_times.append(_as_utc_datetime(created_at))
+    for started_at, completed_at in (
+        db.query(CampDayProgress.started_at, CampDayProgress.completed_at)
+        .join(CampEnrollment, CampDayProgress.enrollment_id == CampEnrollment.id)
+        .filter(CampEnrollment.openid == openid, camp_progress_active_filter())
+        .all()
+    ):
+        if started_at is not None:
+            activity_times.append(_as_utc_datetime(started_at))
+        if completed_at is not None:
+            activity_times.append(_as_utc_datetime(completed_at))
+    for created_at, ended_at in (
+        db.query(CampRoleplaySession.created_at, CampRoleplaySession.ended_at)
+        .join(CampEnrollment, CampRoleplaySession.enrollment_id == CampEnrollment.id)
+        .filter(CampEnrollment.openid == openid, camp_roleplay_active_filter())
+        .all()
+    ):
+        if created_at is not None:
+            activity_times.append(_as_utc_datetime(created_at))
+        if ended_at is not None:
+            activity_times.append(_as_utc_datetime(ended_at))
+    for (created_at,) in (
+        db.query(SpeakingAttempt.created_at)
+        .filter(
+            SpeakingAttempt.openid == openid,
+            SpeakingAttempt.status == "ready",
+            SpeakingAttempt.created_at.isnot(None),
+        )
+        .all()
+    ):
+        activity_times.append(_as_utc_datetime(created_at))
+    conv_ts_col = conversation_activity_ts_col()
+    for (conv_ts,) in (
+        db.query(conv_ts_col)
+        .filter(
+            ConversationSession.openid == openid,
+            conversation_active_filter(),
+            conv_ts_col.isnot(None),
+        )
+        .all()
+    ):
+        activity_times.append(_as_utc_datetime(conv_ts))
     last_active_at = utc_iso(max(activity_times)) if activity_times else (
         user.last_study_date.isoformat() if user.last_study_date else None
     )

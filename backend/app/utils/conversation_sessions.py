@@ -11,6 +11,7 @@ from sqlalchemy.exc import OperationalError
 from fastapi import HTTPException
 from app.config import get_settings
 from app.models.quota import ConversationSession, ConversationStartAttempt, UserQuota
+from app.utils.activity import is_active_conversation_session
 from app.utils.quota import ensure_quota, apply_deduction
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -73,6 +74,8 @@ def finalize_relay(db, session_id, seconds, source="relay_clock", usage=None, co
     if usage is not None:
         session.provider_usage = usage
     session.usage_complete = complete
+    target_openid = session.openid
+    should_sync_activity = is_active_conversation_session(session)
     release_lease(db, session)
     db.commit()
     try:
@@ -84,6 +87,10 @@ def finalize_relay(db, session_id, seconds, source="relay_clock", usage=None, co
             db.rollback()
         except Exception:
             pass
+    if should_sync_activity:
+        from app.utils.achievements import safe_sync_user_activity_by_openid
+
+        safe_sync_user_activity_by_openid(db, target_openid)
 
 
 def finalize_qwen(db, session_id, seconds, source="relay_clock", usage=None, complete=False):
@@ -115,10 +122,17 @@ def settle_unidentified_elevenlabs(db, session_id, openid, client_duration):
         previous = charged
     release_lease(db, session)
     balance = quota.balance_seconds
+    duration_source = session.duration_source
+    status = session.status
+    should_sync_activity = is_active_conversation_session(session)
     db.commit()
+    if should_sync_activity:
+        from app.utils.achievements import safe_sync_user_activity_by_openid
+
+        safe_sync_user_activity_by_openid(db, openid)
     return {"session_id": session_id, "provider": "elevenlabs", "consumed_seconds": previous,
-            "verified": False, "balance_seconds": balance, "duration_source": session.duration_source,
-            "status": session.status}
+            "verified": False, "balance_seconds": balance, "duration_source": duration_source,
+            "status": status}
 
 
 def recover_orphans(db, openid=None):

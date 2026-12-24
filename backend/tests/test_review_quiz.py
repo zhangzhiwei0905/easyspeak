@@ -365,6 +365,10 @@ class ReviewQuizApiTest(unittest.TestCase):
             "learn_sessions": 0,
             "review_items": 0,
             "quiz_answers": 0,
+            "camp_activities": 0,
+            "speaking_attempts": 0,
+            "conversation_sessions": 0,
+            "checkins": 0,
         })
         self.assertEqual(body["streak_sources"], [])
 
@@ -487,6 +491,10 @@ class ReviewQuizApiTest(unittest.TestCase):
             "learn_sessions": 0,
             "review_items": 0,
             "quiz_answers": 0,
+            "camp_activities": 0,
+            "speaking_attempts": 0,
+            "conversation_sessions": 0,
+            "checkins": 0,
         })
         self.assertEqual(body["streak_sources"], ["learn"])
 

@@ -379,7 +379,7 @@ export default function QuizResultBoard({
                               </span>
                             </div>
                             {item.ttsText && (
-                              <div className="row" style={{ gap: 6, flex: 'none' }}>
+                              <div className="row" style={{ gap: 10, flex: 'none' }}>
                                 {(item.ttsText.trim().split(/\s+/).length >= 3 || /[.!?]$/.test(item.ttsText.trim())) && (
                                   <SentenceFavoriteStar
                                     text={item.ttsText}

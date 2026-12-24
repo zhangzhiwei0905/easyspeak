@@ -159,8 +159,8 @@
 .conversation-history-message__actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  justify-self: start;
+  gap: 10px;
+  justify-self: end;
 }
 
 .conversation-history-message__translation {

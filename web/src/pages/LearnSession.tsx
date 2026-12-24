@@ -1358,27 +1358,27 @@ function LearnSessionInner() {
           </div>
           <DoubleClickLookupText text={itemText(exposureItem)} className="learn-card__en" />
           {exposureItem.type === 'word' && <div className="muted">{exposureItem.phonetic} · {exposureItem.part_of_speech}</div>}
-          <div className="row" style={{ gap: 12 }}>
-            <SpeakButton text={itemText(exposureItem)} size={16} preload />
-            <FavoriteStar itemType={exposureItem.type} itemId={exposureItem.id}
-              word={exposureItem.type === 'word' ? exposureItem.word : undefined} size={20} />
-          </div>
           <div className="learn-card__zh">{exposureItem.meaning}</div>
+          <div className="learn-card__actions">
+            <FavoriteStar itemType={exposureItem.type} itemId={exposureItem.id}
+              word={exposureItem.type === 'word' ? exposureItem.word : undefined} size={18} />
+            <SpeakButton text={itemText(exposureItem)} size={16} preload />
+          </div>
           {exposureItem.type === 'phrase' && exposureItem.example_en && (
             <details className="learn-card__ex" open>
               <summary>语境例句</summary>
               <DoubleClickLookupText text={exposureItem.example_en} className="serif" />
               <div className="muted">{exposureItem.example_cn}</div>
-              <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                <SpeakButton text={exposureItem.example_en} source="fish" preload />
+              <div className="learn-card__ex-actions">
                 <SentenceFavoriteStar
                   text={exposureItem.example_en}
                   translation={exposureItem.example_cn}
                   note={exposureItem.phrase}
                   sourceType="learn_example"
                   sourceLabel="每日学习 · 例句"
-                  size={14}
+                  size={15}
                 />
+                <SpeakButton text={exposureItem.example_en} source="fish" size={15} preload />
               </div>
             </details>
           )}
@@ -1386,16 +1386,16 @@ function LearnSessionInner() {
             <div className="learn-card__ex">
               <DoubleClickLookupText text={exposureItem.example} className="serif" />
               {exposureItem.example_cn && <div className="muted">{exposureItem.example_cn}</div>}
-              <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                <SpeakButton text={exposureItem.example} source="fish" preload />
+              <div className="learn-card__ex-actions">
                 <SentenceFavoriteStar
                   text={exposureItem.example}
                   translation={exposureItem.example_cn}
                   note={exposureItem.word}
                   sourceType="learn_example"
                   sourceLabel="每日学习 · 例句"
-                  size={14}
+                  size={15}
                 />
+                <SpeakButton text={exposureItem.example} source="fish" size={15} preload />
               </div>
             </div>
           )}
@@ -1507,21 +1507,25 @@ function LearnSessionInner() {
                 <DoubleClickLookupText text={itemText(recallItem)} className="learn-card__en" />
                 {recallItem.type === 'word' && <div className="muted">{recallItem.phonetic} · {recallItem.part_of_speech}</div>}
                 <div className="learn-card__zh">{recallItem.meaning}</div>
-                <SpeakButton text={itemText(recallItem)} size={16} preload />
+                <div className="learn-card__actions">
+                  <FavoriteStar itemType={recallItem.type} itemId={recallItem.id}
+                    word={recallItem.type === 'word' ? recallItem.word : undefined} size={18} />
+                  <SpeakButton text={itemText(recallItem)} size={16} preload />
+                </div>
                 {recallItem.type === 'word' && recallItem.example && (
                   <div className="learn-card__ex">
                     <DoubleClickLookupText text={recallItem.example} className="serif" />
                     {recallItem.example_cn && <div className="muted">{recallItem.example_cn}</div>}
-                    <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                      <SpeakButton text={recallItem.example} source="fish" preload />
+                    <div className="learn-card__ex-actions">
                       <SentenceFavoriteStar
                         text={recallItem.example}
                         translation={recallItem.example_cn}
                         note={recallItem.word}
                         sourceType="learn_example"
                         sourceLabel="每日学习 · 例句"
-                        size={14}
+                        size={15}
                       />
+                      <SpeakButton text={recallItem.example} source="fish" size={15} preload />
                     </div>
                   </div>
                 )}
@@ -1539,7 +1543,9 @@ function LearnSessionInner() {
               <div className="learn-card__zh" style={{ fontSize: 18, fontWeight: 600 }}>
                 {recallItem.meaning}
               </div>
-              <SpeakButton text={itemText(recallItem)} size={18} preload />
+              <div className="learn-card__actions">
+                <SpeakButton text={itemText(recallItem)} size={18} preload />
+              </div>
               <div
                 className={`slots${recallItem.stage4_quiz?.type === 'letter_select' ? ' slots--letters' : ''}`}
                 style={recallItem.stage4_quiz?.type === 'letter_select'
@@ -1720,7 +1726,7 @@ function LearnSessionInner() {
                                 <strong>例句：</strong>
                                 <DoubleClickLookupText text={w.exampleEn} />
                               </div>
-                              <div className="row" style={{ gap: 6, flex: 'none' }}>
+                              <div className="row" style={{ gap: 10, flex: 'none' }}>
                                 <SentenceFavoriteStar
                                   text={w.exampleEn}
                                   translation={w.exampleCn}

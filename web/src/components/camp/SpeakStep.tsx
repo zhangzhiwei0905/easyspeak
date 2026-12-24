@@ -250,22 +250,24 @@ export default function SpeakStep({
             )}
             {isSpeakingFeedback(currentResult.feedback) && (
               <div style={{ marginTop: 8, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <div className="row" style={{ gap: 10, alignItems: 'center' }}>
                   <span style={{ flex: 1, minWidth: 0 }}>地道说法：<strong>{currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation}</strong></span>
-                  <SentenceFavoriteStar
-                    text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
-                    translation={item.zh_prompt}
-                    note={currentResult.feedback.overall_comment_zh}
-                    sourceType="camp_ai"
-                    sourceLabel="打卡营 · AI示范"
-                    size={13}
-                  />
-                  <SpeakButton
-                    text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
-                    size={14}
-                    tier="dynamic"
-                    ariaLabel="听地道示范"
-                  />
+                  <div className="row" style={{ gap: 10, flex: 'none' }}>
+                    <SentenceFavoriteStar
+                      text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
+                      translation={item.zh_prompt}
+                      note={currentResult.feedback.overall_comment_zh}
+                      sourceType="camp_ai"
+                      sourceLabel="打卡营 · AI示范"
+                      size={13}
+                    />
+                    <SpeakButton
+                      text={currentResult.feedback.most_natural_version || currentResult.feedback.corrected_translation || ''}
+                      size={14}
+                      tier="dynamic"
+                      ariaLabel="听地道示范"
+                    />
+                  </div>
                 </div>
                 <div className="hint">{currentResult.feedback.overall_comment_zh}</div>
               </div>

@@ -347,14 +347,14 @@ export default function RoleplayStep({
               <div className="camp-bubble__status">发送失败，可点击下方重试</div>
             )}
             {msg.role === 'ai' && (
-              <div className="row" style={{ gap: 6, marginTop: 6, alignItems: 'center' }}>
-                <RoleplayReplayButton text={msg.text} />
+              <div className="camp-bubble__actions">
                 <SentenceFavoriteStar
                   text={msg.text}
                   sourceType="camp_roleplay"
                   sourceLabel="打卡营 · 对方回应"
                   size={13}
                 />
+                <RoleplayReplayButton text={msg.text} />
               </div>
             )}
           </div>
@@ -390,7 +390,7 @@ export default function RoleplayStep({
                       <div style={{ flex: 1, minWidth: 0 }}>
                         原句：<span style={{ textDecoration: 'line-through' }}>{c.said}</span> → <strong>{c.better}</strong>
                       </div>
-                      <div className="row" style={{ gap: 6, flex: 'none' }}>
+                      <div className="row" style={{ gap: 10, flex: 'none' }}>
                         <SentenceFavoriteStar
                           text={c.better}
                           note={`原句：${c.said}${c.why_zh ? ` · ${c.why_zh}` : ''}`}

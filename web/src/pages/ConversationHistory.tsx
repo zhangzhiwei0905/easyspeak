@@ -315,7 +315,6 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
                 <p>{message.text}{message.interrupted && <small>（已打断）</small>}</p>
                 {message.role === 'agent' && message.text.trim() && (
                   <div className="conversation-history-message__actions">
-                    <SpeakButton text={message.text} source="fish" tier="dynamic" size={13} ariaLabel="播放 AI 句子" />
                     <SentenceFavoriteStar
                       text={message.text}
                       translation={tr?.status === 'ready' ? tr.translation : undefined}
@@ -323,6 +322,7 @@ function HistoryDetailPage({ sessionId }: { sessionId: string }) {
                       sourceLabel="AI 对话 · 原文"
                       size={13}
                     />
+                    <SpeakButton text={message.text} source="fish" tier="dynamic" size={13} ariaLabel="播放 AI 句子" />
                   </div>
                 )}
                 {showTr && (

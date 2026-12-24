@@ -252,11 +252,11 @@ export default function CampOnboarding() {
           </div>
           {lifesavers.map((ls) => (
             <div key={ls.id} className="camp-card--flat row" style={{ gap: 10, alignItems: 'center' }}>
-              <SpeakButton text={ls.en} size={15} ariaLabel={`播放 ${ls.en}`} />
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{ls.en}</div>
                 <div className="hint" style={{ fontSize: 12 }}>{ls.zh} · {ls.when_zh}</div>
               </div>
+              <SpeakButton text={ls.en} size={15} ariaLabel={`播放 ${ls.en}`} />
             </div>
           ))}
 

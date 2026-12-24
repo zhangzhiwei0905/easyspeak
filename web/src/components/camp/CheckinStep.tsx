@@ -276,7 +276,7 @@ export default function CheckinStep({
               <div className="camp-tip-box camp-tip-box--reply" style={{ marginTop: 4 }}>
                 <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="hint" style={{ fontSize: 11 }}>修正地道表述</span>
-                  <div className="row" style={{ gap: 6 }}>
+                  <div className="row" style={{ gap: 10 }}>
                     <SentenceFavoriteStar
                       text={finalFeedback.model_expression || finalFeedback.corrected_expression}
                       translation={promptZh}
@@ -333,7 +333,7 @@ export default function CheckinStep({
                       <div style={{ fontSize: 13, fontWeight: 700 }}>{expr.en}</div>
                       <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>
                     </div>
-                    <div className="row" style={{ gap: 6, flex: 'none' }}>
+                    <div className="row" style={{ gap: 10, flex: 'none' }}>
                       <SentenceFavoriteStar
                         text={expr.en}
                         translation={expr.zh}
@@ -407,7 +407,7 @@ export default function CheckinStep({
             <div className="camp-tip-box camp-tip-box--reply">
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 12 }}>✏️ 语法与搭配修正</strong>
-                <div className="row" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 10 }}>
                   <SentenceFavoriteStar
                     text={fb.corrected_expression}
                     translation={promptZh}
@@ -432,7 +432,7 @@ export default function CheckinStep({
             <div className="camp-tip-box" style={{ background: 'var(--tint-success)' }}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 12 }}>🌟 更地道示范表述（推荐跟读）</strong>
-                <div className="row" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 10 }}>
                   <SentenceFavoriteStar
                     text={fb.model_expression}
                     translation={promptZh}

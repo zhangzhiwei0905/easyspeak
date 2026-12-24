@@ -50,8 +50,10 @@ export default function WordRow({
           {word.part_of_speech && <span className="word-row__pos">{word.part_of_speech}</span>}
           {word.phonetic && <>
             <span>{word.phonetic}</span>
-            <span className="row" style={{ gap: 6 }}>英 <SpeakButton text={word.word} accent={1} size={13} /></span>
-            <span className="row" style={{ gap: 6 }}>美 <SpeakButton text={word.word} accent={2} size={13} /></span>
+            <span className="word-row__accents">
+              <span className="row" style={{ gap: 6 }}>英 <SpeakButton text={word.word} accent={1} size={13} /></span>
+              <span className="row" style={{ gap: 6 }}>美 <SpeakButton text={word.word} accent={2} size={13} /></span>
+            </span>
           </>}
         </div>}
         meaning={word.meaning}

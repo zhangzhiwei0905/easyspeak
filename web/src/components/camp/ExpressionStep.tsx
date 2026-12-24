@@ -163,7 +163,7 @@ export default function ExpressionStep({
       <div className="camp-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span className="camp-eyebrow">{item.function_zh}</span>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 10 }}>
             <SentenceFavoriteStar
               text={plain}
               translation={renderSlotZhPlain(item.zh, activeOptZh)}
@@ -215,7 +215,7 @@ export default function ExpressionStep({
         <div className="camp-tip-box camp-tip-box--reply">
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
             <strong style={{ fontSize: 12 }}>场景例句</strong>
-            <div className="row" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 10 }}>
               <SentenceFavoriteStar
                 text={item.example}
                 note={item.function_zh}
@@ -261,19 +261,21 @@ export default function ExpressionStep({
           <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 6 }}>👂 对方可能会这样回（重点听力）：</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {item.replies.map((rep, rIdx) => (
-              <div key={rIdx} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-                <SpeakButton text={rep.en} size={14} ariaLabel={`播放对方回复 ${rIdx + 1}`} />
+              <div key={rIdx} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{rep.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>{rep.zh}</div>
                 </div>
-                <SentenceFavoriteStar
-                  text={rep.en}
-                  translation={rep.zh}
-                  sourceType="camp_expression"
-                  sourceLabel="打卡营 · 高频回应"
-                  size={13}
-                />
+                <div className="row" style={{ gap: 10, flex: 'none' }}>
+                  <SentenceFavoriteStar
+                    text={rep.en}
+                    translation={rep.zh}
+                    sourceType="camp_expression"
+                    sourceLabel="打卡营 · 高频回应"
+                    size={13}
+                  />
+                  <SpeakButton text={rep.en} size={14} ariaLabel={`播放对方回复 ${rIdx + 1}`} />
+                </div>
               </div>
             ))}
           </div>

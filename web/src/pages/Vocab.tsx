@@ -264,14 +264,16 @@ export default function Vocab() {
                         <span className="vocab-source-badge">{badge}</span>
                       </span>
                     </button>
-                    <SpeakButton text={item.text} source="fish" tier="dynamic" />
-                    <SentenceFavoriteStar
-                      text={item.text}
-                      translation={item.translation}
-                      note={item.note}
-                      sourceType={item.source_type}
-                      sourceLabel={item.source_label}
-                    />
+                    <div className="vocab-list-row__actions">
+                      <SentenceFavoriteStar
+                        text={item.text}
+                        translation={item.translation}
+                        note={item.note}
+                        sourceType={item.source_type}
+                        sourceLabel={item.source_label}
+                      />
+                      <SpeakButton text={item.text} source="fish" tier="dynamic" />
+                    </div>
                   </div>
                 )
               }
@@ -291,10 +293,12 @@ export default function Vocab() {
                     <span className="serif">{text}</span>
                     <span className="muted">{item.meaning}</span>
                   </button>
-                  <SpeakButton text={text} />
-                  {isPhraseEntry(item) || item.source !== 'dict'
-                    ? <FavoriteStar itemType={isPhraseEntry(item) ? 'phrase' : 'word'} itemId={item.id} word={'word' in item ? item.word : undefined} />
-                    : <DictFavoriteStar word={item.word} />}
+                  <div className="vocab-list-row__actions">
+                    {isPhraseEntry(item) || item.source !== 'dict'
+                      ? <FavoriteStar itemType={isPhraseEntry(item) ? 'phrase' : 'word'} itemId={item.id} word={'word' in item ? item.word : undefined} />
+                      : <DictFavoriteStar word={item.word} />}
+                    <SpeakButton text={text} />
+                  </div>
                 </div>
               )
             })}

@@ -79,16 +79,18 @@ export default function ReviewStep({
         {revealed ? (
           <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px dashed var(--color-border)' }}>
             <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-              <SpeakButton text={item.en} size={16} ariaLabel="播放发音" />
               <strong style={{ fontSize: 16, flex: 1, minWidth: 0 }}>{item.en}</strong>
-              <SentenceFavoriteStar
-                text={item.en}
-                translation={item.zh}
-                note={item.hint_zh}
-                sourceType="camp_expression"
-                sourceLabel="打卡营 · 核心表达"
-                size={14}
-              />
+              <div className="row" style={{ gap: 10, flex: 'none' }}>
+                <SentenceFavoriteStar
+                  text={item.en}
+                  translation={item.zh}
+                  note={item.hint_zh}
+                  sourceType="camp_expression"
+                  sourceLabel="打卡营 · 核心表达"
+                  size={14}
+                />
+                <SpeakButton text={item.en} size={16} ariaLabel="播放发音" />
+              </div>
             </div>
           </div>
         ) : (

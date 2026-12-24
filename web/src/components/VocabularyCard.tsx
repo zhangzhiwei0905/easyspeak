@@ -32,9 +32,9 @@ export default function VocabularyCard({
       <div className={`vocabulary-card__head ${kind === 'phrase' ? 'phrase-card__top' : 'word-row__main'}`}>
         <div className="vocabulary-card__identity">
           {title}
-          {metadata && <div className="vocabulary-card__metadata">{metadata}</div>}
         </div>
         <div className="vocabulary-card__actions">{actions}</div>
+        {metadata && <div className="vocabulary-card__metadata">{metadata}</div>}
       </div>
       {meaning && <div className={`vocabulary-card__meaning ${kind === 'phrase' ? 'phrase-card__zh' : 'word-row__zh'}`}>{meaning}</div>}
       {usage && <section className="vocabulary-card__usage vocab-detail__copy">

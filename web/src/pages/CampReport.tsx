@@ -154,19 +154,21 @@ export default function CampReport() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {final.weak_items.map((w) => (
               <div key={w.id} className="camp-card--flat row" style={{ gap: 10, alignItems: 'center' }}>
-                <SpeakButton text={w.en} size={15} ariaLabel={`播放 ${w.en}`} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 700 }}>{w.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>Day{w.day} · {w.zh}</div>
                 </div>
-                <SentenceFavoriteStar
-                  text={w.en}
-                  translation={w.zh}
-                  note={`Day ${w.day}`}
-                  sourceType="camp_expression"
-                  sourceLabel="打卡营 · 重点复练"
-                  size={13}
-                />
+                <div className="row" style={{ gap: 10, flex: 'none' }}>
+                  <SentenceFavoriteStar
+                    text={w.en}
+                    translation={w.zh}
+                    note={`Day ${w.day}`}
+                    sourceType="camp_expression"
+                    sourceLabel="打卡营 · 重点复练"
+                    size={13}
+                  />
+                  <SpeakButton text={w.en} size={15} ariaLabel={`播放 ${w.en}`} />
+                </div>
               </div>
             ))}
           </div>

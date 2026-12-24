@@ -117,27 +117,27 @@ export default function CampPhrasebook() {
               ? item.en.replace('___', customNote || '___')
               : item.en
             return (
-              <div key={item.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
-                <SpeakButton
-                  text={resolvedEn}
-                  size={14}
-                  className="camp-no-print"
-                  ariaLabel={`播放 ${resolvedEn}`}
-                />
+              <div key={item.id} className="row" style={{ gap: 10, alignItems: 'center' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 800, fontSize: 15 }}>
                     {resolvedEn}
                   </div>
                   <div className="hint" style={{ fontSize: 12 }}>{item.zh}</div>
                 </div>
-                <SentenceFavoriteStar
-                  text={resolvedEn}
-                  translation={item.zh}
-                  sourceType="camp_phrasebook"
-                  sourceLabel="打卡营 · 随身句卡"
-                  className="camp-no-print"
-                  size={13}
-                />
+                <div className="row camp-no-print" style={{ gap: 10, flex: 'none' }}>
+                  <SentenceFavoriteStar
+                    text={resolvedEn}
+                    translation={item.zh}
+                    sourceType="camp_phrasebook"
+                    sourceLabel="打卡营 · 随身句卡"
+                    size={13}
+                  />
+                  <SpeakButton
+                    text={resolvedEn}
+                    size={14}
+                    ariaLabel={`播放 ${resolvedEn}`}
+                  />
+                </div>
               </div>
             )
           })}
@@ -169,25 +169,25 @@ export default function CampPhrasebook() {
         <h2 style={{ fontSize: 15, fontWeight: 800, margin: '0 0 8px' }}>🛟 6 句救命句</h2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {data.lifesavers.map((ls) => (
-            <div key={ls.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
-              <SpeakButton
-                text={ls.en}
-                size={14}
-                className="camp-no-print"
-                ariaLabel={`播放 ${ls.en}`}
-              />
+            <div key={ls.id} className="row" style={{ gap: 10, alignItems: 'center' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{ls.en}</div>
                 <div className="hint" style={{ fontSize: 12 }}>{ls.zh}</div>
               </div>
-              <SentenceFavoriteStar
-                text={ls.en}
-                translation={ls.zh}
-                sourceType="camp_phrasebook"
-                sourceLabel="打卡营 · 随身句卡"
-                className="camp-no-print"
-                size={13}
-              />
+              <div className="row camp-no-print" style={{ gap: 10, flex: 'none' }}>
+                <SentenceFavoriteStar
+                  text={ls.en}
+                  translation={ls.zh}
+                  sourceType="camp_phrasebook"
+                  sourceLabel="打卡营 · 随身句卡"
+                  size={13}
+                />
+                <SpeakButton
+                  text={ls.en}
+                  size={14}
+                  ariaLabel={`播放 ${ls.en}`}
+                />
+              </div>
             </div>
           ))}
         </div>
@@ -200,25 +200,25 @@ export default function CampPhrasebook() {
           </h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {day.expressions.map((expr) => (
-              <div key={expr.id} className="row" style={{ gap: 8, alignItems: 'flex-start', paddingBottom: 6, borderBottom: '1px solid var(--color-border)' }}>
-                <SpeakButton
-                  text={expr.en}
-                  size={14}
-                  className="camp-no-print"
-                  ariaLabel={`播放 ${expr.en}`}
-                />
+              <div key={expr.id} className="row" style={{ gap: 10, alignItems: 'flex-start', paddingBottom: 6, borderBottom: '1px solid var(--color-border)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{expr.en}</div>
                   <div className="hint" style={{ fontSize: 12 }}>{expr.zh}</div>
                 </div>
-                <SentenceFavoriteStar
-                  text={expr.en}
-                  translation={expr.zh}
-                  sourceType="camp_phrasebook"
-                  sourceLabel="打卡营 · 随身句卡"
-                  className="camp-no-print"
-                  size={13}
-                />
+                <div className="row camp-no-print" style={{ gap: 10, flex: 'none' }}>
+                  <SentenceFavoriteStar
+                    text={expr.en}
+                    translation={expr.zh}
+                    sourceType="camp_phrasebook"
+                    sourceLabel="打卡营 · 随身句卡"
+                    size={13}
+                  />
+                  <SpeakButton
+                    text={expr.en}
+                    size={14}
+                    ariaLabel={`播放 ${expr.en}`}
+                  />
+                </div>
               </div>
             ))}
           </div>

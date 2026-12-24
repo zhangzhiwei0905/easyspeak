@@ -1904,3 +1904,153 @@ test('16. ExpressionStep auto-plays cards, camp buttons show loading/playing sta
     return plays.some((u) => u.includes('/audio/error-20261106.mp3'))
   }).toBe(true)
 })
+
+test('14. Finished camp hides home card and limits practice/routes to read-only report and phrasebook', async ({ page }) => {
+  await mockApp(page)
+  const finishedEnrollment = {
+    status: 'finished',
+    channel: 'free',
+    destination: 'Tokyo',
+    depart_window: '1m',
+    level: 'basic',
+    current_day: 7,
+    completed_days: 7,
+    start_date: '2026-12-17',
+    expires_on: '2026-12-23',
+    days_left: 0,
+    today_done: true,
+    today_steps_done: ['weak_review', 'final', 'checkin'],
+    makeup_used: false,
+    makeup_available: false,
+    unlock_all: false,
+    baseline: { score: 55, scenes_ready: 2 },
+    final: {
+      task: 100, intel: 75, resp: 85, fluency: 85, total: 88, level: 'excellent',
+      scenes_ready: 7, scenes_total: 7, weak_items: [],
+    },
+    finished_at: '2026-12-23T15:21:09Z',
+  }
+  const campMeta = {
+    slug: 'travel',
+    episode: 1,
+    icon: '✈️',
+    title: '出国旅行 7 天口语打卡营',
+    short_title: '出国旅行',
+    eyebrow_en: 'TRAVEL CAMP',
+    subtitle: '7 天搞定值机、入境、点餐与突发应对',
+    level_tag: 'A2–B1',
+    context_label_zh: '目的地',
+    phrasebook_title_zh: '旅行随身句卡',
+    price_cents: 0,
+    original_price_cents: 990,
+    price_configured: true,
+    release_status: 'public',
+    can_enroll: true,
+    preview_only: false,
+  }
+  await page.route('**/api/v1/camp/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname.replace('/api/v1/camp', '')
+    const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
+    if (pathname === '/me') return json({ visible: true, camps: [{ ...campMeta, enrollment: finishedEnrollment }] })
+    if (pathname === '/travel') return json({ ...campMeta, window_days: 7, makeup_extend_days: 3, syllabus: [], steps_overview: [], rules_zh: [], fit_zh: [], not_fit_zh: [], enrollment: finishedEnrollment })
+    if (pathname === '/travel/home') {
+      return json({
+        camp: campMeta,
+        enrollment: finishedEnrollment,
+        destinations: [{ key: 'Tokyo', label_zh: '东京' }],
+        depart_windows: [{ key: '1m', label_zh: '1 个月内' }],
+        days: Array.from({ length: 8 }, (_, day) => ({
+          day,
+          title: day === 0 ? '开营' : `第 ${day} 天`,
+          icon: '🎯',
+          subtitle: `场景 ${day}`,
+          can_do: '',
+          state: 'done',
+          steps_done: [],
+          total_steps: 6,
+          score: 88,
+          completed_at: '2026-12-23T15:21:09Z',
+        })),
+        expires_on: '2026-12-23',
+        days_left: 0,
+        makeup_available: false,
+        rules_zh: [],
+      })
+    }
+    if (pathname === '/travel/days/0' || pathname === '/travel/days/1') {
+      return json({ detail: { code: 'camp_finished', message: '本训练营已结营，无法重新学习，可查看成绩单与随身句卡' } }, 403)
+    }
+    if (pathname === '/travel/report') {
+      return json({
+        camp: campMeta,
+        enrollment: finishedEnrollment,
+        baseline: finishedEnrollment.baseline,
+        final: finishedEnrollment.final,
+        day_scores: Array.from({ length: 7 }, (_, i) => ({ day: i + 1, title: `Day ${i + 1}`, icon: '🎯', score: 88, completed: true })),
+        retake_allowed: false,
+        reward_granted: true,
+        certificate: {
+          nickname: 'Alice',
+          date: '2026-12-23',
+          level: 'excellent',
+          destination: 'Tokyo',
+          destination_zh: '东京',
+          context_label_zh: '目的地',
+          camp_title: campMeta.title,
+        },
+      })
+    }
+    if (pathname === '/travel/phrasebook') {
+      return json({
+        camp: campMeta,
+        enrollment_status: 'finished',
+        destination: 'Tokyo',
+        destination_zh: '东京',
+        lifesavers: [{ id: 'ls1', en: 'Could you speak slowly?', zh: '能说慢一点吗？', when_zh: '听不清时' }],
+        emergency: [{ id: 'em1', en: 'I need help.', zh: '我需要帮助。' }],
+        days: [{ day: 1, title: '机场值机', icon: '🛫', expressions: [{ id: 'e1', en: 'Window seat, please.', zh: '请给我靠窗位。', tip_zh: '' }] }],
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // 1. Home renders NO camp entry/progress card
+  await page.goto('/')
+  await expect(page.locator('.camp-entry')).toHaveCount(0)
+
+  // 2. Practice center shows finished record with report & phrasebook only (no 进入营地)
+  await page.goto('/practice/camp')
+  const finishedCard = page.getByLabel('出国旅行 7 天口语打卡营结营记录')
+  await expect(finishedCard).toBeVisible()
+  await expect(finishedCard).toContainText('已结营')
+  await expect(finishedCard).toContainText('结营得分 88 分')
+  await expect(page.getByRole('button', { name: /进入营地/ })).toHaveCount(0)
+
+  // 3. Report & phrasebook navigation work, no retake button
+  await finishedCard.getByRole('button', { name: /查看成绩单/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/report/)
+  await expect(page.getByRole('button', { name: /重测/ })).toHaveCount(0)
+  await page.getByRole('button', { name: /打开旅行随身句卡/ }).click()
+  await expect(page).toHaveURL(/\/camp\/travel\/phrasebook/)
+  await expect(page.getByText('Window seat, please.')).toBeVisible()
+  await expect(page.getByRole('button', { name: '查看结营成绩单' })).toBeVisible()
+
+  // 4. Direct /camp/travel/home is read-only with zero clickable Day 1..7 buttons
+  await page.goto('/camp/travel/home')
+  await expect(page.getByRole('region', { name: '结营学习记录' })).toBeVisible()
+  await expect(page.locator('.camp-route button')).toHaveCount(0)
+
+  // 5. Direct /camp/travel/day/1 shows graduation locked view
+  await page.goto('/camp/travel/day/1')
+  await expect(page.getByRole('heading', { name: '本训练营已结营' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '查看成绩单' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '随身句卡' })).toBeVisible()
+
+  // 6. Direct /camp/travel and /camp/travel/start redirect to /camp/travel/report
+  await page.goto('/camp/travel')
+  await expect(page).toHaveURL(/\/camp\/travel\/report/)
+  await page.goto('/camp/travel/start')
+  await expect(page).toHaveURL(/\/camp\/travel\/report/)
+})

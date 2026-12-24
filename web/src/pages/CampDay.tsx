@@ -36,6 +36,7 @@ export default function CampDay() {
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [lockedMsg, setLockedMsg] = useState<string | null>(null)
+  const [finishedLocked, setFinishedLocked] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [stepIdx, setStepIdx] = useState(0)
   const [doneSet, setDoneSet] = useState<Set<string>>(() => new Set())
@@ -61,9 +62,15 @@ export default function CampDay() {
     setError(null)
     setNotFound(false)
     setLockedMsg(null)
+    setFinishedLocked(false)
     campApi
       .getDay(dayNum, slug)
       .then((res) => {
+        if (res.enrollment.status === 'finished') {
+          setFinishedLocked(true)
+          setLockedMsg('本训练营已结营，无法重新学习')
+          return
+        }
         setData(res)
         const done = new Set(res.progress.steps_done)
         setDoneSet(done)
@@ -85,7 +92,12 @@ export default function CampDay() {
           }
           setNotFound(true)
         } else if (caught instanceof ApiError && caught.status === 403) {
-          setLockedMsg(getApiErrorMessage(caught, '该天课程尚未解锁'))
+          if (getApiErrorCode(caught) === 'camp_finished') {
+            setFinishedLocked(true)
+            setLockedMsg(getApiErrorMessage(caught, '本训练营已结营，无法重新学习'))
+          } else {
+            setLockedMsg(getApiErrorMessage(caught, '该天课程尚未解锁'))
+          }
         } else {
           setError(getApiErrorMessage(caught, '加载课程失败'))
         }
@@ -150,6 +162,47 @@ export default function CampDay() {
     )
   }
   if (lockedMsg) {
+    if (finishedLocked) {
+      return (
+        <div className="camp-shell camp-shell--padded">
+          <div className="camp-scroll" data-scroll-root="true">
+            <div className="camp-page camp-page--in-shell">
+              <Navbar title={`Day ${dayNum}`} onBack={() => navigate('/practice/camp', { replace: true })} />
+              <div className="camp-card" style={{ textAlign: 'center', padding: 28, marginTop: 20 }}>
+                <div style={{ fontSize: 32, marginBottom: 8 }} aria-hidden>🏅</div>
+                <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>本训练营已结营</h2>
+                <p className="hint" style={{ fontSize: 13, margin: '0 0 16px' }}>
+                  结营后无法重新学习课程，你可以随时查看成绩单与随身句卡复习核心表达。
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="camp-btn camp-btn--primary camp-btn--block"
+                    onClick={() => navigate(`/camp/${slug}/report`, { replace: true })}
+                  >
+                    查看成绩单
+                  </button>
+                  <button
+                    type="button"
+                    className="camp-btn camp-btn--ghost camp-btn--block"
+                    onClick={() => navigate(`/camp/${slug}/phrasebook`, { replace: true })}
+                  >
+                    随身句卡
+                  </button>
+                  <button
+                    type="button"
+                    className="camp-btn camp-btn--ghost camp-btn--block"
+                    onClick={() => navigate('/practice/camp', { replace: true })}
+                  >
+                    返回训练营
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )
+    }
     return (
       <div className="camp-shell camp-shell--padded">
         <div className="camp-scroll" data-scroll-root="true">

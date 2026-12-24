@@ -55,10 +55,13 @@ export default function CampPhrasebook() {
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
+    const fallback = data?.enrollment_status === 'finished' ? '/practice/camp' : `/camp/${slug}/home`
     backTo(
       navigate,
       location,
-      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : `/camp/${slug}/home`,
+      prev?.pathname === '/' || prev?.pathname === '/practice/camp' || prev?.pathname === `/camp/${slug}/report`
+        ? prev.pathname
+        : fallback,
     )
   }
 
@@ -221,6 +224,18 @@ export default function CampPhrasebook() {
           </div>
         </section>
       ))}
+
+      {data.enrollment_status === 'finished' && (
+        <div className="camp-no-print">
+          <button
+            type="button"
+            className="camp-btn camp-btn--primary camp-btn--block"
+            onClick={() => navigate(`/camp/${slug}/report`)}
+          >
+            查看结营成绩单
+          </button>
+        </div>
+      )}
     </div>
   )
 }

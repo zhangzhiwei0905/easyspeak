@@ -62,6 +62,7 @@ export default function CampEntryCard() {
   }, [me.visible, camp, enrollment, dismissed, dateKey])
 
   if (!me.visible || !camp) return null
+  if (enrollment?.status === 'finished') return null
 
   const slug = camp.slug || 'travel'
   const icon = camp.icon || '✈️'
@@ -134,42 +135,6 @@ export default function CampEntryCard() {
             onClick={() => navigate(`/camp/${slug}/home`)}
           >
             查看路线
-          </button>
-        </div>
-      </section>
-    )
-  }
-
-  if (enrollment.status === 'finished') {
-    const ready = enrollment.final?.scenes_ready ?? 7
-    const levelText = enrollment.final?.level === 'excellent'
-      ? '优秀通关'
-      : enrollment.final?.level === 'pass'
-        ? '已通关'
-        : '可免费重测'
-    return (
-      <section className="camp-card camp-entry" aria-label={`${camp.title}已结营`}>
-        <div className="camp-entry__body">
-          <div className="camp-eyebrow">{eyebrow} · 已结营（{levelText}）</div>
-          <h2 className="camp-entry__title">独立搞定场景 {ready}/7 · 随身句卡已解锁</h2>
-          <p className="camp-entry__sub">
-            {camp.title} · {enrollment.destination ? (DEST_ZH[enrollment.destination] || enrollment.destination) : '已设目标'}
-          </p>
-        </div>
-        <div className="camp-entry__price-row">
-          <button
-            type="button"
-            className="camp-btn camp-btn--primary"
-            onClick={() => navigate(`/camp/${slug}/report`)}
-          >
-            查看成绩单 <ArrowRight size={15} />
-          </button>
-          <button
-            type="button"
-            className="camp-btn camp-btn--ghost"
-            onClick={() => navigate(`/camp/${slug}/phrasebook`)}
-          >
-            随身句卡
           </button>
         </div>
       </section>

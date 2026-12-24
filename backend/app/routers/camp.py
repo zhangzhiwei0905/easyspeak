@@ -225,14 +225,18 @@ def _camp_client_meta(db: Session, user: User, camp: dict[str, Any], cfg: dict[s
     }
 
 
+def _require_not_finished(enrollment: CampEnrollment) -> None:
+    if enrollment.status == "finished":
+        raise _err(403, "camp_finished", "本训练营已结营，无法重新学习，可查看成绩单与随身句卡")
+
+
 def _require_day_access(enrollment: CampEnrollment, day: int, *, allow_retake: bool = False) -> None:
+    _require_not_finished(enrollment)
     if day not in STEPS_BY_DAY:
         raise _err(404, "day_not_found", "课程天数不存在")
     if day == 0:
         return
     if is_day_unlocked(enrollment, day):
-        return
-    if allow_retake and day == 7 and final_retake_allowed(enrollment):
         return
     raise _err(403, "day_locked", "该天课程尚未解锁")
 
@@ -419,6 +423,7 @@ def save_camp_onboarding(
 ):
     _no_store(response)
     camp, enrollment = _require_enrolled(db, user, slug)
+    _require_not_finished(enrollment)
     valid_destinations = {item["key"] for item in camp["destinations"]}
     valid_windows = {item["key"] for item in camp["depart_windows"]}
     if payload.destination not in valid_destinations:
@@ -985,6 +990,7 @@ async def roleplay_user_turn(
 ):
     _no_store(response)
     camp, enrollment = _require_enrolled(db, user, slug)
+    _require_not_finished(enrollment)
     session = (
         db.query(CampRoleplaySession)
         .filter(
@@ -1119,6 +1125,7 @@ async def finish_roleplay(
 ):
     _no_store(response)
     camp, enrollment = _require_enrolled(db, user, slug)
+    _require_not_finished(enrollment)
     session = (
         db.query(CampRoleplaySession)
         .filter(
@@ -1188,6 +1195,33 @@ def checkin_camp_day(
 ):
     _no_store(response)
     camp, enrollment = _require_enrolled(db, user, slug)
+    if day == 7 and enrollment.status == "finished":
+        prog = (
+            db.query(CampDayProgress)
+            .filter(CampDayProgress.enrollment_id == enrollment.id, CampDayProgress.day == 7)
+            .first()
+        )
+        saved_final: dict[str, Any] = {}
+        if enrollment.final_json:
+            try:
+                parsed_final = json.loads(enrollment.final_json)
+                if isinstance(parsed_final, dict):
+                    saved_final = parsed_final
+            except (TypeError, ValueError):
+                saved_final = {}
+        cached_score = (
+            prog.score
+            if prog is not None and prog.score is not None
+            else int(saved_final.get("total") or 0)
+        )
+        return {
+            "completed": True,
+            "finished": True,
+            "reward_seconds": 0,
+            "score": cached_score,
+            "final": saved_final,
+            "enrollment": enrollment_summary(db, enrollment),
+        }
     _require_day_access(enrollment, day)
     prog = get_or_create_day_progress(db, enrollment.id, day)
     steps = _load_steps(prog)
@@ -1255,6 +1289,7 @@ def checkin_camp_day(
         if all_done:
             enrollment.status = "finished"
             enrollment.finished_at = enrollment.finished_at or utc_now()
+            db.flush()
             reward_seconds = grant_camp_completion_reward(db, enrollment)
 
         checkin_feedback: Optional[dict[str, Any]] = None
@@ -1343,6 +1378,7 @@ def checkin_camp_day(
     if all_done:
         enrollment.status = "finished"
         enrollment.finished_at = enrollment.finished_at or utc_now()
+        db.flush()
         reward_seconds = grant_camp_completion_reward(db, enrollment)
     db.flush()
     sync_user_activity_and_achievements(user, db, datetime.now(timezone.utc))
@@ -1437,6 +1473,7 @@ def get_camp_phrasebook(
         )
     return {
         "camp": _camp_client_meta(db, user, camp, cfg),
+        "enrollment_status": enrollment.status,
         "destination": raw_dest or ctx,
         "destination_zh": display_context_zh(camp, raw_dest, for_phrasebook=True),
         "lifesavers": day0["lifesavers"],

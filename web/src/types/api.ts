@@ -1659,6 +1659,7 @@ export interface CampReportResponse {
 
 export interface CampPhrasebookResponse {
   camp?: CampClientMeta
+  enrollment_status?: CampStatus
   destination: string
   destination_zh: string
   lifesavers: Array<{ id: string; en: string; zh: string; when_zh: string }>

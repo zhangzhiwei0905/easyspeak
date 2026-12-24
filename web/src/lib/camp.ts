@@ -85,7 +85,7 @@ export function pickPrimaryCamp(camps: CampUserBrief[]): CampUserBrief | undefin
   return (
     camps.find((c) => c.enrollment && (c.enrollment.status === 'active' || c.enrollment.status === 'onboarding')) ??
     camps.find((c) => !c.enrollment && !c.preview_only && c.can_enroll !== false) ??
-    camps.find((c) => Boolean(c.enrollment))
+    camps.find((c) => c.enrollment && c.enrollment.status !== 'finished')
   )
 }
 

@@ -269,32 +269,39 @@ def refresh_enrollment_expiry(
     progress_map: Optional[dict[int, CampDayProgress]] = None,
 ) -> None:
     today = today or camp_today()
-    if (
-        enrollment.status == "active"
-        and enrollment.expires_on is not None
-        and today > enrollment.expires_on
-    ):
+    is_past_expiry = (
+        enrollment.expires_on is not None and today > enrollment.expires_on
+    )
+    if enrollment.status in ("active", "expired") and (progress_map is not None or is_past_expiry):
         pmap = progress_map if progress_map is not None else progress_map_for(db, enrollment.id)
         all_done = all(
             pmap.get(d) is not None and pmap[d].completed_at is not None
             for d in range(1, 8)
         )
-        if not all_done:
+        if all_done:
+            enrollment.status = "finished"
+            enrollment.finished_at = enrollment.finished_at or max(
+                pmap[d].completed_at for d in range(1, 8)
+            )
+            db.commit()
+            return
+        if enrollment.status == "active" and is_past_expiry:
             enrollment.status = "expired"
             db.commit()
 
 
 def is_day_unlocked(enrollment: CampEnrollment, day: int, today: Optional[date] = None) -> bool:
     today = today or camp_today()
+    if enrollment.status == "finished":
+        return False
     if day == 0:
         return True
     if day < 1 or day > 7:
         return False
-    if enrollment.status not in ("active", "finished"):
+    if enrollment.status != "active":
         return False
-    if enrollment.status != "finished":
-        if enrollment.expires_on is None or today > enrollment.expires_on:
-            return False
+    if enrollment.expires_on is None or today > enrollment.expires_on:
+        return False
     if enrollment.unlock_all:
         return True
     if enrollment.start_date is None:
@@ -882,6 +889,8 @@ def grant_camp_completion_reward(db: Session, enrollment: CampEnrollment) -> int
     """Grant 10 minutes AI conversation quota once on camp completion."""
     if enrollment.reward_granted_at is not None:
         return 0
+    # Flush dirty enrollment fields (status='finished', finished_at) before lock_quota calls expire_all().
+    db.flush()
     ensure_quota(db, enrollment.openid, commit=False)
     quota = lock_quota(db, enrollment.openid)
     db.refresh(enrollment)
@@ -919,10 +928,4 @@ def dump_tasks_payload(tasks: dict[str, bool], meta: Optional[dict[str, Any]] = 
 
 
 def final_retake_allowed(enrollment: CampEnrollment, now: Optional[datetime] = None) -> bool:
-    if enrollment.status != "finished" or enrollment.finished_at is None or not enrollment.final_json:
-        return False
-    final_data = _load_json(enrollment.final_json, {})
-    if final_data.get("level") != "retry":
-        return False
-    now = now or utc_now()
-    return now <= enrollment.finished_at + timedelta(days=3)
+    return False

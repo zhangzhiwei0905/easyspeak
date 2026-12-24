@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, BookMarked, RotateCcw } from 'lucide-react'
+import { ArrowRight, BookMarked } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import SentenceFavoriteStar from '../components/SentenceFavoriteStar'
 import SpeakButton from '../components/SpeakButton'
@@ -58,10 +58,11 @@ export default function CampReport() {
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
+    const fallback = data?.enrollment.status === 'finished' ? '/practice/camp' : `/camp/${slug}/home`
     backTo(
       navigate,
       location,
-      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : `/camp/${slug}/home`,
+      prev?.pathname === '/' || prev?.pathname === '/practice/camp' ? prev.pathname : fallback,
     )
   }
 
@@ -69,7 +70,7 @@ export default function CampReport() {
   if (loading) return <div className="camp-page"><Navbar title="结营成绩单" onBack={goBack} /><LoadingDots /></div>
   if (error || !data) return <div className="camp-page"><Navbar title="结营成绩单" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
-  const { baseline, final, day_scores, retake_allowed, reward_granted, certificate, camp } = data
+  const { baseline, final, day_scores, reward_granted, certificate, camp } = data
   const badge = LEVEL_BADGE[certificate.level] || LEVEL_BADGE.in_progress
   const campTitle = certificate.camp_title || camp?.title || '7 天口语打卡营'
   const contextLabel = certificate.context_label_zh || camp?.context_label_zh || '目的地'
@@ -180,15 +181,6 @@ export default function CampReport() {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {retake_allowed && (
-          <button
-            type="button"
-            className="camp-btn camp-btn--primary camp-btn--block"
-            onClick={() => navigate(`/camp/${slug}/day/7`)}
-          >
-            <RotateCcw size={15} /> 3 天内免费重测一次
-          </button>
-        )}
         <button
           type="button"
           className="camp-btn camp-btn--ghost camp-btn--block"

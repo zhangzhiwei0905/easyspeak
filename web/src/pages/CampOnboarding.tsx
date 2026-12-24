@@ -10,6 +10,7 @@ import SpeakStep from '../components/camp/SpeakStep'
 import { ApiError } from '../lib/api'
 import {
   campApi,
+  getApiErrorCode,
   getApiErrorMessage,
   invalidateCampMe,
   trackCamp,
@@ -41,6 +42,10 @@ export default function CampOnboarding() {
     campApi
       .getDay(0, slug)
       .then((res) => {
+        if (res.enrollment.status === 'finished') {
+          navigate(`/camp/${slug}/report`, { replace: true })
+          return
+        }
         setDayData(res)
         const destChoices = res.content.destinations ?? []
         const winChoices = res.content.depart_windows ?? []
@@ -65,6 +70,9 @@ export default function CampOnboarding() {
             return
           }
           setNotFound(true)
+        } else if (caught instanceof ApiError && caught.status === 403 && getApiErrorCode(caught) === 'camp_finished') {
+          navigate(`/camp/${slug}/report`, { replace: true })
+          return
         } else {
           setError(getApiErrorMessage(caught, '加载开营信息失败'))
         }

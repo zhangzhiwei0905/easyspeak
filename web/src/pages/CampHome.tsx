@@ -55,7 +55,8 @@ export default function CampHome() {
 
   const goBack = () => {
     const prev = getPreviousRouteEntry(location)
-    backTo(navigate, location, prev?.pathname === '/practice/camp' ? '/practice/camp' : '/')
+    const fallback = data?.enrollment.status === 'finished' ? '/practice/camp' : '/'
+    backTo(navigate, location, prev?.pathname === '/practice/camp' ? '/practice/camp' : fallback)
   }
 
   if (notFound) return <CampUnavailable title="7 天口语打卡营" />
@@ -85,6 +86,90 @@ export default function CampHome() {
     }
   }
 
+  if (enrollment.status === 'finished') {
+    const finishedDate = enrollment.finished_at?.slice(0, 10)
+    const levelLabel = enrollment.final?.level === 'excellent'
+      ? '优秀通关'
+      : enrollment.final?.level === 'pass'
+        ? '顺利通关'
+        : null
+    return (
+      <div className="camp-page">
+        <Navbar title={campTitle} onBack={goBack} />
+
+        <section className="camp-card camp-card--dark">
+          <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, opacity: 0.85 }}>
+            <span>{camp?.icon || '🛫'} {contextLabel}：{destLabel} · {enrollment.level === 'advanced' ? '进阶版' : '基础版'}</span>
+            <span>已结营</span>
+          </div>
+
+          <div className="row" style={{ alignItems: 'flex-end', gap: 6, marginTop: 10 }}>
+            <strong style={{ fontSize: 36, lineHeight: 1 }}>7</strong>
+            <span style={{ fontSize: 14, opacity: 0.85, marginBottom: 4 }}>/ 7 课已完成</span>
+            <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: 12 }}>
+              {enrollment.final?.total != null && (
+                <div>结营得分 {enrollment.final.total} 分{levelLabel ? ` · ${levelLabel}` : ''}</div>
+              )}
+              {finishedDate && <div style={{ opacity: 0.75 }}>{finishedDate} 结营</div>}
+            </div>
+          </div>
+
+          <div className="camp-entry__segs" style={{ marginTop: 12 }}>
+            {days.filter((d) => d.day >= 1).map((d) => (
+              <div
+                key={d.day}
+                className="camp-seg"
+                style={{ background: 'var(--color-mint)' }}
+              />
+            ))}
+          </div>
+
+          <div style={{ fontSize: 12, opacity: 0.85, marginTop: 10 }}>
+            本训练营已结营，无法重新学习，可随时查看成绩单与随身句卡。
+          </div>
+        </section>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button
+            type="button"
+            className="camp-btn camp-btn--primary"
+            onClick={() => navigate(`/camp/${slug}/report`)}
+          >
+            <Medal size={15} /> 查看成绩单
+          </button>
+          <button
+            type="button"
+            className="camp-btn camp-btn--ghost"
+            onClick={() => navigate(`/camp/${slug}/phrasebook`)}
+          >
+            <BookMarked size={15} /> 随身句卡
+          </button>
+        </div>
+
+        <section aria-label="结营学习记录">
+          <h2 style={{ fontSize: 16, fontWeight: 800, margin: '4px 0 10px' }}>结营记录</h2>
+          <div className="camp-route">
+            {days.filter((d) => d.day >= 1).map((d) => (
+              <div key={d.day} className="camp-route__item">
+                <div className="camp-route__dot is-done">{d.day}</div>
+                <div className="camp-card--flat camp-route__btn" style={{ cursor: 'default' }}>
+                  <span style={{ fontSize: 22 }} aria-hidden>{d.icon}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 14 }}>{d.title}</div>
+                    <div className="hint" style={{ fontSize: 12 }}>{d.subtitle}</div>
+                  </div>
+                  <span className="camp-route__badge is-done">
+                    ✓ 已完成{d.score !== null ? ` · ${d.score}分` : ''}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    )
+  }
+
   return (
     <div className="camp-page">
       <Navbar title={campTitle} onBack={goBack} />
@@ -93,13 +178,11 @@ export default function CampHome() {
         <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, opacity: 0.85 }}>
           <span>{camp?.icon || '🛫'} {contextLabel}：{destLabel} · {enrollment.level === 'advanced' ? '进阶版' : '基础版'}</span>
           <span>
-            {enrollment.status === 'finished'
-              ? '已结营'
-              : enrollment.status === 'expired'
-                ? '已过期'
-                : days_left !== null
-                  ? `营期剩余 ${days_left} 天`
-                  : ''}
+            {enrollment.status === 'expired'
+              ? '已过期'
+              : days_left !== null
+                ? `营期剩余 ${days_left} 天`
+                : ''}
           </span>
         </div>
 

@@ -39,7 +39,12 @@ export default function CampLanding() {
       .getLanding(slug)
       .then((res) => {
         if (res.enrollment) {
-          navigate(res.enrollment.status === 'onboarding' ? `/camp/${slug}/start` : `/camp/${slug}/home`, { replace: true })
+          const target = res.enrollment.status === 'onboarding'
+            ? `/camp/${slug}/start`
+            : res.enrollment.status === 'finished'
+              ? `/camp/${slug}/report`
+              : `/camp/${slug}/home`
+          navigate(target, { replace: true })
           return
         }
         setData(res)

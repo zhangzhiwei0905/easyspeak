@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.20',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-25 15:16:02',
+    summary: '升级 AI 实时对话译文为「按句抢跑 + 纯文本流式」管道（LiveTranslationPipeline），显著降低首字等待延迟：1. 后端新增 LiveTranslationPipeline 与纯文本流式翻译接口，AI 说话期间按句切分（跳过 Mr./Dr./e.g./小数与缩写）抢跑翻译前序完整句，回合收尾仅补翻尾部并携带前文上下文，流式输出按 45ms/6 字节流，复用既有数据库译文缓存并做并发/限流与异常隔离；2. 三大语音中继（gemini_duplex_relay / gemini_relay / qwen_relay）在 ready 事件声明 live_translation 能力，实时推送 translation 流式事件（队列高水位时优先丢弃中间增量），并支持 translation_pref 控制帧实时开关同步；3. 前端对话气泡支持 streaming 流式渐进展示与闪烁光标（兼容 prefers-reduced-motion），对 WS 实时译文回合跳过重复 REST 请求并提供 1.8s REST 自动兜底，中途开启译文时同步发送 translation_pref 并自动回填历史已定稿气泡。',
+  },
+  {
     version: '0.29.19',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-25 14:43:28',

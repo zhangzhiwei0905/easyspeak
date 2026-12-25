@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.19 self-service account deletion and admin churn analytics', () => {
+test('current release notes describe v0.29.20 live streaming conversation translation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.19')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-25 14:43:28')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.20')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-25 15:16:02')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['注销账号', 'POST /api/v1/user/account/delete', 'account_deletions', '注销记录', '反馈填写率', '回流重注', '隐私政策']) {
+  for (const change of ['按句抢跑', '纯文本流式', 'LiveTranslationPipeline', 'translation_pref', '1.8s REST', '数据库译文缓存', '自动回填']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.19 release notes describe v0.29.19 self-service account deletion and admin churn analytics', () => {
+  const v02919 = APP_CHANGELOG.find((entry) => entry.version === '0.29.19')
+  expect(v02919?.date).toBe('2026-12-25 14:43:28')
+  expect(v02919?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['注销账号', 'POST /api/v1/user/account/delete', 'account_deletions', '注销记录', '反馈填写率', '回流重注', '隐私政策']) {
+    expect(v02919?.summary).toContain(change)
   }
 })
 

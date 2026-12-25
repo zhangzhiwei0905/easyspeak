@@ -7,7 +7,7 @@ import os
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "EasySpeak API"
-    APP_VERSION: str = "0.29.20"
+    APP_VERSION: str = "0.29.21"
     DEBUG: bool = True
 
     # Database (PostgreSQL required, configure in .env)

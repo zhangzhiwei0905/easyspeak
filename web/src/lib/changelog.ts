@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.21',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-26 00:05:28',
+    summary: '升级 AI 实时对话译文为丝滑「自适应逐字打字机」体验并消除末句等待延迟：1. 前端新增 LiveTranslationText 自适应打字机组件与首字等待光标占位，按待吐字数（28ms/20ms/13ms）动态平滑推进、重译自动对齐最长公共前缀、ready 态余字平滑收尾后再收起光标，并补充 4.5s 终态流式 REST 兜底（兼容 prefers-reduced-motion）；2. 后端优化 extract_prefetch_segment 与 LiveTranslationPipeline，对问号/感叹号等句末标点无尾随空格即时抢跑、句号 120ms 微防抖抢跑（含小数与缩写保护）、长句（>=42 字符）安全意群子句提前切分与中文逗号智能去重衔接，回合收尾尾部为空时零重复调用秒回 ready，流式推送细化至 25ms/3 字符；3. 三大语音中继建连及中途开启译文时异步预热翻译供应商 HTTP/TLS 连接池（prewarm_provider_connection），消除首句冷启动毛刺。',
+  },
+  {
     version: '0.29.20',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-25 15:16:02',

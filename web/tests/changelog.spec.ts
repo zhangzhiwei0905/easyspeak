@@ -2,13 +2,22 @@ import { test, expect } from '@playwright/test'
 import { APP_CHANGELOG, LATEST_CHANGELOG } from '../src/lib/changelog'
 import { mockApp } from './fixtures'
 
-test('current release notes describe v0.29.20 live streaming conversation translation', () => {
+test('current release notes describe v0.29.21 adaptive typewriter live translation', () => {
   expect(APP_CHANGELOG[0]).toBe(LATEST_CHANGELOG)
-  expect(LATEST_CHANGELOG.version).toBe('0.29.20')
-  expect(LATEST_CHANGELOG.date).toBe('2026-12-25 15:16:02')
+  expect(LATEST_CHANGELOG.version).toBe('0.29.21')
+  expect(LATEST_CHANGELOG.date).toBe('2026-12-26 00:05:28')
   expect(LATEST_CHANGELOG.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
-  for (const change of ['按句抢跑', '纯文本流式', 'LiveTranslationPipeline', 'translation_pref', '1.8s REST', '数据库译文缓存', '自动回填']) {
+  for (const change of ['自适应逐字打字机', 'LiveTranslationText', '120ms', 'extract_prefetch_segment', 'prewarm_provider_connection', '4.5s']) {
     expect(LATEST_CHANGELOG.summary).toContain(change)
+  }
+})
+
+test('historical 0.29.20 release notes describe v0.29.20 live streaming conversation translation', () => {
+  const v02920 = APP_CHANGELOG.find((entry) => entry.version === '0.29.20')
+  expect(v02920?.date).toBe('2026-12-25 15:16:02')
+  expect(v02920?.date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  for (const change of ['按句抢跑', '纯文本流式', 'LiveTranslationPipeline', 'translation_pref', '1.8s REST', '数据库译文缓存', '自动回填']) {
+    expect(v02920?.summary).toContain(change)
   }
 })
 

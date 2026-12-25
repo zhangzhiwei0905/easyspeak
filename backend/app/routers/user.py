@@ -2,14 +2,17 @@
 
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User, UserNotificationLog, UserPushToken
 from app.routers.auth import get_current_user
 from app.schemas.user import (
+    AccountDeleteRequest,
+    AccountDeleteResponse,
     PushTestResponse,
     PushTokenRegisterRequest,
     PushTokenRegisterResponse,
@@ -19,7 +22,14 @@ from app.schemas.user import (
     UserPreferencesResponse,
     UserPreferencesUpdate,
 )
+from app.utils.account_deletion import (
+    build_account_deletion_record,
+    has_live_conversation_lock,
+    normalize_deletion_feedback,
+    purge_user_owned_data,
+)
 from app.utils.apns import is_apns_configured
+from app.utils.client_platform import detect_client_platform
 from app.utils.push_notifications import dispatch_push_to_user
 from app.utils.reminder_plan import (
     cancel_future_user_notifications,
@@ -27,7 +37,7 @@ from app.utils.reminder_plan import (
     normalize_hhmm,
 )
 from app.utils.achievements import collect_achievements, lock_achievement_user
-from app.utils.activity import activity_snapshot
+from app.utils.activity import activity_snapshot, utc_iso
 from app.utils.difficulty import (
     CURRENT_SURVEY_VERSION,
     cefr_for_difficulty,
@@ -286,3 +296,50 @@ def send_test_push(
         reason = res.get("last_reason") or res.get("skipped") or "未找到可用的 iOS 设备令牌"
         return PushTestResponse(ok=False, sent_count=0, detail=str(reason))
     return PushTestResponse(ok=True, sent_count=sent, detail=None)
+
+
+@router.post("/account/delete", response_model=AccountDeleteResponse)
+def delete_my_account(
+    request: Request,
+    payload: Optional[AccountDeleteRequest] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Self-service account deletion with optional feedback snapshot and FK-safe data purge."""
+    body = payload or AccountDeleteRequest()
+    try:
+        reasons, comment = normalize_deletion_feedback(body.reasons, body.comment)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    locked_user = db.query(User).filter(User.openid == user.openid).with_for_update().first()
+    if locked_user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    if has_live_conversation_lock(db, locked_user.openid):
+        raise HTTPException(
+            status_code=409,
+            detail="当前有进行中的 AI 对话，请先结束对话后再注销账号",
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    try:
+        record = build_account_deletion_record(
+            db,
+            locked_user,
+            reasons=reasons,
+            comment=comment,
+            delete_platform=detect_client_platform(request),
+            now_utc=now_utc,
+        )
+        db.add(record)
+        purge_user_owned_data(db, locked_user)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return AccountDeleteResponse(
+        status="ok",
+        deleted_at=utc_iso(now_utc) or "",
+    )

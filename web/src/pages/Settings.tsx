@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Bell, ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, MoonStar, Smartphone, Target, Trash2,
+  Bell, ChevronRight, Download, History, LogOut, Mail, MessageSquarePlus, MoonStar, Smartphone, Target, Trash2, UserX,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
+import DeleteAccountModal from '../components/DeleteAccountModal'
 import ReleaseNotesSheet from '../components/ReleaseNotesSheet'
 import ReminderSettingsModal from '../components/ReminderSettingsModal'
 import AppDownloadModal from '../components/AppDownloadModal'
@@ -67,6 +68,7 @@ export default function Settings() {
 
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false)
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
   const [downloadOpen, setDownloadOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
@@ -177,6 +179,7 @@ export default function Settings() {
   const storedEmail = storage.getEmail()
   const emailDisplay = profile?.email ?? (storedEmail ? maskEmail(storedEmail) : null)
   const isEmailAccount = profile?.accountType === 'email' || (!phone && Boolean(emailDisplay))
+  const accountDisplay = isEmailAccount ? emailDisplay : phone ? maskPhone(phone) : null
   const currentTier = profile?.difficultyPreference ?? 'intermediate'
   const showMobileUpdateRow = isNativeMobile()
   const showWebDownloadRow = !showMobileUpdateRow && isWebAppDownloadVisible()
@@ -412,6 +415,17 @@ export default function Settings() {
             <ChevronRight size={15} color="var(--color-text-hint)" />
           </button>
         )}
+
+        <button
+          type="button"
+          className="setting-row setting-row--danger"
+          aria-haspopup="dialog"
+          onClick={() => setDeleteAccountOpen(true)}
+        >
+          <UserX size={16} aria-hidden />
+          <span className="grow">注销账号</span>
+          <ChevronRight size={15} aria-hidden />
+        </button>
       </div>
 
       <div className="settings-footer">
@@ -480,6 +494,17 @@ export default function Settings() {
         }} />
       )}
       {downloadOpen && <AppDownloadModal onClose={() => setDownloadOpen(false)} />}
+      {deleteAccountOpen && (
+        <DeleteAccountModal
+          accountDisplay={accountDisplay}
+          onClose={() => setDeleteAccountOpen(false)}
+          onDeleted={() => {
+            setDeleteAccountOpen(false)
+            toast('账号已注销，感谢使用 EasySpeak')
+            navigate('/', { replace: true })
+          }}
+        />
+      )}
     </div>
   )
 }

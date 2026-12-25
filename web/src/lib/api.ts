@@ -3,6 +3,8 @@ import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 import { LATEST_CHANGELOG } from './changelog'
 import type {
+  AccountDeleteRequest,
+  AccountDeleteResponse,
   DifficultyTier,
   EmailSendResponse,
   LoginResponse,
@@ -315,6 +317,8 @@ export const api = {
     }),
   skipOnboarding: () =>
     request<UserPreferencesResponse>('POST', '/user/onboarding/skip', {}),
+  deleteAccount: (payload: AccountDeleteRequest) =>
+    request<AccountDeleteResponse>('POST', '/user/account/delete', payload, false),
   postForm: <T>(path: string, form: FormData): Promise<T> =>
     authorizedRequest(
       path,

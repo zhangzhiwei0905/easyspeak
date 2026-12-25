@@ -55,6 +55,7 @@ from app.schemas.admin import (
     DistractorUpdate, DayMetaUpdate, GenerateDayResult, PhraseCreate, PhraseUpdate, PromptModelBindingOut, PromptOut,
     SceneModelBindingOut, SceneRouteOut,
     WordCreate, WordUpdate,
+    AdminAccountDeletionItem, AdminAccountDeletionListResponse, AdminAccountDeletionSummary,
     AdminActivityBreakdown, AdminDailyMetricPoint, AdminQuotaBuckets, AdminRetentionCohortRow,
     AdminStreakBreakdown, AdminSurveySummary, AdminUserList, AdminUserNotificationItem,
     AdminUserOut, AdminUserReminderPrefs, AdminUsersAnalyticsResponse, AdminUsersDashboard,
@@ -3382,6 +3383,7 @@ def _build_admin_users_snapshot(
 
     cutoff, stored_iso = _users_seen_cutoff(db)
     users = db.query(User).order_by(User.created_at.desc()).all()
+    user_identities = [(u.openid, u.email) for u in users]
 
     difficulty_counts = {tier: 0 for tier in DIFFICULTIES}
     scenario_counts = {key: 0 for key in LEARNING_SCENARIOS}
@@ -3395,6 +3397,7 @@ def _build_admin_users_snapshot(
             "now": now,
             "app_ver": app_ver,
             "total": 0,
+            "user_identities": [],
             "new_count": 0,
             "today_count": 0,
             "last_seen_at": stored_iso,
@@ -3805,6 +3808,7 @@ def _build_admin_users_snapshot(
         "now": now,
         "app_ver": app_ver,
         "total": len(items),
+        "user_identities": user_identities,
         "new_count": new_count,
         "today_count": today_count,
         "last_seen_at": stored_iso,
@@ -3826,11 +3830,23 @@ def get_users_analytics(
     _: str = Depends(verify_admin),
 ):
     """用户运营分析聚合接口（多日趋势、D1/D3/D7 留存队列及各维度分层）。"""
+    from app.utils.account_deletion import build_admin_deletion_summary, compute_account_hash
+
     snap = _build_admin_users_snapshot(
         db,
         trend_days=days,
         load_notifications=False,
         include_breakdowns=True,
+    )
+    active_hashes = {
+        compute_account_hash(openid, email=email)
+        for openid, email in snap["user_identities"]
+    }
+    deletion_summary, _, _ = build_admin_deletion_summary(
+        db,
+        now_utc=snap["now"],
+        trend_days=days,
+        active_hashes=active_hashes,
     )
     return AdminUsersAnalyticsResponse(
         days=days,
@@ -3845,6 +3861,125 @@ def get_users_analytics(
         streak_breakdown=snap["streak_breakdown"],
         version_health=snap["version_health"],
         quota_buckets=snap["quota_buckets"],
+        deletion_summary=AdminAccountDeletionSummary(**deletion_summary),
+    )
+
+
+@router.get("/users/deletions", response_model=AdminAccountDeletionListResponse)
+def list_user_deletions(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    days: Optional[int] = Query(default=None, ge=1, le=365),
+    reason: Optional[str] = Query(default=None, max_length=64),
+    has_feedback: Optional[Literal["all", "yes", "no"]] = Query(default=None),
+    platform: Optional[str] = Query(default=None, max_length=24),
+    q: Optional[str] = Query(default=None, max_length=80),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_admin),
+):
+    """自主注销账号运营统计与可筛选明细列表（按注销时间倒序）。"""
+    from app.utils.account_deletion import (
+        DELETION_REASON_LABELS,
+        build_admin_deletion_summary,
+        parse_deletion_reasons,
+    )
+    from app.utils.activity import _as_utc_datetime, _shanghai_date
+    from app.utils.client_platform import normalize_platform
+
+    now = _admin_users_now()
+    summary_dict, rows, active_hashes = build_admin_deletion_summary(
+        db,
+        now_utc=now,
+        trend_days=min(max(days or 14, 7), 30),
+    )
+
+    today = _shanghai_date(_as_utc_datetime(now))
+    day_cutoff = today - timedelta(days=days - 1) if days is not None else None
+    reason_filter = (reason or "").strip() or None
+    platform_filter = (platform or "").strip().lower() or None
+    keyword = (q or "").strip().lower()
+
+    matched: list[AdminAccountDeletionItem] = []
+    for row in rows:
+        del_utc = _as_utc_datetime(row.deleted_at) if row.deleted_at is not None else _as_utc_datetime(now)
+        if day_cutoff is not None and _shanghai_date(del_utc) < day_cutoff:
+            continue
+
+        reasons = parse_deletion_reasons(row.reasons_json)
+        reason_labels = [DELETION_REASON_LABELS.get(k, k) for k in reasons]
+
+        if reason_filter == "none":
+            if reasons:
+                continue
+        elif reason_filter and reason_filter not in reasons:
+            continue
+
+        if has_feedback == "yes" and not row.has_feedback:
+            continue
+        if has_feedback == "no" and row.has_feedback:
+            continue
+
+        eff_platform = normalize_platform(row.delete_platform or row.register_platform) or "unknown"
+        if platform_filter and platform_filter != "all" and eff_platform != platform_filter:
+            continue
+
+        if keyword:
+            haystack = " ".join([
+                row.account_label or "",
+                row.comment or "",
+                " ".join(reason_labels),
+            ]).lower()
+            if keyword not in haystack:
+                continue
+
+        matched.append(AdminAccountDeletionItem(
+            id=row.id,
+            account_type=row.account_type,
+            account_label=row.account_label,
+            reasons=reasons,
+            reason_labels=reason_labels,
+            comment=row.comment,
+            has_feedback=bool(row.has_feedback),
+            register_platform=row.register_platform,
+            delete_platform=row.delete_platform,
+            last_study_platform=row.last_study_platform,
+            difficulty_preference=row.difficulty_preference,
+            client_native_version=row.client_native_version,
+            client_ota_version=row.client_ota_version,
+            user_created_at=utc_iso(row.user_created_at),
+            last_active_at=utc_iso(row.last_active_at),
+            lifetime_days=int(row.lifetime_days or 0),
+            total_study_days=int(row.total_study_days or 0),
+            active_streak_days=int(row.active_streak_days or 0),
+            checkin_days=int(row.checkin_days or 0),
+            learned_items=int(row.learned_items or 0),
+            learn_sessions=int(row.learn_sessions or 0),
+            learn_seconds=int(row.learn_seconds or 0),
+            quiz_answers=int(row.quiz_answers or 0),
+            review_count=int(row.review_count or 0),
+            speaking_attempts=int(row.speaking_attempts or 0),
+            conversation_sessions=int(row.conversation_sessions or 0),
+            conversation_seconds=int(row.conversation_seconds or 0),
+            remaining_quota_seconds=int(row.remaining_quota_seconds or 0),
+            camp_enrolled=bool(row.camp_enrolled),
+            re_registered=(row.account_hash in active_hashes),
+            deleted_at=utc_iso(row.deleted_at),
+        ))
+
+    filtered_total = len(matched)
+    total_pages = max(1, math.ceil(filtered_total / page_size)) if filtered_total > 0 else 1
+    current_page = min(page, total_pages)
+    start = (current_page - 1) * page_size
+    page_items = matched[start : start + page_size]
+
+    return AdminAccountDeletionListResponse(
+        total=len(rows),
+        filtered_total=filtered_total,
+        page=current_page,
+        page_size=page_size,
+        pages=total_pages,
+        summary=AdminAccountDeletionSummary(**summary_dict),
+        items=page_items,
     )
 
 
@@ -3950,86 +4085,22 @@ def delete_user(
     db: Session = Depends(get_db),
     _: str = Depends(verify_admin),
 ):
-    """永久删除测试用户及其业务数据，保留已使用兑换码的核销事实。"""
-    from app.models.favorite import Favorite, FavoriteSentence
-    from app.models.learn_session import LearnSession, LearnSessionDraft
-    from app.models.learning_funnel import LearningFunnelEvent
-    from app.models.quota import (
-        ConversationSession, ConversationStartAttempt, QuotaTransaction, UserQuota,
-    )
-    from app.models.checkin import LearningCheckIn
-    from app.models.quiz import QuizRecord
-    from app.models.review_log import ReviewLog
-    from app.models.user import User, UserAchievement, UserNotificationLog, UserProgress, UserPushToken
+    """永久删除测试用户及其业务数据，保留已使用兑换码的核销事实（不计入用户自主注销统计）。"""
+    from app.models.user import User
+    from app.utils.account_deletion import has_live_conversation_lock, purge_user_owned_data
 
     user = db.query(User).filter(User.openid == user_id).with_for_update().first()
     if not user:
         raise HTTPException(status_code=404, detail="用户不存在")
 
-    stamp = datetime.utcnow()
-    quota = db.query(UserQuota).filter(UserQuota.openid == user_id).first()
-    live_lease = bool(
-        quota
-        and quota.active_session_id
-        and quota.active_session_expires_at
-        and quota.active_session_expires_at > stamp
-    )
-    live_transport = db.query(ConversationSession.id).filter(
-        ConversationSession.openid == user_id,
-        ConversationSession.ended_at.is_(None),
-        or_(
-            ConversationSession.transport_expires_at > stamp,
-            and_(
-                ConversationSession.ticket_consumed_at.is_(None),
-                ConversationSession.ticket_expires_at > stamp,
-            ),
-        ),
-    ).first()
-    pending_start = db.query(ConversationStartAttempt.openid).filter(
-        ConversationStartAttempt.openid == user_id,
-        ConversationStartAttempt.cancelled_at.is_(None),
-        ConversationStartAttempt.session_id.is_(None),
-        ConversationStartAttempt.created_at >= stamp - timedelta(seconds=60),
-    ).first()
-    if live_lease or live_transport or pending_start:
+    if has_live_conversation_lock(db, user_id):
         raise HTTPException(
             status_code=409,
             detail="该用户有进行中的 AI 对话，请先结束对话后再删除",
         )
 
     try:
-        redeem_links_cleared = db.query(RedeemCode).filter(
-            RedeemCode.used_by == user_id,
-        ).update({RedeemCode.used_by: None}, synchronize_session=False)
-
-        deleted_rows = 1
-        for model in (
-            ConversationStartAttempt,
-            ConversationSession,
-            LearningCheckIn,
-            QuotaTransaction,
-            UserQuota,
-            Favorite,
-            FavoriteSentence,
-            ReviewLog,
-            QuizRecord,
-            LearnSessionDraft,
-            LearnSession,
-            LearningFunnelEvent,
-            UserNotificationLog,
-            UserPushToken,
-            UserAchievement,
-            UserProgress,
-        ):
-            deleted_rows += db.query(model).filter(model.openid == user_id).delete(
-                synchronize_session=False,
-            )
-        if user.email:
-            from app.models.email_otp import EmailOtp
-            deleted_rows += db.query(EmailOtp).filter(EmailOtp.email == user.email).delete(
-                synchronize_session=False,
-            )
-        db.delete(user)
+        purge_result = purge_user_owned_data(db, user)
         db.commit()
     except Exception:
         db.rollback()
@@ -4038,8 +4109,8 @@ def delete_user(
     return {
         "status": "ok",
         "user_id": user_id,
-        "deleted_rows": deleted_rows,
-        "redeem_links_cleared": redeem_links_cleared,
+        "deleted_rows": purge_result["deleted_rows"],
+        "redeem_links_cleared": purge_result["redeem_links_cleared"],
     }
 
 

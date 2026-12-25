@@ -295,3 +295,13 @@ class PushTestResponse(BaseModel):
     ok: bool
     sent_count: int = 0
     detail: Optional[str] = None
+
+
+class AccountDeleteRequest(BaseModel):
+    reasons: list[str] = Field(default_factory=list, max_length=12)
+    comment: Optional[str] = Field(default=None, max_length=500)
+
+
+class AccountDeleteResponse(BaseModel):
+    status: str = "ok"
+    deleted_at: str

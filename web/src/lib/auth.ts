@@ -3,11 +3,11 @@ import {
   api, ApiError, AuthError, storage, registerSilentRelogin, registerUnauthorizedHandler,
   getAuthSessionRevision, advanceAuthSession, beginExplicitLogin, isExplicitLoginPending,
 } from './api'
-import type { AuthMeResponse, DifficultyTier } from '../types/api'
+import type { AccountDeleteRequest, AccountDeleteResponse, AuthMeResponse, DifficultyTier } from '../types/api'
 import { activityStorageKey } from './activityStorage'
 import { normalizeDifficultyTier } from './difficulty'
 import { clearHomeSnapshots } from './homeCache'
-import { unregisterIosPushToken } from './reminders'
+import { clearLocalReminderState, unregisterIosPushToken } from './reminders'
 
 export interface AuthProfile {
   accountType: string | null
@@ -339,6 +339,21 @@ export function logout() {
   patchAuthProfile({ ...DEFAULT_PROFILE })
   void unregisterIosPushToken(prevToken)
   notify(true)
+}
+
+export async function deleteAccount(payload: AccountDeleteRequest): Promise<AccountDeleteResponse> {
+  const res = await api.deleteAccount(payload)
+  advanceAuthSession()
+  clearCachedAuthState()
+  clearLocalReminderState()
+  gateReason = null
+  storage.clearToken()
+  storage.clearAccessCode()
+  storage.clearPhone()
+  storage.clearEmail()
+  patchAuthProfile({ ...DEFAULT_PROFILE })
+  notify(true)
+  return res
 }
 
 /** 启动时校验；网络/5xx 保留已存会话，只有当前会话能改变登录门。 */

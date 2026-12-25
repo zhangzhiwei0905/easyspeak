@@ -6746,6 +6746,13 @@ html[data-theme='dark'] .au-workspace {
 .au-kpi-card.is-emerald .au-kpi-card__label svg { color: var(--au-emerald); }
 .au-kpi-card.is-amber .au-kpi-card__label svg { color: var(--au-amber); }
 .au-kpi-card.is-blue .au-kpi-card__label svg { color: var(--au-blue); }
+.au-kpi-card.is-rose .au-kpi-card__label svg { color: var(--au-rose); }
+.au-kpi-card.is-static { cursor: default; }
+.au-kpi-card.is-static:hover {
+  border-color: var(--color-border);
+  transform: none;
+  box-shadow: 0 1px 4px rgba(24, 28, 44, 0.03);
+}
 
 .au-kpi-card__badge {
   padding: 2px 7px;
@@ -6991,6 +6998,49 @@ html[data-theme='dark'] .au-workspace {
 .au-badge--violet { background: var(--tint-primary); color: var(--color-primary); }
 .au-badge--success { background: var(--tint-success); color: var(--color-success); }
 .au-badge--info { background: color-mix(in srgb, var(--au-blue) 14%, transparent); color: var(--au-blue); }
+.au-badge--danger { background: color-mix(in srgb, var(--au-rose) 14%, transparent); color: var(--au-rose); }
+
+.au-deletions-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.au-deletion-summary-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.au-deletion-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.au-deletion-comment {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  max-width: 340px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.au-tier-row.is-selected,
+.au-platform-tile.is-selected {
+  border-color: var(--color-primary);
+  background: var(--tint-primary);
+}
+
+@media (max-width: 900px) {
+  .au-deletion-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 .au-legend-row {
   display: flex;

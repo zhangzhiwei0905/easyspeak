@@ -22,11 +22,13 @@ export default function AdminUsersAnalyticsTab({
   days,
   onDaysChange,
   onDrillDown,
+  onOpenDeletions,
 }: {
   analytics: AdminUsersAnalyticsResponse
   days: 7 | 14 | 30
   onDaysChange: (next: 7 | 14 | 30) => void
   onDrillDown: (patch: Partial<AdminUsersFilters>, toastHint?: string) => void
+  onOpenDeletions?: (reason?: string) => void
 }) {
   const [visibleSeries, setVisibleSeries] = useState<Record<TrendSeriesKey, boolean>>({
     new_users: true,
@@ -185,6 +187,24 @@ export default function AdminUsersAnalyticsTab({
     title: sc.title,
     count: survey.scenario_counts[sc.id] ?? 0,
   })).sort((a, b) => b.count - a.count)
+
+  const deletion = analytics.deletion_summary ?? {
+    total_deleted: 0,
+    deleted_today: 0,
+    deleted_7d: 0,
+    deleted_30d: 0,
+    with_feedback_count: 0,
+    feedback_rate: 0,
+    same_day_count: 0,
+    avg_lifetime_days: 0,
+    re_registered_count: 0,
+    no_reason_count: 0,
+    reason_counts: [],
+    lifetime_buckets: {},
+    platform_counts: {},
+    daily_trend: [],
+  }
+  const topDeletionReasons = deletion.reason_counts.filter((row) => row.count > 0).slice(0, 6)
 
   return (
     <div className="au-analytics-view">
@@ -578,6 +598,102 @@ export default function AdminUsersAnalyticsTab({
               })}
             </div>
           </div>
+        </article>
+
+        {/* 7. Account Deletion & Churn Feedback */}
+        <article className="au-card au-col-12" aria-label="账号注销与流失反馈">
+          <div className="au-card__head">
+            <div>
+              <h2 className="au-card__title">账号注销与流失反馈</h2>
+              <p className="au-card__sub">
+                仅统计用户自主注销（不包含管理员删除测试账号），点击任意原因可查看对应明细
+              </p>
+            </div>
+            {onOpenDeletions && (
+              <button
+                type="button"
+                className="text-action"
+                onClick={() => onOpenDeletions()}
+              >
+                查看注销明细
+              </button>
+            )}
+          </div>
+
+          {deletion.total_deleted === 0 ? (
+            <div className="admin-empty">暂无用户自主注销记录</div>
+          ) : (
+            <div className="au-profile-split">
+              <div className="au-voice-callouts au-deletion-summary-grid">
+                <div className="au-voice-callout">
+                  <span>累计注销</span>
+                  <strong className="num">{deletion.total_deleted} 人</strong>
+                </div>
+                <div className="au-voice-callout">
+                  <span>近 7 日 / 30 日</span>
+                  <strong className="num">{deletion.deleted_7d} / {deletion.deleted_30d} 人</strong>
+                </div>
+                <div className="au-voice-callout">
+                  <span>反馈填写率</span>
+                  <strong className="num">{deletion.feedback_rate}% ({deletion.with_feedback_count} 人)</strong>
+                </div>
+                <div className="au-voice-callout">
+                  <span>当日注销</span>
+                  <strong className="num">{deletion.same_day_count} 人</strong>
+                </div>
+                <div className="au-voice-callout">
+                  <span>平均使用天数</span>
+                  <strong className="num">{deletion.avg_lifetime_days} 天</strong>
+                </div>
+                <div className="au-voice-callout">
+                  <span>回流重注</span>
+                  <strong className="num">{deletion.re_registered_count} 人</strong>
+                </div>
+              </div>
+
+              <div className="au-tier-list">
+                <div className="au-card__sub" style={{ marginBottom: 4 }}>主要注销原因（多选统计）</div>
+                {topDeletionReasons.map((row) => (
+                  <button
+                    key={row.key}
+                    type="button"
+                    className="au-tier-row"
+                    onClick={() => onOpenDeletions?.(row.key)}
+                  >
+                    <span className="au-tier-row__label">
+                      <span className="au-dot is-rose" />
+                      {row.label}
+                    </span>
+                    <div className="au-tier-row__track">
+                      <div className="au-tier-row__fill is-rose" style={{ width: `${row.share}%` }} />
+                    </div>
+                    <span className="au-tier-row__val num">{row.count} 人 ({row.share}%)</span>
+                  </button>
+                ))}
+                {deletion.no_reason_count > 0 && (
+                  <button
+                    type="button"
+                    className="au-tier-row"
+                    onClick={() => onOpenDeletions?.('none')}
+                  >
+                    <span className="au-tier-row__label">
+                      <span className="au-dot is-slate" />
+                      未选择原因
+                    </span>
+                    <div className="au-tier-row__track">
+                      <div
+                        className="au-tier-row__fill is-slate"
+                        style={{ width: `${pct(deletion.no_reason_count, deletion.total_deleted)}%` }}
+                      />
+                    </div>
+                    <span className="au-tier-row__val num">
+                      {deletion.no_reason_count} 人 ({pct(deletion.no_reason_count, deletion.total_deleted)}%)
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </article>
       </div>
     </div>

@@ -440,6 +440,83 @@ class AdminQuotaBuckets(BaseModel):
     high: int = 0
 
 
+class AdminDeletionReasonCount(BaseModel):
+    key: str
+    label: str
+    count: int = 0
+    share: int = 0
+
+
+class AdminDailyDeletionPoint(BaseModel):
+    date: str
+    deleted_count: int = 0
+
+
+class AdminAccountDeletionSummary(BaseModel):
+    total_deleted: int = 0
+    deleted_today: int = 0
+    deleted_7d: int = 0
+    deleted_30d: int = 0
+    with_feedback_count: int = 0
+    feedback_rate: int = 0
+    same_day_count: int = 0
+    avg_lifetime_days: float = 0.0
+    re_registered_count: int = 0
+    no_reason_count: int = 0
+    reason_counts: list[AdminDeletionReasonCount] = Field(default_factory=list)
+    lifetime_buckets: dict[str, int] = Field(
+        default_factory=lambda: {"same_day": 0, "d1_7": 0, "d8_30": 0, "d30_plus": 0}
+    )
+    platform_counts: dict[str, int] = Field(
+        default_factory=lambda: {"ios": 0, "android": 0, "web": 0, "wechat": 0, "unknown": 0}
+    )
+    daily_trend: list[AdminDailyDeletionPoint] = Field(default_factory=list)
+
+
+class AdminAccountDeletionItem(BaseModel):
+    id: int
+    account_type: str
+    account_label: str
+    reasons: list[str] = Field(default_factory=list)
+    reason_labels: list[str] = Field(default_factory=list)
+    comment: Optional[str] = None
+    has_feedback: bool = False
+    register_platform: Optional[str] = None
+    delete_platform: Optional[str] = None
+    last_study_platform: Optional[str] = None
+    difficulty_preference: Optional[str] = None
+    client_native_version: Optional[str] = None
+    client_ota_version: Optional[str] = None
+    user_created_at: Optional[str] = None
+    last_active_at: Optional[str] = None
+    lifetime_days: int = 0
+    total_study_days: int = 0
+    active_streak_days: int = 0
+    checkin_days: int = 0
+    learned_items: int = 0
+    learn_sessions: int = 0
+    learn_seconds: int = 0
+    quiz_answers: int = 0
+    review_count: int = 0
+    speaking_attempts: int = 0
+    conversation_sessions: int = 0
+    conversation_seconds: int = 0
+    remaining_quota_seconds: int = 0
+    camp_enrolled: bool = False
+    re_registered: bool = False
+    deleted_at: Optional[str] = None
+
+
+class AdminAccountDeletionListResponse(BaseModel):
+    total: int
+    filtered_total: int
+    page: int = 1
+    page_size: int = 20
+    pages: int = 1
+    summary: AdminAccountDeletionSummary
+    items: list[AdminAccountDeletionItem] = Field(default_factory=list)
+
+
 class AdminUsersAnalyticsResponse(BaseModel):
     """管理端用户运营分析聚合响应（支持 7 / 14 / 30 天）。"""
     days: int = 14
@@ -454,6 +531,7 @@ class AdminUsersAnalyticsResponse(BaseModel):
     streak_breakdown: AdminStreakBreakdown = Field(default_factory=AdminStreakBreakdown)
     version_health: AdminVersionHealth = Field(default_factory=AdminVersionHealth)
     quota_buckets: AdminQuotaBuckets = Field(default_factory=AdminQuotaBuckets)
+    deletion_summary: Optional[AdminAccountDeletionSummary] = None
 
 
 class AdminUserList(BaseModel):

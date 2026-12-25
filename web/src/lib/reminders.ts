@@ -303,6 +303,25 @@ export async function unregisterIosPushToken(jwtSnapshot?: string | null): Promi
   }
 }
 
+export function clearLocalReminderState(): void {
+  cachedPlan = null
+  lastSyncAt = 0
+  lastRegisteredTokenSession = null
+  try {
+    localStorage.removeItem(PLAN_CACHE_KEY)
+  } catch {
+    /* ignore storage error */
+  }
+  notifyPlanListeners()
+  if (isAndroidLocalReminderSupported()) {
+    void LocalNotifications.cancel({
+      notifications: ALL_MANAGED_IDS.map((id) => ({ id })),
+    }).catch(() => {
+      /* best-effort local notification cleanup */
+    })
+  }
+}
+
 export function normalizeReminderSettings(raw?: Partial<ReminderSettings> | null): ReminderSettings {
   return {
     reminder_enabled: Boolean(raw?.reminder_enabled),

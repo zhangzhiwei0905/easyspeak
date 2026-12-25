@@ -10,6 +10,7 @@ import {
   Tent,
   TrendingUp,
   UserPlus,
+  UserX,
 } from 'lucide-react'
 import { LoadingDots, ErrorState } from '../States'
 import { Confirm } from '../Toast'
@@ -19,6 +20,7 @@ import { useAdminApi } from '../../hooks/useAdminApi'
 import { durationText } from '../../lib/format'
 import { toast as showToast } from '../../lib/toast'
 import type { AdminUser, AdminUsersAnalyticsResponse } from '../../types/admin'
+import AdminAccountDeletionsTab from './AdminAccountDeletionsTab'
 import AdminLearningFunnelTab from './AdminLearningFunnelTab'
 import AdminUserDrawer from './AdminUserDrawer'
 import AdminUserQuotaDialog from './AdminUserQuotaDialog'
@@ -32,10 +34,12 @@ import {
 } from './userColumns'
 import { pct, shortMonthDay, userIdentity } from './userFormatters'
 
-type WorkspaceTab = 'analytics' | 'funnel' | 'users' | 'camp'
+type WorkspaceTab = 'analytics' | 'funnel' | 'users' | 'camp' | 'deletions'
 
 export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () => void }) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('analytics')
+  const [deletionInitialReason, setDeletionInitialReason] = useState<string>('all')
+  const [deletionFilterKey, setDeletionFilterKey] = useState(0)
   const [analyticsDays, setAnalyticsDays] = useState<7 | 14 | 30>(14)
   const [filters, setFilters] = useState<AdminUsersFilters>(DEFAULT_USER_FILTERS)
   const [sort, setSort] = useState<AdminUsersSort>({ key: null, dir: null })
@@ -76,6 +80,12 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
     setPage(1)
     setActiveTab('users')
     if (toastHint) showToast(toastHint)
+  }, [])
+
+  const openDeletions = useCallback((reason?: string) => {
+    setDeletionInitialReason(reason || 'all')
+    setDeletionFilterKey((k) => k + 1)
+    setActiveTab('deletions')
   }, [])
 
   const updateFilters = useCallback((patch: Partial<AdminUsersFilters>) => {
@@ -124,6 +134,7 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
   if (!analytics) return null
 
   const dash = analytics.dashboard
+  const totalDeleted = analytics.deletion_summary?.total_deleted ?? 0
   const newCount = analytics.new_count ?? 0
   const todayCount = analytics.today_count ?? 0
   const checkinPct = pct(dash.total_checkin_users, dash.total_users)
@@ -205,6 +216,7 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
           <p className="admin-panel__sub">
             共 {analytics.total} 位注册用户
             {todayCount > 0 ? ` · 今日新增 ${todayCount} 位` : ''}
+            {totalDeleted > 0 ? ` · 累计注销 ${totalDeleted} 位` : ''}
             {` · 近 7 日活跃 ${dash.active_7d} 人（${wauPct}%），点击任意行可滑出查看详情与学习轨迹`}
           </p>
         </div>
@@ -305,11 +317,24 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
             <Tent size={15} aria-hidden />
             <span>训练营</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'deletions'}
+            className={`au-subnav-tab${activeTab === 'deletions' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('deletions')}
+          >
+            <UserX size={15} aria-hidden />
+            <span>注销记录</span>
+            {totalDeleted > 0 && <span className="au-subnav-tab__count num">{totalDeleted}</span>}
+          </button>
         </div>
         <div className="au-subnav-hint">
           {activeTab === 'camp'
             ? '可按期数切换训练营，搜索学员并查看每日/步骤级学习进度'
-            : '点击总览指标或图表任意维度，可自动筛选并跳转至用户列表'}
+            : activeTab === 'deletions'
+              ? '追踪自主注销账号的使用周期、流失原因与用户选填反馈'
+              : '点击总览指标或图表任意维度，可自动筛选并跳转至用户列表'}
         </div>
       </div>
 
@@ -319,6 +344,7 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
           days={analyticsDays}
           onDaysChange={setAnalyticsDays}
           onDrillDown={drillDownToUsers}
+          onOpenDeletions={openDeletions}
         />
       )}
 
@@ -345,6 +371,14 @@ export default function AdminUsersWorkspace({ onUsersSeen }: { onUsersSeen?: () 
       )}
 
       {activeTab === 'camp' && <AdminCampPanel refreshTick={listRefreshTick} />}
+
+      {activeTab === 'deletions' && (
+        <AdminAccountDeletionsTab
+          key={deletionFilterKey}
+          initialReason={deletionInitialReason}
+          refreshTick={listRefreshTick}
+        />
+      )}
 
       {inspectingUser && (
         <AdminUserDrawer

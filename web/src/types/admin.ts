@@ -988,6 +988,79 @@ export interface AdminQuotaBuckets {
   high: number
 }
 
+export interface AdminDeletionReasonCount {
+  key: string
+  label: string
+  count: number
+  share: number
+}
+
+export interface AdminDailyDeletionPoint {
+  date: string
+  deleted_count: number
+}
+
+export interface AdminAccountDeletionSummary {
+  total_deleted: number
+  deleted_today: number
+  deleted_7d: number
+  deleted_30d: number
+  with_feedback_count: number
+  feedback_rate: number
+  same_day_count: number
+  avg_lifetime_days: number
+  re_registered_count: number
+  no_reason_count: number
+  reason_counts: AdminDeletionReasonCount[]
+  lifetime_buckets: Record<string, number>
+  platform_counts: Record<string, number>
+  daily_trend: AdminDailyDeletionPoint[]
+}
+
+export interface AdminAccountDeletionItem {
+  id: number
+  account_type: AdminAccountType
+  account_label: string
+  reasons: string[]
+  reason_labels: string[]
+  comment: string | null
+  has_feedback: boolean
+  register_platform?: AdminClientPlatform | null
+  delete_platform?: AdminClientPlatform | null
+  last_study_platform?: AdminClientPlatform | null
+  difficulty_preference?: DifficultyTier | null
+  client_native_version?: string | null
+  client_ota_version?: string | null
+  user_created_at?: string | null
+  last_active_at?: string | null
+  lifetime_days: number
+  total_study_days: number
+  active_streak_days: number
+  checkin_days: number
+  learned_items: number
+  learn_sessions: number
+  learn_seconds: number
+  quiz_answers: number
+  review_count: number
+  speaking_attempts: number
+  conversation_sessions: number
+  conversation_seconds: number
+  remaining_quota_seconds: number
+  camp_enrolled: boolean
+  re_registered: boolean
+  deleted_at?: string | null
+}
+
+export interface AdminAccountDeletionListResponse {
+  total: number
+  filtered_total: number
+  page: number
+  page_size: number
+  pages: number
+  summary: AdminAccountDeletionSummary
+  items: AdminAccountDeletionItem[]
+}
+
 export interface AdminUsersAnalyticsResponse {
   days: number
   total: number
@@ -1001,6 +1074,7 @@ export interface AdminUsersAnalyticsResponse {
   streak_breakdown: AdminStreakBreakdown
   version_health: AdminVersionHealth
   quota_buckets: AdminQuotaBuckets
+  deletion_summary?: AdminAccountDeletionSummary
 }
 
 export interface AdminUserListResponse {

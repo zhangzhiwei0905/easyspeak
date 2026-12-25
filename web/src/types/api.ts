@@ -1899,3 +1899,13 @@ export interface SentenceFavoriteOut {
   source_label: string | null
   created_at: string | null
 }
+
+export interface AccountDeleteRequest {
+  reasons: string[]
+  comment?: string | null
+}
+
+export interface AccountDeleteResponse {
+  status: string
+  deleted_at: string
+}

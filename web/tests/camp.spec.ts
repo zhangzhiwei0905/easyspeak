@@ -107,6 +107,7 @@ async function setupCampMocks(
   let enrolled = Boolean(opts.enrolled || opts.activeDay1)
   let status: 'onboarding' | 'active' | 'finished' = opts.activeDay1 ? 'active' : 'onboarding'
   let destination = 'London'
+  let departWindow = '1m'
   let roleplayFailOnce = Boolean(opts.roleplayFailFirst)
   let day1Done = false
   const day1StepsDone = new Set<string>()
@@ -129,7 +130,7 @@ async function setupCampMocks(
         status,
         channel: 'free',
         destination,
-        depart_window: '1m',
+        depart_window: departWindow,
         level: 'basic',
         current_day: status === 'onboarding' ? 0 : 1,
         completed_days: day1Done ? 1 : 0,
@@ -197,15 +198,23 @@ async function setupCampMocks(
       return json({ enrollment: makeEnrollment() })
     }
     if (pathName === '/travel/onboarding') {
-      const body = req.postDataJSON() as { destination?: string } | null
+      const body = req.postDataJSON() as { destination?: string; depart_window?: string } | null
       if (body?.destination) destination = body.destination
+      if (body?.depart_window) departWindow = body.depart_window
       return json({ enrollment: makeEnrollment() })
     }
     if (pathName === '/travel/home') {
       return json({
         enrollment: makeEnrollment(),
-        destinations: [{ key: 'London', label_zh: '伦敦' }],
-        depart_windows: [{ key: '1m', label_zh: '1 个月内' }],
+        destinations: [
+          { key: 'London', label_zh: '伦敦' },
+          { key: 'Tokyo', label_zh: '东京' },
+          { key: 'undecided', label_zh: '还没确定' },
+        ],
+        depart_windows: [
+          { key: '1m', label_zh: '1 个月内' },
+          { key: '3m', label_zh: '3 个月内' },
+        ],
         days: [
           { day: 0, title: '开营', icon: '🎒', subtitle: '目标卡 · 基线测评', can_do: '', state: 'done', steps_done: ['goal'], total_steps: 4, score: 89, completed_at: '2026-12-17T00:00:00Z' },
           { day: 1, title: '机场：值机、安检、登机', icon: '✈️', subtitle: '值机 · 选座 · 托运', can_do: '', state: day1Done ? 'done' : 'today', steps_done: [...day1StepsDone], total_steps: 6, score: day1Done ? 90 : null, completed_at: day1Done ? '2026-12-17T01:00:00Z' : null },
@@ -2037,10 +2046,12 @@ test('14. Finished camp hides home card and limits practice/routes to read-only 
   await expect(page.getByText('Window seat, please.')).toBeVisible()
   await expect(page.getByRole('button', { name: '查看结营成绩单' })).toBeVisible()
 
-  // 4. Direct /camp/travel/home is read-only with zero clickable Day 1..7 buttons
+  // 4. Direct /camp/travel/home is read-only with zero clickable Day 1..7 buttons and no goal editor
   await page.goto('/camp/travel/home')
   await expect(page.getByRole('region', { name: '结营学习记录' })).toBeVisible()
   await expect(page.locator('.camp-route button')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '修改训练营目标' })).toHaveCount(0)
+  await expect(page.getByText(/基础版|进阶版/)).toHaveCount(0)
 
   // 5. Direct /camp/travel/day/1 shows graduation locked view
   await page.goto('/camp/travel/day/1')
@@ -2053,4 +2064,57 @@ test('14. Finished camp hides home card and limits practice/routes to read-only 
   await expect(page).toHaveURL(/\/camp\/travel\/report/)
   await page.goto('/camp/travel/start')
   await expect(page).toHaveURL(/\/camp\/travel\/report/)
+})
+
+test('15. Onboarding omits basic/advanced split and allows editing city and time during onboarding and on active CampHome', async ({ page }) => {
+  await mockApp(page)
+  await setupCampMocks(page, { visible: true, enrolled: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  const onboardingPayloads: Array<Record<string, unknown>> = []
+  page.on('request', (req) => {
+    if (req.url().includes('/api/v1/camp/travel/onboarding') && req.method() === 'POST') {
+      onboardingPayloads.push(req.postDataJSON() as Record<string, unknown>)
+    }
+  })
+
+  // 1. Onboarding Step 0 omits level selection
+  await page.goto('/camp/travel/start')
+  await expect(page.getByText('你要去哪里？')).toBeVisible()
+  await expect(page.getByText('选择难度')).toHaveCount(0)
+  await expect(page.getByText('基础版')).toHaveCount(0)
+  await expect(page.getByText('进阶版')).toHaveCount(0)
+
+  await page.getByRole('button', { name: '伦敦' }).click()
+  await page.getByRole('button', { name: '1 个月内' }).click()
+  await page.getByRole('button', { name: '下一步：基线口语测评' }).click()
+
+  // 2. Onboarding Step 1 allows returning to Step 0 to edit city and time
+  await expect(page.getByText('伦敦 · 1 个月内')).toBeVisible()
+  await page.getByRole('button', { name: '修改目标' }).click()
+  await page.getByRole('button', { name: '东京' }).click()
+  await page.getByRole('button', { name: '3 个月内' }).click()
+  await page.getByRole('button', { name: '下一步：基线口语测评' }).click()
+  await expect(page.getByText('东京 · 3 个月内')).toBeVisible()
+  expect(onboardingPayloads.at(-1)).toEqual({ destination: 'Tokyo', depart_window: '3m' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  // 3. Active CampHome allows editing city & window in modal and omits level labels
+  await page.unroute('**/api/v1/camp/**')
+  await setupCampMocks(page, { visible: true, activeDay1: true })
+  await page.goto('/camp/travel/home')
+  await expect(page.getByText(/基础版|进阶版/)).toHaveCount(0)
+  await expect(page.getByText('目的地：伦敦 · 1 个月内')).toBeVisible()
+
+  await page.getByRole('button', { name: '修改训练营目标' }).click()
+  const dialog = page.getByRole('dialog', { name: '修改训练营目标' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '东京' }).click()
+  await dialog.getByRole('button', { name: '3 个月内' }).click()
+  await dialog.getByRole('button', { name: '保存修改' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('目的地：东京 · 3 个月内')).toBeVisible()
+  expect(onboardingPayloads.at(-1)).toEqual({ destination: 'Tokyo', depart_window: '3m' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })

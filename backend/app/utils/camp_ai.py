@@ -183,7 +183,6 @@ def _build_turn_system_prompt(
     day: int,
     day_content: dict[str, Any],
     city: str,
-    level: str,
     tasks_state: dict[str, bool],
     complication_due: Optional[dict[str, str]],
     user_turns: int,
@@ -198,11 +197,7 @@ def _build_turn_system_prompt(
         f"- {t['id']} (已完成={bool(tasks_state.get(t['id']))}): {t['criteria_en']}"
         for t in roleplay["tasks"]
     )
-    diff_guide = (
-        "难度 basic：请用短而清晰的日常简单句，关键数字、时间、金额或确认细节用清楚方式重复确认一次。"
-        if level == "basic"
-        else "难度 advanced：请用自然地道语速与较完整表达，不刻意简化。"
-    )
+    style_guide = "请用清晰自然的地道日常英语回复，涉及关键数字、时间、金额或确认细节时表达明确。"
     complication_block = (
         f"【本轮必须触发突发状况】：请在你的英语回复中自然引入以下突发情况：{complication_due['instruction_en']}，并把 complication_triggered 设为 true。"
         if complication_due
@@ -219,7 +214,7 @@ def _build_turn_system_prompt(
     return f"""你在「{camp_title}」中扮演角色：{roleplay['ai_role']}。
 学员角色：{roleplay['user_role']}。
 场景：{roleplay['setting']}（{context_label}：{city}）。
-{diff_guide}
+{style_guide}
 {station_guide}
 
 对话规则：
@@ -246,7 +241,6 @@ async def roleplay_turn(
     day: int,
     day_content: dict[str, Any],
     city: str,
-    level: str,
     turns: list[dict[str, Any]],
     user_text: str,
     tasks_state: dict[str, bool],
@@ -260,7 +254,6 @@ async def roleplay_turn(
         day=day,
         day_content=day_content,
         city=city,
-        level=level,
         tasks_state=tasks_state,
         complication_due=complication_due,
         user_turns=user_turns,

@@ -10,7 +10,6 @@ import type {
   CampEnrollmentSummary,
   CampHomeResponse,
   CampLandingResponse,
-  CampLevel,
   CampMeResponse,
   CampPhrasebookResponse,
   CampReportResponse,
@@ -288,7 +287,6 @@ export const campApi = {
     payload: {
       destination: string
       depart_window: string
-      level: CampLevel
     },
     slug = 'travel',
   ) => api.post<{ enrollment: CampEnrollmentSummary }>(`/camp/${slug}/onboarding`, payload),

@@ -769,7 +769,6 @@ class CampTests(CampTestBase):
                     day=1,
                     day_content=get_day(1, "London"),
                     city="London",
-                    level="basic",
                     turns=[],
                     user_text="Where is gate 12?",
                     tasks_state={"t1": False},
@@ -834,7 +833,6 @@ class CampTests(CampTestBase):
                     day=1,
                     day_content=get_day(1, "London"),
                     city="London",
-                    level="basic",
                     turns=[
                         {"role": "ai", "text": "May I see your passport?"},
                         {"role": "user", "text": "Here you go."},
@@ -849,6 +847,8 @@ class CampTests(CampTestBase):
         call_args = mock_chat.call_args
         msgs = call_args.args[1]
         self.assertEqual([m["role"] for m in msgs], ["system", "user"])
+        self.assertNotIn("难度 basic", msgs[0]["content"])
+        self.assertNotIn("难度 advanced", msgs[0]["content"])
         self.assertIn("AI: May I see your passport?", msgs[1]["content"])
         self.assertIn("Learner: Here you go.", msgs[1]["content"])
         self.assertIn("Which gate is it?", msgs[1]["content"])
@@ -1228,6 +1228,91 @@ class CampTests(CampTestBase):
             healed = s.query(CampEnrollment).filter_by(openid=OPENID_8678).one()
             self.assertEqual(healed.status, "finished")
             self.assertIsNotNone(healed.finished_at)
+
+    def test_update_onboarding_goal_while_active_and_legacy_level_compat(self):
+        self.client.post("/api/v1/camp/travel/enroll", json={"channel": "free"})
+        onb = self.client.post(
+            "/api/v1/camp/travel/onboarding",
+            json={"destination": "Tokyo", "depart_window": "1m"},
+        )
+        self.assertEqual(onb.status_code, 200, onb.text)
+        self.assertEqual(onb.json()["enrollment"]["destination"], "Tokyo")
+        self.assertEqual(onb.json()["enrollment"]["depart_window"], "1m")
+
+        # Complete Day 0 to activate camp
+        day0 = self.client.get("/api/v1/camp/travel/days/0").json()["content"]
+        with patch.object(
+            speaking_evaluator,
+            "evaluate_transcript",
+            AsyncMock(return_value=({"score": 82, "verdict": "good", "dimension_scores": {}}, {"model": "m", "is_deepseek": False})),
+        ):
+            for item in day0["baseline_speaking"]:
+                r = self.client.post(
+                    "/api/v1/camp/travel/speak",
+                    data={
+                        "day": 0,
+                        "step": "baseline_speak",
+                        "item_id": item["id"],
+                        "client_attempt_id": f"goal-edit-d0-{item['id']}",
+                        "hint_level": 0,
+                        "skipped": False,
+                        "text": item["reference"][0],
+                    },
+                )
+                self.assertEqual(r.status_code, 200, r.text)
+        self.client.post("/api/v1/camp/travel/days/0/steps/baseline_speak")
+        self.client.post(
+            "/api/v1/camp/travel/days/0/steps/baseline_listen",
+            json={"items": [{"item_id": i["id"], "correct": True} for i in day0["baseline_listening"]]},
+        )
+        self.client.post(
+            "/api/v1/camp/travel/days/0/steps/lifesavers",
+            json={"viewed": [i["id"] for i in day0["lifesavers"]]},
+        )
+        chk0 = self.client.post("/api/v1/camp/travel/days/0/checkin")
+        self.assertEqual(chk0.status_code, 200, chk0.text)
+
+        from app.models.camp import CampDayProgress
+
+        with self.SessionLocal() as s:
+            enr_before = s.query(CampEnrollment).filter_by(openid=OPENID_8678).one()
+            d0_before = s.query(CampDayProgress).filter_by(enrollment_id=enr_before.id, day=0).one()
+            orig_d0_completed = d0_before.completed_at
+            orig_d0_steps = d0_before.steps_json
+            orig_level = enr_before.level
+        self.assertIsNotNone(orig_d0_completed)
+
+        # Update city & window while active (without level)
+        upd = self.client.post(
+            "/api/v1/camp/travel/onboarding",
+            json={"destination": "Paris", "depart_window": "3m"},
+        )
+        self.assertEqual(upd.status_code, 200, upd.text)
+        self.assertEqual(upd.json()["enrollment"]["status"], "active")
+        self.assertEqual(upd.json()["enrollment"]["destination"], "Paris")
+        self.assertEqual(upd.json()["enrollment"]["depart_window"], "3m")
+
+        with self.SessionLocal() as s:
+            enr_after = s.query(CampEnrollment).filter_by(openid=OPENID_8678).one()
+            d0_after = s.query(CampDayProgress).filter_by(enrollment_id=enr_after.id, day=0).one()
+            self.assertEqual(d0_after.completed_at, orig_d0_completed)
+            self.assertEqual(d0_after.steps_json, orig_d0_steps)
+
+        pb = self.client.get("/api/v1/camp/travel/phrasebook")
+        self.assertEqual(pb.status_code, 200, pb.text)
+        self.assertEqual(pb.json()["destination"], "Paris")
+        self.assertEqual(pb.json()["destination_zh"], "巴黎")
+
+        # Legacy payload sending level is still accepted without overwriting stored level
+        legacy = self.client.post(
+            "/api/v1/camp/travel/onboarding",
+            json={"destination": "London", "depart_window": "2w", "level": "advanced"},
+        )
+        self.assertEqual(legacy.status_code, 200, legacy.text)
+        self.assertEqual(legacy.json()["enrollment"]["destination"], "London")
+        with self.SessionLocal() as s:
+            enr_legacy = s.query(CampEnrollment).filter_by(openid=OPENID_8678).one()
+            self.assertEqual(enr_legacy.level, orig_level)
 
 
 if __name__ == "__main__":

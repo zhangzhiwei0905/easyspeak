@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Pencil } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import SpeakButton from '../components/SpeakButton'
 import { ErrorState, LoadingDots } from '../components/States'
@@ -17,7 +17,7 @@ import {
 } from '../lib/camp'
 import { backTo, getPreviousRouteEntry } from '../lib/navigation'
 import { toast } from '../lib/toast'
-import type { CampBaselineSummary, CampDayResponse, CampLevel } from '../types/api'
+import type { CampBaselineSummary, CampDayResponse } from '../types/api'
 
 export default function CampOnboarding() {
   const { slug = 'travel' } = useParams()
@@ -31,7 +31,6 @@ export default function CampOnboarding() {
   const [stepIdx, setStepIdx] = useState(0) // 0:goal 1:baseline_speak 2:baseline_listen 3:lifesavers+checkin 4:report
   const [destination, setDestination] = useState('')
   const [departWindow, setDepartWindow] = useState('')
-  const [level, setLevel] = useState<CampLevel>('basic')
   const [saving, setSaving] = useState(false)
   const [baselineResult, setBaselineResult] = useState<CampBaselineSummary | null>(null)
 
@@ -51,7 +50,6 @@ export default function CampOnboarding() {
         const winChoices = res.content.depart_windows ?? []
         setDestination(res.enrollment.destination || destChoices[0]?.key || 'London')
         setDepartWindow(res.enrollment.depart_window || winChoices[1]?.key || winChoices[0]?.key || '1m')
-        if (res.enrollment.level) setLevel(res.enrollment.level)
         if (res.enrollment.baseline) {
           setBaselineResult(res.enrollment.baseline)
         }
@@ -109,15 +107,23 @@ export default function CampOnboarding() {
   const departWindows = content.depart_windows ?? []
   const lifesavers = content.lifesavers ?? []
   const destLabelZh = destinations.find((d) => d.key === destination)?.label_zh || destination
+  const departLabelZh = departWindows.find((d) => d.key === departWindow)?.label_zh || ''
+  const hasStartedBaseline = progress.steps_done.includes('baseline_speak')
 
   const saveGoal = async () => {
     if (saving) return
     setSaving(true)
     try {
-      await campApi.saveOnboarding({ destination, depart_window: departWindow, level }, slug)
+      await campApi.saveOnboarding({ destination, depart_window: departWindow }, slug)
+      invalidateCampMe()
       const refreshed = await campApi.getDay(0, slug)
       setDayData(refreshed)
-      setStepIdx(1)
+      const done = new Set(refreshed.progress.steps_done)
+      if (!done.has('baseline_speak')) setStepIdx(1)
+      else if (!done.has('baseline_listen')) setStepIdx(2)
+      else if (!done.has('lifesavers') || refreshed.enrollment.status === 'onboarding') setStepIdx(3)
+      else setStepIdx(4)
+      if (hasStartedBaseline) toast('已更新目标设置')
     } catch (caught) {
       toast(getApiErrorMessage(caught, '保存目标失败'))
     } finally {
@@ -191,57 +197,52 @@ export default function CampOnboarding() {
             </div>
           </div>
 
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>选择难度</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              {([
-                ['basic', '基础版', '句子更清晰，关键数字重复确认'],
-                ['advanced', '进阶版', '自然语速，句型更丰富'],
-              ] as const).map(([key, title, desc]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={level === key ? 'camp-card' : 'camp-card--flat'}
-                  style={{ textAlign: 'left', padding: 12 }}
-                  onClick={() => setLevel(key)}
-                >
-                  <div style={{ fontWeight: 800, fontSize: 14 }}>{title}</div>
-                  <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>{desc}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
           <button
             type="button"
             className="camp-btn camp-btn--primary camp-btn--block"
             disabled={saving}
             onClick={() => void saveGoal()}
           >
-            {saving ? '保存中…' : '下一步：基线口语测评'} <ArrowRight size={15} />
+            {saving ? '保存中…' : (hasStartedBaseline ? '保存修改并返回' : '下一步：基线口语测评')} <ArrowRight size={15} />
           </button>
         </div>
       )}
 
       {stepIdx === 1 && (
-        <SpeakStep
-          slug={slug}
-          day={0}
-          stepName="baseline_speak"
-          items={content.baseline_speaking ?? []}
-          initialAttempts={progress.attempts}
-          onDone={() => setStepIdx(2)}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+            <span className="hint">{camp?.icon || '🛫'} {destLabelZh}{departLabelZh ? ` · ${departLabelZh}` : ''}</span>
+            <button type="button" className="text-action" style={{ fontSize: 12 }} onClick={() => setStepIdx(0)}>
+              <Pencil size={13} aria-hidden /> 修改目标
+            </button>
+          </div>
+          <SpeakStep
+            slug={slug}
+            day={0}
+            stepName="baseline_speak"
+            items={content.baseline_speaking ?? []}
+            initialAttempts={progress.attempts}
+            onDone={() => setStepIdx(2)}
+          />
+        </div>
       )}
 
       {stepIdx === 2 && (
-        <ListeningStep
-          slug={slug}
-          day={0}
-          stepName="baseline_listen"
-          items={content.baseline_listening ?? []}
-          onDone={() => setStepIdx(3)}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+            <span className="hint">{camp?.icon || '🛫'} {destLabelZh}{departLabelZh ? ` · ${departLabelZh}` : ''}</span>
+            <button type="button" className="text-action" style={{ fontSize: 12 }} onClick={() => setStepIdx(0)}>
+              <Pencil size={13} aria-hidden /> 修改目标
+            </button>
+          </div>
+          <ListeningStep
+            slug={slug}
+            day={0}
+            stepName="baseline_listen"
+            items={content.baseline_listening ?? []}
+            onDone={() => setStepIdx(3)}
+          />
+        </div>
       )}
 
       {stepIdx === 3 && (
@@ -261,12 +262,23 @@ export default function CampOnboarding() {
           ))}
 
           <div className="camp-card" style={{ background: 'var(--tint-success)' }}>
-            <div className="camp-eyebrow">MY {camp?.eyebrow_en || 'CAMP'} GOAL</div>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div className="camp-eyebrow">MY {camp?.eyebrow_en || 'CAMP'} GOAL</div>
+              <button
+                type="button"
+                className="text-action"
+                aria-label="修改目标"
+                style={{ fontSize: 12 }}
+                onClick={() => setStepIdx(0)}
+              >
+                <Pencil size={13} aria-hidden /> 修改
+              </button>
+            </div>
             <div style={{ fontSize: 17, fontWeight: 800, marginTop: 4 }}>
-              {camp?.icon || '🛫'} {destLabelZh} · {departWindows.find((d) => d.key === departWindow)?.label_zh || ''}
+              {camp?.icon || '🛫'} {destLabelZh}{departLabelZh ? ` · ${departLabelZh}` : ''}
             </div>
             <div style={{ fontSize: 12, marginTop: 4 }}>
-              目标：独立搞定 7 天关键场景 · {level === 'advanced' ? '进阶版' : '基础版'}
+              目标：独立搞定 7 天关键场景
             </div>
           </div>
 

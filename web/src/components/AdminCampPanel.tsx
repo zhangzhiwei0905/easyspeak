@@ -640,7 +640,7 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                         <tr>
                           <th>用户</th>
                           <th>渠道</th>
-                          <th>场景方向 / 难度</th>
+                          <th>场景方向</th>
                           <th>状态</th>
                           <th>学习进度</th>
                           <th>基线 / 结营</th>
@@ -663,7 +663,7 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                                 </div>
                               </td>
                               <td>{st.channel === 'redeem' ? '兑换码' : '0元领取'}</td>
-                              <td>{destText} · {st.level === 'advanced' ? '进阶' : '基础'}</td>
+                              <td>{destText}</td>
                               <td>
                                 <span className={`camp-status-pill is-${st.status}`}>
                                   {STATUS_LABELS[st.status] || st.status}

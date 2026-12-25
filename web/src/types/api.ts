@@ -1269,7 +1269,6 @@ export interface ReminderPlanResponse {
 
 /* ===== 7-Day Travel Training Camp ===== */
 
-export type CampLevel = 'basic' | 'advanced'
 export type CampStatus = 'onboarding' | 'active' | 'finished' | 'expired'
 export type CampDayState = 'done' | 'today' | 'available' | 'locked'
 export type CampReleaseStatus = 'hidden' | 'coming_soon' | 'allowlist' | 'public'
@@ -1340,7 +1339,7 @@ export interface CampEnrollmentSummary {
   channel: string
   destination: string | null
   depart_window: string | null
-  level: CampLevel
+  level?: string
   current_day: number
   completed_days: number
   start_date: string | null
@@ -1766,7 +1765,7 @@ export interface AdminCampStudentItem {
   destination: string | null
   destination_zh?: string | null
   context_label_zh?: string
-  level: CampLevel
+  level?: string
   status: CampStatus
   completed_days: number
   day0_completed?: boolean
@@ -1817,7 +1816,7 @@ export interface AdminCampStudentDetail {
     destination: string | null
     destination_zh?: string | null
     depart_window: string | null
-    level: CampLevel
+    level?: string
     start_date: string | null
     expires_on: string | null
     makeup_used: boolean

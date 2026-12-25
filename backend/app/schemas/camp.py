@@ -12,7 +12,7 @@ class CampEnrollRequest(BaseModel):
 class CampOnboardingRequest(BaseModel):
     destination: str = Field(min_length=1, max_length=32)
     depart_window: str = Field(min_length=1, max_length=16)
-    level: Literal["basic", "advanced"] = "basic"
+    level: Optional[Literal["basic", "advanced"]] = None
 
 
 class CampStepItemIn(BaseModel):

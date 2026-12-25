@@ -432,8 +432,10 @@ def save_camp_onboarding(
         raise _err(422, "invalid_depart_window", "不支持的时间窗口选项")
     enrollment.destination = payload.destination
     enrollment.depart_window = payload.depart_window
-    enrollment.level = payload.level
-    mark_step_done(db, enrollment.id, 0, "goal", score=100)
+    day0_prog = progress_map_for(db, enrollment.id).get(0)
+    day0_steps = _load_steps(day0_prog)
+    if enrollment.status == "onboarding" or "goal" not in day0_steps:
+        mark_step_done(db, enrollment.id, 0, "goal", score=100)
     db.commit()
     db.refresh(enrollment)
     return {"enrollment": enrollment_summary(db, enrollment)}
@@ -1059,7 +1061,6 @@ async def roleplay_user_turn(
             day=session.day,
             day_content=content,
             city=city,
-            level=enrollment.level,
             turns=turns,
             user_text=user_text,
             tasks_state=tasks_state,

@@ -33,6 +33,20 @@ html[data-theme='dark'] .camp-card--dark {
   background: var(--color-hero);
   color: var(--color-text-primary);
 }
+.camp-goal-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
 
 .camp-card--flat {
   background: var(--color-surface);

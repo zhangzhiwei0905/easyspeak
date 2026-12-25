@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, BookMarked, Medal, Sparkles } from 'lucide-react'
+import { ArrowRight, BookMarked, Medal, Pencil, Sparkles, X } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
@@ -19,6 +19,10 @@ export default function CampHome() {
   const [notFound, setNotFound] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [makingUp, setMakingUp] = useState(false)
+  const [goalModalOpen, setGoalModalOpen] = useState(false)
+  const [editDest, setEditDest] = useState('')
+  const [editWindow, setEditWindow] = useState('')
+  const [savingGoal, setSavingGoal] = useState(false)
 
   const load = () => {
     setLoading(true)
@@ -63,13 +67,36 @@ export default function CampHome() {
   if (loading) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><LoadingDots /></div>
   if (error || !data) return <div className="camp-page"><Navbar title="7 天口语打卡营" onBack={goBack} /><ErrorState message={error || '加载失败'} onRetry={load} /></div>
 
-  const { enrollment, days, days_left, makeup_available, destinations, camp } = data
+  const { enrollment, days, days_left, makeup_available, destinations, depart_windows, camp } = data
   const campTitle = camp?.title || '7 天口语打卡营'
   const contextLabel = camp?.context_label_zh || '目的地'
   const destLabel = destinations.find((d) => d.key === enrollment.destination)?.label_zh
     || enrollment.destination
     || destinations[0]?.label_zh
     || '默认'
+  const windowLabel = depart_windows.find((w) => w.key === enrollment.depart_window)?.label_zh || ''
+
+  const openGoalEditor = () => {
+    setEditDest(enrollment.destination || destinations[0]?.key || '')
+    setEditWindow(enrollment.depart_window || depart_windows[0]?.key || '')
+    setGoalModalOpen(true)
+  }
+
+  const handleSaveGoal = async () => {
+    if (savingGoal || !editDest || !editWindow) return
+    setSavingGoal(true)
+    try {
+      await campApi.saveOnboarding({ destination: editDest, depart_window: editWindow }, slug)
+      invalidateCampMe()
+      setGoalModalOpen(false)
+      toast('已更新目标设置')
+      load()
+    } catch (caught) {
+      toast(getApiErrorMessage(caught, '更新目标失败'))
+    } finally {
+      setSavingGoal(false)
+    }
+  }
 
   const handleMakeup = async () => {
     if (makingUp) return
@@ -99,7 +126,7 @@ export default function CampHome() {
 
         <section className="camp-card camp-card--dark">
           <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, opacity: 0.85 }}>
-            <span>{camp?.icon || '🛫'} {contextLabel}：{destLabel} · {enrollment.level === 'advanced' ? '进阶版' : '基础版'}</span>
+            <span>{camp?.icon || '🛫'} {contextLabel}：{destLabel}</span>
             <span>已结营</span>
           </div>
 
@@ -175,15 +202,27 @@ export default function CampHome() {
       <Navbar title={campTitle} onBack={goBack} />
 
       <section className="camp-card camp-card--dark">
-        <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, opacity: 0.85 }}>
-          <span>{camp?.icon || '🛫'} {contextLabel}：{destLabel} · {enrollment.level === 'advanced' ? '进阶版' : '基础版'}</span>
-          <span>
-            {enrollment.status === 'expired'
-              ? '已过期'
-              : days_left !== null
-                ? `营期剩余 ${days_left} 天`
-                : ''}
-          </span>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12, opacity: 0.9 }}>
+          <span style={{ minWidth: 0 }}>{camp?.icon || '🛫'} {contextLabel}：{destLabel}{windowLabel ? ` · ${windowLabel}` : ''}</span>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flex: 'none' }}>
+            {enrollment.status === 'active' && (
+              <button
+                type="button"
+                className="camp-goal-edit-btn"
+                aria-label="修改训练营目标"
+                onClick={openGoalEditor}
+              >
+                <Pencil size={12} aria-hidden /> 修改
+              </button>
+            )}
+            <span>
+              {enrollment.status === 'expired'
+                ? '已过期'
+                : days_left !== null
+                  ? `营期剩余 ${days_left} 天`
+                  : ''}
+            </span>
+          </div>
         </div>
 
         <div className="row" style={{ alignItems: 'flex-end', gap: 6, marginTop: 10 }}>
@@ -298,6 +337,74 @@ export default function CampHome() {
           <Medal size={15} /> 成绩单 <ArrowRight size={14} />
         </button>
       </div>
+
+      {goalModalOpen && (
+        <div className="camp-modal-mask" onClick={() => setGoalModalOpen(false)}>
+          <div
+            className="camp-modal-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="修改训练营目标"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <strong style={{ fontSize: 16 }}>修改训练营目标</strong>
+              <button type="button" aria-label="关闭" onClick={() => setGoalModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{camp?.context_question_zh || '你要去哪里？'}</div>
+                {camp?.context_hint_zh && (
+                  <p className="hint" style={{ margin: '4px 0 0', fontSize: 12 }}>{camp.context_hint_zh}</p>
+                )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                  {destinations.map((d) => (
+                    <button
+                      key={d.key}
+                      type="button"
+                      className={`camp-chip${editDest === d.key ? ' is-active' : ''}`}
+                      onClick={() => setEditDest(d.key)}
+                    >
+                      {d.label_zh}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>{camp?.window_question_zh || '计划什么时候出发？'}</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {depart_windows.map((w) => (
+                    <button
+                      key={w.key}
+                      type="button"
+                      className={`camp-chip${editWindow === w.key ? ' is-active' : ''}`}
+                      onClick={() => setEditWindow(w.key)}
+                    >
+                      {w.label_zh}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="hint" style={{ fontSize: 12 }}>
+                修改后，后续课程例句、角色扮演与随身句卡会自动切换为新选择。
+              </div>
+
+              <button
+                type="button"
+                className="camp-btn camp-btn--primary camp-btn--block"
+                disabled={savingGoal || !editDest || !editWindow}
+                onClick={() => void handleSaveGoal()}
+              >
+                {savingGoal ? '保存中…' : '保存修改'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

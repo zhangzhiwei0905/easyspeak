@@ -423,3 +423,143 @@ class LiveTranslationUnitTest(unittest.TestCase):
                 self.assertEqual(row.translated_text, "听起来不错！后来发生了什么？")
 
         _run_async(run())
+
+    def test_unspaced_terminal_question_and_bang_prefetch_without_duplicate_final_call(self):
+        self.assertEqual(
+            tr_mod.extract_prefetch_segment("This sounds amazing!", ""),
+            ("This sounds amazing!", "This sounds amazing!"),
+        )
+        self.assertEqual(
+            tr_mod.extract_prefetch_segment("Do you play tennis regularly, or is this casual today?", ""),
+            (
+                "Do you play tennis regularly, or is this casual today?",
+                "Do you play tennis regularly, or is this casual today?",
+            ),
+        )
+
+        async def run():
+            events = []
+            calls = []
+
+            async def fake_stream(cfg, messages, *, on_delta=None, **kwargs):
+                calls.append(messages[-1]["content"])
+                zh = "你经常打网球，还是今天随便玩玩？"
+                if on_delta:
+                    on_delta(zh)
+                return zh
+
+            pipeline = live_mod.LiveTranslationPipeline(
+                session_factory=self.Session,
+                session_id="sid-1",
+                openid="u1",
+                emit=events.append,
+                enabled=True,
+                emit_interval_seconds=0.0,
+            )
+            with (
+                patch("app.utils.provider.resolve_provider", return_value=self.cfg),
+                patch("app.utils.provider.chat_completion_stream", side_effect=fake_stream),
+            ):
+                question = "Do you play tennis regularly, or is this casual today?"
+                pipeline.on_agent_delta("a-q", question)
+                await asyncio.sleep(0.05)
+                self.assertEqual(len(calls), 1)
+                self.assertTrue(any(e["status"] == "streaming" for e in events))
+
+                pipeline.on_agent_final("a-q", question)
+                await asyncio.sleep(0.05)
+                await pipeline.close()
+
+            self.assertEqual(len(calls), 1)
+            ready_ev = [e for e in events if e["status"] == "ready"]
+            self.assertEqual(ready_ev, [{
+                "type": "translation",
+                "item_id": "a-q",
+                "status": "ready",
+                "text": "你经常打网球，还是今天随便玩玩？",
+            }])
+            with self.Session() as db:
+                row = db.query(ConversationTranslation).filter_by(session_id="sid-1").one()
+                self.assertEqual(row.translated_text, "你经常打网球，还是今天随便玩玩？")
+
+        _run_async(run())
+
+    def test_debounced_unspaced_period_and_guards(self):
+        self.assertTrue(tr_mod.has_pending_unspaced_period("Well, sometimes a quiet day is nice.", ""))
+        self.assertFalse(tr_mod.has_pending_unspaced_period("It costs 3.", ""))
+        self.assertFalse(tr_mod.has_pending_unspaced_period("I met Dr.", ""))
+
+        async def run():
+            events = []
+            calls = []
+
+            async def fake_stream(cfg, messages, *, on_delta=None, **kwargs):
+                calls.append(messages[-1]["content"])
+                zh = "嗯，有时候安静的一天也不错。"
+                if on_delta:
+                    on_delta(zh)
+                return zh
+
+            pipeline = live_mod.LiveTranslationPipeline(
+                session_factory=self.Session,
+                session_id="sid-1",
+                openid="u1",
+                emit=events.append,
+                enabled=True,
+                emit_interval_seconds=0.0,
+                unspaced_period_debounce_seconds=0.03,
+            )
+            with (
+                patch("app.utils.provider.resolve_provider", return_value=self.cfg),
+                patch("app.utils.provider.chat_completion_stream", side_effect=fake_stream),
+            ):
+                sentence = "Well, sometimes a quiet day is nice."
+                pipeline.on_agent_delta("a-p", sentence)
+                await asyncio.sleep(0.08)
+                self.assertEqual(len(calls), 1)
+                pipeline.on_agent_final("a-p", sentence)
+                await asyncio.sleep(0.05)
+
+                pipeline.on_agent_delta("a-num", "It costs 3.")
+                pipeline.on_agent_delta("a-doc", "I met Dr.")
+                await asyncio.sleep(0.08)
+                self.assertEqual(len(calls), 1)
+                await pipeline.close()
+
+            ready_ev = [e for e in events if e["item_id"] == "a-p" and e["status"] == "ready"]
+            self.assertEqual(ready_ev, [{
+                "type": "translation",
+                "item_id": "a-p",
+                "status": "ready",
+                "text": "嗯，有时候安静的一天也不错。",
+            }])
+
+        _run_async(run())
+
+    def test_clause_prefetch_and_comma_joining(self):
+        self.assertEqual(
+            tr_mod.extract_prefetch_segment(
+                "Do you usually walk in your own neighborhood, or do you like",
+                "",
+            ),
+            (
+                "Do you usually walk in your own neighborhood,",
+                "Do you usually walk in your own neighborhood,",
+            ),
+        )
+        self.assertEqual(
+            tr_mod.extract_prefetch_segment("I enjoy anything easy, fun, or interesting", ""),
+            (None, ""),
+        )
+        self.assertEqual(
+            tr_mod.join_zh_segments("你通常在自己社区散步", "还是喜欢去别处？", prev_en_ended_with_comma=True),
+            "你通常在自己社区散步，还是喜欢去别处？",
+        )
+        self.assertEqual(
+            tr_mod.join_zh_segments("你通常在自己社区散步，", "，还是喜欢去别处？", prev_en_ended_with_comma=True),
+            "你通常在自己社区散步，还是喜欢去别处？",
+        )
+        self.assertEqual(
+            tr_mod.join_zh_segments("好。", "，当然可以！"),
+            "好。当然可以！",
+        )

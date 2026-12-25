@@ -2,6 +2,7 @@
 import asyncio
 from dataclasses import dataclass, field
 import logging
+import re
 import time
 from typing import Callable, Optional
 
@@ -12,6 +13,7 @@ from app.utils.conversation_translations import (
     MAX_ITEM_CHARS,
     clean_translation,
     extract_prefetch_segment,
+    has_pending_unspaced_period,
     join_zh_segments,
     normalize_source,
     source_hash,
@@ -23,6 +25,8 @@ from app.utils.ratelimit import rate_limited
 logger = logging.getLogger("easyspeak.conversation.live_translation")
 _PROVIDER_CACHE_TTL_SECONDS = 15.0
 _ITEM_IDLE_TIMEOUT_SECONDS = 60.0
+_DEFAULT_UNSPACED_PERIOD_DEBOUNCE = 0.12
+_HAS_TRANSLATABLE_WORD_RE = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]")
 _RATE_LIMIT_ERROR = "请求过快，请稍后重试"
 
 
@@ -30,6 +34,7 @@ _RATE_LIMIT_ERROR = "请求过快，请稍后重试"
 class _ItemState:
     item_id: str
     latest_stable: str = ""
+    last_delta_mono: float = 0.0
     final_text: Optional[str] = None
     dispatched_en: str = ""
     completed_zh: str = ""
@@ -50,7 +55,8 @@ class LiveTranslationPipeline:
         emit: Callable[[dict], None],
         enabled: bool = False,
         max_concurrent: int = 2,
-        emit_interval_seconds: float = 0.045,
+        emit_interval_seconds: float = 0.025,
+        unspaced_period_debounce_seconds: float = _DEFAULT_UNSPACED_PERIOD_DEBOUNCE,
         max_segments_per_session: int = 120,
     ) -> None:
         self._session_factory = session_factory
@@ -60,15 +66,37 @@ class LiveTranslationPipeline:
         self.enabled = bool(enabled)
         self._semaphore = asyncio.Semaphore(max(1, max_concurrent))
         self._emit_interval_seconds = max(0.0, emit_interval_seconds)
+        self._unspaced_period_debounce_seconds = max(0.0, unspaced_period_debounce_seconds)
         self._max_segments_per_session = max(1, max_segments_per_session)
         self._segments_used = 0
         self._items: dict[str, _ItemState] = {}
         self._closed = False
         self._cached_cfg = None
         self._cached_cfg_at = 0.0
+        self._prewarm_task: Optional[asyncio.Task] = None
+        self._prewarmed = False
+
+    def start_prewarm(self) -> None:
+        if self._closed or not self.enabled or self._prewarmed:
+            return
+        self._prewarmed = True
+        self._prewarm_task = asyncio.create_task(self._run_prewarm())
+
+    async def _run_prewarm(self) -> None:
+        try:
+            from app.utils.provider import prewarm_provider_connection
+
+            cfg = self._resolve_provider_cfg()
+            await prewarm_provider_connection(cfg)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — prewarm failure must never disrupt voice relay
+            pass
 
     def set_enabled(self, enabled: bool) -> None:
         self.enabled = bool(enabled)
+        if self.enabled:
+            self.start_prewarm()
 
     def _safe_emit(self, event: dict) -> None:
         if self._closed:
@@ -97,9 +125,15 @@ class LiveTranslationPipeline:
         state = self._get_or_create(item_id)
         if state.done or state.final_text is not None:
             return
-        state.latest_stable = stable_text
+        if stable_text != state.latest_stable:
+            state.latest_stable = stable_text
+            state.last_delta_mono = time.monotonic()
         segment, _ = extract_prefetch_segment(stable_text, state.dispatched_en)
-        if segment is not None or len(normalize_source(stable_text)) > MAX_ITEM_CHARS:
+        if (
+            segment is not None
+            or has_pending_unspaced_period(stable_text, state.dispatched_en)
+            or len(normalize_source(stable_text)) > MAX_ITEM_CHARS
+        ):
             self._ensure_task(state)
             state.wake.set()
         elif state.task is not None and not state.task.done():
@@ -125,6 +159,8 @@ class LiveTranslationPipeline:
             for state in self._items.values()
             if state.task is not None and not state.task.done()
         ]
+        if self._prewarm_task is not None and not self._prewarm_task.done():
+            tasks.append(self._prewarm_task)
         for task in tasks:
             task.cancel()
         if tasks:
@@ -197,22 +233,32 @@ class LiveTranslationPipeline:
         *,
         prior_en: str,
         prefix_zh: str,
+        prev_en_ended_with_comma: bool = False,
     ) -> str:
         buf: list[str] = []
         last_emit = 0.0
         chars_since_emit = 0
+        emitted_any = False
 
         def on_delta(piece: str) -> None:
-            nonlocal last_emit, chars_since_emit
+            nonlocal last_emit, chars_since_emit, emitted_any
             if not piece or self._closed:
                 return
             buf.append(piece)
             chars_since_emit += len(piece)
             now_mono = time.monotonic()
-            if (now_mono - last_emit) >= self._emit_interval_seconds or chars_since_emit >= 6:
+            if (
+                not emitted_any
+                or (now_mono - last_emit) >= self._emit_interval_seconds
+                or chars_since_emit >= 3
+            ):
                 partial = clean_translation("".join(buf))
                 if partial:
-                    combined = join_zh_segments(prefix_zh, partial)
+                    combined = join_zh_segments(
+                        prefix_zh,
+                        partial,
+                        prev_en_ended_with_comma=prev_en_ended_with_comma,
+                    )
                     self._safe_emit({
                         "type": "translation",
                         "item_id": state.item_id,
@@ -221,6 +267,7 @@ class LiveTranslationPipeline:
                     })
                     last_emit = now_mono
                     chars_since_emit = 0
+                    emitted_any = True
 
         async with self._semaphore:
             return await stream_translate_segment(
@@ -262,20 +309,26 @@ class LiveTranslationPipeline:
                     model_name: Optional[str] = None
                     if disp_norm and full_norm.startswith(disp_norm):
                         tail = full_norm[len(disp_norm):].strip()
-                        if tail:
+                        if tail and _HAS_TRANSLATABLE_WORD_RE.search(tail):
                             if not self._consume_rate_limit(state.item_id):
                                 state.done = True
                                 return
                             cfg = self._resolve_provider_cfg()
                             model_name = getattr(cfg, "model", None)
+                            prev_comma = disp_norm.endswith(",")
                             seg_zh = await self._stream_one(
                                 cfg,
                                 state,
                                 tail,
                                 prior_en=disp_norm,
                                 prefix_zh=state.completed_zh,
+                                prev_en_ended_with_comma=prev_comma,
                             )
-                            state.completed_zh = join_zh_segments(state.completed_zh, seg_zh)
+                            state.completed_zh = join_zh_segments(
+                                state.completed_zh,
+                                seg_zh,
+                                prev_en_ended_with_comma=prev_comma,
+                            )
                     else:
                         if not self._consume_rate_limit(state.item_id):
                             state.done = True
@@ -325,25 +378,39 @@ class LiveTranslationPipeline:
                     return
 
                 segment, next_dispatched = extract_prefetch_segment(
-                    state.latest_stable, state.dispatched_en,
+                    state.latest_stable, state.dispatched_en, allow_unspaced_period=False,
                 )
+                if segment is None and has_pending_unspaced_period(
+                    state.latest_stable, state.dispatched_en,
+                ):
+                    elapsed = time.monotonic() - state.last_delta_mono
+                    if elapsed >= self._unspaced_period_debounce_seconds:
+                        segment, next_dispatched = extract_prefetch_segment(
+                            state.latest_stable, state.dispatched_en, allow_unspaced_period=True,
+                        )
                 if segment is not None:
                     if not self._consume_rate_limit(state.item_id):
                         state.done = True
                         return
                     cfg = self._resolve_provider_cfg()
                     prior_en = normalize_source(state.dispatched_en)
+                    prev_comma = state.dispatched_en.rstrip().endswith(",")
                     seg_zh = await self._stream_one(
                         cfg,
                         state,
                         segment,
                         prior_en=prior_en,
                         prefix_zh=state.completed_zh,
+                        prev_en_ended_with_comma=prev_comma,
                     )
                     if not seg_zh:
                         raise ValueError("empty_translation")
                     state.dispatched_en = next_dispatched
-                    state.completed_zh = join_zh_segments(state.completed_zh, seg_zh)
+                    state.completed_zh = join_zh_segments(
+                        state.completed_zh,
+                        seg_zh,
+                        prev_en_ended_with_comma=prev_comma,
+                    )
                     self._safe_emit({
                         "type": "translation",
                         "item_id": state.item_id,
@@ -360,10 +427,19 @@ class LiveTranslationPipeline:
                 )
                 if seg_after_clear is not None:
                     continue
-                try:
-                    await asyncio.wait_for(state.wake.wait(), timeout=_ITEM_IDLE_TIMEOUT_SECONDS)
-                except asyncio.TimeoutError:
-                    return
+                if has_pending_unspaced_period(state.latest_stable, state.dispatched_en):
+                    remaining = self._unspaced_period_debounce_seconds - (time.monotonic() - state.last_delta_mono)
+                    if remaining <= 0:
+                        continue
+                    try:
+                        await asyncio.wait_for(state.wake.wait(), timeout=max(0.005, remaining))
+                    except asyncio.TimeoutError:
+                        continue
+                else:
+                    try:
+                        await asyncio.wait_for(state.wake.wait(), timeout=_ITEM_IDLE_TIMEOUT_SECONDS)
+                    except asyncio.TimeoutError:
+                        return
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — translation failure must never disrupt voice relay

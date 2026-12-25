@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import AIStageProgress, { CONVERSATION_CONNECT_STAGES } from '../components/AIStageProgress'
 import ConversationHintSheet from '../components/ConversationHintSheet'
 import ConversationRecapEntry from '../components/ConversationRecapEntry'
+import LiveTranslationText from '../components/LiveTranslationText'
 import Navbar from '../components/Navbar'
 import ScenarioBriefingCard from '../components/ScenarioBriefingCard'
 import ScenarioPhraseBar from '../components/ScenarioPhraseBar'
@@ -127,6 +128,7 @@ function ConversationSession() {
   const translationEpochRef = useRef(0)
   const translationMountedRef = useRef(true)
   const translationEnabledRef = useRef(false)
+  const [liveTranslationCapable, setLiveTranslationCapable] = useState(false)
   const liveTranslationCapableRef = useRef(false)
   const liveEligibleIdsRef = useRef<Set<string>>(new Set())
   const liveFallbackTimersRef = useRef<Map<string, number>>(new Map())
@@ -341,6 +343,7 @@ function ConversationSession() {
     liveFallbackTimersRef.current.clear()
     liveEligibleIdsRef.current.clear()
     liveTranslationCapableRef.current = false
+    setLiveTranslationCapable(false)
   }, [])
 
   const conversation = useConversation({
@@ -366,6 +369,7 @@ function ConversationSession() {
     onReadyMeta: ({ liveTranslation }) => {
       if (!isAccountCurrent()) return
       liveTranslationCapableRef.current = liveTranslation
+      setLiveTranslationCapable(liveTranslation)
     },
     onTranslation: (event) => {
       if (!isAccountCurrent() || !translationMountedRef.current) return
@@ -871,6 +875,56 @@ function ConversationSession() {
       }, 1800)
       liveFallbackTimersRef.current.set(key, timerId)
     }
+
+    const finalizedStreaming = transcript
+      .map((line, idx) => ({ line, idx }))
+      .filter(({ line }) =>
+        line.role === 'agent'
+        && line.final !== false
+        && !isWrapControlText(line.text)
+        && Boolean(line.text.trim())
+        && translationsRef.current[String(line.id)]?.status === 'streaming'
+        && !translationInflightRef.current.has(String(line.id)),
+      )
+
+    for (const { line, idx } of finalizedStreaming) {
+      const key = String(line.id)
+      if (liveFallbackTimersRef.current.has(key)) continue
+      const timerId = window.setTimeout(() => {
+        liveFallbackTimersRef.current.delete(key)
+        if (
+          epoch !== translationEpochRef.current
+          || !translationMountedRef.current
+          || !isAccountCurrent()
+          || !translationEnabledRef.current
+          || translationsRef.current[key]?.status !== 'streaming'
+          || inflight.has(key)
+        ) {
+          return
+        }
+        inflight.add(key)
+        void fetchSessionTranslations(sid, [{ message_id: key, sequence: idx, text: line.text }]).then((results) => {
+          if (epoch === translationEpochRef.current) {
+            inflight.delete(key)
+          }
+          if (epoch !== translationEpochRef.current || !translationMountedRef.current || !isAccountCurrent()) return
+          setTranslations((current) => {
+            const next = { ...current }
+            for (const item of results) {
+              if (next[item.message_id]?.status === 'ready') continue
+              next[item.message_id] = {
+                status: item.status,
+                translation: item.translation,
+                ...(item.error ? { error: item.error } : {}),
+              }
+            }
+            translationsRef.current = next
+            return next
+          })
+        })
+      }, 4500)
+      liveFallbackTimersRef.current.set(key, timerId)
+    }
   }, [preferences.translation_enabled, activeSessionId, transcript, isAccountCurrent])
 
   const changeCorrectionMode = (nextMode: CorrectionMode) => {
@@ -1216,8 +1270,9 @@ function ConversationSession() {
                 ) : transcript.map((line, index) => {
                   const key = String(line.id)
                   const tr = translations[key]
+                  const liveStreamingEligible = liveTranslationCapable && !ended
                   const showLineTr = preferences.translation_enabled && line.role === 'agent' && (
-                    line.final !== false || tr?.status === 'streaming' || tr?.status === 'ready'
+                    line.final !== false || liveStreamingEligible || tr?.status === 'streaming' || tr?.status === 'ready'
                   )
                   return (
                     <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
@@ -1226,26 +1281,12 @@ function ConversationSession() {
                         <p>{line.text}{line.interrupted && <small>（已打断）</small>}</p>
                         {showLineTr && (
                           <div className="conversation-line__translation">
-                            {tr?.status === 'ready' && tr.translation ? (
-                              <span>{tr.translation}</span>
-                            ) : tr?.status === 'streaming' && tr.translation ? (
-                              <span className="conversation-tr-streaming">
-                                {tr.translation}
-                                <span className="conversation-tr-cursor" aria-hidden="true" />
-                              </span>
-                            ) : tr?.status === 'too_long' ? (
-                              <span className="is-muted">内容较长，暂不翻译</span>
-                            ) : tr?.status === 'failed' ? (
-                              <span className="is-error">
-                                {tr.error || '翻译失败'}
-                                <button type="button" onClick={() => retryLineTranslation(line, index)}>重试</button>
-                              </span>
-                            ) : (
-                              <span className="conversation-tr-loading">
-                                <span className="conversation-tr-shimmer" aria-hidden="true" />
-                                <span className="is-muted">翻译中…</span>
-                              </span>
-                            )}
+                            <LiveTranslationText
+                              entry={tr}
+                              lineFinal={line.final !== false}
+                              liveStreamingEligible={liveStreamingEligible}
+                              onRetry={() => retryLineTranslation(line, index)}
+                            />
                           </div>
                         )}
                       </div>

@@ -554,6 +554,8 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                 started = time.monotonic()
                 ready = True
                 phase = "active"
+                if live_translator is not None and live_translator.enabled:
+                    live_translator.start_prewarm()
                 await emit({
                     "type": "ready",
                     "session_limit_seconds": limit,

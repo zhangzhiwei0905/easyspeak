@@ -155,3 +155,45 @@ test('falls back to REST translation when WS live translation produces no event 
   await expect(page.locator('.conversation-line--agent .conversation-line__translation')).toContainText('兜底译文成功', { timeout: 4000 })
   expect(fallbackCalls).toBe(1)
 })
+
+test('shows waiting cursor immediately on live delta and reveals burst sentence progressively like a typewriter', async ({ page }) => {
+  await mockApp(page)
+  await fakeAudioAndRelay(page)
+  await page.route('**/api/v1/conversation/preferences', (route) => route.fulfill({
+    json: { correction_mode: 'immersive', show_translation_toggle: true, translation_enabled: true },
+  }))
+  await page.route('**/api/v1/conversation/sessions', (route) => route.fulfill({ json: duplexBootstrap }))
+
+  await page.goto('/conversation')
+  await page.getByRole('button', { name: '开始对话' }).click()
+  await expect.poll(() => page.evaluate(() => Boolean(Reflect.get(window, 'audioTest').socket))).toBe(true)
+
+  const trBox = page.locator('.conversation-line--agent .conversation-line__translation')
+  await page.evaluate(() => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'ready', full_duplex: true, live_translation: true })
+    state.socket.event({ type: 'transcript', role: 'agent', item_id: 'a-tw', text: 'Oh, nice!', final: false })
+  })
+
+  await expect(trBox.locator('.conversation-tr-streaming.is-waiting .conversation-tr-cursor')).toBeVisible()
+
+  const burstText = '哦，不错！网球是很好的锻炼方式，非常解压。'
+  const immediateLength = await page.evaluate((text) => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'translation', item_id: 'a-tw', status: 'streaming', text })
+    const el = document.querySelector('.conversation-line--agent .conversation-line__translation')
+    return Array.from(el?.textContent ?? '').length
+  }, burstText)
+
+  expect(immediateLength).toBeLessThan(Array.from(burstText).length)
+  await expect(trBox.locator('.conversation-tr-cursor')).toBeVisible()
+  await expect(trBox).toContainText(burstText, { timeout: 1500 })
+
+  await page.evaluate((text) => {
+    const state = Reflect.get(window, 'audioTest')
+    state.socket.event({ type: 'transcript', role: 'agent', item_id: 'a-tw', text: 'Oh, nice! Tennis is a great workout and very relaxing.', final: true })
+    state.socket.event({ type: 'translation', item_id: 'a-tw', status: 'ready', text })
+  }, burstText)
+
+  await expect(trBox.locator('.conversation-tr-cursor')).toHaveCount(0)
+})

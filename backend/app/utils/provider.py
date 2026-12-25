@@ -1100,6 +1100,42 @@ async def close_pooled_clients() -> None:
             pass
 
 
+async def prewarm_provider_connection(cfg: ProviderConfig, *, timeout: float = 2.5) -> None:
+    """Warm the pooled HTTP/TLS connection to a provider host without logging an AI call."""
+    protocol = getattr(cfg, "protocol", "openai_compatible") or "openai_compatible"
+    base_url = normalize_base_url(getattr(cfg, "base_url", ""), protocol).rstrip("/")
+    api_key = (getattr(cfg, "api_key", "") or "").strip()
+    if not base_url or not api_key:
+        return
+    hostname = (urlsplit(base_url).hostname or "").lower()
+    if (
+        not hostname
+        or hostname in ("localhost", "127.0.0.1", "testserver")
+        or hostname.endswith(".invalid")
+        or hostname.endswith(".test")
+    ):
+        return
+    try:
+        if protocol in ("openai_compatible", "openai_responses"):
+            probe_url = f"{base_url}/models"
+            headers = {"Authorization": f"Bearer {api_key}"}
+        elif protocol == "anthropic":
+            probe_url = _anthropic_models_url(base_url)
+            headers = {
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+            }
+        else:
+            probe_url = f"{_gemini_base_url(base_url)}/models?pageSize=1"
+            headers = {"x-goog-api-key": api_key}
+        proxy = _resolve_request_proxy(probe_url)
+        async with _build_async_client(timeout, proxy, None) as active_client:
+            async with active_client.stream("GET", probe_url, headers=headers, timeout=timeout):
+                pass
+    except Exception:  # noqa: BLE001 — prewarm must never disrupt voice relay
+        pass
+
+
 async def fetch_provider_models(
     base_url: str,
     api_key: str,

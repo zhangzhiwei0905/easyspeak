@@ -17,6 +17,7 @@ from app.utils.admin_voice_test import consume_admin_ticket
 from app.utils.conversation_policy import parse_policy_snapshot
 from app.utils.conversation_provider import qwen_url
 from app.utils.conversation_sessions import consume_ticket, finalize_qwen, now, recover_orphans
+from app.utils.conversation_live_translation import LiveTranslationPipeline
 from app.utils.conversation_transcripts import QwenTranscript, queue_qwen_snapshot
 from app.utils.conversation_wrap import is_wrap_control_text, wrap_instruction, wrap_lead_seconds
 from app.utils.user_exception_events import (
@@ -222,6 +223,9 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
     checkpoint_task = None
     capture_failed = False
     capture_owner = None
+    session_owner = None
+    initial_translation_enabled = False
+    live_translator = None
     phase = "initializing"
     identity = UserIdentitySnapshot(None, False, "anonymous", "未登录", None)
     provider_model = None
@@ -269,7 +273,15 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
             with SessionLocal() as db:
                 session = db.query(ConversationSession).filter_by(session_id=sid).one()
                 identity = identity_from_openid(session.openid)
+                session_owner = session.openid
                 capture_owner = session.openid if session.transcript_status is not None else None
+                from app.models.conversation_experience import UserConversationPreference
+                pref_row = (
+                    db.query(UserConversationPreference.translation_enabled)
+                    .filter_by(openid=session.openid)
+                    .first()
+                )
+                initial_translation_enabled = bool(pref_row[0]) if pref_row else False
                 provider_model = session.provider_model
                 provider_region = session.provider_region
                 url = qwen_url(settings, session.provider_model, session.provider_region)
@@ -302,6 +314,26 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                            write_limit=32768, proxy=None) as upstream:
             async def send_upstream(event):
                 await asyncio.wait_for(upstream.send(json.dumps(event)), 1)
+
+            def try_emit_translation(event):
+                if not ready:
+                    return
+                limit_q = int(queue.maxsize * 0.75) if event.get("status") == "streaming" else max(1, queue.maxsize - 4)
+                if queue.qsize() >= limit_q:
+                    return
+                try:
+                    queue.put_nowait((event, 0))
+                except asyncio.QueueFull:
+                    pass
+
+            if admin_test is None and session_owner:
+                live_translator = LiveTranslationPipeline(
+                    session_factory=SessionLocal,
+                    session_id=sid,
+                    openid=session_owner,
+                    emit=try_emit_translation,
+                    enabled=initial_translation_enabled,
+                )
 
             async def emit(event, samples=0):
                 nonlocal queued_samples
@@ -377,6 +409,12 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                                 await send_upstream({"type": "response.cancel"})
                                 active_response = None
                             await emit({"type": "interrupted", "epoch": epoch})
+                        elif kind == "translation_pref":
+                            enabled = event.get("enabled")
+                            if not isinstance(enabled, bool):
+                                raise RelayProtocolError("Invalid translation preference")
+                            if live_translator is not None:
+                                live_translator.set_enabled(enabled)
                         else:
                             raise RelayProtocolError("Unsupported control")
 
@@ -420,7 +458,11 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                 started = time.monotonic()
                 ready = True
                 phase = "active"
-                await emit({"type": "ready", "session_limit_seconds": limit})
+                await emit({
+                    "type": "ready",
+                    "session_limit_seconds": limit,
+                    "live_translation": live_translator is not None,
+                })
                 if opening_prompt:
                     await send_upstream({
                         "type": "conversation.item.create",
@@ -542,6 +584,11 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
                                     elif capture_rid and len(final_responses) < 256:
                                         final_responses.add(capture_rid)
                         await emit({"type": "transcript", "item_id": item, "role": role, "text": text, "final": final})
+                        if role == "agent" and live_translator is not None:
+                            if final:
+                                live_translator.on_agent_final(item, text)
+                            else:
+                                live_translator.on_agent_delta(item, text)
                     elif kind == "error":
                         code = event.get("error", {}).get("code", "")
                         if code not in ("response_cancel_not_active", "response_cancel_not_active_error"):
@@ -710,6 +757,8 @@ async def run_relay(websocket, sid, settings, *, admin_test=None):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if live_translator is not None:
+            await live_translator.close()
         seconds = min(limit, time.monotonic() - started) if started is not None else 0
         try:
             if admin_test is None:

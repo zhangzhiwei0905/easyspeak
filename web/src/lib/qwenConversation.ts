@@ -9,6 +9,13 @@ import {
   type BrowserExceptionDetails,
 } from './userExceptionReporter'
 
+export type LiveTranslationEvent = {
+  item_id: string
+  status: 'streaming' | 'ready' | 'failed' | 'too_long'
+  text?: string
+  error?: string
+}
+
 export type VoiceCallbacks = {
   onConnect: () => void
   onDisconnect: (details: { reason: string }) => void
@@ -17,6 +24,8 @@ export type VoiceCallbacks = {
   onState: (state: { status?: 'connecting' | 'connected' | 'disconnected' | 'error'; isSpeaking?: boolean; isMuted?: boolean }) => void
   onInterrupted?: () => void
   onTranscriptSnapshot?: (lines: { id: string; role: 'user' | 'agent'; text: string }[]) => void
+  onReadyMeta?: (meta: { liveTranslation: boolean }) => void
+  onTranslation?: (event: LiveTranslationEvent) => void
 }
 
 type Playback = { source: AudioBufferSourceNode; start: number; samples: number; responseId: string }
@@ -85,6 +94,7 @@ export class QwenConversation {
   private pendingPlayback = new Map<string, number>()
   private playbackTimer: ReturnType<typeof setTimeout> | null = null
   private muted = false
+  private supportsLiveTranslation = false
   private releaseCaptureSession: (() => void) | null = null
   private contextCleanup: (() => void) | null = null
   private coordinator: ConversationAudioCoordinator | null = null
@@ -238,7 +248,9 @@ export class QwenConversation {
           const event = JSON.parse(data)
           if (event.type === 'ready') {
             this.ready = true
+            this.supportsLiveTranslation = event.live_translation === true
             opts.onConnectStage?.('ready')
+            this.callbacks().onReadyMeta?.({ liveTranslation: this.supportsLiveTranslation })
             this.callbacks().onState({ status: 'connected' })
             this.callbacks().onConnect()
           } else if (event.type === 'transcript') {
@@ -250,6 +262,18 @@ export class QwenConversation {
               else this.coordinator?.observeUserText(event.text)
             }
             this.callbacks().onMessage({ message: event.text, source: event.role, event_id: event.item_id, final: isFinal })
+          } else if (event.type === 'translation') {
+            if (
+              typeof event.item_id === 'string'
+              && (event.status === 'streaming' || event.status === 'ready' || event.status === 'failed' || event.status === 'too_long')
+            ) {
+              this.callbacks().onTranslation?.({
+                item_id: event.item_id,
+                status: event.status,
+                text: typeof event.text === 'string' ? event.text : undefined,
+                error: typeof event.error === 'string' ? event.error : undefined,
+              })
+            }
           } else if (event.type === 'interrupted') {
             if (!Number.isInteger(event.epoch) || event.epoch < this.epoch) return
             this.epoch = event.epoch
@@ -310,6 +334,19 @@ export class QwenConversation {
     this.muted = muted
     this.coordinator?.onUserMuteChanged(muted)
     this.capture?.port.postMessage({ muted })
+  }
+
+  setTranslationEnabled(enabled: boolean): void {
+    if (
+      !this.active
+      || !this.ready
+      || !this.supportsLiveTranslation
+      || !this.socket
+      || this.socket.readyState !== WebSocket.OPEN
+    ) {
+      return
+    }
+    this.socket.send(JSON.stringify({ type: 'translation_pref', enabled: Boolean(enabled) }))
   }
 
   interrupt(): boolean {
@@ -464,6 +501,7 @@ export class QwenConversation {
     this.active = false
     this.generation++
     this.ready = false
+    this.supportsLiveTranslation = false
     this.clearPlayback(true)
     if (this.coordinator) {
       this.savedDiagnostics = this.coordinator.buildDiagnostics(0)

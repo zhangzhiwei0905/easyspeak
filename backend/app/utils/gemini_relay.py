@@ -24,6 +24,7 @@ from app.utils.conversation_provider import (
 )
 from app.utils.conversation_policy import parse_policy_snapshot
 from app.utils.conversation_sessions import finalize_relay, lock_quota, now
+from app.utils.conversation_live_translation import LiveTranslationPipeline
 from app.utils.conversation_transcripts import RelayTranscript, queue_relay_snapshot
 from app.utils.conversation_wrap import wrap_instruction, wrap_lead_seconds
 from app.utils.user_exception_events import (
@@ -187,6 +188,9 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
     capture_failed = False
     go_away_received = False
     capture_owner: Optional[str] = None
+    session_owner: Optional[str] = None
+    initial_translation_enabled = False
+    live_translator: Optional[LiveTranslationPipeline] = None
     phase = "initializing"
     identity = UserIdentitySnapshot(None, False, "anonymous", "未登录", None)
     provider_model: Optional[str] = None
@@ -236,7 +240,15 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
             with SessionLocal() as db:
                 session = db.query(ConversationSession).filter_by(session_id=sid).one()
                 identity = identity_from_openid(session.openid)
+                session_owner = session.openid
                 capture_owner = session.openid if session.transcript_status is not None else None
+                from app.models.conversation_experience import UserConversationPreference
+                pref_row = (
+                    db.query(UserConversationPreference.translation_enabled)
+                    .filter_by(openid=session.openid)
+                    .first()
+                )
+                initial_translation_enabled = bool(pref_row[0]) if pref_row else False
                 provider_model = (session.provider_model or getattr(settings, "GEMINI_LIVE_MODEL", GEMINI_DEFAULT_MODEL)).strip()
                 url = gemini_url(settings, provider_model)
                 proxy = gemini_proxy(settings)
@@ -322,6 +334,26 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                 except asyncio.QueueFull as exc:
                     raise RelayProtocolError("Output overload") from exc
 
+            def try_emit_translation(event: dict) -> None:
+                if not ready:
+                    return
+                limit_q = 180 if event.get("status") == "streaming" else 230
+                if queue.qsize() >= limit_q:
+                    return
+                try:
+                    queue.put_nowait((event, 0))
+                except asyncio.QueueFull:
+                    pass
+
+            if admin_test is None and session_owner:
+                live_translator = LiveTranslationPipeline(
+                    session_factory=SessionLocal,
+                    session_id=sid,
+                    openid=session_owner,
+                    emit=try_emit_translation,
+                    enabled=initial_translation_enabled,
+                )
+
             async def write_client() -> None:
                 nonlocal queued_samples
                 while True:
@@ -397,6 +429,12 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                             await finalize_agent_turn(active_response)
                             active_response = None
                             await emit({"type": "interrupted", "epoch": epoch})
+                        elif kind == "translation_pref":
+                            enabled = event.get("enabled")
+                            if not isinstance(enabled, bool):
+                                raise RelayProtocolError("Invalid translation preference")
+                            if live_translator is not None:
+                                live_translator.set_enabled(enabled)
                         else:
                             raise RelayProtocolError("Unsupported control")
 
@@ -458,7 +496,11 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                 started = time.monotonic()
                 ready = True
                 phase = "active"
-                await emit({"type": "ready", "session_limit_seconds": limit})
+                await emit({
+                    "type": "ready",
+                    "session_limit_seconds": limit,
+                    "live_translation": live_translator is not None,
+                })
                 await send_upstream({
                     "clientContent": {
                         "turns": [{"role": "user", "parts": [{"text": opening_prompt}]}],
@@ -494,6 +536,8 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                             final_responses.add(capture_rid)
                     final_keys.add(("agent", item_id))
                     await emit({"type": "transcript", "item_id": item_id, "role": "agent", "text": text, "final": True})
+                    if live_translator is not None:
+                        live_translator.on_agent_final(item_id, text)
 
             def ensure_agent_response() -> str:
                 nonlocal turn_seq, active_response
@@ -641,6 +685,8 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
                                     "text": agent_text,
                                     "final": False,
                                 })
+                                if live_translator is not None:
+                                    live_translator.on_agent_delta(agent_turn_id, agent_text)
 
                     if server_content.get("turnComplete") is True:
                         await finalize_user_turn()
@@ -811,6 +857,8 @@ async def run_gemini_relay(websocket, sid: str, settings, *, admin_test=None) ->
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if live_translator is not None:
+            await live_translator.close()
         seconds = min(limit, time.monotonic() - started) if started is not None else 0
         had_unfinalized = bool(user_text.strip() or agent_text.strip() or (texts.keys() - final_keys))
         if user_turn_id and user_text.strip():

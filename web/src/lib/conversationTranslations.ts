@@ -2,7 +2,7 @@ import { ApiError, api } from './api'
 import type { ConversationTranslationItem, ConversationTranslationsResponse } from '../types/api'
 
 export type TranslationEntry = {
-  status: 'loading' | 'ready' | 'failed' | 'too_long'
+  status: 'loading' | 'streaming' | 'ready' | 'failed' | 'too_long'
   translation?: string
   error?: string
 }

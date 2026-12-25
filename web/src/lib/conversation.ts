@@ -66,6 +66,8 @@ export function useConversation(callbacks: ConversationCallbacks) {
         onDisconnect: (details) => { if (epoch === generation.current) callbacksRef.current.onDisconnect(details) },
         onError: (message, context) => { if (epoch === generation.current) callbacksRef.current.onError(message, context) },
         onInterrupted: () => { if (epoch === generation.current) callbacksRef.current.onInterrupted?.() },
+        onReadyMeta: (meta) => { if (epoch === generation.current) callbacksRef.current.onReadyMeta?.(meta) },
+        onTranslation: (event) => { if (epoch === generation.current) callbacksRef.current.onTranslation?.(event) },
         onState: (state) => { if (epoch === generation.current) setQwenState((current) => ({ ...current, ...state })) },
       }))
       setQwenState({ status: 'connecting', isSpeaking: false, isMuted: false })
@@ -133,11 +135,16 @@ export function useConversation(callbacks: ConversationCallbacks) {
     }
     return elevenRef.current.consumeAudioDiagnostics?.(durationSeconds) ?? null
   }, [])
+  const setTranslationEnabled = useCallback((enabled: boolean) => {
+    if (providerRef.current === 'qwen' || providerRef.current === 'gemini' || providerRef.current === 'gemini_duplex') {
+      qwen.current?.setTranslationEnabled(enabled)
+    }
+  }, [])
   return {
     status: provider === 'elevenlabs' ? eleven.status : qwenState.status,
     isSpeaking: provider === 'elevenlabs' ? eleven.isSpeaking : qwenState.isSpeaking,
     isMuted: provider === 'elevenlabs' ? eleven.isMuted : qwenState.isMuted,
     supportsInterrupt: provider !== 'elevenlabs',
-    startSession, endSession, setMuted, interrupt, injectWrapCue, consumeAudioDiagnostics,
+    startSession, endSession, setMuted, interrupt, injectWrapCue, consumeAudioDiagnostics, setTranslationEnabled,
   }
 }

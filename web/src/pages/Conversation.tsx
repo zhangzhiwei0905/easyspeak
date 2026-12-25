@@ -126,6 +126,10 @@ function ConversationSession() {
   const translationInflightRef = useRef<Set<string>>(new Set())
   const translationEpochRef = useRef(0)
   const translationMountedRef = useRef(true)
+  const translationEnabledRef = useRef(false)
+  const liveTranslationCapableRef = useRef(false)
+  const liveEligibleIdsRef = useRef<Set<string>>(new Set())
+  const liveFallbackTimersRef = useRef<Map<string, number>>(new Map())
   const hintControllerRef = useRef<ConversationHintController | null>(null)
   const wrapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sessionLimitRef = useRef(MAX_SESSION_SECONDS)
@@ -332,10 +336,20 @@ function ConversationSession() {
     void poll()
   }, [cancelSettlement, isAccountCurrent])
 
+  const clearLiveTranslationState = useCallback(() => {
+    liveFallbackTimersRef.current.forEach((timerId) => window.clearTimeout(timerId))
+    liveFallbackTimersRef.current.clear()
+    liveEligibleIdsRef.current.clear()
+    liveTranslationCapableRef.current = false
+  }, [])
+
   const conversation = useConversation({
     onMessage: ({ message, source, event_id, final }) => {
       if (!isAccountCurrent() || !message.trim() || isWrapControlText(message)) return
       const isFinal = final ?? true
+      if (source !== 'user' && liveTranslationCapableRef.current && translationEnabledRef.current) {
+        liveEligibleIdsRef.current.add(String(event_id))
+      }
       setTranscript((current) => {
         const line: TranscriptLine = {
           id: event_id,
@@ -347,6 +361,36 @@ function ConversationSession() {
         if (existing < 0) return [...current, line]
         const prev = current[existing]
         return current.map((item, index) => (index === existing ? { ...prev, ...line, final: prev.final || isFinal } : item))
+      })
+    },
+    onReadyMeta: ({ liveTranslation }) => {
+      if (!isAccountCurrent()) return
+      liveTranslationCapableRef.current = liveTranslation
+    },
+    onTranslation: (event) => {
+      if (!isAccountCurrent() || !translationMountedRef.current) return
+      const key = event.item_id
+      const timerId = liveFallbackTimersRef.current.get(key)
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId)
+        liveFallbackTimersRef.current.delete(key)
+      }
+      translationInflightRef.current.delete(key)
+      setTranslations((current) => {
+        const prev = current[key]
+        if (event.status === 'streaming' && prev?.status === 'ready') return current
+        const nextEntry: TranslationEntry = {
+          status: event.status,
+          ...(event.text !== undefined
+            ? { translation: event.text }
+            : prev?.translation
+              ? { translation: prev.translation }
+              : {}),
+          ...(event.error ? { error: event.error } : {}),
+        }
+        const next: Record<string, TranslationEntry> = { ...current, [key]: nextEntry }
+        translationsRef.current = next
+        return next
       })
     },
     onInterrupted: () => {
@@ -399,6 +443,7 @@ function ConversationSession() {
     onDisconnect: (details) => {
       if (!isAccountCurrent()) return
       clearWrapTimer()
+      clearLiveTranslationState()
       pendingStart.current = false
       setStarting(false)
       setStartedAt(null)
@@ -725,12 +770,19 @@ function ConversationSession() {
   }, [showCallActions, activeSessionId, latestFinalAgent, recentHintMessages])
 
   useEffect(() => {
+    translationEnabledRef.current = preferences.translation_enabled
+  }, [preferences.translation_enabled])
+
+  useEffect(() => {
     translationMountedRef.current = true
     const inflight = translationInflightRef.current
+    const fallbackTimers = liveFallbackTimersRef.current
     return () => {
       translationMountedRef.current = false
       translationEpochRef.current += 1
       inflight.clear()
+      fallbackTimers.forEach((timerId) => window.clearTimeout(timerId))
+      fallbackTimers.clear()
     }
   }, [])
 
@@ -750,30 +802,75 @@ function ConversationSession() {
     if (!pending.length) return
     const epoch = translationEpochRef.current
     const inflight = translationInflightRef.current
-    pending.forEach(({ line }) => inflight.add(String(line.id)))
-    const requestItems = pending.map(({ line, idx }) => ({
-      message_id: String(line.id),
-      sequence: idx,
-      text: line.text,
-    }))
-    void fetchSessionTranslations(sid, requestItems).then((results) => {
-      if (epoch === translationEpochRef.current) {
-        pending.forEach(({ line }) => inflight.delete(String(line.id)))
-      }
-      if (epoch !== translationEpochRef.current || !translationMountedRef.current || !isAccountCurrent()) return
-      setTranslations((current) => {
-        const next = { ...current }
-        for (const item of results) {
-          next[item.message_id] = {
-            status: item.status,
-            translation: item.translation,
-            ...(item.error ? { error: item.error } : {}),
-          }
+
+    const immediate = pending.filter(({ line }) => !liveEligibleIdsRef.current.has(String(line.id)))
+    const deferred = pending.filter(({ line }) => liveEligibleIdsRef.current.has(String(line.id)))
+
+    if (immediate.length > 0) {
+      immediate.forEach(({ line }) => inflight.add(String(line.id)))
+      const requestItems = immediate.map(({ line, idx }) => ({
+        message_id: String(line.id),
+        sequence: idx,
+        text: line.text,
+      }))
+      void fetchSessionTranslations(sid, requestItems).then((results) => {
+        if (epoch === translationEpochRef.current) {
+          immediate.forEach(({ line }) => inflight.delete(String(line.id)))
         }
-        translationsRef.current = next
-        return next
+        if (epoch !== translationEpochRef.current || !translationMountedRef.current || !isAccountCurrent()) return
+        setTranslations((current) => {
+          const next = { ...current }
+          for (const item of results) {
+            next[item.message_id] = {
+              status: item.status,
+              translation: item.translation,
+              ...(item.error ? { error: item.error } : {}),
+            }
+          }
+          translationsRef.current = next
+          return next
+        })
       })
-    })
+    }
+
+    for (const { line, idx } of deferred) {
+      const key = String(line.id)
+      if (liveFallbackTimersRef.current.has(key)) continue
+      const timerId = window.setTimeout(() => {
+        liveFallbackTimersRef.current.delete(key)
+        if (
+          epoch !== translationEpochRef.current
+          || !translationMountedRef.current
+          || !isAccountCurrent()
+          || !translationEnabledRef.current
+          || translationsRef.current[key]
+          || inflight.has(key)
+        ) {
+          return
+        }
+        inflight.add(key)
+        void fetchSessionTranslations(sid, [{ message_id: key, sequence: idx, text: line.text }]).then((results) => {
+          if (epoch === translationEpochRef.current) {
+            inflight.delete(key)
+          }
+          if (epoch !== translationEpochRef.current || !translationMountedRef.current || !isAccountCurrent()) return
+          setTranslations((current) => {
+            const next = { ...current }
+            for (const item of results) {
+              if (next[item.message_id]?.status === 'ready') continue
+              next[item.message_id] = {
+                status: item.status,
+                translation: item.translation,
+                ...(item.error ? { error: item.error } : {}),
+              }
+            }
+            translationsRef.current = next
+            return next
+          })
+        })
+      }, 1800)
+      liveFallbackTimersRef.current.set(key, timerId)
+    }
   }, [preferences.translation_enabled, activeSessionId, transcript, isAccountCurrent])
 
   const changeCorrectionMode = (nextMode: CorrectionMode) => {
@@ -786,7 +883,9 @@ function ConversationSession() {
 
   const toggleTranslation = () => {
     const next = !preferences.translation_enabled
+    translationEnabledRef.current = next
     setPreferences((cur) => ({ ...cur, translation_enabled: next }))
+    conversation.setTranslationEnabled(next)
     void updateConversationPreferences({ translation_enabled: next })
       .then((saved) => { if (isAccountCurrent()) setPreferences(saved) })
       .catch(() => {})
@@ -924,6 +1023,7 @@ function ConversationSession() {
     translationsRef.current = {}
     setTranslations({})
     translationInflightRef.current.clear()
+    clearLiveTranslationState()
     setHintOpen(false)
     setHintState(null)
     hintControllerRef.current?.reset()
@@ -1116,7 +1216,9 @@ function ConversationSession() {
                 ) : transcript.map((line, index) => {
                   const key = String(line.id)
                   const tr = translations[key]
-                  const showLineTr = preferences.translation_enabled && line.role === 'agent' && line.final !== false
+                  const showLineTr = preferences.translation_enabled && line.role === 'agent' && (
+                    line.final !== false || tr?.status === 'streaming' || tr?.status === 'ready'
+                  )
                   return (
                     <div key={`${line.role}-${line.id}`} className={`conversation-line conversation-line--${line.role}`}>
                       <span className="conversation-line__role">{line.role === 'user' ? '你' : 'AI'}</span>
@@ -1126,6 +1228,11 @@ function ConversationSession() {
                           <div className="conversation-line__translation">
                             {tr?.status === 'ready' && tr.translation ? (
                               <span>{tr.translation}</span>
+                            ) : tr?.status === 'streaming' && tr.translation ? (
+                              <span className="conversation-tr-streaming">
+                                {tr.translation}
+                                <span className="conversation-tr-cursor" aria-hidden="true" />
+                              </span>
                             ) : tr?.status === 'too_long' ? (
                               <span className="is-muted">内容较长，暂不翻译</span>
                             ) : tr?.status === 'failed' ? (

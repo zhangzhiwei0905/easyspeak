@@ -27,6 +27,7 @@ from app.utils.conversation_provider import (
     get_gemini_duplex_system_prompt,
 )
 from app.utils.conversation_sessions import finalize_relay, lock_quota, now
+from app.utils.conversation_live_translation import LiveTranslationPipeline
 from app.utils.conversation_transcripts import RelayTranscript, queue_relay_snapshot
 from app.utils.gemini_relay import (
     GEMINI_OPENING_PROMPT,
@@ -176,6 +177,9 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
     capture_failed = False
     go_away_received = False
     capture_owner: Optional[str] = None
+    session_owner: Optional[str] = None
+    initial_translation_enabled = False
+    live_translator: Optional[LiveTranslationPipeline] = None
     phase = "initializing"
     identity = UserIdentitySnapshot(None, False, "anonymous", "未登录", None)
     provider_model: Optional[str] = None
@@ -228,7 +232,15 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
             with SessionLocal() as db:
                 session = db.query(ConversationSession).filter_by(session_id=sid).one()
                 identity = identity_from_openid(session.openid)
+                session_owner = session.openid
                 capture_owner = session.openid if session.transcript_status is not None else None
+                from app.models.conversation_experience import UserConversationPreference
+                pref_row = (
+                    db.query(UserConversationPreference.translation_enabled)
+                    .filter_by(openid=session.openid)
+                    .first()
+                )
+                initial_translation_enabled = bool(pref_row[0]) if pref_row else False
                 provider_model = (
                     session.provider_model or getattr(settings, "GEMINI_DUPLEX_MODEL", GEMINI_DUPLEX_DEFAULT_MODEL)
                 ).strip()
@@ -332,6 +344,26 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                 except asyncio.QueueFull as exc:
                     raise RelayProtocolError("Output overload") from exc
 
+            def try_emit_translation(event: dict) -> None:
+                if not ready:
+                    return
+                limit_q = 180 if event.get("status") == "streaming" else 230
+                if queue.qsize() >= limit_q:
+                    return
+                try:
+                    queue.put_nowait((event, 0))
+                except asyncio.QueueFull:
+                    pass
+
+            if admin_test is None and session_owner:
+                live_translator = LiveTranslationPipeline(
+                    session_factory=SessionLocal,
+                    session_id=sid,
+                    openid=session_owner,
+                    emit=try_emit_translation,
+                    enabled=initial_translation_enabled,
+                )
+
             async def write_client() -> None:
                 nonlocal queued_samples
                 while True:
@@ -372,6 +404,8 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                         transcript.add_final("user", item_id, text, None)
                     final_keys.add((role, item_id))
                     await emit({"type": "transcript", "item_id": item_id, "role": role, "text": text, "final": True})
+                    if role == "agent" and live_translator is not None:
+                        live_translator.on_agent_final(item_id, text)
 
             async def finalize_all_streams() -> None:
                 for stream_id in list(open_streams.keys()):
@@ -441,6 +475,12 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                             await finalize_all_streams()
                             active_response = None
                             await emit({"type": "interrupted", "epoch": epoch})
+                        elif kind == "translation_pref":
+                            enabled = event.get("enabled")
+                            if not isinstance(enabled, bool):
+                                raise RelayProtocolError("Invalid translation preference")
+                            if live_translator is not None:
+                                live_translator.set_enabled(enabled)
                         else:
                             raise RelayProtocolError("Unsupported control")
 
@@ -514,7 +554,12 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                 started = time.monotonic()
                 ready = True
                 phase = "active"
-                await emit({"type": "ready", "session_limit_seconds": limit, "full_duplex": True})
+                await emit({
+                    "type": "ready",
+                    "session_limit_seconds": limit,
+                    "full_duplex": True,
+                    "live_translation": live_translator is not None,
+                })
                 await send_audio_chunk(b"\x00" * SILENCE_FRAME_BYTES)
 
             async def handle_upstream_event(event: dict) -> bool:
@@ -660,6 +705,13 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
                             "text": display,
                             "final": False,
                         })
+                        if (
+                            entry["role"] == "agent"
+                            and tr_type != "interim"
+                            and entry["final_text"]
+                            and live_translator is not None
+                        ):
+                            live_translator.on_agent_delta(entry["item_id"], entry["final_text"])
                     return True
 
                 if ev_type in TRANSCRIPT_STOP_EVENT_TYPES:
@@ -826,6 +878,8 @@ async def run_gemini_duplex_relay(websocket, sid: str, settings, *, admin_test=N
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if live_translator is not None:
+            await live_translator.close()
         seconds = min(limit, time.monotonic() - started) if started is not None else 0
         had_unfinalized = bool(open_streams or (texts.keys() - final_keys))
         for entry in list(open_streams.values()):

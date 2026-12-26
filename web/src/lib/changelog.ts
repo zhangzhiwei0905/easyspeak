@@ -13,6 +13,12 @@ export interface ChangelogEntry {
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.29.22',
+    // 上线时以真实发布时刻更新（上海时区）。
+    date: '2026-12-26 09:01:11',
+    summary: '打卡营升级为定时免费开放与兑换码模式并精简移动端包体：1. 打卡营新增定时免费开放窗口（free_open_mode：timed / always_free / redeem_only，默认开放 3 天，支持 free_open_start_at / free_open_end_at / free_window_state / free_enroll_available），未到开放时间展示预告并拦截提前报名，窗口内直接免费参与，到期自动切换为仅凭兑换码加入；2. 全站隐藏人民币价格、划线原价、「待定价」与「联系客服购买」文案，/recharge 更名为「兑换对话额度」并统一支持 ES- 对话额度兑换码与 CAMP- 训练营兑换码，对话页额度不足按钮更新为「去兑换」；3. 管理后台训练营面板移除定价配置，改为「参与方式与限时开放」配置及「立即开放 3 天免费」「设为开始后 3 天 / 7 天」快捷按钮；4. 移动端打包彻底排除 Admin 路由与后台代码，保留检查更新与热更新能力。',
+  },
+  {
     version: '0.29.21',
     // 上线时以真实发布时刻更新（上海时区）。
     date: '2026-12-26 00:05:28',

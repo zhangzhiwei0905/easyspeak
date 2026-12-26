@@ -1272,6 +1272,8 @@ export interface ReminderPlanResponse {
 export type CampStatus = 'onboarding' | 'active' | 'finished' | 'expired'
 export type CampDayState = 'done' | 'today' | 'available' | 'locked'
 export type CampReleaseStatus = 'hidden' | 'coming_soon' | 'allowlist' | 'public'
+export type CampFreeOpenMode = 'timed' | 'always_free' | 'redeem_only'
+export type CampFreeWindowState = 'always_free' | 'scheduled' | 'open' | 'ended' | 'redeem_only'
 
 export interface CampNextBrief {
   slug: string
@@ -1281,6 +1283,11 @@ export interface CampNextBrief {
   short_title: string
   level_tag: string
   release_status: CampReleaseStatus
+  free_open_mode?: CampFreeOpenMode
+  free_open_start_at?: string | null
+  free_open_end_at?: string | null
+  free_window_state?: CampFreeWindowState
+  free_enroll_available?: boolean
   can_enroll: boolean
   preview_only: boolean
 }
@@ -1296,6 +1303,11 @@ export interface CampClientMeta {
   price_cents: number
   original_price_cents: number
   price_configured: boolean
+  free_open_mode?: CampFreeOpenMode
+  free_open_start_at?: string | null
+  free_open_end_at?: string | null
+  free_window_state?: CampFreeWindowState
+  free_enroll_available?: boolean
   release_status: CampReleaseStatus
   context_label_zh: string
   context_question_zh: string
@@ -1367,6 +1379,11 @@ export interface CampUserBrief {
   price_cents: number
   original_price_cents: number
   price_configured?: boolean
+  free_open_mode?: CampFreeOpenMode
+  free_open_start_at?: string | null
+  free_open_end_at?: string | null
+  free_window_state?: CampFreeWindowState
+  free_enroll_available?: boolean
   release_status?: CampReleaseStatus
   can_enroll?: boolean
   preview_only?: boolean
@@ -1408,6 +1425,11 @@ export interface CampLandingResponse {
   price_cents: number
   original_price_cents: number
   price_configured?: boolean
+  free_open_mode?: CampFreeOpenMode
+  free_open_start_at?: string | null
+  free_open_end_at?: string | null
+  free_window_state?: CampFreeWindowState
+  free_enroll_available?: boolean
   suggested_price_zh?: string | null
   release_status?: CampReleaseStatus
   can_enroll?: boolean
@@ -1691,6 +1713,11 @@ export interface AdminCampSettings {
   price_cents: number
   original_price_cents: number
   price_configured?: boolean
+  free_open_mode?: CampFreeOpenMode
+  free_open_start_at?: string | null
+  free_open_end_at?: string | null
+  free_window_state?: CampFreeWindowState
+  free_enroll_available?: boolean
   content_version: string
 }
 
@@ -1716,6 +1743,11 @@ export interface AdminCampCatalogItem {
     price_cents: number
     original_price_cents: number
     price_configured: boolean
+    free_open_mode?: CampFreeOpenMode
+    free_open_start_at?: string | null
+    free_open_end_at?: string | null
+    free_window_state?: CampFreeWindowState
+    free_enroll_available?: boolean
   }
   stats: {
     students_total: number

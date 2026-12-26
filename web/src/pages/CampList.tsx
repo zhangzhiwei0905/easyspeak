@@ -3,28 +3,50 @@ import { ArrowRight, BookMarked, ChevronRight, Clock, Lock, Medal } from 'lucide
 import PracticeTabs from '../components/PracticeTabs'
 import PageHeader from '../components/PageHeader'
 import { LoadingDots } from '../components/States'
-import { formatCampYuan, useCampMe } from '../lib/camp'
+import {
+  formatCampFreeRemaining,
+  formatCampScheduleTime,
+  getCampFreeWindowState,
+  isCampFreeEnrollAvailable,
+  useCampMe,
+} from '../lib/camp'
 import type { CampUserBrief } from '../types/api'
 
-function CampPriceTag({ camp }: { camp: CampUserBrief }) {
-  if (camp.preview_only && !camp.price_configured) {
+function CampAccessBadge({ camp }: { camp: CampUserBrief }) {
+  const windowState = getCampFreeWindowState(camp)
+  const freeOpen = isCampFreeEnrollAvailable(camp)
+  if (camp.preview_only) {
+    const startText = windowState === 'scheduled' ? formatCampScheduleTime(camp.free_open_start_at) : null
+    if (startText) {
+      return (
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+          <div className="camp-soon-pill">即将开放</div>
+          <div className="hint" style={{ fontSize: 11, marginTop: 2 }}>{startText} 开放</div>
+        </div>
+      )
+    }
     return (
-      <div style={{ textAlign: 'right' }}>
-        <div className="camp-soon-pill">待定价</div>
-        <div className="hint" style={{ fontSize: 11, marginTop: 2 }}>管理员定价后开放</div>
+      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+        <div className="camp-soon-pill">敬请期待</div>
+        <div className="hint" style={{ fontSize: 11, marginTop: 2 }}>定时开放后限时免费</div>
+      </div>
+    )
+  }
+  if (freeOpen) {
+    const remaining = formatCampFreeRemaining(camp.free_open_end_at)
+    return (
+      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+        <div className="camp-entry__tag">{windowState === 'open' ? '限时免费' : '免费参与'}</div>
+        <div className="hint" style={{ fontSize: 11, marginTop: 3 }}>{remaining || '可直接参与'}</div>
       </div>
     )
   }
   return (
-    <div style={{ textAlign: 'right' }}>
-      <div style={{ fontWeight: 800, fontSize: 18, color: 'var(--color-primary)' }}>
-        ¥{formatCampYuan(camp.price_cents)}
+    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+      <div className="camp-soon-pill">兑换码参与</div>
+      <div className="hint" style={{ fontSize: 11, marginTop: 2 }}>
+        {windowState === 'ended' ? '限时免费已结束' : '凭码加入'}
       </div>
-      {camp.original_price_cents > camp.price_cents && (
-        <div className="hint" style={{ fontSize: 11, textDecoration: 'line-through' }}>
-          ¥{formatCampYuan(camp.original_price_cents)}
-        </div>
-      )}
     </div>
   )
 }
@@ -179,7 +201,7 @@ export default function CampList() {
                           <div style={{ fontWeight: 800, fontSize: 16 }}>{c.title}</div>
                           <div className="hint" style={{ fontSize: 12 }}>{c.subtitle}</div>
                         </div>
-                        <CampPriceTag camp={c} />
+                        <CampAccessBadge camp={c} />
                       </div>
                       <div style={{ marginTop: 12 }}>
                         <button
@@ -197,9 +219,9 @@ export default function CampList() {
                         >
                           {enr
                             ? '进入营地'
-                            : c.price_cents === 0
-                              ? '查看详情并免费领取'
-                              : '查看详情'}
+                            : isCampFreeEnrollAvailable(c)
+                              ? '查看详情并免费参与'
+                              : '查看详情 · 兑换码参与'}
                           {' '}
                           <ArrowRight size={15} />
                         </button>
@@ -219,7 +241,7 @@ export default function CampList() {
             <section aria-label="敬请期待训练营">
               <div className="camp-section-title">
                 <div className="camp-eyebrow">敬请期待 · 后续主题预告</div>
-                <span className="hint" style={{ fontSize: 11 }}>共 {comingSoonCamps.length} 期 · 管理员定价后开放</span>
+                <span className="hint" style={{ fontSize: 11 }}>共 {comingSoonCamps.length} 期 · 定时开放后可限时免费参与</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {comingSoonCamps.map((c) => (
@@ -237,7 +259,7 @@ export default function CampList() {
                         <div style={{ fontWeight: 800, fontSize: 16 }}>{c.title}</div>
                         <div className="hint" style={{ fontSize: 12, marginTop: 2 }}>{c.subtitle}</div>
                       </div>
-                      <CampPriceTag camp={c} />
+                      <CampAccessBadge camp={c} />
                     </div>
 
                     {c.highlights_zh && c.highlights_zh.length > 0 && (

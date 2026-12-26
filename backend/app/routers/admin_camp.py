@@ -257,6 +257,9 @@ def admin_update_camp_settings(
             price_cents=payload.price_cents,
             original_price_cents=payload.original_price_cents,
             price_configured=payload.price_configured,
+            free_open_mode=payload.free_open_mode,
+            free_open_start_at=payload.free_open_start_at,
+            free_open_end_at=payload.free_open_end_at,
         )
     except CampActionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

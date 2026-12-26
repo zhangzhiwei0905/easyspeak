@@ -394,13 +394,14 @@ test('2 & 6. allowlisted user sees launch promo modal, pinned-to-top ad, enrolls
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
 
-  // Launch modal automatically pushes active camp on arrival
+  // Launch modal automatically pushes active camp on arrival without pricing text
   const promoModal = page.locator('.camp-promo-modal')
   await expect(promoModal).toBeVisible()
   await expect(promoModal).toContainText('出国旅行 7 天打卡营')
-  await expect(promoModal).toContainText('¥0')
-  await expect(promoModal).toContainText('¥9.9')
-  await expect(promoModal.getByRole('button', { name: /免费领取并参加/ })).toBeVisible()
+  await expect(promoModal).toContainText('免费开放参与')
+  await expect(promoModal).not.toContainText('¥')
+  await expect(promoModal).not.toContainText('原价')
+  await expect(promoModal.getByRole('button', { name: /立即免费参与/ })).toBeVisible()
 
   // Dismissing popup leaves pinned card visible at the very top of Home (above WeeklyCheckIn & push-card)
   await promoModal.getByRole('button', { name: '稍后再看' }).click()
@@ -408,8 +409,9 @@ test('2 & 6. allowlisted user sees launch promo modal, pinned-to-top ad, enrolls
 
   const entry = page.locator('.camp-entry--ad')
   await expect(entry).toBeVisible()
-  await expect(entry).toContainText('¥0')
-  await expect(entry).toContainText('¥9.9')
+  await expect(entry).toContainText('免费开放参与')
+  await expect(entry).not.toContainText('¥')
+  await expect(entry).not.toContainText('原价')
 
   const [entryBox, weeklyBox, pushBox] = await Promise.all([
     entry.boundingBox(),
@@ -433,13 +435,15 @@ test('2 & 6. allowlisted user sees launch promo modal, pinned-to-top ad, enrolls
   await expect(page.locator('.camp-promo-modal')).toHaveCount(0)
   await entry.screenshot({ path: path.join(SCREENSHOT_DIR, '01-home-ad-390.png') })
 
-  await entry.getByRole('button', { name: /免费领取/ }).click()
+  await entry.getByRole('button', { name: /免费参与/ }).click()
   await expect(page).toHaveURL(/\/camp\/travel/)
   await expect(page.getByText('7 天旅程课纲')).toBeVisible()
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('¥')
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('原价')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02-landing-390.png') })
 
-  await page.getByRole('button', { name: /免费领取/ }).click()
+  await page.getByRole('button', { name: /立即免费参与/ }).click()
   await expect(page).toHaveURL(/\/camp\/travel\/start/)
   await expect(page.getByText('你要去哪里？')).toBeVisible()
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03-onboarding-390.png') })
@@ -1066,21 +1070,51 @@ test('8. CampList renders Coming Soon episodes and Ep2 landing preview without e
   const soonSection = page.getByRole('region', { name: '敬请期待训练营' })
   await expect(soonSection).toBeVisible()
   await expect(soonSection).toContainText('海外生活安家 7 天打卡营')
-  await expect(soonSection).toContainText('待定价')
+  await expect(soonSection).toContainText('敬请期待')
+  await expect(soonSection).not.toContainText('待定价')
+  await expect(soonSection).not.toContainText('¥')
 
   await soonSection.getByRole('button', { name: /查看 7 天课表/ }).click()
   await expect(page).toHaveURL(/\/camp\/living/)
   await expect(page.getByText('合规提示：本营仅训练英文沟通表达')).toBeVisible()
   await expect(page.getByRole('button', { name: /敬请期待 · 返回列表/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /免费领取/ })).toHaveCount(0)
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('¥')
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('原价')
+  await expect(page.getByRole('button', { name: /免费参与|免费领取/ })).toHaveCount(0)
 })
 
-test('9. Paid open camp landing displays configured Yuan pricing and opens redeem modal', async ({ page }) => {
+test('9. Ended timed-free camp landing hides pricing, skips promo popup, and opens redeem modal', async ({ page }) => {
   await mockApp(page)
   await page.route('**/api/v1/camp/**', async (route) => {
     const pathname = new URL(route.request().url()).pathname.replace('/api/v1/camp', '')
     const json = (data: unknown) => route.fulfill({ json: data })
-    if (pathname === '/me') return json({ visible: true, camps: [] })
+    if (pathname === '/me') {
+      return json({
+        visible: true,
+        camps: [{
+          slug: 'living',
+          episode: 2,
+          icon: '🏠',
+          title: '海外生活安家 7 天打卡营',
+          short_title: '海外生活安家',
+          eyebrow_en: 'LIVING CAMP',
+          subtitle: '落地第一周搞定租房、开户、办事与报修',
+          level_tag: 'A2–B1',
+          price_cents: 990,
+          original_price_cents: 1990,
+          price_configured: true,
+          free_open_mode: 'timed',
+          free_open_start_at: '2026-12-20T01:00:00Z',
+          free_open_end_at: '2026-12-23T01:00:00Z',
+          free_window_state: 'ended',
+          free_enroll_available: false,
+          release_status: 'public',
+          can_enroll: true,
+          preview_only: false,
+          enrollment: null,
+        }],
+      })
+    }
     if (pathname === '/living') {
       return json({
         slug: 'living',
@@ -1095,6 +1129,11 @@ test('9. Paid open camp landing displays configured Yuan pricing and opens redee
         price_cents: 990,
         original_price_cents: 1990,
         price_configured: true,
+        free_open_mode: 'timed',
+        free_open_start_at: '2026-12-20T01:00:00Z',
+        free_open_end_at: '2026-12-23T01:00:00Z',
+        free_window_state: 'ended',
+        free_enroll_available: false,
         release_status: 'public',
         can_enroll: true,
         preview_only: false,
@@ -1112,19 +1151,105 @@ test('9. Paid open camp landing displays configured Yuan pricing and opens redee
   })
 
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.locator('.camp-promo-modal')).toHaveCount(0)
+  await expect(page.locator('.camp-entry--ad')).toContainText('限时免费已结束')
+  await expect(page.locator('.camp-entry--ad')).not.toContainText('¥')
+
   await page.goto('/camp/living')
-  await expect(page.locator('.camp-sticky-foot')).toContainText('¥9.9')
-  await expect(page.locator('.camp-sticky-foot')).toContainText('原价 ¥19.9')
+  await expect(page.locator('.camp-sticky-foot')).toContainText('限时免费已结束')
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('¥')
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('原价')
   await page.getByRole('button', { name: /使用兑换码加入/ }).click()
   await expect(page.getByText('使用训练营兑换码')).toBeVisible()
 })
 
-test('10. Admin camp panel switches episodes and saves pricing + release status', async ({ page }) => {
+test('9b. Scheduled future camp shows opening time preview without pricing', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/camp/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname.replace('/api/v1/camp', '')
+    const json = (data: unknown) => route.fulfill({ json: data })
+    if (pathname === '/me') {
+      return json({
+        visible: true,
+        camps: [{
+          slug: 'living',
+          episode: 2,
+          icon: '🏠',
+          title: '海外生活安家 7 天打卡营',
+          short_title: '海外生活安家',
+          eyebrow_en: 'LIVING CAMP',
+          subtitle: '落地第一周搞定租房、开户、办事与报修',
+          level_tag: 'A2–B1',
+          price_cents: 990,
+          original_price_cents: 1990,
+          price_configured: true,
+          free_open_mode: 'timed',
+          free_open_start_at: '2026-12-28T01:00:00Z',
+          free_open_end_at: '2026-12-31T01:00:00Z',
+          free_window_state: 'scheduled',
+          free_enroll_available: false,
+          release_status: 'public',
+          can_enroll: false,
+          preview_only: true,
+          enrollment: null,
+        }],
+      })
+    }
+    if (pathname === '/living') {
+      return json({
+        slug: 'living',
+        episode: 2,
+        icon: '🏠',
+        title: '海外生活安家 7 天打卡营',
+        short_title: '海外生活安家',
+        eyebrow_en: 'LIVING CAMP',
+        subtitle: '落地第一周搞定租房、开户、办事与报修',
+        level_tag: 'A2–B1',
+        content_version: 'living-v1',
+        price_cents: 990,
+        original_price_cents: 1990,
+        price_configured: true,
+        free_open_mode: 'timed',
+        free_open_start_at: '2026-12-28T01:00:00Z',
+        free_open_end_at: '2026-12-31T01:00:00Z',
+        free_window_state: 'scheduled',
+        free_enroll_available: false,
+        release_status: 'public',
+        can_enroll: false,
+        preview_only: true,
+        window_days: 7,
+        makeup_extend_days: 3,
+        syllabus: [{ day: 0, title: '开营', icon: '📦', subtitle: '安家目标卡', can_do: '' }],
+        steps_overview: [{ key: 'learn', title: '学新表达', minutes: 5, desc: '' }],
+        rules_zh: ['7 天完成即可结营'],
+        fit_zh: ['准备长住海外的学员'],
+        not_fit_zh: ['零基础'],
+        enrollment: null,
+      })
+    }
+    return json({})
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/practice/camp')
+  const soonSection = page.getByRole('region', { name: '敬请期待训练营' })
+  await expect(soonSection).toContainText('即将开放')
+  await expect(soonSection).toContainText('12月28日 09:00 开放')
+  await expect(soonSection).not.toContainText('¥')
+
+  await soonSection.getByRole('button', { name: /查看 7 天课表/ }).click()
+  await expect(page.locator('.camp-sticky-foot')).toContainText('将于 12月28日 09:00 开放参与')
+  await expect(page.locator('.camp-sticky-foot')).not.toContainText('¥')
+})
+
+test('10. Admin camp panel switches episodes and saves timed 3-day free window + release status', async ({ page }) => {
   await mockApp(page)
   await page.addInitScript(() => localStorage.setItem('easyspeak_admin_key', 'workspace-test'))
   let savedSettingsPayload: Record<string, unknown> | null = null
-  let livingPriceCents = 990
-  let livingOrigCents = 1990
+  let livingFreeMode = 'redeem_only'
+  let livingFreeStart: string | null = null
+  let livingFreeEnd: string | null = null
   let livingRelease = 'coming_soon'
 
   await page.route('**/api/v1/admin/**', async (route) => {
@@ -1148,9 +1273,8 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
             short_title: '出国旅行',
             subtitle: '出国旅行 7 场景',
             level_tag: 'A2–B1',
-            suggested_price_zh: '0 元',
             content_version: 'travel-v1',
-            settings: { slug: 'travel', enabled: true, public: true, coming_soon: false, release_status: 'public', allowlist: '8678', price_cents: 0, original_price_cents: 990, price_configured: true },
+            settings: { slug: 'travel', enabled: true, public: true, coming_soon: false, release_status: 'public', allowlist: '8678', price_cents: 0, original_price_cents: 990, price_configured: true, free_open_mode: 'always_free', free_window_state: 'always_free', free_enroll_available: true },
             stats: { students_total: 2, active_students: 2, finished_students: 0, orders_total: 2, codes_total: 10, codes_used: 1, codes_unused: 9 },
           },
           {
@@ -1161,10 +1285,9 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
             short_title: '海外生活安家',
             subtitle: '租房开户报修',
             level_tag: 'A2–B1',
-            suggested_price_zh: '9.9–19.9 元',
             disclaimer_zh: '仅训练语言沟通，不提供法律建议。',
             content_version: 'living-v1',
-            settings: { slug: 'living', enabled: true, public: livingRelease === 'public', coming_soon: livingRelease === 'coming_soon', release_status: livingRelease, allowlist: '', price_cents: livingPriceCents, original_price_cents: livingOrigCents, price_configured: true },
+            settings: { slug: 'living', enabled: true, public: livingRelease === 'public', coming_soon: livingRelease === 'coming_soon', release_status: livingRelease, allowlist: '', price_cents: 990, original_price_cents: 1990, price_configured: true, free_open_mode: livingFreeMode, free_open_start_at: livingFreeStart, free_open_end_at: livingFreeEnd, free_window_state: livingFreeMode === 'timed' ? 'scheduled' : 'redeem_only', free_enroll_available: false },
             stats: { students_total: 0, active_students: 0, finished_students: 0, orders_total: 0, codes_total: 0, codes_used: 0, codes_unused: 0 },
           },
         ],
@@ -1184,8 +1307,9 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
       if (req.method() === 'PUT') {
         const body = JSON.parse(req.postData() || '{}') as Record<string, unknown>
         savedSettingsPayload = body
-        livingPriceCents = Number(body.price_cents ?? livingPriceCents)
-        livingOrigCents = Number(body.original_price_cents ?? livingOrigCents)
+        livingFreeMode = String(body.free_open_mode ?? livingFreeMode)
+        livingFreeStart = body.free_open_start_at ? String(body.free_open_start_at) : null
+        livingFreeEnd = body.free_open_end_at ? String(body.free_open_end_at) : null
         livingRelease = String(body.release_status ?? livingRelease)
         return json({
           slug: 'living',
@@ -1193,15 +1317,19 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
           icon: '🏠',
           title: '海外生活安家 7 天打卡营',
           short_title: '海外生活安家',
-          suggested_price_zh: '9.9–19.9 元',
           enabled: livingRelease !== 'hidden',
           public: livingRelease === 'public',
           coming_soon: livingRelease === 'coming_soon',
           release_status: livingRelease,
           allowlist: String(body.allowlist || ''),
-          price_cents: livingPriceCents,
-          original_price_cents: livingOrigCents,
+          price_cents: 990,
+          original_price_cents: 1990,
           price_configured: true,
+          free_open_mode: livingFreeMode,
+          free_open_start_at: livingFreeStart,
+          free_open_end_at: livingFreeEnd,
+          free_window_state: livingFreeMode === 'timed' ? 'scheduled' : 'redeem_only',
+          free_enroll_available: false,
           content_version: 'living-v1',
         })
       }
@@ -1210,15 +1338,17 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
         episode: slug === 'living' ? 2 : 1,
         icon: slug === 'living' ? '🏠' : '✈️',
         title: slug === 'living' ? '海外生活安家 7 天打卡营' : '出国旅行 7 天打卡营',
-        suggested_price_zh: '9.9–19.9 元',
         enabled: true,
         public: slug === 'travel' || livingRelease === 'public',
         coming_soon: slug === 'living' && livingRelease === 'coming_soon',
         release_status: slug === 'living' ? livingRelease : 'public',
         allowlist: slug === 'travel' ? '8678' : '',
-        price_cents: slug === 'living' ? livingPriceCents : 0,
-        original_price_cents: slug === 'living' ? livingOrigCents : 990,
+        price_cents: slug === 'living' ? 990 : 0,
+        original_price_cents: slug === 'living' ? 1990 : 990,
         price_configured: true,
+        free_open_mode: slug === 'living' ? livingFreeMode : 'always_free',
+        free_open_start_at: slug === 'living' ? livingFreeStart : null,
+        free_open_end_at: slug === 'living' ? livingFreeEnd : null,
         content_version: slug === 'living' ? 'living-v1' : 'travel-v1',
       })
     }
@@ -1234,17 +1364,20 @@ test('10. Admin camp panel switches episodes and saves pricing + release status'
   await ep2Card.click()
 
   await page.getByRole('tab', { name: '设置' }).click()
-  await expect(page.getByText('建议定价：9.9–19.9 元')).toBeVisible()
-  await page.getByLabel(/当前售价/).fill('9.9')
-  await page.getByLabel(/划线原价/).fill('19.9')
+  await expect(page.getByText('建议定价')).toHaveCount(0)
+  await expect(page.getByText('当前售价')).toHaveCount(0)
+  await page.locator('input[name="camp_free_open_mode"][value="timed"]').check()
+  await page.getByLabel('开放开始时间').fill('2026-12-28T09:00')
+  await page.getByRole('button', { name: '设为开始后 3 天' }).click()
   await page.locator('input[name="camp_release_status"][value="public"]').check()
   await page.getByRole('button', { name: '保存设置' }).click()
 
   await expect.poll(() => savedSettingsPayload).toMatchObject({
     slug: 'living',
     release_status: 'public',
-    price_cents: 990,
-    original_price_cents: 1990,
+    free_open_mode: 'timed',
+    free_open_start_at: '2026-12-28T01:00:00Z',
+    free_open_end_at: '2026-12-31T01:00:00Z',
   })
 })
 
@@ -1256,7 +1389,7 @@ test('11. desktop launch promo modal navigates to camp and keeps card pinned to 
 
   const promoModal = page.locator('.camp-promo-modal')
   await expect(promoModal).toBeVisible()
-  await promoModal.getByRole('button', { name: /免费领取并参加/ }).click()
+  await promoModal.getByRole('button', { name: /立即免费参与/ }).click()
   await expect(page).toHaveURL(/\/camp\/travel\?source=popup/)
 
   // Returning to Home keeps card pinned above push-card without repeating modal

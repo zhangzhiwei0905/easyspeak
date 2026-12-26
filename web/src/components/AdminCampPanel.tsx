@@ -18,9 +18,15 @@ import type {
   AdminCampSettings,
   AdminCampStudentDetail,
   AdminCampStudentItem,
+  CampFreeOpenMode,
   CampReleaseStatus,
 } from '../types/api'
-import { formatCampYuan } from '../lib/camp'
+import {
+  formatCampScheduleTime,
+  fromShanghaiDatetimeLocal,
+  getCampFreeWindowState,
+  toShanghaiDatetimeLocal,
+} from '../lib/camp'
 
 type SubTab = 'overview' | 'students' | 'orders' | 'codes' | 'settings'
 type DrawerTab = 'days' | 'attempts' | 'roleplays' | 'funnel'
@@ -104,8 +110,14 @@ function dayStatusLabel(status: 'completed' | 'in_progress' | 'not_started', ste
 const RELEASE_STATUS_META: Record<CampReleaseStatus, { label: string; desc: string }> = {
   coming_soon: { label: '敬请期待', desc: '仅向已有训练营入口权限的用户预览 7 天课表，暂不可报名' },
   allowlist: { label: '白名单灰度', desc: '仅白名单内用户与已报名/持兑换码用户可见并参与' },
-  public: { label: '全量开放', desc: '所有注册用户均可在首页与练习中心看到并参与本期' },
+  public: { label: '全量开放', desc: '按下方限时免费窗口自动开放：未到开始时间展示倒计时预告，窗口内免费参与，结束后自动转为兑换码参与' },
   hidden: { label: '已隐藏', desc: '对所有前端用户隐藏（仅已报名学员后台可见记录）' },
+}
+
+const FREE_OPEN_MODE_META: Record<CampFreeOpenMode, { label: string; desc: string }> = {
+  timed: { label: '定时限时免费', desc: '到点开放（默认 3 天内免费参与），到期自动切换为兑换码参与' },
+  always_free: { label: '长期免费参与', desc: '不设截止时间，用户可直接免费参与' },
+  redeem_only: { label: '仅兑换码参与', desc: '不开放免费名额，需输入训练营兑换码加入' },
 }
 
 function deriveReleaseStatus(s: Pick<AdminCampSettings, 'enabled' | 'public' | 'coming_soon' | 'release_status'>): CampReleaseStatus {
@@ -148,8 +160,9 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
   // Settings draft
   const [releaseDraft, setReleaseDraft] = useState<CampReleaseStatus>('allowlist')
   const [allowlistDraft, setAllowlistDraft] = useState('')
-  const [priceYuanDraft, setPriceYuanDraft] = useState('0')
-  const [origYuanDraft, setOrigYuanDraft] = useState('9.9')
+  const [freeOpenModeDraft, setFreeOpenModeDraft] = useState<CampFreeOpenMode>('always_free')
+  const [freeStartDraft, setFreeStartDraft] = useState('')
+  const [freeEndDraft, setFreeEndDraft] = useState('')
   const [savingSettings, setSavingSettings] = useState(false)
 
   // Code generation
@@ -209,8 +222,9 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
     setSettings(res)
     setReleaseDraft(deriveReleaseStatus(res))
     setAllowlistDraft(res.allowlist)
-    setPriceYuanDraft(formatCampYuan(res.price_cents))
-    setOrigYuanDraft(formatCampYuan(res.original_price_cents))
+    setFreeOpenModeDraft(res.free_open_mode ?? (res.price_cents === 0 ? 'always_free' : 'redeem_only'))
+    setFreeStartDraft(toShanghaiDatetimeLocal(res.free_open_start_at))
+    setFreeEndDraft(toShanghaiDatetimeLocal(res.free_open_end_at))
   }
 
   const loadTab = useCallback(async () => {
@@ -289,19 +303,47 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
     }
   }
 
+  const applyQuickFreeWindow = (days: number, fromStart = false) => {
+    let baseMs = Date.now()
+    if (fromStart && freeStartDraft) {
+      const startIso = fromShanghaiDatetimeLocal(freeStartDraft)
+      if (startIso) baseMs = new Date(startIso).getTime()
+    }
+    const startIso = new Date(baseMs).toISOString()
+    const endIso = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString()
+    setFreeOpenModeDraft('timed')
+    if (!fromStart) {
+      setReleaseDraft('public')
+      setFreeStartDraft(toShanghaiDatetimeLocal(startIso))
+    } else if (!freeStartDraft) {
+      setFreeStartDraft(toShanghaiDatetimeLocal(startIso))
+    }
+    setFreeEndDraft(toShanghaiDatetimeLocal(endIso))
+  }
+
   const commitSettings = async () => {
     if (savingSettings) return
-    const parsedPrice = Number(priceYuanDraft.trim())
-    const parsedOrig = Number(origYuanDraft.trim())
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || !Number.isFinite(parsedOrig) || parsedOrig < 0) {
-      toast('请输入合法的价格数字（单位：元）')
-      return
-    }
-    const priceCents = Math.round(parsedPrice * 100)
-    const origCents = Math.round(parsedOrig * 100)
-    if (origCents < priceCents) {
-      toast('原价不能低于当前售价')
-      return
+    let startUtc: string | null = null
+    let endUtc: string | null = null
+    if (freeOpenModeDraft === 'timed') {
+      startUtc = freeStartDraft.trim() ? fromShanghaiDatetimeLocal(freeStartDraft) : null
+      endUtc = freeEndDraft.trim() ? fromShanghaiDatetimeLocal(freeEndDraft) : null
+      if (!startUtc && !endUtc) {
+        toast('请设置限时免费开放的开始或结束时间')
+        return
+      }
+      if ((freeStartDraft.trim() && !startUtc) || (freeEndDraft.trim() && !endUtc)) {
+        toast('开放时间格式无效')
+        return
+      }
+      if (startUtc && !endUtc) {
+        endUtc = new Date(new Date(startUtc).getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+        setFreeEndDraft(toShanghaiDatetimeLocal(endUtc))
+      }
+      if (startUtc && endUtc && new Date(endUtc).getTime() <= new Date(startUtc).getTime()) {
+        toast('限时免费结束时间必须晚于开始时间')
+        return
+      }
     }
     setSavingSettings(true)
     try {
@@ -312,8 +354,9 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
         public: releaseDraft === 'public',
         coming_soon: releaseDraft === 'coming_soon',
         allowlist: allowlistDraft,
-        price_cents: priceCents,
-        original_price_cents: origCents,
+        free_open_mode: freeOpenModeDraft,
+        free_open_start_at: freeOpenModeDraft === 'timed' ? (startUtc ?? '') : '',
+        free_open_end_at: freeOpenModeDraft === 'timed' ? (endUtc ?? '') : '',
       })
       applySettingsToDraft(updated)
       await loadCatalog()
@@ -405,10 +448,10 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
         <div className="admin-panel__head">
           <div>
             <h2 className="admin-panel__title">
-              训练营运营与定价放量{activeCatalogItem ? ` · 第 ${activeCatalogItem.episode} 期 ${activeCatalogItem.short_title}` : ''}
+              训练营运营与开放管理{activeCatalogItem ? ` · 第 ${activeCatalogItem.episode} 期 ${activeCatalogItem.short_title}` : ''}
             </h2>
             <p className="admin-panel__sub">
-              {activeCatalogItem?.subtitle || '查看 7 天打卡营购买转化、学习进度、兑换码、定价与发布状态配置'}
+              {activeCatalogItem?.subtitle || '查看 7 天打卡营参与转化、学习进度、兑换码与限时开放配置'}
             </p>
           </div>
           <button
@@ -427,9 +470,17 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
           <div className="camp-admin-catalog" role="listbox" aria-label="选择训练营期数">
             {catalog.map((item) => {
               const stLabel = RELEASE_STATUS_META[item.settings.release_status]?.label || item.settings.release_status
-              const priceLabel = item.settings.price_configured
-                ? `¥${formatCampYuan(item.settings.price_cents)}`
-                : '待定价'
+              const winState = getCampFreeWindowState(item.settings)
+              const startText = formatCampScheduleTime(item.settings.free_open_start_at)
+              const accessLabel = item.settings.release_status === 'coming_soon'
+                ? '待定时开放'
+                : winState === 'scheduled' && startText
+                  ? `定时开放 ${startText}`
+                  : winState === 'open'
+                    ? '限时免费中'
+                    : winState === 'always_free'
+                      ? '长期免费'
+                      : '凭兑换码'
               return (
                 <button
                   key={item.slug}
@@ -455,7 +506,7 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                     {item.icon} {item.short_title}
                   </div>
                   <div className="hint" style={{ fontSize: 11 }}>
-                    {priceLabel} · 学员 {item.stats.students_total} · 码 {item.stats.codes_unused}
+                    {accessLabel} · 学员 {item.stats.students_total} · 码 {item.stats.codes_unused}
                   </div>
                 </button>
               )
@@ -754,7 +805,6 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                         <th>订单号</th>
                         <th>用户</th>
                         <th>渠道</th>
-                        <th>实付 / 原价</th>
                         <th>兑换码</th>
                         <th>平台</th>
                         <th>创建时间</th>
@@ -765,8 +815,7 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                         <tr key={o.order_no}>
                           <td className="mono">{o.order_no}</td>
                           <td>{o.user.nickname} <span className="hint mono">{o.user.account_label}</span></td>
-                          <td>{o.channel === 'redeem' ? '兑换码' : '0元领取'}</td>
-                          <td>¥{(o.amount_cents / 100).toFixed(1)} / ¥{(o.original_cents / 100).toFixed(1)}</td>
+                          <td>{o.channel === 'redeem' ? '兑换码加入' : '限时免费参与'}</td>
                           <td className="mono">{o.redeem_code_masked || '—'}</td>
                           <td>{o.client_platform || '—'}</td>
                           <td>{fmtTime(o.created_at)}</td>
@@ -880,8 +929,6 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                   </strong>
                   <div className="hint" style={{ fontSize: 12 }}>
                     内容版本：{settings.content_version}
-                    {settings.suggested_price_zh ? ` · 建议定价：${settings.suggested_price_zh}` : ''}
-                    {settings.price_configured === false ? ' · 当前状态：待管理员定价' : ''}
                   </div>
                 </div>
               </div>
@@ -922,35 +969,99 @@ export default function AdminCampPanel({ refreshTick = 0 }: { refreshTick?: numb
                 </div>
                 {releaseDraft === 'public' && (
                   <div className="hint" style={{ fontSize: 12, marginTop: 6, color: 'var(--color-warning, #b45309)' }}>
-                    提示：点击「保存设置」后，所有注册用户都能在首页和练习中心看到并参与本期训练营。
+                    提示：点击「保存设置」后，将按下方限时开放规则对所有注册用户生效。
                   </div>
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                <label className="admin-field">
-                  <span className="admin-field__label">当前售价（元，0 表示免费）</span>
-                  <input
-                    className="admin-input"
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={priceYuanDraft}
-                    onChange={(e) => setPriceYuanDraft(e.target.value)}
-                  />
-                </label>
-                <label className="admin-field">
-                  <span className="admin-field__label">划线原价（元）</span>
-                  <input
-                    className="admin-input"
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={origYuanDraft}
-                    onChange={(e) => setOrigYuanDraft(e.target.value)}
-                  />
-                </label>
+              <div>
+                <div className="admin-field__label" style={{ marginBottom: 6 }}>参与方式与限时开放</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+                  {(['timed', 'always_free', 'redeem_only'] as const).map((modeKey) => {
+                    const meta = FREE_OPEN_MODE_META[modeKey]
+                    const checked = freeOpenModeDraft === modeKey
+                    return (
+                      <div
+                        key={modeKey}
+                        className="camp-card--flat"
+                        style={{
+                          padding: 10,
+                          cursor: 'pointer',
+                          borderColor: checked ? 'var(--color-primary)' : undefined,
+                          background: checked ? 'var(--tint-primary)' : undefined,
+                        }}
+                        onClick={() => setFreeOpenModeDraft(modeKey)}
+                      >
+                        <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                          <input
+                            type="radio"
+                            name="camp_free_open_mode"
+                            value={modeKey}
+                            aria-label={`参与方式 ${modeKey}`}
+                            checked={checked}
+                            onChange={() => setFreeOpenModeDraft(modeKey)}
+                          />
+                          <strong style={{ fontSize: 13 }}>{meta.label}</strong>
+                        </div>
+                        <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>{meta.desc}</div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
+
+              {freeOpenModeDraft === 'timed' && (
+                <div className="camp-card--flat" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                    <label className="admin-field">
+                      <span className="admin-field__label">开放开始时间（上海时间）</span>
+                      <input
+                        className="admin-input"
+                        type="datetime-local"
+                        aria-label="开放开始时间"
+                        value={freeStartDraft}
+                        onChange={(e) => setFreeStartDraft(e.target.value)}
+                      />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field__label">限时免费结束时间（上海时间）</span>
+                      <input
+                        className="admin-input"
+                        type="datetime-local"
+                        aria-label="限时免费结束时间"
+                        value={freeEndDraft}
+                        onChange={(e) => setFreeEndDraft(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => applyQuickFreeWindow(3, false)}
+                    >
+                      立即开放 3 天免费
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => applyQuickFreeWindow(3, true)}
+                    >
+                      设为开始后 3 天
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => applyQuickFreeWindow(7, true)}
+                    >
+                      设为开始后 7 天
+                    </button>
+                  </div>
+                  <div className="hint" style={{ fontSize: 12 }}>
+                    未填写结束时间时，保存会自动按开始时间后 3 天计算；到期后自动切换为仅支持兑换码加入。
+                  </div>
+                </div>
+              )}
 
               <label className="admin-field">
                 <span className="admin-field__label">白名单（每行或逗号分隔一个：openid / 邮箱 / 手机号尾号）</span>

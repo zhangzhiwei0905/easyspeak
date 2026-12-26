@@ -71,94 +71,7 @@
   font-weight: 600;
 }
 
-/* 套餐（静态展示，无支付按钮） */
-.recharge-packages {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.recharge-package {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border: 2px solid var(--color-outline, var(--color-border-strong));
-  border-radius: var(--r-card);
-  background: var(--color-surface, var(--color-card));
-  box-shadow: 3px 3px 0 var(--color-shadow, transparent);
-}
-.recharge-package.is-hot {
-  background: var(--tint-primary);
-}
-.recharge-package__info {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.recharge-package__name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 650;
-}
-.recharge-package__hot {
-  flex: none;
-  padding: 1px 7px;
-  border: 1.5px solid var(--color-outline, var(--color-border-strong));
-  border-radius: 999px;
-  background: var(--color-amber, var(--tint-warning));
-  /* amber 在深浅主题都是亮色，深色墨水保证对比度（同 .conversation-card__orb 既有做法） */
-  color: #253044;
-  font-size: 10px;
-  font-weight: 650;
-}
-.recharge-package__desc {
-  color: var(--color-text-secondary);
-  font-size: var(--fs-xs);
-}
-.recharge-package__side {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-}
-.recharge-package__price {
-  font-family: var(--font-mono);
-  font-size: 17px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.recharge-package__buy {
-  color: var(--color-text-hint);
-  font-size: 11px;
-}
-.recharge-packages__note {
-  margin: 0;
-  color: var(--color-text-hint);
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-}
-
 /* 兑换码 */
-.recharge-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--color-text-hint);
-  font-size: 11px;
-}
-.recharge-divider::before,
-.recharge-divider::after {
-  content: '';
-  flex: 1;
-  height: 2px;
-  background: var(--color-outline, var(--color-border-strong));
-  opacity: 0.25;
-}
 .recharge-redeem__row {
   display: flex;
   gap: 8px;
@@ -186,6 +99,12 @@
 }
 .recharge-redeem__row .btn {
   flex: none;
+}
+.recharge-redeem__hint {
+  margin: 0;
+  color: var(--color-text-hint);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
 }
 .recharge-redeem__error {
   margin: 0;

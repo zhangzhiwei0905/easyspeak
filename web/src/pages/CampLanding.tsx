@@ -6,9 +6,11 @@ import { ErrorState, LoadingDots } from '../components/States'
 import CampUnavailable from '../components/camp/CampUnavailable'
 import {
   campApi,
-  formatCampYuan,
+  formatCampScheduleTime,
   getApiErrorMessage,
+  getCampFreeWindowState,
   invalidateCampMe,
+  isCampFreeEnrollAvailable,
   trackCamp,
 } from '../lib/camp'
 import { backTo } from '../lib/navigation'
@@ -133,10 +135,12 @@ export default function CampLanding() {
     }
   }
 
-  const priceYuan = formatCampYuan(data.price_cents)
-  const origYuan = formatCampYuan(data.original_price_cents)
+  const windowState = getCampFreeWindowState(data)
+  const freeOpen = isCampFreeEnrollAvailable(data)
+  const startText = formatCampScheduleTime(data.free_open_start_at)
+  const endText = formatCampScheduleTime(data.free_open_end_at)
   const isPreview = Boolean(data.preview_only || data.can_enroll === false)
-  const isPaid = !isPreview && data.price_cents > 0
+  const isRedeemOnly = !isPreview && !freeOpen
 
   return (
     <div className="camp-shell">
@@ -150,7 +154,7 @@ export default function CampLanding() {
           {data.level_tag && <span className="camp-soon-pill">{data.level_tag}</span>}
           {isPreview && (
             <span className="camp-soon-pill" style={{ background: 'var(--tint-warning)' }}>
-              <Clock size={11} style={{ marginRight: 3 }} /> 敬请期待
+              <Clock size={11} style={{ marginRight: 3 }} /> {windowState === 'scheduled' ? '即将开放' : '敬请期待'}
             </span>
           )}
         </div>
@@ -242,14 +246,13 @@ export default function CampLanding() {
         <div className="camp-sticky-foot__inner">
           {isPreview ? (
             <>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 14 }}>
-                  {data.price_configured ? `定档 ¥${priceYuan}` : '待管理员定价开放'}
-                  {data.price_configured && data.original_price_cents > data.price_cents && (
-                    <span className="camp-entry__strike" style={{ fontSize: 11, marginLeft: 6 }}>原价 ¥{origYuan}</span>
-                  )}
+                  {windowState === 'scheduled' && startText
+                    ? `将于 ${startText} 开放参与`
+                    : '待定时开放参与'}
                 </div>
-                <div className="hint" style={{ fontSize: 11 }}>当前可完整浏览 7 天课表，暂未开启报名</div>
+                <div className="hint" style={{ fontSize: 11 }}>当前可完整浏览 7 天课表，开放后限时免费参与</div>
               </div>
               <button
                 type="button"
@@ -259,18 +262,17 @@ export default function CampLanding() {
                 敬请期待 · 返回列表
               </button>
             </>
-          ) : isPaid ? (
+          ) : isRedeemOnly ? (
             <>
-              <div>
-                <div className="camp-entry__price" style={{ lineHeight: 1 }}>¥{priceYuan}</div>
-                {data.original_price_cents > data.price_cents && (
-                  <div className="camp-entry__strike" style={{ fontSize: 11 }}>原价 ¥{origYuan}</div>
-                )}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 14 }}>
+                  {windowState === 'ended' ? '限时免费已结束' : '凭兑换码参与'}
+                </div>
+                <div className="hint" style={{ fontSize: 11 }}>输入训练营兑换码即可加入 7 天打卡</div>
               </div>
               <button
                 type="button"
                 className="camp-btn camp-btn--primary"
-                style={{ flex: 1 }}
                 onClick={() => {
                   setRedeemError(null)
                   setRedeemOpen(true)
@@ -281,11 +283,15 @@ export default function CampLanding() {
             </>
           ) : (
             <>
-              <div>
-                <div className="camp-entry__price" style={{ lineHeight: 1 }}>¥{priceYuan}</div>
-                {data.original_price_cents > data.price_cents && (
-                  <div className="camp-entry__strike" style={{ fontSize: 11 }}>原价 ¥{origYuan}</div>
-                )}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 14 }}>
+                  {windowState === 'open' ? '限时免费开放' : '免费开放参与'}
+                </div>
+                <div className="hint" style={{ fontSize: 11 }}>
+                  {windowState === 'open' && endText
+                    ? `截止 ${endText} · 过期后凭兑换码参与`
+                    : '当前开放直接免费参与'}
+                </div>
               </div>
               <button
                 type="button"
@@ -300,11 +306,10 @@ export default function CampLanding() {
               <button
                 type="button"
                 className="camp-btn camp-btn--primary"
-                style={{ flex: 1 }}
                 disabled={enrolling}
                 onClick={() => void handleFreeEnroll()}
               >
-                {enrolling ? '领取中…' : '免费领取'} <ArrowRight size={15} />
+                {enrolling ? '加入中…' : '立即免费参与'} <ArrowRight size={15} />
               </button>
             </>
           )}

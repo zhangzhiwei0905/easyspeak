@@ -42,6 +42,9 @@ class AdminCampSettingsUpdate(BaseModel):
     price_cents: Optional[int] = Field(default=None, ge=0, le=999900)
     original_price_cents: Optional[int] = Field(default=None, ge=0, le=999900)
     price_configured: Optional[bool] = None
+    free_open_mode: Optional[Literal["timed", "always_free", "redeem_only"]] = None
+    free_open_start_at: Optional[str] = None
+    free_open_end_at: Optional[str] = None
 
 
 class AdminCampStudentActionRequest(BaseModel):
@@ -67,6 +70,11 @@ class CampUserBrief(BaseModel):
     price_cents: int
     original_price_cents: int
     price_configured: bool = True
+    free_open_mode: str = "always_free"
+    free_open_start_at: Optional[str] = None
+    free_open_end_at: Optional[str] = None
+    free_window_state: str = "always_free"
+    free_enroll_available: bool = True
     release_status: str = "allowlist"
     can_enroll: bool = True
     preview_only: bool = False

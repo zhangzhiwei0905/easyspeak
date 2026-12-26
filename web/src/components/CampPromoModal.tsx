@@ -4,7 +4,9 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, Sparkles, X } from 'lucide-react'
 import {
   dismissCampPromo,
-  formatCampYuan,
+  formatCampFreeRemaining,
+  formatCampScheduleTime,
+  getCampFreeWindowState,
   isCampPromoDismissed,
   pickPromoCamp,
   trackCamp,
@@ -131,8 +133,9 @@ export default function CampPromoModal({ ready }: { ready: boolean }) {
   const { camp } = target
   const isInvite = variant === 'invite'
   const icon = camp.icon || '✈️'
-  const priceYuan = formatCampYuan(camp.price_cents)
-  const origYuan = formatCampYuan(camp.original_price_cents)
+  const windowState = getCampFreeWindowState(camp)
+  const remaining = formatCampFreeRemaining(camp.free_open_end_at)
+  const deadlineText = windowState === 'open' ? formatCampScheduleTime(camp.free_open_end_at) : null
   const highlights = camp.highlights_zh?.length ? camp.highlights_zh.slice(0, 3) : DEFAULT_HIGHLIGHTS
 
   return createPortal(
@@ -189,14 +192,16 @@ export default function CampPromoModal({ ready }: { ready: boolean }) {
 
         {isInvite && (
           <div className="camp-promo-modal__price-bar">
-            <div className="camp-promo-modal__price-num">
-              <span className="camp-entry__price">¥{priceYuan}</span>
-              {camp.original_price_cents > camp.price_cents && (
-                <span className="camp-entry__strike">原价 ¥{origYuan}</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <strong style={{ fontSize: 14 }}>
+                {windowState === 'open' ? '限时免费开放' : '免费开放参与'}
+              </strong>
+              {deadlineText && (
+                <span className="hint" style={{ fontSize: 12 }}>截止 {deadlineText}</span>
               )}
             </div>
             <span className="camp-entry__tag">
-              {camp.price_cents === 0 ? '内测限时免费' : '限时特惠'}
+              {remaining || (windowState === 'open' ? '限时免费' : '直接参与')}
             </span>
           </div>
         )}
@@ -207,9 +212,7 @@ export default function CampPromoModal({ ready }: { ready: boolean }) {
             className="camp-btn camp-btn--primary camp-btn--block camp-promo-modal__cta"
             onClick={handleAccept}
           >
-            {isInvite
-              ? (camp.price_cents === 0 ? '免费领取并参加' : '立即参加打卡营')
-              : '立即完成开营'}
+            {isInvite ? '立即免费参与' : '立即完成开营'}
             <ArrowRight size={16} aria-hidden />
           </button>
           <button

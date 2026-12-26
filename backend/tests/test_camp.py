@@ -1,6 +1,6 @@
 """Comprehensive unit and API tests for the 7-day travel camp."""
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import re
 import sys
@@ -947,7 +947,8 @@ class CampTests(CampTestBase):
         self.assertTrue(sdata["price_configured"])
 
         pay_req = self.client.post("/api/v1/camp/living/enroll", json={"channel": "free"})
-        self.assertEqual(pay_req.status_code, 402)
+        self.assertEqual(pay_req.status_code, 403)
+        self.assertEqual(pay_req.json()["detail"]["code"], "redeem_required")
 
         gen = self.client.post(
             "/api/v1/admin/camp/redeem-codes",
@@ -979,6 +980,89 @@ class CampTests(CampTestBase):
         self.assertEqual(pb.status_code, 200)
         self.assertEqual(pb.json()["destination_zh"], "多伦多")
         self.assertEqual(pb.json()["camp"]["phrasebook_title_zh"], "安家随身句卡")
+
+    def test_timed_free_open_window_lifecycle(self):
+        # Reject end <= start
+        bad_window = self.client.put(
+            "/api/v1/admin/camp/settings",
+            headers=ADMIN_HEADERS,
+            json={
+                "slug": "living",
+                "release_status": "public",
+                "free_open_mode": "timed",
+                "free_open_start_at": "2026-12-28T01:00:00Z",
+                "free_open_end_at": "2026-12-28T01:00:00Z",
+            },
+        )
+        self.assertEqual(bad_window.status_code, 400)
+
+        # Auto-fills free_open_end_at = start + 3 days when omitted
+        ok_window = self.client.put(
+            "/api/v1/admin/camp/settings",
+            headers=ADMIN_HEADERS,
+            json={
+                "slug": "living",
+                "release_status": "public",
+                "free_open_mode": "timed",
+                "free_open_start_at": "2026-12-28T01:00:00Z",
+            },
+        )
+        self.assertEqual(ok_window.status_code, 200, ok_window.text)
+        wdata = ok_window.json()
+        self.assertEqual(wdata["free_open_mode"], "timed")
+        self.assertEqual(wdata["free_open_start_at"], "2026-12-28T01:00:00Z")
+        self.assertEqual(wdata["free_open_end_at"], "2026-12-31T01:00:00Z")
+
+        # Generate a redeem code to test scheduled rejection and post-window redemption
+        gen = self.client.post(
+            "/api/v1/admin/camp/redeem-codes",
+            headers=ADMIN_HEADERS,
+            json={"slug": "living", "count": 1, "batch": "timed-test"},
+        )
+        code = gen.json()["codes"][0]["code"]
+
+        # Switch to a non-allowlisted user
+        self.current_openid = OPENID_OTHER
+
+        # 1. Before start: previewable, cannot enroll free, cannot redeem non-allowlisted
+        with patch.object(camp_utils, "utc_now", return_value=datetime(2026, 12, 27, 12, 0, 0)):
+            me = self.client.get("/api/v1/camp/me").json()
+            self.assertTrue(me["visible"])
+            living = {c["slug"]: c for c in me["camps"]}["living"]
+            self.assertTrue(living["preview_only"])
+            self.assertFalse(living["can_enroll"])
+            self.assertEqual(living["free_window_state"], "scheduled")
+            self.assertFalse(living["free_enroll_available"])
+            free_resp = self.client.post("/api/v1/camp/living/enroll", json={"channel": "free"})
+            self.assertEqual(free_resp.status_code, 403)
+            self.assertEqual(free_resp.json()["detail"]["code"], "camp_scheduled")
+            redeem_resp = self.client.post("/api/v1/camp/living/enroll", json={"channel": "redeem", "code": code})
+            self.assertEqual(redeem_resp.status_code, 403)
+
+        # 2. Inside [start, end): free enrollment succeeds
+        with patch.object(camp_utils, "utc_now", return_value=datetime(2026, 12, 29, 0, 0, 0)):
+            me = self.client.get("/api/v1/camp/me").json()
+            living = {c["slug"]: c for c in me["camps"]}["living"]
+            self.assertFalse(living["preview_only"])
+            self.assertTrue(living["can_enroll"])
+            self.assertEqual(living["free_window_state"], "open")
+            self.assertTrue(living["free_enroll_available"])
+            free_resp = self.client.post("/api/v1/camp/living/enroll", json={"channel": "free"})
+            self.assertEqual(free_resp.status_code, 200, free_resp.text)
+
+        # 3. After end: free enrollment blocked for new user, redeem succeeds
+        self.current_openid = OPENID_EMAIL
+        with patch.object(camp_utils, "utc_now", return_value=datetime(2026, 12, 31, 2, 0, 0)):
+            me = self.client.get("/api/v1/camp/me").json()
+            living = {c["slug"]: c for c in me["camps"]}["living"]
+            self.assertTrue(living["can_enroll"])
+            self.assertFalse(living["free_enroll_available"])
+            self.assertEqual(living["free_window_state"], "ended")
+            free_resp = self.client.post("/api/v1/camp/living/enroll", json={"channel": "free"})
+            self.assertEqual(free_resp.status_code, 403)
+            self.assertEqual(free_resp.json()["detail"]["code"], "free_window_closed")
+            redeem_resp = self.client.post("/api/v1/camp/living/enroll", json={"channel": "redeem", "code": code})
+            self.assertEqual(redeem_resp.status_code, 200, redeem_resp.text)
 
     def test_quota_redeem_resolves_multi_camp_slug(self):
         # Codes for a coming_soon camp are rejected for unallowlisted users.

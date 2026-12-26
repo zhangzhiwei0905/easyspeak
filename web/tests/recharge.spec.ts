@@ -13,23 +13,20 @@ const quotaPayload = {
   ],
 }
 
-test('recharge page shows balance, packages and mapped transactions', async ({ page }) => {
+test('recharge page shows balance, redeem code input and mapped transactions without pricing', async ({ page }) => {
   await mockApp(page)
   await page.route('**/api/v1/quota/me', (route) => route.fulfill({ json: quotaPayload }))
   await page.goto('/recharge')
+  await expect(page.getByText('兑换对话额度')).toBeVisible()
   await expect(page.getByTestId('recharge-balance')).toHaveText('12:30')
 
-  // 三档静态套餐 + 客服购买说明，第一期无支付按钮
-  await expect(page.locator('.recharge-package')).toHaveCount(3)
-  await expect(page.locator('.recharge-package').nth(0)).toContainText('体验包 · 30 分钟')
-  await expect(page.locator('.recharge-package').nth(0)).toContainText('¥18')
-  await expect(page.locator('.recharge-package').nth(1)).toContainText('标准包 · 100 分钟')
-  await expect(page.locator('.recharge-package').nth(1)).toContainText('¥55')
-  await expect(page.locator('.recharge-package').nth(2)).toContainText('畅学包 · 300 分钟')
-  await expect(page.locator('.recharge-package').nth(2)).toContainText('¥148')
-  await expect(page.locator('.recharge-package__buy')).toHaveCount(3)
-  await expect(page.locator('.recharge-package__buy').first()).toHaveText('联系客服购买')
+  // 不再展示价格套餐与客服购买文案，仅保留兑换码入口
+  await expect(page.locator('.recharge-package')).toHaveCount(0)
+  await expect(page.locator('.recharge-page')).not.toContainText('¥')
+  await expect(page.locator('.recharge-page')).not.toContainText('联系客服购买')
   await expect(page.getByRole('button', { name: /立即购买|去支付/ })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: '兑换码' })).toBeVisible()
+  await expect(page.getByText('ES- 开头')).toBeVisible()
 
   // 流水 kind 中文映射 + 带符号金额 + 上海时区时间（naive UTC → +8）
   const rows = page.locator('.recharge-txn')
@@ -39,7 +36,7 @@ test('recharge page shows balance, packages and mapped transactions', async ({ p
   await expect(rows.nth(1).locator('.recharge-txn__kind')).toHaveText('对话消耗')
   await expect(rows.nth(1).locator('.recharge-txn__amount')).toHaveText('-2:30')
   await expect(rows.nth(1).locator('.recharge-txn__amount')).toHaveClass(/is-negative/)
-  await expect(rows.nth(2).locator('.recharge-txn__kind')).toHaveText('兑换码充值')
+  await expect(rows.nth(2).locator('.recharge-txn__kind')).toHaveText('兑换码兑换')
   await expect(rows.nth(2).locator('.recharge-txn__amount')).toHaveText('+30:00')
   await expect(rows.nth(2).locator('.recharge-txn__time')).toHaveText('2026-11-05 09:00')
   await expect(rows.nth(3).locator('.recharge-txn__kind')).toHaveText('内测赠送')

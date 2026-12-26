@@ -34,7 +34,7 @@ export function resolveSessionLimit(
 export const QUOTA_KIND_LABELS: Record<string, string> = {
   grant: '内测赠送',
   consume: '对话消耗',
-  redeem: '兑换码充值',
+  redeem: '兑换码兑换',
   check_in: '学习签到',
   feedback: '反馈采纳奖励',
   adjust: '对账修正',

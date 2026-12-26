@@ -1232,9 +1232,9 @@ function ConversationSession() {
       {(error || (insufficient && !isActive)) && (
         <div className="conversation-error" role="alert">
           <AlertCircle size={17} aria-hidden />
-          <span>{error ?? '对话额度不足，充值后即可继续口语对话'}</span>
+          <span>{error ?? '对话额度不足，使用兑换码兑换后即可继续口语对话'}</span>
           {!isActive && (insufficient ? (
-            <button type="button" onClick={goRecharge}>去充值<ChevronRight size={14} aria-hidden /></button>
+            <button type="button" onClick={goRecharge}>去兑换<ChevronRight size={14} aria-hidden /></button>
           ) : !showTranscript && canStart ? (
             <button type="button" data-voice-capture-start="true" onClick={startConversation}><RotateCcw size={15} aria-hidden />重试</button>
           ) : null)}

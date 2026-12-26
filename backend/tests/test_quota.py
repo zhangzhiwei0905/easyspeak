@@ -184,7 +184,7 @@ class TokenPreflightTest(QuotaTestBase):
         self.assertEqual(resp.status_code, 402)
         self.assertEqual(resp.headers["cache-control"], "no-store")
         self.assertEqual(resp.json()["detail"], {
-            "message": "对话额度不足，请充值后再试",
+            "message": "对话额度不足，请使用兑换码兑换后再试",
             "code": "quota_exhausted",
             "balance_seconds": 30,
         })

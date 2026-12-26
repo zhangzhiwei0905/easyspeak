@@ -534,13 +534,13 @@ test('402 quota_exhausted guides to recharge and disables start', async ({ page 
   }))
   await page.goto('/conversation')
   await page.getByRole('button', { name: '开始对话' }).click()
-  // dict detail 的 message 透出到错误区，并给出「去充值」入口
+  // dict detail 的 message 透出到错误区，并给出「去兑换」入口
   await expect(page.getByRole('alert')).toContainText('对话额度已用完，充值后可继续口语对话')
-  await expect(page.getByRole('button', { name: /去充值/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /去兑换/ })).toBeVisible()
   // 开始按钮进入禁用态「额度不足」，卡片余额同步为 402 携带的值
   await expect(page.getByRole('button', { name: '额度不足' })).toBeDisabled()
   await expect(page.getByTestId('quota-balance')).toHaveText('0:30')
-  await page.getByRole('button', { name: /去充值/ }).click()
+  await page.getByRole('button', { name: /去兑换/ }).click()
   await expect(page).toHaveURL('/recharge')
 })
 

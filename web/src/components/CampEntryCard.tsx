@@ -3,8 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, X } from 'lucide-react'
 import {
   dismissCampAd,
-  formatCampYuan,
+  formatCampFreeRemaining,
+  formatCampScheduleTime,
+  getCampFreeWindowState,
   isCampAdDismissed,
+  isCampFreeEnrollAvailable,
   pickPrimaryCamp,
   trackCamp,
   trackCampAdViewedOnce,
@@ -70,8 +73,10 @@ export default function CampEntryCard() {
 
   if (!enrollment) {
     if (dismissed) return null
-    const priceYuan = formatCampYuan(camp.price_cents)
-    const origYuan = formatCampYuan(camp.original_price_cents)
+    const freeOpen = isCampFreeEnrollAvailable(camp)
+    const windowState = getCampFreeWindowState(camp)
+    const remaining = formatCampFreeRemaining(camp.free_open_end_at)
+    const deadlineText = windowState === 'open' ? formatCampScheduleTime(camp.free_open_end_at) : null
     return (
       <section className="camp-card camp-entry camp-entry--ad" aria-label={camp.title}>
         <button
@@ -101,13 +106,20 @@ export default function CampEntryCard() {
               navigate(`/camp/${slug}?source=home`)
             }}
           >
-            {camp.price_cents === 0 ? '免费领取' : '立即查看'} <ArrowRight size={15} />
+            {freeOpen ? '免费参与' : '兑换码参与'} <ArrowRight size={15} />
           </button>
-          <span className="camp-entry__price">¥{priceYuan}</span>
-          {camp.original_price_cents > camp.price_cents && (
-            <span className="camp-entry__strike">原价 ¥{origYuan}</span>
+          {windowState === 'open' ? (
+            <span className="camp-entry__tag">限时免费{remaining ? ` · ${remaining}` : ''}</span>
+          ) : freeOpen ? (
+            <span className="camp-entry__tag">免费开放参与</span>
+          ) : windowState === 'ended' ? (
+            <span className="camp-soon-pill">限时免费已结束 · 凭兑换码参与</span>
+          ) : (
+            <span className="camp-soon-pill">凭兑换码参与</span>
           )}
-          <span className="camp-entry__tag">内测折扣</span>
+          {deadlineText && (
+            <span className="hint" style={{ fontSize: 12 }}>截止 {deadlineText}</span>
+          )}
         </div>
       </section>
     )

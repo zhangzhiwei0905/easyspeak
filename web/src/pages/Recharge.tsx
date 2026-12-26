@@ -10,13 +10,6 @@ import type { QuotaMe, QuotaRedeemResult } from '../types/api'
 import Navbar from '../components/Navbar'
 import './Recharge.css'
 
-/** 第一期静态套餐展示：不做在线支付，购买走客服 → 兑换码 */
-const PACKAGES = [
-  { name: '体验包', minutes: 30, price: '¥18', desc: '约 3~5 次对话 · ¥0.60/分钟', hot: false },
-  { name: '标准包', minutes: 100, price: '¥55', desc: '约 10~16 次对话 · ¥0.55/分钟', hot: true },
-  { name: '畅学包', minutes: 300, price: '¥148', desc: '约 30~50 次对话 · ¥0.49/分钟', hot: false },
-]
-
 export default function Recharge() {
   const navigate = useNavigate()
   const [quota, setQuota] = useState<QuotaMe | null>(null)
@@ -74,7 +67,7 @@ export default function Recharge() {
 
   return (
     <div className="page recharge-page">
-      <Navbar title="充值对话额度" fallback="/conversation" />
+      <Navbar title="兑换对话额度" fallback="/conversation" />
 
       <div className="recharge-balance">
         <span className="recharge-balance__label"><Zap size={15} aria-hidden />当前剩余额度</span>
@@ -89,38 +82,14 @@ export default function Recharge() {
         </div>
       )}
 
-      <section className="recharge-section" aria-label="额度套餐">
-        <div className="recharge-section__label">购买套餐</div>
-        <div className="recharge-packages">
-          {PACKAGES.map((pkg) => (
-            <div className={`recharge-package${pkg.hot ? ' is-hot' : ''}`} key={pkg.name}>
-              <span className="recharge-package__info">
-                <span className="recharge-package__name">
-                  {pkg.name} · {pkg.minutes} 分钟
-                  {pkg.hot && <span className="recharge-package__hot">最超值</span>}
-                </span>
-                <span className="recharge-package__desc">{pkg.desc}</span>
-              </span>
-              <span className="recharge-package__side">
-                <span className="recharge-package__price">{pkg.price}</span>
-                <span className="recharge-package__buy">联系客服购买</span>
-              </span>
-            </div>
-          ))}
-        </div>
-        <p className="recharge-packages__note">
-          第一期暂不支持在线支付：联系客服购买后会收到兑换码，在下方输入即可到账。
-        </p>
-      </section>
-
-      <section className="recharge-section" aria-label="兑换码充值">
-        <div className="recharge-divider">或使用兑换码</div>
+      <section className="recharge-section" aria-label="兑换码兑换">
+        <div className="recharge-section__label">使用兑换码</div>
         <div className="recharge-redeem__row">
           <input
             className="recharge-code-input"
             type="text"
             value={code}
-            placeholder="输入兑换码，如 ES-XXXXXXXXXX"
+            placeholder="输入兑换码，如 ES-XXXXXXXXXX 或 CAMP-XXXXXXXXXX"
             aria-label="兑换码"
             autoComplete="off"
             spellCheck={false}
@@ -131,6 +100,9 @@ export default function Recharge() {
             <Ticket size={16} aria-hidden />{redeeming ? '兑换中…' : '兑换'}
           </button>
         </div>
+        <p className="recharge-redeem__hint">
+          支持 AI 对话额度兑换码（ES- 开头）与训练营兑换码（CAMP- 开头），输入后立即生效。
+        </p>
         {redeemError && <p className="recharge-redeem__error" role="alert">{redeemError}</p>}
       </section>
 

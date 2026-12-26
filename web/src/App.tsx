@@ -42,7 +42,7 @@ const QuizResult = lazy(() => import('./pages/QuizResult'))
 const LearnSession = lazy(() => import('./pages/LearnSession'))
 const Vocab = lazy(() => import('./pages/Vocab'))
 const Settings = lazy(() => import('./pages/Settings'))
-const Admin = lazy(() => import('./pages/Admin'))
+const Admin = __MOBILE_BUILD__ ? null : lazy(() => import('./pages/Admin'))
 const Conversation = lazy(() => import('./pages/Conversation'))
 const ConversationHistory = lazy(() =>
   import('./pages/ConversationHistory').then((m) => ({ default: m.ConversationHistory })),
@@ -325,7 +325,7 @@ function Shell() {
             <Route path="/camp/:slug/report" element={<CampReport />} />
             <Route path="/camp/:slug/phrasebook" element={<CampPhrasebook />} />
             {/* 后台内容管理仅存在于网页端；App 构建中 __MOBILE_BUILD__ 为 true，整块被 tree-shake */}
-            {!__MOBILE_BUILD__ && <Route path="/admin" element={<Admin />} />}
+            {!__MOBILE_BUILD__ && Admin && <Route path="/admin" element={<Admin />} />}
           </Route>
           <Route path="/quiz-play" element={<QuizPlay />} />
           <Route path="/learn/:contentId/:learnType" element={<LearnSession />} />

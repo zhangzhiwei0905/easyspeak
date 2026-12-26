@@ -182,7 +182,7 @@ def admit_session(
                 db.add(start_attempt)
             if quota.balance_seconds < settings.CONVERSATION_MIN_START_SECONDS:
                 db.rollback()
-                raise HTTPException(402, {"message": "对话额度不足，请充值后再试", "code": "quota_exhausted",
+                raise HTTPException(402, {"message": "对话额度不足，请使用兑换码兑换后再试", "code": "quota_exhausted",
                                           "balance_seconds": quota.balance_seconds}, headers=NO_STORE)
             sid = str(uuid.uuid4())
             stamp = now()

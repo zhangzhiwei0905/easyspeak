@@ -154,6 +154,8 @@ def _require_visible(db: Session, user: User, slug: str = CAMP_SLUG) -> dict[str
     if camp_can_enroll(db, user, slug):
         return camp
     cfg = get_camp_settings(db, slug)
+    if cfg["public"] and cfg["is_scheduled_future"] and camp_feature_visible(db, user):
+        raise _err(403, "camp_scheduled", "该训练营尚未到开放时间，敬请期待")
     if cfg["release_status"] == "coming_soon" and camp_feature_visible(db, user):
         raise _err(403, "camp_coming_soon", "该训练营即将开放，敬请期待")
     raise HTTPException(status_code=404, detail="not found", headers={"Cache-Control": "no-store"})
@@ -179,7 +181,8 @@ def _next_camp_brief(db: Session, user: User, camp: dict[str, Any]) -> Optional[
     if not next_cfg["enabled"]:
         return None
     can_enroll_next = camp_can_enroll(db, user, next_slug)
-    if not can_enroll_next and next_cfg["release_status"] != "coming_soon":
+    is_scheduled_next = bool(next_cfg["public"] and next_cfg["is_scheduled_future"])
+    if not can_enroll_next and next_cfg["release_status"] != "coming_soon" and not is_scheduled_next:
         return None
     return {
         "slug": next_camp["slug"],
@@ -189,6 +192,11 @@ def _next_camp_brief(db: Session, user: User, camp: dict[str, Any]) -> Optional[
         "short_title": next_camp["short_title"],
         "level_tag": next_camp["level_tag"],
         "release_status": next_cfg["release_status"],
+        "free_open_mode": next_cfg["free_open_mode"],
+        "free_open_start_at": next_cfg["free_open_start_at"],
+        "free_open_end_at": next_cfg["free_open_end_at"],
+        "free_window_state": next_cfg["free_window_state"],
+        "free_enroll_available": next_cfg["free_enroll_available"],
         "can_enroll": can_enroll_next,
         "preview_only": not can_enroll_next,
     }
@@ -206,6 +214,11 @@ def _camp_client_meta(db: Session, user: User, camp: dict[str, Any], cfg: dict[s
         "price_cents": cfg["price_cents"],
         "original_price_cents": cfg["original_price_cents"],
         "price_configured": cfg["price_configured"],
+        "free_open_mode": cfg["free_open_mode"],
+        "free_open_start_at": cfg["free_open_start_at"],
+        "free_open_end_at": cfg["free_open_end_at"],
+        "free_window_state": cfg["free_window_state"],
+        "free_enroll_available": cfg["free_enroll_available"],
         "release_status": cfg["release_status"],
         "context_label_zh": camp["context_label_zh"],
         "context_question_zh": camp["context_question_zh"],
@@ -269,7 +282,8 @@ def get_my_camps(
         if not cfg["enabled"]:
             continue
         can_enroll = camp_can_enroll(db, user, slug)
-        if not can_enroll and cfg["release_status"] != "coming_soon":
+        is_scheduled = bool(cfg["public"] and cfg["is_scheduled_future"])
+        if not can_enroll and cfg["release_status"] != "coming_soon" and not is_scheduled:
             continue
         enrollment = get_enrollment(db, user.openid, slug)
         summary = None
@@ -290,6 +304,11 @@ def get_my_camps(
                 "price_cents": cfg["price_cents"],
                 "original_price_cents": cfg["original_price_cents"],
                 "price_configured": cfg["price_configured"],
+                "free_open_mode": cfg["free_open_mode"],
+                "free_open_start_at": cfg["free_open_start_at"],
+                "free_open_end_at": cfg["free_open_end_at"],
+                "free_window_state": cfg["free_window_state"],
+                "free_enroll_available": cfg["free_enroll_available"],
                 "release_status": cfg["release_status"],
                 "can_enroll": can_enroll,
                 "preview_only": not can_enroll,
@@ -360,6 +379,11 @@ def get_camp_landing(
         "price_cents": cfg["price_cents"],
         "original_price_cents": cfg["original_price_cents"],
         "price_configured": cfg["price_configured"],
+        "free_open_mode": cfg["free_open_mode"],
+        "free_open_start_at": cfg["free_open_start_at"],
+        "free_open_end_at": cfg["free_open_end_at"],
+        "free_window_state": cfg["free_window_state"],
+        "free_enroll_available": cfg["free_enroll_available"],
         "suggested_price_zh": camp.get("suggested_price_zh"),
         "release_status": cfg["release_status"],
         "can_enroll": can_enroll,

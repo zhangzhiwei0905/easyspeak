@@ -38,6 +38,8 @@ SETTING_ENABLED = "camp.travel.enabled"
 SETTING_PUBLIC = "camp.travel.public"
 SETTING_ALLOWLIST = "camp.travel.allowlist"
 DEFAULT_ALLOWLIST = "8678"
+DEFAULT_FREE_OPEN_DAYS = 3
+VALID_FREE_OPEN_MODES = ("timed", "always_free", "redeem_only")
 CAMP_SLUG = DEFAULT_CAMP_SLUG
 COMPLETE_REWARD_SECONDS = 600
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -94,6 +96,30 @@ def _parse_int(raw: Optional[str], default: int) -> int:
         return default
 
 
+def _parse_utc_iso(raw: Optional[str], *, strict: bool = False) -> Optional[datetime]:
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+        dt = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        if strict:
+            raise CampActionError(400, "invalid_free_window", "开放时间格式无效") from exc
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def _format_utc_iso(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def derive_release_status(enabled: bool, public: bool, coming_soon: bool) -> str:
     if not enabled:
         return "hidden"
@@ -119,6 +145,47 @@ def get_camp_settings(db: Session, slug: str = CAMP_SLUG) -> dict[str, Any]:
     original_price_cents = _parse_int(raw_orig, int(camp.get("original_price_cents", price_cents)))
     raw_configured = get_setting(db, _setting_key(slug, "price_configured"))
     price_configured = _parse_bool(raw_configured, (raw_price is not None) or (slug == CAMP_SLUG))
+    raw_mode = (get_setting(db, _setting_key(slug, "free_open_mode")) or "").strip().lower()
+    raw_start = get_setting(db, _setting_key(slug, "free_open_start_at"))
+    raw_end = get_setting(db, _setting_key(slug, "free_open_end_at"))
+    start_dt = _parse_utc_iso(raw_start)
+    end_dt = _parse_utc_iso(raw_end)
+    if raw_mode in VALID_FREE_OPEN_MODES:
+        free_open_mode = raw_mode
+    elif start_dt is not None or end_dt is not None:
+        free_open_mode = "timed"
+    elif price_cents == 0:
+        free_open_mode = "always_free"
+    else:
+        free_open_mode = "redeem_only"
+
+    now = utc_now()
+    if free_open_mode == "always_free":
+        free_window_state = "always_free"
+        free_enroll_available = True
+        is_scheduled_future = False
+    elif free_open_mode == "redeem_only":
+        free_window_state = "redeem_only"
+        free_enroll_available = False
+        is_scheduled_future = False
+    else:
+        if start_dt is not None and now < start_dt:
+            free_window_state = "scheduled"
+            free_enroll_available = False
+            is_scheduled_future = True
+        elif end_dt is not None and now >= end_dt:
+            free_window_state = "ended"
+            free_enroll_available = False
+            is_scheduled_future = False
+        elif start_dt is not None or end_dt is not None:
+            free_window_state = "open"
+            free_enroll_available = True
+            is_scheduled_future = False
+        else:
+            free_window_state = "redeem_only"
+            free_enroll_available = False
+            is_scheduled_future = False
+
     release_status = derive_release_status(enabled, public, coming_soon)
     return {
         "slug": slug,
@@ -130,6 +197,12 @@ def get_camp_settings(db: Session, slug: str = CAMP_SLUG) -> dict[str, Any]:
         "price_cents": price_cents,
         "original_price_cents": original_price_cents,
         "price_configured": price_configured,
+        "free_open_mode": free_open_mode,
+        "free_open_start_at": _format_utc_iso(start_dt),
+        "free_open_end_at": _format_utc_iso(end_dt),
+        "free_window_state": free_window_state,
+        "free_enroll_available": free_enroll_available,
+        "is_scheduled_future": is_scheduled_future,
     }
 
 
@@ -145,6 +218,9 @@ def save_camp_settings(
     price_cents: Optional[int] = None,
     original_price_cents: Optional[int] = None,
     price_configured: Optional[bool] = None,
+    free_open_mode: Optional[str] = None,
+    free_open_start_at: Optional[str] = None,
+    free_open_end_at: Optional[str] = None,
 ) -> dict[str, Any]:
     cur = get_camp_settings(db, slug)
     if release_status is not None:
@@ -179,6 +255,28 @@ def save_camp_settings(
         set_setting(db, _setting_key(slug, "price_configured"), "true")
     elif price_configured is not None:
         set_setting(db, _setting_key(slug, "price_configured"), "true" if price_configured else "false")
+    if free_open_mode is not None or free_open_start_at is not None or free_open_end_at is not None:
+        target_mode = free_open_mode or ("timed" if (free_open_start_at or free_open_end_at) else cur["free_open_mode"])
+        if target_mode not in VALID_FREE_OPEN_MODES:
+            raise CampActionError(400, "invalid_free_window", "不支持的参与方式")
+        if target_mode == "timed":
+            raw_s = cur["free_open_start_at"] if free_open_start_at is None else free_open_start_at
+            raw_e = cur["free_open_end_at"] if free_open_end_at is None else free_open_end_at
+            start_dt = _parse_utc_iso(raw_s, strict=True)
+            end_dt = _parse_utc_iso(raw_e, strict=True)
+            if start_dt is not None and end_dt is None:
+                end_dt = start_dt + timedelta(days=DEFAULT_FREE_OPEN_DAYS)
+            if start_dt is None and end_dt is None:
+                raise CampActionError(400, "invalid_free_window", "请设置限时免费开放的开始或结束时间")
+            if start_dt is not None and end_dt is not None and end_dt <= start_dt:
+                raise CampActionError(400, "invalid_free_window", "限时免费结束时间必须晚于开始时间")
+            set_setting(db, _setting_key(slug, "free_open_mode"), "timed")
+            set_setting(db, _setting_key(slug, "free_open_start_at"), _format_utc_iso(start_dt) or "")
+            set_setting(db, _setting_key(slug, "free_open_end_at"), _format_utc_iso(end_dt) or "")
+        else:
+            set_setting(db, _setting_key(slug, "free_open_mode"), target_mode)
+            set_setting(db, _setting_key(slug, "free_open_start_at"), "")
+            set_setting(db, _setting_key(slug, "free_open_end_at"), "")
     db.commit()
     return get_camp_settings(db, slug)
 
@@ -220,6 +318,8 @@ def camp_can_enroll(db: Session, user: User, slug: str = CAMP_SLUG) -> bool:
     if get_enrollment(db, user.openid, slug) is not None:
         return True
     if cfg["public"]:
+        if cfg["is_scheduled_future"]:
+            return is_allowlisted(user, cfg["allowlist"])
         return True
     if cfg["release_status"] in ("allowlist", "coming_soon"):
         return is_allowlisted(user, cfg["allowlist"])
@@ -227,7 +327,14 @@ def camp_can_enroll(db: Session, user: User, slug: str = CAMP_SLUG) -> bool:
 
 
 def camp_feature_visible(db: Session, user: User) -> bool:
-    return any(camp_can_enroll(db, user, camp["slug"]) for camp in CAMP_LIST)
+    for camp in CAMP_LIST:
+        slug = camp["slug"]
+        if camp_can_enroll(db, user, slug):
+            return True
+        cfg = get_camp_settings(db, slug)
+        if cfg["enabled"] and cfg["public"] and cfg["is_scheduled_future"]:
+            return True
+    return False
 
 
 def camp_can_preview(db: Session, user: User, slug: str) -> bool:
@@ -236,6 +343,8 @@ def camp_can_preview(db: Session, user: User, slug: str) -> bool:
     if camp_can_enroll(db, user, slug):
         return True
     cfg = get_camp_settings(db, slug)
+    if cfg["enabled"] and cfg["public"] and cfg["is_scheduled_future"]:
+        return True
     return cfg["release_status"] == "coming_soon" and camp_feature_visible(db, user)
 
 
@@ -469,8 +578,12 @@ def enroll_free(
     if existing is not None:
         return existing, False
     cfg = get_camp_settings(db, slug)
-    if cfg["price_cents"] != 0:
-        raise CampActionError(402, "payment_required", "该训练营需先配置免费活动或凭兑换码加入")
+    if not cfg["free_enroll_available"]:
+        if cfg["free_window_state"] == "scheduled":
+            raise CampActionError(403, "camp_scheduled", "该训练营尚未到开放时间，敬请期待")
+        if cfg["free_window_state"] == "ended":
+            raise CampActionError(403, "free_window_closed", "本期限时免费参与已结束，请使用兑换码加入")
+        raise CampActionError(403, "redeem_required", "本期训练营需使用兑换码加入")
     order = CampOrder(
         order_no=generate_order_no(),
         openid=user.openid,
@@ -542,7 +655,7 @@ def redeem_camp_code(
     cfg = get_camp_settings(db, target_slug)
     if not cfg["enabled"]:
         raise CampRedeemError("该训练营暂未开放兑换")
-    if cfg["release_status"] == "coming_soon" and not is_allowlisted(user, cfg["allowlist"]):
+    if (cfg["release_status"] == "coming_soon" or (cfg["public"] and cfg["is_scheduled_future"])) and not is_allowlisted(user, cfg["allowlist"]):
         raise CampRedeemError("该训练营尚未正式开放，敬请期待")
 
     now = utc_now()
